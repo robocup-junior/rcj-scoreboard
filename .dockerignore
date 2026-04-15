@@ -1,0 +1,60 @@
+# Host-only state that must NEVER be baked into the image.
+# .gitignore does not protect docker builds — this file does.
+
+# Secrets / env
+.env
+.env.*
+!.env.example
+
+# Local runtime state
+.venv/
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Test / tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.testmondata
+.tox/
+coverage.xml
+
+# Build artefacts
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Docs (not needed at runtime)
+docs/
+
+# Project-level things that don't belong in the image
+.github/
+.pre-commit-config.yaml
+compose.yml
+Dockerfile
+.dockerignore
+
+# Claude Code local state
+.claude/
+.claude-rc/
