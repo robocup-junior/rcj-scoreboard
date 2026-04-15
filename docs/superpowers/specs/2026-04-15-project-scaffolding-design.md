@@ -150,7 +150,7 @@ from django.urls import include, path
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/", include(([], "api_v1"))),       # empty tuple = no patterns yet
-    path("accounts/", include(([], "accounts"))),   # replaced by django_sesame.urls in #8
+    path("accounts/", include(([], "accounts"))),   # replaced in #8 — see note below
     path("t/<slug:slug>/", include("public.urls")), # public.urls: urlpatterns = []
     path("", include("core.urls")),                 # core.urls: urlpatterns = []
 ]

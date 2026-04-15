@@ -121,6 +121,15 @@ if not DEBUG:
             "DJANGO_SECRET_KEY is unset or still the dev default "
             f"({_DEV_SECRET_KEY!r}). Set a real secret for DEBUG=False."
         )
+    # Django accepts `"*"` as ALLOWED_HOSTS to disable host validation
+    # entirely. That's a security hazard in prod (Host: header spoofing,
+    # password-reset-token phishing via mis-routed emails). Refuse it
+    # explicitly rather than hoping operators remember the risk.
+    if "*" in ALLOWED_HOSTS:
+        raise ImproperlyConfigured(
+            "ALLOWED_HOSTS=['*'] is not acceptable for DEBUG=False. "
+            "Specify the real hostnames the app will serve."
+        )
     # Trip if ANY dev sentinel is still in ALLOWED_HOSTS, not just when
     # the list is exactly the dev default. `["localhost", "127.0.0.1",
     # "prod.example.com"]` would otherwise silently pass while still
