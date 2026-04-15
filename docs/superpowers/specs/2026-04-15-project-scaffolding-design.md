@@ -99,7 +99,7 @@ requires-python = ">=3.14,<3.15"
 
 Env-driven via `django-environ`. Key policies:
 
-- `SECRET_KEY` — read from env, with a dev-unsafe default (`"dev-unsafe-change-me"`). Prod deployments (#37) must set `DJANGO_SECRET_KEY` explicitly; no startup enforcement in v1 scaffolding.
+- `SECRET_KEY` — read from env, with a dev-unsafe default (`"dev-unsafe-change-me"`). Settings.py raises `ImproperlyConfigured` at import time when `DEBUG=False` and the default is still in place, so any prod deploy that forgets to set `DJANGO_SECRET_KEY` fails fast instead of silently boot-signing with a public key. The same tripwire fires when `ALLOWED_HOSTS` still contains any dev sentinel (`localhost` / `127.0.0.1`) under `DEBUG=False`. Both checks run at **settings-module import time**, which means `manage.py migrate`, `manage.py check`, and every other `manage.py` subcommand also require the real env to be present in prod — #37's entrypoint must set the env before the first `manage.py` call, not just before `gunicorn`.
 - `DEBUG` — env-gated, default `False`.
 - `ALLOWED_HOSTS` — `env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])`. Comma-separated in env.
 - `DATABASES["default"]` — parsed from `DATABASE_URL` via `env.db()`, **default SQLite** (`sqlite:///db.sqlite3`). Docker compose sets `DATABASE_URL=postgres://…`.
