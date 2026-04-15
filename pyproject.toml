@@ -30,3 +30,12 @@ testpaths = [
     "soccer/tests",
     "public/tests",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "DJ", "RUF"]
+ignore = ["E501"]
