@@ -2,7 +2,7 @@
 
 import pytest
 from django.test import Client
-from django.urls import NoReverseMatch, reverse
+from django.urls import get_resolver
 
 
 @pytest.mark.django_db
@@ -14,8 +14,6 @@ def test_admin_login_loads():
 
 
 def test_reserved_mounts_resolve_without_error():
-    from django.urls import get_resolver
-
     resolver = get_resolver()
     prefixes = {str(p.pattern) for p in resolver.url_patterns}
     # Each entry below is the string form of the reserved prefix.
@@ -23,12 +21,11 @@ def test_reserved_mounts_resolve_without_error():
         assert expected in prefixes, f"mount {expected!r} not reserved; got {prefixes}"
 
 
-def test_empty_namespaces_are_reachable():
-    # Reversing within an empty namespace should raise NoReverseMatch
-    # (because there are no named URLs yet), NOT NoReverseMatch due to
-    # a missing namespace. That confirms the namespace itself is
-    # registered.
-    with pytest.raises(NoReverseMatch):
-        reverse("api_v1:__nonexistent__")
-    with pytest.raises(NoReverseMatch):
-        reverse("accounts:__nonexistent__")
+def test_all_reserved_namespaces_registered():
+    # Checks the namespace registry directly rather than inferring from
+    # reverse() exceptions — NoReverseMatch is raised both for an
+    # unknown namespace and for a missing name inside a known one, so
+    # `reverse()` alone can't distinguish them.
+    namespaces = set(get_resolver().namespace_dict)
+    for expected in ("api_v1", "accounts", "core", "public"):
+        assert expected in namespaces, f"namespace {expected!r} not registered; got {namespaces}"
