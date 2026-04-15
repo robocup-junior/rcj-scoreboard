@@ -22,7 +22,7 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
+DJANGO_SETTINGS_MODULE = "rcj_scoreboard.test_settings"
 python_files = ["test_*.py"]
 testpaths = [
     "tests",

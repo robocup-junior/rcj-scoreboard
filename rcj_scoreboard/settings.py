@@ -7,6 +7,7 @@ Design spec: docs/superpowers/specs/2026-04-15-project-scaffolding-design.md
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -15,9 +16,15 @@ env = environ.Env(
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-unsafe-change-me")
+# Dev-only sentinels. The production-safety guards at the bottom of this
+# file refuse to boot with DEBUG=False while either value is still at
+# its dev default.
+_DEV_SECRET_KEY = "dev-unsafe-change-me"
+_DEV_ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+
+SECRET_KEY = env("DJANGO_SECRET_KEY", default=_DEV_SECRET_KEY)
 DEBUG = env("DEBUG")
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=_DEV_ALLOWED_HOSTS)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -100,3 +107,27 @@ EMAIL_BACKEND = env(
 )
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=1025)
+
+# --- Production-safety tripwires ----------------------------------------
+# Guard against the most common "I accidentally shipped dev config"
+# mistakes. None fire when DEBUG=True (local/dev); each fires loudly at
+# import time when DEBUG=False and an unsafe default is still in place.
+# Each secure-cookie default can be overridden via env for operators
+# running behind a TLS-terminating proxy in a staging/preview context.
+
+if not DEBUG:
+    if SECRET_KEY == _DEV_SECRET_KEY:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY is unset or still the dev default "
+            f"({_DEV_SECRET_KEY!r}). Set a real secret for DEBUG=False."
+        )
+    if sorted(ALLOWED_HOSTS) == sorted(_DEV_ALLOWED_HOSTS):
+        raise ImproperlyConfigured(
+            "ALLOWED_HOSTS is still the dev default "
+            f"({_DEV_ALLOWED_HOSTS!r}). Set ALLOWED_HOSTS for DEBUG=False."
+        )
+    SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
+    CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
+else:
+    SESSION_COOKIE_SECURE = False
+    CSRF_COOKIE_SECURE = False
