@@ -20,3 +20,13 @@ dev = [
 
 [tool.uv]
 package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
+python_files = ["test_*.py"]
+testpaths = [
+    "tests",
+    "core/tests",
+    "soccer/tests",
+    "public/tests",
+]
