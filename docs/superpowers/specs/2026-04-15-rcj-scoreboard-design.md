@@ -1,4 +1,4 @@
-# rcj-cms v1 — design
+# rcj-scoreboard v1 — design
 
 **Status:** draft, awaiting review
 **Date:** 2026-04-15
@@ -8,11 +8,11 @@
 
 ## 1. Overview
 
-`rcj-cms` is a Django web application for running RoboCupJunior competitions. v1 scope is **on-the-day tournament operations for RCJ Soccer**: registered teams arrive, the organizer manages the stage structure, fixtures are drawn, matches get played, results are entered, and standings are published.
+`rcj-scoreboard` is a Django web application for running RoboCupJunior competitions. v1 scope is **on-the-day tournament operations for RCJ Soccer**: registered teams arrive, the organizer manages the stage structure, fixtures are drawn, matches get played, results are entered, and standings are published.
 
 The app is designed to extend to other RCJ leagues (Rescue Line / Maze / Sim, OnStage) in later versions by adding new per-league Django apps alongside `soccer/`, without changing `core/`.
 
-v1 is also explicitly **not** a replacement for sibling tools in the RCJ ecosystem. `rcj-slot-manager` (team qualification / Cvent integration), `rcj-volunteer-manager` (volunteers / accreditation), `rcj-access-manager` (membership YAML + auth), and `robocup-awards-manager` (awards ceremonies) all remain authoritative in their domains. `rcj-cms` is standalone for v1 — integration comes later.
+v1 is also explicitly **not** a replacement for sibling tools in the RCJ ecosystem. `rcj-slot-manager` (team qualification / Cvent integration), `rcj-volunteer-manager` (volunteers / accreditation), `rcj-access-manager` (membership YAML + auth), and `robocup-awards-manager` (awards ceremonies) all remain authoritative in their domains. `rcj-scoreboard` is standalone for v1 — integration comes later.
 
 ## 2. Scope
 
@@ -60,8 +60,8 @@ See [Section 16](#16-out-of-scope-for-v1) for the full list.
 ### 4.1 Project structure
 
 ```
-rcj_cms/                    # Django project
-├── rcj_cms/
+rcj_scoreboard/                    # Django project
+├── rcj_scoreboard/
 │   ├── settings.py
 │   ├── urls.py             # mounts /, /api/v1/, /admin/, /accounts/
 │   └── ...
