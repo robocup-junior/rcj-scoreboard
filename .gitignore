@@ -51,3 +51,6 @@ logs/
 
 # Docker
 .docker/
+
+# Claude Code local state
+.claude/
