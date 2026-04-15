@@ -2,9 +2,17 @@
 
 from django.apps import apps
 
+from core.apps import CoreConfig
+from public.apps import PublicConfig
+from soccer.apps import SoccerConfig
 
-def test_apps_registry_ready():
-    assert apps.ready, "Django app registry should be populated"
-    assert apps.is_installed("core"), "core app must be in INSTALLED_APPS"
-    assert apps.is_installed("soccer"), "soccer app must be in INSTALLED_APPS"
-    assert apps.is_installed("public"), "public app must be in INSTALLED_APPS"
+
+def test_apps_are_wired_via_their_own_appconfig_classes():
+    # `apps.ready` is a tautology inside pytest-django (Django has
+    # already called setup() by the time this test runs), so check
+    # the actual wiring: each app-label resolves to an instance of
+    # the project's own AppConfig subclass, proving INSTALLED_APPS
+    # points at `core.apps.CoreConfig` (not just `"core"`) etc.
+    assert isinstance(apps.get_app_config("core"), CoreConfig)
+    assert isinstance(apps.get_app_config("soccer"), SoccerConfig)
+    assert isinstance(apps.get_app_config("public"), PublicConfig)

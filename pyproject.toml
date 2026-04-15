@@ -30,6 +30,12 @@ testpaths = [
     "soccer/tests",
     "public/tests",
 ]
+filterwarnings = [
+    "error",
+    # WhiteNoise warns when STATIC_ROOT doesn't exist yet; that only
+    # happens after `collectstatic`, which is a prod concern (#37).
+    "ignore:No directory at.*staticfiles.*:UserWarning",
+]
 
 [tool.ruff]
 line-length = 100
