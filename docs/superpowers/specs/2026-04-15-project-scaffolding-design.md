@@ -10,7 +10,7 @@
 
 ## 1. Goal
 
-Bootstrap the greenfield repository so every downstream issue has a working Django project, dev tooling, Docker-based dev environment, and CI in place. **No models, no views, no business logic.** Only scaffolding.
+Bootstrap the greenfield repository so every downstream issue has a working Django project, dev tooling, Docker-based dev environment, and CI in place. **No models, no views, no business logic** — with one deliberate carve-out: a minimal custom `User` model, because Django forces that decision to be made before the first `migrate` runs (see §5a).
 
 ## 2. Deviations from the parent spec
 
@@ -42,10 +42,12 @@ rcj-scoreboard/
 ├── core/
 │   ├── __init__.py
 │   ├── apps.py                # CoreConfig
-│   ├── models.py              # empty (placeholder for import)
+│   ├── models.py              # minimal User(AbstractUser) stub — see §5a
 │   ├── views.py               # empty
-│   ├── urls.py                # empty urlpatterns = []
-│   ├── migrations/__init__.py
+│   ├── urls.py                # urlpatterns = []
+│   ├── migrations/
+│   │   ├── __init__.py
+│   │   └── 0001_initial.py    # auto-generated for the User stub
 │   └── tests/__init__.py
 ├── soccer/                    # same shape as core/
 ├── public/                    # same shape as core/
@@ -61,7 +63,9 @@ rcj-scoreboard/
 └── .github/workflows/ci.yml
 ```
 
-Three empty Django apps are created up-front (`core/`, `soccer/`, `public/`) so downstream model/view issues don't each edit `INSTALLED_APPS`. Each app ships a minimal `apps.py`, empty `models.py`/`views.py` (placeholders so pytest import works), an empty `urls.py` (`urlpatterns = []`), `migrations/__init__.py`, and `tests/__init__.py`. Root `templates/` and `static/` exist as empty directories so `TEMPLATES["DIRS"]` / `STATICFILES_DIRS` can point at stable paths from day one.
+Three Django apps are created up-front (`core/`, `soccer/`, `public/`) so downstream model/view issues don't each edit `INSTALLED_APPS`. `soccer/` and `public/` ship empty `models.py`/`views.py`, empty `urls.py` (`urlpatterns = []`), `migrations/__init__.py`, and `tests/__init__.py`. `core/` additionally ships a one-line `User(AbstractUser)` stub (§5a) and its auto-generated `0001_initial` migration; all other `core/` model concerns belong to #3.
+
+Root `templates/` and `static/` exist as empty directories so `TEMPLATES["DIRS"]` / `STATICFILES_DIRS` can point at stable paths from day one.
 
 ## 4. `pyproject.toml`
 
@@ -101,6 +105,7 @@ Env-driven via `django-environ`. Key policies:
 - `DATABASES["default"]` — parsed from `DATABASE_URL` via `env.db()`, **default SQLite** (`sqlite:///db.sqlite3`). Docker compose sets `DATABASE_URL=postgres://…`.
   - Satisfies both parent-spec §4.2 ("SQLite for local dev") and issue #1 acceptance ("`docker compose up` → web + Postgres + mail").
 - `INSTALLED_APPS` — django contrib + `core`/`soccer`/`public` via `AppConfig` paths.
+- `AUTH_USER_MODEL = "core.User"` — **must be set before the first `migrate`** (see §5a).
 - Middleware order — `SecurityMiddleware`, then `WhiteNoiseMiddleware`, then the rest of Django defaults.
 - `STATIC_ROOT = BASE_DIR / "staticfiles"`, `STATICFILES_DIRS = [BASE_DIR / "static"]`.
 - `STORAGES` — Django 6 dict form; `staticfiles` backend is the **default** `django.contrib.staticfiles.storage.StaticFilesStorage` for now. WhiteNoise's `CompressedManifestStaticFilesStorage` is deferred to #37 (production deploy stack), where manifest handling and `collectstatic` are part of the prod pipeline. Using manifest storage at scaffolding time breaks tests that don't run `collectstatic`.
@@ -108,6 +113,58 @@ Env-driven via `django-environ`. Key policies:
 - `TIME_ZONE = "UTC"`, `USE_TZ = True`.
 - Email backend env-driven: `console` default, `smtp` in compose (pointing at maildev).
 - **Logging** — Django defaults (stdout). Structured JSON logging is a production concern and lands with #37.
+
+## 5a. Custom User carve-out (why this isn't "no models")
+
+Django requires `AUTH_USER_MODEL` to be set **before the first `migrate`**. Switching after an initial migration runs against `auth.User` requires a destructive migration or full DB reset. Since issue #2's test harness, #1's CI placeholder test, and every `manage.py runserver` invocation all trigger `migrate`, the User-model decision cannot be deferred to #3 without inflicting a guaranteed future reset.
+
+Concretely, `core/models.py` ships exactly:
+
+```python
+from django.contrib.auth.models import AbstractUser
+
+
+class User(AbstractUser):
+    """Stub so AUTH_USER_MODEL = 'core.User' is reserved from day one.
+
+    Fields (email-as-username, external_ref, etc.) land in #3 via
+    ALTER migrations on top of this 0001_initial.
+    """
+```
+
+This is zero behavior change versus `auth.User` — it only reserves the migration path. #3 will:
+1. Make `email` unique + required, set `USERNAME_FIELD = "email"`, blank `username`.
+2. Add `external_ref = JSONField(default=dict)`.
+3. Generate a single follow-up migration.
+
+No other fields, no manager overrides, no admin registration here — all of that is #3's scope.
+
+## 5b. Root URL reservations
+
+`rcj_scoreboard/urls.py`:
+
+```python
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/v1/", include(([], "api_v1"))),       # empty tuple = no patterns yet
+    path("accounts/", include(([], "accounts"))),   # replaced by django_sesame.urls in #8
+    path("t/<slug:slug>/", include("public.urls")), # public.urls: urlpatterns = []
+    path("", include("core.urls")),                 # core.urls: urlpatterns = []
+]
+```
+
+Five mount points reserved; no placeholder URL modules needed for the two externally-provided ones:
+
+- `/admin/` — `django.contrib.admin` is always present; no reservation work.
+- `/api/v1/` — **inline empty include** `([], "api_v1")`. #31 replaces it with `include("soccer.urls_api")` once DRF and the namespace convention land.
+- `/accounts/` — **inline empty include**. #8 replaces with `include("django_sesame.urls", namespace="accounts")`.
+- `/t/<slug:slug>/` — **real include** of `public.urls`, which exists now with `urlpatterns = []`. #30 populates it.
+- `""` (root) — **real include** of `core.urls`. #10 populates the tournament-dashboard landing page here.
+
+Using inline tuple-includes for `/api/v1/` and `/accounts/` avoids committing empty stub `.py` files for modules that will be entirely replaced, while still locking the mount paths so `reverse()` calls and `@login_required` `LOGIN_URL` can already reference them.
 
 ## 6. Docker Compose (dev)
 
@@ -265,12 +322,14 @@ Issue #1's body is edited in lockstep with this design to reflect the deviations
 - [ ] **Pre-commit enforces ruff** → §9.
 - [ ] **GitHub Actions CI runs ruff + placeholder test** → §10 + §11.
 - [ ] **`.env.example` checked in; real `.env` gitignored** → §7 + §12.
-- [ ] **Root URL mounts settled: `/admin/`, `/api/v1/`, `/accounts/`, `/t/<slug>/`** (each with empty `include(...)` where applicable) → §3.
+- [ ] **Root URL mounts settled: `/admin/`, `/api/v1/`, `/accounts/`, `/t/<slug>/`, `""`** per §5b (inline empty includes for the first two, empty `urlpatterns = []` in `public.urls` / `core.urls` for the last two).
+- [ ] **`AUTH_USER_MODEL = "core.User"` reserved** via a minimal `User(AbstractUser)` stub and its `0001_initial` migration (see §5a).
 
 ## 14. Out of scope (enforced)
 
-- No models in any app.
-- No views, URL patterns, templates, or static assets — empty dirs and empty `urlpatterns = []` only.
+- No models in any app, **except** the `core.User(AbstractUser)` stub reserving `AUTH_USER_MODEL` (§5a). No fields, no manager, no admin — the real User work is #3.
+- No business URL patterns — §5b reserves the five mount points (`/admin/`, `/api/v1/`, `/accounts/`, `/t/<slug>/`, `""`) but inside each included module `urlpatterns = []` until a subsequent issue populates it.
+- No views, templates, or static assets — empty dirs only.
 - No DRF, no django-sesame, no django-auditlog, no django-bootstrap5, no django-htmx, no gunicorn, no uvicorn, no python-json-logger.
 - No mypy / django-stubs config (arrives with the first model, likely #3).
 - No production Dockerfile / WhiteNoise compression / manifest storage.
