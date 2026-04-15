@@ -4,12 +4,36 @@ Env-driven via django-environ. See `.env.example` for documented keys.
 Design spec: docs/superpowers/specs/2026-04-15-project-scaffolding-design.md
 """
 
+import ipaddress
 from pathlib import Path
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _is_loopback_host(host: str) -> bool:
+    """True if `host` matches the loopback class.
+
+    Blocks: `localhost`, `LOCALHOST`, `localhost.`, `.localhost`,
+    `*.localhost`, `127.0.0.1`, all of `127.0.0.0/8`, `::1`, `[::1]`.
+    Django accepts all of these as valid ALLOWED_HOSTS entries, so a
+    naive exact-match tripwire misses most of them.
+    """
+    h = host.strip().lower().rstrip(".")
+    # Strip Django's wildcard-subdomain markers (`.example.com`,
+    # `*.example.com`) so `.localhost` / `*.localhost` normalize to
+    # `localhost` before comparison.
+    h = h.lstrip(".*")
+    # Strip IPv6 literal brackets: `[::1]` -> `::1`.
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return h == "localhost"
+
 
 env = environ.Env(
     DEBUG=(bool, False),
@@ -130,16 +154,16 @@ if not DEBUG:
             "ALLOWED_HOSTS=['*'] is not acceptable for DEBUG=False. "
             "Specify the real hostnames the app will serve."
         )
-    # Trip if ANY dev sentinel is still in ALLOWED_HOSTS, not just when
-    # the list is exactly the dev default. `["localhost", "127.0.0.1",
-    # "prod.example.com"]` would otherwise silently pass while still
-    # accepting requests with a spoofed Host: localhost from inside the
-    # cluster network.
-    _dev_hosts_in_use = set(ALLOWED_HOSTS) & set(_DEV_ALLOWED_HOSTS)
-    if _dev_hosts_in_use:
+    # Reject any loopback-class host (localhost variants + 127.0.0.0/8
+    # + ::1, case- and bracket-tolerant). An exact-match sentinel list
+    # misses `.localhost`, `[::1]`, `127.0.0.2`, etc. — each of which
+    # still accepts spoofed Host headers from inside the cluster
+    # network. See `_is_loopback_host` above for the normalized set.
+    _loopback_hosts = [h for h in ALLOWED_HOSTS if _is_loopback_host(h)]
+    if _loopback_hosts:
         raise ImproperlyConfigured(
-            f"ALLOWED_HOSTS still contains dev sentinel host(s) "
-            f"{sorted(_dev_hosts_in_use)!r}. Remove them for DEBUG=False."
+            f"ALLOWED_HOSTS still contains loopback/localhost host(s) "
+            f"{_loopback_hosts!r}. Remove them for DEBUG=False."
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
