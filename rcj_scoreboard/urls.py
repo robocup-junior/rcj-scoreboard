@@ -2,16 +2,6 @@
 
 Five mount points are reserved at scaffolding time so downstream
 issues don't churn root routing. See design spec §5b.
-
-Note on the swap form for the two empty includes:
-`include("django_sesame.urls", namespace="accounts")` is only valid if
-`django_sesame.urls` has no `app_name` (or one matching `"accounts"`).
-If the third-party module defines its own `app_name`, use the
-two-tuple form instead:
-
-    include(("django_sesame.urls", "accounts"), namespace="accounts")
-
-Same pattern applies to #31 when replacing the `api/v1/` placeholder.
 """
 
 from django.contrib import admin
@@ -19,8 +9,17 @@ from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path("api/v1/", include(([], "api_v1"))),  # replaced in #31
-    path("accounts/", include(([], "accounts"))),  # replaced in #8
+    # `/api/v1/` — populated by #31. Replace with an `include()` of
+    # the DRF URLconf; if that module declares its own `app_name`,
+    # use `include(("soccer.urls_api", "api_v1"), namespace="api_v1")`.
+    path("api/v1/", include(([], "api_v1"))),
+    # `/accounts/` — populated by #8. django-sesame does not ship
+    # a `sesame.urls` module; the integration pattern is to add
+    # sesame's views directly, e.g.:
+    #     path("login/", sesame.views.LoginView.as_view(), name="login")
+    # inside a project-owned `accounts/urls.py` (new file in #8) that
+    # declares `app_name = "accounts"`.
+    path("accounts/", include(([], "accounts"))),
     path("t/<slug:slug>/", include("public.urls")),
     path("", include("core.urls")),
 ]
