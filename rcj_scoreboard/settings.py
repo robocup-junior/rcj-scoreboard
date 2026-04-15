@@ -121,10 +121,16 @@ if not DEBUG:
             "DJANGO_SECRET_KEY is unset or still the dev default "
             f"({_DEV_SECRET_KEY!r}). Set a real secret for DEBUG=False."
         )
-    if sorted(ALLOWED_HOSTS) == sorted(_DEV_ALLOWED_HOSTS):
+    # Trip if ANY dev sentinel is still in ALLOWED_HOSTS, not just when
+    # the list is exactly the dev default. `["localhost", "127.0.0.1",
+    # "prod.example.com"]` would otherwise silently pass while still
+    # accepting requests with a spoofed Host: localhost from inside the
+    # cluster network.
+    _dev_hosts_in_use = set(ALLOWED_HOSTS) & set(_DEV_ALLOWED_HOSTS)
+    if _dev_hosts_in_use:
         raise ImproperlyConfigured(
-            "ALLOWED_HOSTS is still the dev default "
-            f"({_DEV_ALLOWED_HOSTS!r}). Set ALLOWED_HOSTS for DEBUG=False."
+            f"ALLOWED_HOSTS still contains dev sentinel host(s) "
+            f"{sorted(_dev_hosts_in_use)!r}. Remove them for DEBUG=False."
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
