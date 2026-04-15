@@ -1,0 +1,39 @@
+services:
+  web:
+    build: .
+    command: uv run manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DEBUG: "1"
+      DJANGO_SECRET_KEY: dev-unsafe-change-me
+      ALLOWED_HOSTS: "localhost,127.0.0.1,web"
+      DATABASE_URL: postgres://rcj:rcj@db:5432/rcj
+      EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+      EMAIL_HOST: mail
+      EMAIL_PORT: "1025"
+    depends_on:
+      - db
+      - mail
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: rcj
+      POSTGRES_PASSWORD: rcj
+      POSTGRES_DB: rcj
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  mail:
+    image: maildev/maildev:2.2.1
+    ports:
+      - "1080:1080"
+      - "1025:1025"
+
+volumes:
+  pgdata:
