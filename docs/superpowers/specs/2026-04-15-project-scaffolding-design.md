@@ -159,8 +159,8 @@ urlpatterns = [
 Five mount points reserved; no placeholder URL modules needed for the two externally-provided ones:
 
 - `/admin/` — `django.contrib.admin` is always present; no reservation work.
-- `/api/v1/` — **inline empty include** `([], "api_v1")`. #31 replaces it with `include("soccer.urls_api")` once DRF and the namespace convention land.
-- `/accounts/` — **inline empty include**. #8 replaces with `include("django_sesame.urls", namespace="accounts")`.
+- `/api/v1/` — **inline empty include** `([], "api_v1")`. #31 replaces it with `include("soccer.urls_api")` once DRF and the namespace convention land. If `soccer/urls_api.py` sets its own `app_name` that is not `"api_v1"`, use the two-tuple form: `include(("soccer.urls_api", "api_v1"), namespace="api_v1")`.
+- `/accounts/` — **inline empty include**. #8 replaces with `include(("django_sesame.urls", "accounts"), namespace="accounts")` — the two-tuple form is required because `django_sesame.urls` may declare its own `app_name` (e.g. `"sesame"`), and `include("django_sesame.urls", namespace="accounts")` would fail with `ImproperlyConfigured` in that case.
 - `/t/<slug:slug>/` — **real include** of `public.urls`, which exists now with `urlpatterns = []`. #30 populates it.
 - `""` (root) — **real include** of `core.urls`. #10 populates the tournament-dashboard landing page here.
 
