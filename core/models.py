@@ -4,6 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.db import models
+from django_countries.fields import CountryField
 
 
 class UserManager(BaseUserManager):
@@ -104,3 +105,31 @@ class User(AbstractUser):
         if self.email:
             self.email = UserManager._normalize_email_full(self.email)
         super().save(*args, **kwargs)
+
+
+class Region(models.Model):
+    """Geographic bucket for tournaments. Created by site admins only."""
+
+    name = models.CharField(max_length=200, unique=True)
+    slug = models.SlugField(max_length=200, unique=True)
+    country_codes = CountryField(multiple=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+
+class RegionAdmin(models.Model):
+    """Through-model granting a user admin rights over a region."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="region_admin_roles")
+    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="admins")
+    granted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(fields=["user", "region"], name="unique_user_region"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.region}"
