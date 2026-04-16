@@ -7,7 +7,7 @@ from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
-from django.db.models.functions import Lower
+from django.db.models.functions import Lower, Upper
 from django_countries.fields import CountryField
 
 
@@ -297,8 +297,9 @@ class League(models.Model):
         ordering = ["tournament", "order", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "abbrev"],
-                name="core_league_tournament_abbrev_uniq",
+                "tournament",
+                Upper("abbrev"),
+                name="core_league_tournament_abbrev_ci_uniq",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"],

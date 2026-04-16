@@ -51,8 +51,9 @@ class League(models.Model):
         ordering = ["tournament", "order", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "abbrev"],
-                name="core_league_tournament_abbrev_uniq",
+                "tournament",
+                Upper("abbrev"),
+                name="core_league_tournament_abbrev_ci_uniq",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"],
@@ -74,7 +75,7 @@ class League(models.Model):
 
 - **`name` — `max_length=100`.** League names in practice can be long, e.g. `"Entry 1:1 Standard Kit"` (22 chars). 100 is generous without being silly.
 - **`abbrev` — `max_length=10`, `^[A-Z0-9]+$`.** Used in URLs (`/leagues/{abbrev}/…` per parent spec §10) and in match codes. Uppercase alphanumeric keeps both terse and URL-safe. Example abbrevs hosts might pick: `IR`, `VIS`, `E1SK`, `E1IR`.
-- **`abbrev` normalization.** `save()` upper-cases the value before the regex validator fires. DB uniqueness on `(tournament, abbrev)` is thus effectively case-insensitive without needing a `Lower` (or `Upper`) functional index.
+- **`abbrev` normalization.** `save()` upper-cases the value before the regex validator fires. DB-level case-insensitive uniqueness is enforced independently via a functional `UniqueConstraint` on `(tournament, Upper("abbrev"))` (named `core_league_tournament_abbrev_ci_uniq`) — same pattern as `User.email`'s `Lower("email")` constraint. This keeps the guarantee intact even when raw `UPDATE` or `.update()` calls bypass `save()`.
 - **`order` — `PositiveIntegerField` with `unique(tournament, order)`.** Strict uniqueness. Reorder UX (bulk renumber / swap) is issue #11's problem; v1 requires the host to pick non-colliding orders.
 - **`on_delete=CASCADE` to Tournament.** Deleting a tournament drops its leagues (and their stages). Matches the existing `Tournament → TournamentMembership` pattern. Soft-delete via `Tournament.is_archived` is the recommended safe path.
 - **No `updated_at`.** Matches `Region` / `RegionAdmin`. Parent spec doesn't require it.

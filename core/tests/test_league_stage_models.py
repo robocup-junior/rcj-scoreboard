@@ -88,3 +88,26 @@ def test_league_same_abbrev_across_tournaments_allowed():
     LeagueFactory(tournament=t1, abbrev="IR")
     # Must not raise:
     LeagueFactory(tournament=t2, abbrev="IR")
+
+
+@pytest.mark.django_db
+def test_league_abbrev_unique_is_case_insensitive_at_db_level():
+    """Raw SQL path bypasses save() normalisation; DB must still reject
+    case-variant duplicates within a tournament (mirrors User.email)."""
+    league = LeagueFactory(abbrev="IR")
+    # Bypass save() by going through .update() on a sibling row.
+    sibling = LeagueFactory(tournament=league.tournament, abbrev="OTHER")
+    with pytest.raises(IntegrityError):
+        League.objects.filter(pk=sibling.pk).update(abbrev="ir")
+
+
+# ---------------------------------------------------------------------------
+# League.__str__
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_league_str():
+    tournament = TournamentFactory(name="Worlds 2026")
+    league = LeagueFactory(tournament=tournament, name="Infrared")
+    assert str(league) == "Infrared (Worlds 2026)"
