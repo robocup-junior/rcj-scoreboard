@@ -176,7 +176,7 @@ class Tournament(models.Model):
     has_third_place_match = models.BooleanField(default=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
-    external_ref = models.JSONField(default=dict)
+    external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

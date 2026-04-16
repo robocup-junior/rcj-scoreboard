@@ -1,11 +1,13 @@
 """Verify core.Tournament and core.TournamentMembership models."""
 
+import datetime
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
-from core.models import Tournament, TournamentMembership
+from core.models import Region, Tournament, TournamentMembership
 from core.tests.factories import (
     RegionFactory,
     TournamentFactory,
@@ -30,46 +32,17 @@ def test_tournament_created_with_required_fields():
 
 
 @pytest.mark.django_db
-def test_tournament_is_public_defaults_to_false():
+def test_tournament_defaults():
+    """All opt-in/scoring/archive defaults match the spec in one place."""
     t = TournamentFactory()
     assert t.is_public is False
-
-
-@pytest.mark.django_db
-def test_tournament_is_archived_defaults_to_false():
-    t = TournamentFactory()
     assert t.is_archived is False
-
-
-@pytest.mark.django_db
-def test_tournament_archived_at_defaults_to_none():
-    t = TournamentFactory()
     assert t.archived_at is None
-
-
-@pytest.mark.django_db
-def test_tournament_has_third_place_match_defaults_to_true():
-    t = TournamentFactory()
     assert t.has_third_place_match is True
-
-
-@pytest.mark.django_db
-def test_tournament_scoring_defaults():
-    t = TournamentFactory()
     assert t.points_win == 3
     assert t.points_draw == 1
     assert t.points_loss == 0
-
-
-@pytest.mark.django_db
-def test_tournament_description_defaults_to_empty():
-    t = TournamentFactory()
     assert t.description == ""
-
-
-@pytest.mark.django_db
-def test_tournament_external_ref_defaults_to_empty_dict():
-    t = TournamentFactory()
     t.refresh_from_db()
     assert t.external_ref == {}
 
@@ -118,6 +91,71 @@ def test_tournament_rejects_invalid_slug_on_full_clean():
     assert "slug" in exc_info.value.message_dict
 
 
+@pytest.mark.django_db
+def test_tournament_rejects_end_date_before_start_date():
+    t = TournamentFactory.build(
+        region=RegionFactory(),
+        start_date=datetime.date(2026, 7, 5),
+        end_date=datetime.date(2026, 7, 1),
+    )
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "end_date" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_tournament_accepts_same_day_start_and_end():
+    t = TournamentFactory(
+        start_date=datetime.date(2026, 7, 1),
+        end_date=datetime.date(2026, 7, 1),
+    )
+    t.full_clean()
+
+
+@pytest.mark.django_db
+def test_tournament_rejects_invalid_timezone():
+    t = TournamentFactory.build(region=RegionFactory(), timezone="Fake/Timezone")
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "timezone" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_tournament_accepts_valid_timezone():
+    t = TournamentFactory(timezone="America/New_York")
+    t.full_clean()
+
+
+@pytest.mark.django_db
+def test_tournament_rejects_archived_without_timestamp():
+    t = TournamentFactory.build(region=RegionFactory(), is_archived=True, archived_at=None)
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "archived_at" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_tournament_rejects_timestamp_without_archived():
+    from django.utils import timezone as tz
+
+    t = TournamentFactory.build(
+        region=RegionFactory(),
+        is_archived=False,
+        archived_at=tz.now(),
+    )
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "is_archived" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_tournament_accepts_consistent_archived_state():
+    from django.utils import timezone as tz
+
+    t = TournamentFactory(is_archived=True, archived_at=tz.now())
+    t.full_clean()
+
+
 # ---------------------------------------------------------------------------
 # Tournament — uniqueness constraints
 # ---------------------------------------------------------------------------
@@ -128,6 +166,35 @@ def test_tournament_slug_uniqueness_enforced():
     TournamentFactory(slug="world-cup")
     with pytest.raises(IntegrityError):
         TournamentFactory(slug="world-cup")
+
+
+# ---------------------------------------------------------------------------
+# Tournament — DB-level check constraints
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_db_rejects_end_date_before_start_date():
+    """CheckConstraint enforces date ordering even bypassing clean()."""
+    with pytest.raises(IntegrityError):
+        TournamentFactory(
+            start_date=datetime.date(2026, 7, 5),
+            end_date=datetime.date(2026, 7, 1),
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_db_rejects_archived_without_timestamp():
+    """CheckConstraint enforces archived state consistency."""
+    with pytest.raises(IntegrityError):
+        TournamentFactory(is_archived=True, archived_at=None)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_db_rejects_invalid_role():
+    """CheckConstraint enforces valid role values at DB level."""
+    with pytest.raises(IntegrityError):
+        TournamentMembershipFactory(role="superadmin")
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +215,7 @@ def test_deleting_region_succeeds_when_no_tournaments():
     region = RegionFactory()
     pk = region.pk
     region.delete()
-    assert not Tournament.objects.filter(region_id=pk).exists()
+    assert not Region.objects.filter(pk=pk).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +229,7 @@ def test_membership_created_with_user_tournament_and_role():
     assert tm.pk is not None
     assert tm.user is not None
     assert tm.tournament is not None
-    assert tm.role == "host"
+    assert tm.role == TournamentMembership.Role.HOST
     assert tm.created_at is not None
 
 
@@ -170,7 +237,9 @@ def test_membership_created_with_user_tournament_and_role():
 def test_membership_str_includes_user_tournament_and_role():
     user = UserFactory(email="alice@example.test")
     tournament = TournamentFactory(name="World Cup")
-    tm = TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    tm = TournamentMembershipFactory(
+        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
     result = str(tm)
     assert "alice@example.test" in result
     assert "World Cup" in result
@@ -195,17 +264,11 @@ def test_membership_rejects_invalid_role_on_full_clean():
 
 
 @pytest.mark.django_db
-def test_membership_accepts_host_role():
-    tm = TournamentMembershipFactory(role="host")
+@pytest.mark.parametrize("role", [TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR])
+def test_membership_accepts_valid_roles(role):
+    tm = TournamentMembershipFactory(role=role)
     tm.full_clean()
-    assert tm.role == "host"
-
-
-@pytest.mark.django_db
-def test_membership_accepts_editor_role():
-    tm = TournamentMembershipFactory(role="editor")
-    tm.full_clean()
-    assert tm.role == "editor"
+    assert tm.role == role
 
 
 # ---------------------------------------------------------------------------

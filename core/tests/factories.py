@@ -1,5 +1,7 @@
 """factory-boy factories for core models."""
 
+import datetime
+
 import factory
 
 
@@ -37,8 +39,8 @@ class TournamentFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Tournament {n}")
     slug = factory.Sequence(lambda n: f"tournament-{n}")
     region = factory.SubFactory(RegionFactory)
-    start_date = factory.LazyFunction(lambda: __import__("datetime").date(2026, 7, 1))
-    end_date = factory.LazyFunction(lambda: __import__("datetime").date(2026, 7, 3))
+    start_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=30))
+    end_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=32))
     timezone = "Europe/London"
 
 
