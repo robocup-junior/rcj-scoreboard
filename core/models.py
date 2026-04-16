@@ -13,7 +13,7 @@ def validate_timezone(value):
     """Reject values that are not valid IANA timezone names."""
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError, KeyError:
+    except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
 
 
@@ -204,10 +204,6 @@ class Tournament(models.Model):
         errors = {}
         if self.start_date and self.end_date and self.end_date < self.start_date:
             errors["end_date"] = "End date cannot be before start date."
-        if self.is_archived and not self.archived_at:
-            errors["archived_at"] = "Archived tournaments must have an archived_at timestamp."
-        if not self.is_archived and self.archived_at:
-            errors["is_archived"] = "Cannot set archived_at without marking as archived."
         if errors:
             raise ValidationError(errors)
 

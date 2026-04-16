@@ -121,35 +121,31 @@ def test_tournament_rejects_invalid_timezone():
 
 
 @pytest.mark.django_db
+def test_tournament_rejects_empty_timezone():
+    t = TournamentFactory.build(region=RegionFactory(), timezone="")
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "timezone" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_tournament_rejects_path_traversal_timezone():
+    t = TournamentFactory.build(region=RegionFactory(), timezone="../etc/passwd")
+    with pytest.raises(ValidationError) as exc_info:
+        t.full_clean()
+    assert "timezone" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
 def test_tournament_accepts_valid_timezone():
     t = TournamentFactory(timezone="America/New_York")
     t.full_clean()
 
 
 @pytest.mark.django_db
-def test_tournament_rejects_archived_without_timestamp():
-    t = TournamentFactory.build(region=RegionFactory(), is_archived=True, archived_at=None)
-    with pytest.raises(ValidationError) as exc_info:
-        t.full_clean()
-    assert "archived_at" in exc_info.value.message_dict
-
-
-@pytest.mark.django_db
-def test_tournament_rejects_timestamp_without_archived():
-    from django.utils import timezone as tz
-
-    t = TournamentFactory.build(
-        region=RegionFactory(),
-        is_archived=False,
-        archived_at=tz.now(),
-    )
-    with pytest.raises(ValidationError) as exc_info:
-        t.full_clean()
-    assert "is_archived" in exc_info.value.message_dict
-
-
-@pytest.mark.django_db
 def test_tournament_accepts_consistent_archived_state():
+    """Archived state: DB constraint enforces consistency; clean() does not
+    check archived fields (admin auto-populates archived_at via save_model)."""
     from django.utils import timezone as tz
 
     t = TournamentFactory(is_archived=True, archived_at=tz.now())
@@ -188,6 +184,15 @@ def test_db_rejects_archived_without_timestamp():
     """CheckConstraint enforces archived state consistency."""
     with pytest.raises(IntegrityError):
         TournamentFactory(is_archived=True, archived_at=None)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_db_rejects_timestamp_without_archived():
+    """CheckConstraint enforces the inverse: timestamp set but not archived."""
+    from django.utils import timezone as tz
+
+    with pytest.raises(IntegrityError):
+        TournamentFactory(is_archived=False, archived_at=tz.now())
 
 
 @pytest.mark.django_db(transaction=True)

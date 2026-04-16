@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
+from django.utils import timezone
 
 from core.models import Region, RegionAdmin, Tournament, TournamentMembership
 
@@ -84,6 +85,13 @@ class TournamentModelAdmin(admin.ModelAdmin):
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
+
+    def save_model(self, request, obj, form, change):
+        if obj.is_archived and not obj.archived_at:
+            obj.archived_at = timezone.now()
+        elif not obj.is_archived and obj.archived_at:
+            obj.archived_at = None
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(TournamentMembership)

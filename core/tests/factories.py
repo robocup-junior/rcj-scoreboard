@@ -40,7 +40,7 @@ class TournamentFactory(factory.django.DjangoModelFactory):
     slug = factory.Sequence(lambda n: f"tournament-{n}")
     region = factory.SubFactory(RegionFactory)
     start_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=30))
-    end_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=32))
+    end_date = factory.LazyAttribute(lambda o: o.start_date + datetime.timedelta(days=2))
     timezone = "Europe/London"
 
 
