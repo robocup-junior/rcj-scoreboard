@@ -3,7 +3,9 @@
 import pytest
 from django.apps import apps
 from django.db import IntegrityError
+from django.db.models import ProtectedError
 
+from core.models import RegionAdmin as RegionAdminModel
 from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
 
 # ---------------------------------------------------------------------------
@@ -135,7 +137,7 @@ def test_same_region_can_have_different_admins():
 
 
 # ---------------------------------------------------------------------------
-# RegionAdmin — cascade behavior
+# RegionAdmin — FK behavior
 # ---------------------------------------------------------------------------
 
 
@@ -143,15 +145,23 @@ def test_same_region_can_have_different_admins():
 def test_deleting_user_cascades_to_region_admin():
     ra = RegionAdminFactory()
     user = ra.user
-    RegionAdminModel = apps.get_model("core", "RegionAdmin")
     user.delete()
     assert not RegionAdminModel.objects.filter(pk=ra.pk).exists()
 
 
 @pytest.mark.django_db
-def test_deleting_region_cascades_to_region_admin():
+def test_deleting_region_blocked_while_admins_exist():
+    """Region FK uses PROTECT — cannot delete a region that has admins."""
     ra = RegionAdminFactory()
     region = ra.region
-    RegionAdminModel = apps.get_model("core", "RegionAdmin")
+    with pytest.raises(ProtectedError):
+        region.delete()
+
+
+@pytest.mark.django_db
+def test_deleting_region_succeeds_when_no_admins():
+    region = RegionFactory()
     region.delete()
-    assert not RegionAdminModel.objects.filter(pk=ra.pk).exists()
+    from core.models import Region
+
+    assert not Region.objects.filter(pk=region.pk).exists()
