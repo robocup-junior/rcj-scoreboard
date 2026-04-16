@@ -77,6 +77,10 @@ class UserManager(BaseUserManager):
         """Case-insensitive lookup so login works regardless of casing."""
         return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": email})
 
+    async def aget_by_natural_key(self, email):
+        """Async case-insensitive lookup matching get_by_natural_key."""
+        return await self.aget(**{f"{self.model.USERNAME_FIELD}__iexact": email})
+
 
 class User(AbstractUser):
     """Custom user with email as the login identifier.

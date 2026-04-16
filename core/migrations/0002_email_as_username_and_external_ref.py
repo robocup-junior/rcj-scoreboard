@@ -27,6 +27,13 @@ def check_email_data_integrity(apps, schema_editor):
         )
 
 
+def lowercase_existing_emails(apps, schema_editor):
+    """Normalise pre-existing emails to lowercase so the case-insensitive
+    unique constraint and get_by_natural_key(__iexact) are consistent."""
+    User = apps.get_model("core", "User")
+    User.objects.update(email=models.functions.Lower("email"))
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -36,6 +43,11 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RunPython(
             check_email_data_integrity,
+            migrations.RunPython.noop,
+            elidable=False,
+        ),
+        migrations.RunPython(
+            lowercase_existing_emails,
             migrations.RunPython.noop,
             elidable=False,
         ),
