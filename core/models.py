@@ -318,3 +318,52 @@ class League(models.Model):
         if self.abbrev:
             self.abbrev = self.abbrev.upper()
         super().save(*args, **kwargs)
+
+
+class Stage(models.Model):
+    """An ordered phase within a league (e.g. 'Round 1', 'Semi-Finals')."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        OPEN = "open", "Open"
+        COMPLETE = "complete", "Complete"
+
+    league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="stages")
+    name = models.CharField(max_length=100)
+    order = models.PositiveIntegerField()
+    league_app = models.CharField(
+        max_length=32,
+        help_text="Which per-league app owns this stage's config (e.g. 'soccer').",
+    )
+    stage_type = models.CharField(
+        max_length=32,
+        help_text="Interpreted by league_app. Soccer: round_robin | swiss | single_elim.",
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["league", "order"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "order"],
+                name="core_stage_league_order_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["draft", "open", "complete"]),
+                name="core_stage_status_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["league_app", "stage_type"],
+                name="core_stage_app_type_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.league.name})"

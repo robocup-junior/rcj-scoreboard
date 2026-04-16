@@ -4,8 +4,8 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.models import League
-from core.tests.factories import LeagueFactory, TournamentFactory
+from core.models import League, Stage
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 
 # ---------------------------------------------------------------------------
 # League — basic creation & Meta
@@ -111,3 +111,114 @@ def test_league_str():
     tournament = TournamentFactory(name="Worlds 2026")
     league = LeagueFactory(tournament=tournament, name="Infrared")
     assert str(league) == "Infrared (Worlds 2026)"
+
+
+# ---------------------------------------------------------------------------
+# Stage — basic creation, status default, Meta
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stage_created_via_factory():
+    stage = StageFactory()
+    assert stage.pk is not None
+    assert stage.league is not None
+    assert stage.name
+    assert stage.created_at is not None
+
+
+@pytest.mark.django_db
+def test_stage_status_defaults_to_draft():
+    stage = StageFactory()
+    assert stage.status == "draft"
+
+
+def test_stage_status_textchoices_exposes_three_values():
+    values = {s.value for s in Stage.Status}
+    assert values == {"draft", "open", "complete"}
+
+
+def test_stage_ordering_meta():
+    assert Stage._meta.ordering == ["league", "order"]
+
+
+# ---------------------------------------------------------------------------
+# Stage — stage_type / league_app are free-form (acceptance criterion)
+# ---------------------------------------------------------------------------
+
+
+def test_stage_type_has_no_choices():
+    assert not Stage._meta.get_field("stage_type").choices
+
+
+def test_stage_league_app_has_no_choices():
+    assert not Stage._meta.get_field("league_app").choices
+
+
+@pytest.mark.django_db
+def test_stage_accepts_arbitrary_league_app_and_type():
+    # Would-be future rescue-app type; no DB error expected.
+    stage = StageFactory(league_app="rescue", stage_type="heats")
+    stage.refresh_from_db()
+    assert stage.league_app == "rescue"
+    assert stage.stage_type == "heats"
+
+
+# ---------------------------------------------------------------------------
+# Stage — constraints and index
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stage_unique_league_order():
+    stage = StageFactory(order=1)
+    with pytest.raises(IntegrityError):
+        StageFactory(league=stage.league, order=1)
+
+
+@pytest.mark.django_db
+def test_stage_same_order_across_leagues_allowed():
+    # Each call creates its own LeagueFactory via SubFactory, so the
+    # unique(league, order) constraint does not trigger.
+    s1 = StageFactory(order=1)
+    s2 = StageFactory(order=1)
+    assert s1.pk is not None
+    assert s2.pk is not None
+    assert s1.league_id != s2.league_id
+
+
+@pytest.mark.django_db
+def test_stage_status_check_constraint_rejects_invalid_value():
+    stage = StageFactory()
+    with pytest.raises(IntegrityError):
+        # Bypass the Python TextChoices layer to prove the DB
+        # CheckConstraint is the safety net underneath.
+        Stage.objects.filter(pk=stage.pk).update(status="garbage")
+
+
+def test_stage_app_type_index_exists():
+    index_fields = {tuple(idx.fields) for idx in Stage._meta.indexes}
+    assert ("league_app", "stage_type") in index_fields
+
+
+# ---------------------------------------------------------------------------
+# Cascades — Tournament → League → Stage
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_tournament_delete_cascades_to_league_and_stage():
+    stage = StageFactory()
+    tournament = stage.league.tournament
+    league_pk, stage_pk = stage.league.pk, stage.pk
+    tournament.delete()
+    assert not League.objects.filter(pk=league_pk).exists()
+    assert not Stage.objects.filter(pk=stage_pk).exists()
+
+
+@pytest.mark.django_db
+def test_league_delete_cascades_to_stage():
+    stage = StageFactory()
+    stage_pk = stage.pk
+    stage.league.delete()
+    assert not Stage.objects.filter(pk=stage_pk).exists()

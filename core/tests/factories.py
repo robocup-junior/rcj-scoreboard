@@ -61,3 +61,14 @@ class LeagueFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"League {n}")
     abbrev = factory.Sequence(lambda n: f"L{n:03d}")  # "L000", "L001", ...
     order = factory.Sequence(lambda n: n)
+
+
+class StageFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Stage"
+
+    league = factory.SubFactory(LeagueFactory)
+    name = factory.Sequence(lambda n: f"Stage {n}")
+    order = factory.Sequence(lambda n: n)
+    league_app = "soccer"
+    stage_type = "round_robin"
