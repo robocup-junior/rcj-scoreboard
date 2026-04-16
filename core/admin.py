@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 
-from core.models import Region, RegionAdmin, Tournament, TournamentMembership
+from core.models import League, Region, RegionAdmin, Stage, Tournament, TournamentMembership
 
 User = get_user_model()
 
@@ -105,4 +105,26 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
     list_select_related = ("user", "tournament")
     search_fields = ("user__email", "tournament__name")
     autocomplete_fields = ("user", "tournament")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(League)
+class LeagueModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "abbrev", "tournament", "order")
+    list_filter = ("tournament",)
+    list_select_related = ("tournament",)
+    search_fields = ("name", "abbrev", "tournament__name")
+    autocomplete_fields = ("tournament",)
+    ordering = ("tournament", "order")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(Stage)
+class StageModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "league", "order", "league_app", "stage_type", "status")
+    list_filter = ("status", "league_app", "stage_type", "league__tournament")
+    list_select_related = ("league", "league__tournament")
+    search_fields = ("name", "league__name", "league__tournament__name")
+    autocomplete_fields = ("league",)
+    ordering = ("league", "order")
     readonly_fields = ("created_at",)
