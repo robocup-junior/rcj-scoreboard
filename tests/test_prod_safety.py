@@ -1,17 +1,16 @@
 """Regression tests for the production-safety tripwires in settings.
 
-These tests exercise the `_is_loopback_host` helper directly to lock
-in its behavior against Codex's Round 3 finding that the earlier
-exact-match tripwire missed localhost-class aliases (`.localhost`,
-`[::1]`, `127.0.0.2`, etc.). The tripwire itself runs at
-settings-import time so we can't meaningfully re-test it here without
-subprocess isolation; exercising the helper is the practical next
-best thing.
+These tests exercise the `is_loopback_host` helper directly to lock
+in its behavior against the earlier exact-match tripwire that missed
+localhost-class aliases (`.localhost`, `[::1]`, `127.0.0.2`, etc.).
+The tripwire itself runs at settings-import time so we can't
+meaningfully re-test it here without subprocess isolation; exercising
+the helper is the practical next best thing.
 """
 
 import pytest
 
-from rcj_scoreboard.settings import _is_loopback_host
+from rcj_scoreboard.hosts import is_loopback_host
 
 
 @pytest.mark.parametrize(
@@ -31,7 +30,7 @@ from rcj_scoreboard.settings import _is_loopback_host
     ],
 )
 def test_loopback_hosts_are_rejected(host):
-    assert _is_loopback_host(host), f"{host!r} should be flagged as loopback"
+    assert is_loopback_host(host), f"{host!r} should be flagged as loopback"
 
 
 @pytest.mark.parametrize(
@@ -47,4 +46,4 @@ def test_loopback_hosts_are_rejected(host):
     ],
 )
 def test_real_hosts_are_not_rejected(host):
-    assert not _is_loopback_host(host), f"{host!r} should not be flagged as loopback"
+    assert not is_loopback_host(host), f"{host!r} should not be flagged as loopback"

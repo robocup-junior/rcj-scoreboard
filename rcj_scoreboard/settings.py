@@ -4,35 +4,14 @@ Env-driven via django-environ. See `.env.example` for documented keys.
 Design spec: docs/superpowers/specs/2026-04-15-project-scaffolding-design.md
 """
 
-import ipaddress
 from pathlib import Path
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from rcj_scoreboard.hosts import is_loopback_host
+
 BASE_DIR = Path(__file__).resolve().parent.parent
-
-
-def _is_loopback_host(host: str) -> bool:
-    """True if `host` matches the loopback class.
-
-    Blocks: `localhost`, `LOCALHOST`, `localhost.`, `.localhost`,
-    `*.localhost`, `127.0.0.1`, all of `127.0.0.0/8`, `::1`, `[::1]`.
-    Django accepts all of these as valid ALLOWED_HOSTS entries, so a
-    naive exact-match tripwire misses most of them.
-    """
-    h = host.strip().lower().rstrip(".")
-    # Strip Django's wildcard-subdomain markers (`.example.com`,
-    # `*.example.com`) so `.localhost` / `*.localhost` normalize to
-    # `localhost` before comparison.
-    h = h.lstrip(".*")
-    # Strip IPv6 literal brackets: `[::1]` -> `::1`.
-    if h.startswith("[") and h.endswith("]"):
-        h = h[1:-1]
-    try:
-        return ipaddress.ip_address(h).is_loopback
-    except ValueError:
-        return h == "localhost"
 
 
 env = environ.Env(
@@ -158,8 +137,9 @@ if not DEBUG:
     # + ::1, case- and bracket-tolerant). An exact-match sentinel list
     # misses `.localhost`, `[::1]`, `127.0.0.2`, etc. — each of which
     # still accepts spoofed Host headers from inside the cluster
-    # network. See `_is_loopback_host` above for the normalized set.
-    _loopback_hosts = [h for h in ALLOWED_HOSTS if _is_loopback_host(h)]
+    # network. See `rcj_scoreboard.hosts.is_loopback_host` for the
+    # normalized set.
+    _loopback_hosts = [h for h in ALLOWED_HOSTS if is_loopback_host(h)]
     if _loopback_hosts:
         raise ImproperlyConfigured(
             f"ALLOWED_HOSTS still contains loopback/localhost host(s) "
