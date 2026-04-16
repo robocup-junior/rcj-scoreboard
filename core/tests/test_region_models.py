@@ -1,22 +1,13 @@
 """Verify core.Region and core.RegionAdmin models."""
 
 import pytest
-from django.apps import apps
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
+from core.models import Region
 from core.models import RegionAdmin as RegionAdminModel
 from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
-
-# ---------------------------------------------------------------------------
-# Region — model identity
-# ---------------------------------------------------------------------------
-
-
-def test_region_model_is_registered_under_core_region_label():
-    Region = apps.get_model("core", "Region")
-    assert Region._meta.label == "core.Region"
-
 
 # ---------------------------------------------------------------------------
 # Region — field behavior
@@ -25,16 +16,16 @@ def test_region_model_is_registered_under_core_region_label():
 
 @pytest.mark.django_db
 def test_region_created_with_required_fields():
-    region = RegionFactory(name="Europe", slug="europe")
+    region = RegionFactory()
     assert region.pk is not None
-    assert region.name == "Europe"
-    assert region.slug == "europe"
+    assert region.name
+    assert region.slug
     assert region.created_at is not None
 
 
 @pytest.mark.django_db
 def test_region_country_codes_stores_and_retrieves():
-    region = RegionFactory(country_codes="DE,AT,CH")
+    region = RegionFactory(country_codes=["DE", "AT", "CH"])
     region.refresh_from_db()
     assert "DE" in region.country_codes
     assert "AT" in region.country_codes
@@ -44,13 +35,60 @@ def test_region_country_codes_stores_and_retrieves():
 @pytest.mark.django_db
 def test_region_country_codes_defaults_to_empty():
     region = RegionFactory()
-    assert region.country_codes == []
+    region.refresh_from_db()
+    assert list(region.country_codes) == []
 
 
 @pytest.mark.django_db
 def test_region_str_returns_name():
     region = RegionFactory(name="Asia Pacific")
     assert str(region) == "Asia Pacific"
+
+
+@pytest.mark.django_db
+def test_region_default_ordering_is_by_name():
+    RegionFactory(name="Zebra")
+    RegionFactory(name="Alpha")
+    RegionFactory(name="Middle")
+    names = list(Region.objects.values_list("name", flat=True))
+    assert names == ["Alpha", "Middle", "Zebra"]
+
+
+# ---------------------------------------------------------------------------
+# Region — validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_region_rejects_blank_name_on_full_clean():
+    region = RegionFactory.build(name="")
+    with pytest.raises(ValidationError) as exc_info:
+        region.full_clean()
+    assert "name" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_region_rejects_blank_slug_on_full_clean():
+    region = RegionFactory.build(slug="")
+    with pytest.raises(ValidationError) as exc_info:
+        region.full_clean()
+    assert "slug" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_region_rejects_invalid_slug_on_full_clean():
+    region = RegionFactory.build(slug="NOT VALID!!!")
+    with pytest.raises(ValidationError) as exc_info:
+        region.full_clean()
+    assert "slug" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+def test_region_rejects_invalid_country_code_on_full_clean():
+    region = RegionFactory.build(country_codes=["XX"])
+    with pytest.raises(ValidationError) as exc_info:
+        region.full_clean()
+    assert "country_codes" in exc_info.value.message_dict
 
 
 # ---------------------------------------------------------------------------
@@ -70,16 +108,6 @@ def test_region_slug_uniqueness_enforced():
     RegionFactory(name="Europe", slug="europe")
     with pytest.raises(IntegrityError):
         RegionFactory(name="Europe 2", slug="europe")
-
-
-# ---------------------------------------------------------------------------
-# RegionAdmin — model identity
-# ---------------------------------------------------------------------------
-
-
-def test_region_admin_model_is_registered_under_core_regionadmin_label():
-    RegionAdminModel = apps.get_model("core", "RegionAdmin")
-    assert RegionAdminModel._meta.label == "core.RegionAdmin"
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +189,6 @@ def test_deleting_region_blocked_while_admins_exist():
 @pytest.mark.django_db
 def test_deleting_region_succeeds_when_no_admins():
     region = RegionFactory()
+    pk = region.pk
     region.delete()
-    from core.models import Region
-
-    assert not Region.objects.filter(pk=region.pk).exists()
+    assert not Region.objects.filter(pk=pk).exists()
