@@ -1,17 +1,17 @@
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from django.contrib.auth.forms import UserChangeForm, UserCreationForm
+from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 
 from core.models import Region, RegionAdmin
 
 User = get_user_model()
 
 
-class EmailUserCreationForm(UserCreationForm):
+class EmailUserCreationForm(AdminUserCreationForm):
     """Add form that requires email (our USERNAME_FIELD) instead of username."""
 
-    class Meta(UserCreationForm.Meta):
+    class Meta(AdminUserCreationForm.Meta):
         model = User
         fields = ("email",)
 
