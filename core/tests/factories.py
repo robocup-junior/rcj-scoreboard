@@ -51,3 +51,13 @@ class TournamentMembershipFactory(factory.django.DjangoModelFactory):
     user = factory.SubFactory(UserFactory)
     tournament = factory.SubFactory(TournamentFactory)
     role = "host"
+
+
+class LeagueFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.League"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"League {n}")
+    abbrev = factory.Sequence(lambda n: f"L{n:03d}")  # "L000", "L001", ...
+    order = factory.Sequence(lambda n: n)

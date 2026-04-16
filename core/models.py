@@ -5,6 +5,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django_countries.fields import CountryField
@@ -272,3 +273,47 @@ class TournamentMembership(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
+
+
+class League(models.Model):
+    """A competition category within a tournament (e.g. 'Infrared')."""
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="leagues")
+    name = models.CharField(max_length=100)
+    abbrev = models.CharField(
+        max_length=10,
+        validators=[
+            RegexValidator(
+                r"^[A-Z0-9]+$",
+                "Use uppercase letters and digits only.",
+            )
+        ],
+        help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
+    )
+    order = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["tournament", "order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "abbrev"],
+                name="core_league_tournament_abbrev_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "name"],
+                name="core_league_tournament_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "order"],
+                name="core_league_tournament_order_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.tournament})"
+
+    def save(self, *args, **kwargs):
+        if self.abbrev:
+            self.abbrev = self.abbrev.upper()
+        super().save(*args, **kwargs)
