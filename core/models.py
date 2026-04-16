@@ -210,6 +210,14 @@ class Tournament(models.Model):
 
     def save(self, *args, **kwargs):
         self._sync_archived_at()
+        # If the caller uses update_fields and _sync_archived_at changed
+        # archived_at, ensure it's included — otherwise Django writes only
+        # the listed fields and the DB CheckConstraint fires.
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "is_archived" in update_fields:
+            update_fields = set(update_fields)
+            update_fields.add("archived_at")
+            kwargs["update_fields"] = list(update_fields)
         super().save(*args, **kwargs)
 
     def clean(self):

@@ -276,6 +276,18 @@ def test_save_clears_archived_at_without_clean():
     assert t.archived_at is None
 
 
+@pytest.mark.django_db
+def test_save_with_update_fields_includes_archived_at():
+    """save(update_fields=["is_archived"]) must also persist archived_at,
+    otherwise the DB CheckConstraint fires on the partial write."""
+    t = TournamentFactory()
+    t.is_archived = True
+    t.save(update_fields=["is_archived"])
+    t.refresh_from_db()
+    assert t.is_archived is True
+    assert t.archived_at is not None
+
+
 # ---------------------------------------------------------------------------
 # TournamentMembership — creation
 # ---------------------------------------------------------------------------
