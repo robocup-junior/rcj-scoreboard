@@ -5,19 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory
 
-
-@pytest.fixture
-def admin_user(db):
-    from django.contrib.auth import get_user_model
-
-    User = get_user_model()
-    return User.objects.create_superuser(email="admin@example.test", password="testpass")
-
-
-@pytest.fixture
-def admin_client(client, admin_user):
-    client.force_login(admin_user)
-    return client
+# admin_user and admin_client fixtures are in root conftest.py
 
 
 # ---------------------------------------------------------------------------
@@ -87,6 +75,8 @@ def _get_tournament_form_data(admin_client, tournament):
     data = {}
     for name, field in form.fields.items():
         value = form.initial.get(name, field.initial)
+        if callable(value):
+            value = value()
         if value is None:
             value = ""
         # BooleanFields: Django admin uses "on" when checked

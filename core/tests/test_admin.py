@@ -5,19 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
 
-
-@pytest.fixture
-def admin_user(db):
-    from django.contrib.auth import get_user_model
-
-    User = get_user_model()
-    return User.objects.create_superuser(email="admin@example.test", password="testpass")
-
-
-@pytest.fixture
-def admin_client(client, admin_user):
-    client.force_login(admin_user)
-    return client
+# admin_user and admin_client fixtures are in root conftest.py
 
 
 # ---------------------------------------------------------------------------

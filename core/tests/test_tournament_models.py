@@ -144,8 +144,7 @@ def test_tournament_accepts_valid_timezone():
 
 @pytest.mark.django_db
 def test_tournament_accepts_consistent_archived_state():
-    """Archived state: DB constraint enforces consistency; clean() does not
-    check archived fields (admin auto-populates archived_at via save_model)."""
+    """An already-consistent archived state passes full_clean() without changes."""
     from django.utils import timezone as tz
 
     t = TournamentFactory(is_archived=True, archived_at=tz.now())
@@ -181,18 +180,27 @@ def test_db_rejects_end_date_before_start_date():
 
 @pytest.mark.django_db(transaction=True)
 def test_db_rejects_archived_without_timestamp():
-    """CheckConstraint enforces archived state consistency."""
+    """CheckConstraint enforces archived state consistency.
+
+    save() auto-syncs archived_at, so we bypass it with update() to
+    verify the DB constraint is still the hard safety net.
+    """
+    t = TournamentFactory()
     with pytest.raises(IntegrityError):
-        TournamentFactory(is_archived=True, archived_at=None)
+        Tournament.objects.filter(pk=t.pk).update(is_archived=True, archived_at=None)
 
 
 @pytest.mark.django_db(transaction=True)
 def test_db_rejects_timestamp_without_archived():
-    """CheckConstraint enforces the inverse: timestamp set but not archived."""
+    """CheckConstraint enforces the inverse: timestamp set but not archived.
+
+    save() auto-syncs, so we bypass it with update() to verify the constraint.
+    """
     from django.utils import timezone as tz
 
+    t = TournamentFactory()
     with pytest.raises(IntegrityError):
-        TournamentFactory(is_archived=False, archived_at=tz.now())
+        Tournament.objects.filter(pk=t.pk).update(is_archived=False, archived_at=tz.now())
 
 
 @pytest.mark.django_db(transaction=True)
@@ -244,6 +252,28 @@ def test_clean_preserves_existing_archived_at():
     t = TournamentFactory(is_archived=True, archived_at=original_ts)
     t.full_clean()
     assert t.archived_at == original_ts
+
+
+@pytest.mark.django_db
+def test_save_auto_populates_archived_at_without_clean():
+    """Direct save() (bypassing full_clean) still auto-syncs archived_at."""
+    t = TournamentFactory()
+    t.is_archived = True
+    t.save()
+    t.refresh_from_db()
+    assert t.archived_at is not None
+
+
+@pytest.mark.django_db
+def test_save_clears_archived_at_without_clean():
+    """Direct save() clears archived_at when is_archived toggled off."""
+    from django.utils import timezone as tz
+
+    t = TournamentFactory(is_archived=True, archived_at=tz.now())
+    t.is_archived = False
+    t.save()
+    t.refresh_from_db()
+    assert t.archived_at is None
 
 
 # ---------------------------------------------------------------------------

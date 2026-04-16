@@ -208,6 +208,10 @@ class Tournament(models.Model):
     def __str__(self):
         return self.name
 
+    def save(self, *args, **kwargs):
+        self._sync_archived_at()
+        super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         errors = {}
@@ -216,9 +220,16 @@ class Tournament(models.Model):
         if errors:
             raise ValidationError(errors)
 
-        # Auto-synchronise archived_at with is_archived so callers don't
-        # need to manage both fields manually. The DB CheckConstraint is
-        # the hard safety net; this keeps clean/save paths consistent.
+        self._sync_archived_at()
+
+    def _sync_archived_at(self):
+        """Auto-synchronise archived_at with is_archived.
+
+        Called from both clean() and save() so that all code paths
+        (admin forms, API views, management commands, direct ORM)
+        keep the two fields consistent. The DB CheckConstraint is
+        the hard safety net underneath.
+        """
         if self.is_archived and not self.archived_at:
             from django.utils import timezone as tz
 

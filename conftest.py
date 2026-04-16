@@ -19,3 +19,17 @@ def user(db):
 def authenticated_client(client, user):
     client.force_login(user)
     return client
+
+
+@pytest.fixture
+def admin_user(db):
+    from django.contrib.auth import get_user_model
+
+    User = get_user_model()
+    return User.objects.create_superuser(email="admin@example.test", password="testpass")
+
+
+@pytest.fixture
+def admin_client(client, admin_user):
+    client.force_login(admin_user)
+    return client
