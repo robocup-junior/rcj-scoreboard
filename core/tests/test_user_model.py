@@ -147,6 +147,32 @@ def test_authenticate_with_email():
     assert user.email == "login@example.test"
 
 
+@pytest.mark.django_db
+def test_authenticate_is_case_insensitive():
+    """Login with mixed-case email must find the lowercased DB row."""
+    User = get_user_model()
+    User.objects.create_user(email="alice@example.test", password="secret")
+    user = authenticate(email="Alice@Example.TEST", password="secret")
+    assert user is not None
+    assert user.email == "alice@example.test"
+
+
+# ---------------------------------------------------------------------------
+# Model-level email normalization (bypass manager)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_save_normalizes_email():
+    """Saving via the ORM (bypassing the manager) still lowercases email."""
+    User = get_user_model()
+    user = User(email="Bob@Example.TEST")
+    user.set_password("x")
+    user.save()
+    user.refresh_from_db()
+    assert user.email == "bob@example.test"
+
+
 # ---------------------------------------------------------------------------
 # __str__ representation
 # ---------------------------------------------------------------------------

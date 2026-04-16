@@ -71,6 +71,12 @@ class UserManager(BaseUserManager):
 
         return await self._acreate_user(email, password, **extra_fields)
 
+    acreate_superuser.alters_data = True  # type: ignore[attr-defined]
+
+    def get_by_natural_key(self, email):
+        """Case-insensitive lookup so login works regardless of casing."""
+        return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": email})
+
 
 class User(AbstractUser):
     """Custom user with email as the login identifier.
@@ -78,6 +84,7 @@ class User(AbstractUser):
     USERNAME_FIELD is ``email``; the inherited ``username`` column is
     kept but optional (blank=True, default="").
     ``external_ref`` is a JSON bag for future ecosystem-sync IDs.
+    Email is always stored lowercased (see ``save``).
     """
 
     email = models.EmailField(unique=True, blank=False)
@@ -88,3 +95,8 @@ class User(AbstractUser):
     REQUIRED_FIELDS: ClassVar[list[str]] = []
 
     objects = UserManager()
+
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = UserManager._normalize_email_full(self.email)
+        super().save(*args, **kwargs)
