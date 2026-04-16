@@ -63,10 +63,13 @@ omit = [
     # Parent spec §14: "No coverage on migrations, admin config."
     "*/migrations/*",
     "*/admin.py",
-    # Plumbing (no branches worth gating on).
-    "*/apps.py",
-    "*/wsgi.py",
-    "*/asgi.py",
+    # Config / entry-points that don't run in tests. Leaving them in
+    # distorts the total with non-product code (settings.py measures
+    # import-time tripwire branches; wsgi/asgi/manage never execute
+    # under pytest).
+    "rcj_scoreboard/settings.py",
+    "rcj_scoreboard/wsgi.py",
+    "rcj_scoreboard/asgi.py",
     "manage.py",
 ]
 
