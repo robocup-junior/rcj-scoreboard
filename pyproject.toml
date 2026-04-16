@@ -87,4 +87,10 @@ extend-exclude = ["migrations"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "DJ", "RUF"]
-ignore = ["E501"]
+ignore = [
+    "E501",
+    # RUF012: Django uses mutable class attrs by convention (Meta.constraints,
+    # Meta.ordering, ModelAdmin.list_display, prepopulated_fields, etc.).
+    # Annotating these with ClassVar would break Django's metaclass introspection.
+    "RUF012",
+]

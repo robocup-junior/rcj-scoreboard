@@ -115,6 +115,9 @@ class Region(models.Model):
     country_codes = CountryField(multiple=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        ordering = ["name"]
+
     def __str__(self):
         return self.name
 
@@ -123,12 +126,15 @@ class RegionAdmin(models.Model):
     """Through-model granting a user admin rights over a region."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="region_admin_roles")
-    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="admins")
+    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="admins")
     granted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [  # noqa: RUF012
-            models.UniqueConstraint(fields=["user", "region"], name="unique_user_region"),
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "region"],
+                name="core_regionadmin_user_region_uniq",
+            ),
         ]
 
     def __str__(self):

@@ -7,7 +7,7 @@ from core.models import Region, RegionAdmin
 class RegionModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "country_codes", "created_at")
     search_fields = ("name", "slug")
-    prepopulated_fields = {"slug": ("name",)}  # noqa: RUF012
+    prepopulated_fields = {"slug": ("name",)}
 
 
 @admin.register(RegionAdmin)
