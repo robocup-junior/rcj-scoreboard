@@ -64,14 +64,14 @@ omit = [
     # Parent spec §14: "No coverage on migrations, admin config."
     "*/migrations/*",
     "*/admin.py",
-    # Config / entry-points that don't run in tests. Leaving them in
-    # distorts the total with non-product code (settings.py measures
-    # import-time tripwire branches; wsgi/asgi/manage never execute
-    # under pytest).
+    # Config / entry-points that don't run in tests. settings.py
+    # measures import-time tripwire branches; wsgi/asgi never execute.
     "rcj_scoreboard/settings.py",
     "rcj_scoreboard/wsgi.py",
     "rcj_scoreboard/asgi.py",
-    "manage.py",
+    # Test modules — measuring them is tautological (they run iff they
+    # exist) and inflates the product-code total.
+    "*/tests/*",
 ]
 
 [tool.coverage.report]
