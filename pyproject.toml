@@ -16,6 +16,10 @@ dev = [
     "pre-commit",
     "pytest",
     "pytest-django",
+    "factory-boy",
+    "pytest-cov",
+    "pytest-env",
+    "pytest-xdist",
 ]
 
 [tool.uv]
