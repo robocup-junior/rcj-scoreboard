@@ -142,6 +142,24 @@ def test_stage_ordering_meta():
     assert Stage._meta.ordering == ["league", "order"]
 
 
+@pytest.mark.django_db
+def test_stage_queryset_returns_stages_ordered_by_league_then_order():
+    # Interleaved orders across two leagues; result must group by league
+    # (League pk ascending) then order within each league.
+    league_a = LeagueFactory()
+    league_b = LeagueFactory()
+    s_a2 = StageFactory(league=league_a, order=2)
+    s_b1 = StageFactory(league=league_b, order=1)
+    s_a1 = StageFactory(league=league_a, order=1)
+    s_b2 = StageFactory(league=league_b, order=2)
+
+    ordered = list(Stage.objects.all())
+
+    # The two leagues came from successive SubFactory calls, so
+    # league_a.pk < league_b.pk; within each league, order ascends.
+    assert ordered == [s_a1, s_a2, s_b1, s_b2]
+
+
 # ---------------------------------------------------------------------------
 # Stage — stage_type / league_app are free-form (acceptance criterion)
 # ---------------------------------------------------------------------------

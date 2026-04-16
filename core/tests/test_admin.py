@@ -150,6 +150,8 @@ def test_stage_change_form_loads(admin_client):
 def test_stage_admin_league_autocomplete_returns_match(admin_client):
     """Proves StageAdmin's autocomplete_fields=('league',) works end-to-end."""
     league = LeagueFactory(name="Infrared")
+    # admin:autocomplete is Django's site-global admin endpoint; the target
+    # model and field are selected via the query string, not the URL name.
     url = reverse("admin:autocomplete") + (
         "?app_label=core&model_name=stage&field_name=league&term=Infra"
     )
