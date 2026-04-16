@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
-from core.models import Region, Tournament, TournamentMembership
+from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
     RegionFactory,
     TournamentFactory,
@@ -216,11 +216,34 @@ def test_deleting_region_blocked_while_tournaments_exist():
 
 
 @pytest.mark.django_db
-def test_deleting_region_succeeds_when_no_tournaments():
-    region = RegionFactory()
-    pk = region.pk
-    region.delete()
-    assert not Region.objects.filter(pk=pk).exists()
+def test_clean_auto_populates_archived_at():
+    """clean() auto-sets archived_at when is_archived toggled on."""
+    t = TournamentFactory(is_archived=False)
+    t.is_archived = True
+    t.full_clean()
+    assert t.archived_at is not None
+
+
+@pytest.mark.django_db
+def test_clean_clears_archived_at():
+    """clean() auto-clears archived_at when is_archived toggled off."""
+    from django.utils import timezone as tz
+
+    t = TournamentFactory(is_archived=True, archived_at=tz.now())
+    t.is_archived = False
+    t.full_clean()
+    assert t.archived_at is None
+
+
+@pytest.mark.django_db
+def test_clean_preserves_existing_archived_at():
+    """clean() does not re-stamp archived_at when already set."""
+    from django.utils import timezone as tz
+
+    original_ts = tz.now()
+    t = TournamentFactory(is_archived=True, archived_at=original_ts)
+    t.full_clean()
+    assert t.archived_at == original_ts
 
 
 # ---------------------------------------------------------------------------

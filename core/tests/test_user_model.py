@@ -94,6 +94,17 @@ def test_email_uniqueness_enforced():
         UserFactory(email="dupe@example.test")
 
 
+@pytest.mark.django_db(transaction=True)
+def test_email_case_insensitive_uniqueness_at_db_level():
+    """The CI unique constraint prevents mixed-case email duplicates even
+    when bypassing the manager's normalization (e.g. bulk_create)."""
+    User = get_user_model()
+    User.objects.create_user(email="alice@example.test", password="x")
+    with pytest.raises(IntegrityError):
+        # Bypass save() normalization by going through bulk_create
+        User.objects.bulk_create([User(email="ALICE@example.test")])
+
+
 # ---------------------------------------------------------------------------
 # Username can be blank for multiple users
 # ---------------------------------------------------------------------------
@@ -135,6 +146,15 @@ def test_external_ref_round_trips_arbitrary_json():
 # ---------------------------------------------------------------------------
 # Authentication pipeline
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_get_by_natural_key_raises_for_nonexistent_email():
+    """get_by_natural_key must raise User.DoesNotExist for unknown emails
+    — this is the contract Django's auth backend depends on."""
+    User = get_user_model()
+    with pytest.raises(User.DoesNotExist):
+        User.objects.get_by_natural_key("nobody@example.test")
 
 
 @pytest.mark.django_db

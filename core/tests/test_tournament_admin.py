@@ -1,6 +1,7 @@
 """Smoke tests for Tournament and TournamentMembership admin pages."""
 
 import pytest
+from django.urls import reverse
 
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory
 
@@ -26,20 +27,20 @@ def admin_client(client, admin_user):
 
 @pytest.mark.django_db
 def test_tournament_changelist_loads(admin_client):
-    response = admin_client.get("/admin/core/tournament/")
+    response = admin_client.get(reverse("admin:core_tournament_changelist"))
     assert response.status_code == 200
 
 
 @pytest.mark.django_db
 def test_tournament_add_form_loads(admin_client):
-    response = admin_client.get("/admin/core/tournament/add/")
+    response = admin_client.get(reverse("admin:core_tournament_add"))
     assert response.status_code == 200
 
 
 @pytest.mark.django_db
 def test_tournament_change_form_loads(admin_client):
     t = TournamentFactory()
-    response = admin_client.get(f"/admin/core/tournament/{t.pk}/change/")
+    response = admin_client.get(reverse("admin:core_tournament_change", args=[t.pk]))
     assert response.status_code == 200
 
 
@@ -50,20 +51,20 @@ def test_tournament_change_form_loads(admin_client):
 
 @pytest.mark.django_db
 def test_membership_changelist_loads(admin_client):
-    response = admin_client.get("/admin/core/tournamentmembership/")
+    response = admin_client.get(reverse("admin:core_tournamentmembership_changelist"))
     assert response.status_code == 200
 
 
 @pytest.mark.django_db
 def test_membership_add_form_loads(admin_client):
-    response = admin_client.get("/admin/core/tournamentmembership/add/")
+    response = admin_client.get(reverse("admin:core_tournamentmembership_add"))
     assert response.status_code == 200
 
 
 @pytest.mark.django_db
 def test_membership_change_form_loads(admin_client):
     tm = TournamentMembershipFactory()
-    response = admin_client.get(f"/admin/core/tournamentmembership/{tm.pk}/change/")
+    response = admin_client.get(reverse("admin:core_tournamentmembership_change", args=[tm.pk]))
     assert response.status_code == 200
 
 
@@ -72,32 +73,42 @@ def test_membership_change_form_loads(admin_client):
 # ---------------------------------------------------------------------------
 
 
+def _get_tournament_form_data(admin_client, tournament):
+    """Fetch the admin change form and extract all field values.
+
+    This avoids brittle hardcoded POST payloads that break when fields
+    are added to the model — the form always reflects the current schema.
+    """
+    url = reverse("admin:core_tournament_change", args=[tournament.pk])
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    # Extract initial data from the form context
+    form = response.context["adminform"].form
+    data = {}
+    for name, field in form.fields.items():
+        value = form.initial.get(name, field.initial)
+        if value is None:
+            value = ""
+        # BooleanFields: Django admin uses "on" when checked
+        if hasattr(field, "widget") and hasattr(field.widget, "check_test"):
+            data[name] = "on" if value else ""
+        else:
+            data[name] = str(value) if value != "" else ""
+    return data
+
+
 @pytest.mark.django_db
 def test_archiving_tournament_via_admin_sets_archived_at(admin_client):
     """Toggling is_archived=True in admin auto-populates archived_at."""
     t = TournamentFactory()
     assert t.archived_at is None
 
-    response = admin_client.post(
-        f"/admin/core/tournament/{t.pk}/change/",
-        {
-            "name": t.name,
-            "slug": t.slug,
-            "region": t.region_id,
-            "start_date": str(t.start_date),
-            "end_date": str(t.end_date),
-            "timezone": t.timezone,
-            "is_public": "on" if t.is_public else "",
-            "description": t.description,
-            "points_win": t.points_win,
-            "points_draw": t.points_draw,
-            "points_loss": t.points_loss,
-            "has_third_place_match": "on",
-            "is_archived": "on",
-            "external_ref": "{}",
-            "_save": "Save",
-        },
-    )
+    data = _get_tournament_form_data(admin_client, t)
+    data["is_archived"] = "on"
+    data["_save"] = "Save"
+
+    url = reverse("admin:core_tournament_change", args=[t.pk])
+    response = admin_client.post(url, data)
     assert response.status_code == 302  # redirect on success
     t.refresh_from_db()
     assert t.is_archived is True
@@ -111,27 +122,34 @@ def test_unarchiving_tournament_via_admin_clears_archived_at(admin_client):
 
     t = TournamentFactory(is_archived=True, archived_at=tz.now())
 
-    response = admin_client.post(
-        f"/admin/core/tournament/{t.pk}/change/",
-        {
-            "name": t.name,
-            "slug": t.slug,
-            "region": t.region_id,
-            "start_date": str(t.start_date),
-            "end_date": str(t.end_date),
-            "timezone": t.timezone,
-            "is_public": "on" if t.is_public else "",
-            "description": t.description,
-            "points_win": t.points_win,
-            "points_draw": t.points_draw,
-            "points_loss": t.points_loss,
-            "has_third_place_match": "on",
-            # is_archived NOT included = unchecked
-            "external_ref": "{}",
-            "_save": "Save",
-        },
-    )
+    data = _get_tournament_form_data(admin_client, t)
+    data["is_archived"] = ""  # unchecked
+    data["_save"] = "Save"
+
+    url = reverse("admin:core_tournament_change", args=[t.pk])
+    response = admin_client.post(url, data)
     assert response.status_code == 302
     t.refresh_from_db()
     assert t.is_archived is False
     assert t.archived_at is None
+
+
+@pytest.mark.django_db
+def test_re_saving_archived_tournament_does_not_change_archived_at(admin_client):
+    """Re-saving an already-archived tournament preserves the original timestamp."""
+    from django.utils import timezone as tz
+
+    original_ts = tz.now()
+    t = TournamentFactory(is_archived=True, archived_at=original_ts)
+
+    data = _get_tournament_form_data(admin_client, t)
+    data["is_archived"] = "on"
+    data["_save"] = "Save"
+
+    url = reverse("admin:core_tournament_change", args=[t.pk])
+    response = admin_client.post(url, data)
+    assert response.status_code == 302
+    t.refresh_from_db()
+    assert t.is_archived is True
+    # archived_at should remain the original timestamp, not be re-stamped
+    assert t.archived_at == original_ts
