@@ -27,6 +27,12 @@ package = false
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
+# --reuse-db: first run creates the test DB, later runs skip
+#   TEST-DB creation. CI always starts with a fresh DB so it's a no-op
+#   there; the win is local-loop ergonomics.
+# --cov / --cov-fail-under=0: coverage tracked on every run, threshold
+#   wired at zero per issue #2 acceptance ("raised later").
+addopts = "--reuse-db --cov --cov-fail-under=0"
 python_files = ["test_*.py"]
 testpaths = [
     "tests",
@@ -52,6 +58,19 @@ filterwarnings = [
 # by the loopback tripwire.
 DJANGO_SECRET_KEY = "pytest-not-a-real-secret-key"
 ALLOWED_HOSTS = "testserver"
+
+[tool.coverage.run]
+source = ["core", "soccer", "public", "rcj_scoreboard"]
+omit = [
+    # Parent spec §14: "No coverage on migrations, admin config."
+    "*/migrations/*",
+    "*/admin.py",
+    # Plumbing (no branches worth gating on).
+    "*/apps.py",
+    "*/wsgi.py",
+    "*/asgi.py",
+    "manage.py",
+]
 
 [tool.ruff]
 line-length = 100
