@@ -27,12 +27,10 @@ package = false
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
-# --reuse-db: first run creates the test DB, later runs skip
-#   TEST-DB creation. CI always starts with a fresh DB so it's a no-op
-#   there; the win is local-loop ergonomics.
-# --cov / --cov-fail-under=0: coverage tracked on every run, threshold
-#   wired at zero per issue #2 acceptance ("raised later").
-addopts = "--reuse-db --cov --cov-fail-under=0"
+# --reuse-db only. Coverage (--cov) runs in CI via the workflow step,
+# not here: baking --cov into addopts slows local runs and silently
+# disables --pdb / -s unless you remember --no-cov.
+addopts = "--reuse-db"
 python_files = ["test_*.py"]
 testpaths = [
     "tests",
@@ -71,6 +69,11 @@ omit = [
     "*/asgi.py",
     "manage.py",
 ]
+
+[tool.coverage.report]
+# Threshold wired at zero per issue #2 acceptance ("raised later").
+# A later issue flipping this to e.g. `70` is then a one-line change.
+fail_under = 0
 
 [tool.ruff]
 line-length = 100

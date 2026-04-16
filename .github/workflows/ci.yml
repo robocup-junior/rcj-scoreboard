@@ -25,6 +25,4 @@ jobs:
         run: uv run ruff format --check .
 
       - name: pytest
-        # -n auto is CI-only: it suppresses pdb/print in local dev, so
-        # addopts in pyproject.toml keeps the default single-process.
-        run: uv run pytest -v -n auto
+        run: uv run pytest -v -n auto --cov
