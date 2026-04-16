@@ -1,35 +1,56 @@
-"""Verify AUTH_USER_MODEL is reserved via a minimal core.User stub."""
+"""Verify core.User model: email-as-username, external_ref."""
 
 import pytest
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
+from django.db import IntegrityError
+
+from core.tests.factories import UserFactory
 
 
 def test_user_model_is_registered_under_core_user_label():
-    # Uses Django's app registry directly — this is the layer
-    # AUTH_USER_MODEL resolution actually queries, and it goes
-    # through the same mechanism Django uses to look up the model
-    # for `get_user_model()`.
     User = apps.get_model("core", "User")
     assert User._meta.label == "core.User"
     assert issubclass(User, AbstractUser)
     assert get_user_model() is User
 
 
-@pytest.mark.django_db
-def test_create_user_creates_a_row_via_the_initial_migration():
-    # Behavioural test that both the stub class AND its
-    # auto-generated 0001_initial migration actually create a
-    # working table. A regression here (migration lost, stub
-    # broken, AUTH_USER_MODEL misrouted) would surface as an
-    # IntegrityError or OperationalError, not a class-identity
-    # mismatch.
+def test_username_field_is_email():
     User = get_user_model()
-    user = User.objects.create_user(
-        username="alice",
-        email="alice@example.com",
-        password="not-a-real-password",
-    )
+    assert User.USERNAME_FIELD == "email"
+
+
+@pytest.mark.django_db
+def test_create_user_with_email_only():
+    """User can be created with just an email — username not required."""
+    User = get_user_model()
+    user = User.objects.create_user(email="alice@example.test", password="x")
     assert user.pk is not None
-    assert User.objects.filter(pk=user.pk).exists()
+    assert user.email == "alice@example.test"
+
+
+@pytest.mark.django_db
+def test_email_uniqueness_enforced():
+    """Duplicate emails must raise IntegrityError at the DB level."""
+    UserFactory(email="dupe@example.test")
+    with pytest.raises(IntegrityError):
+        UserFactory(email="dupe@example.test")
+
+
+@pytest.mark.django_db
+def test_external_ref_defaults_to_empty_dict():
+    user = UserFactory()
+    assert user.external_ref == {}
+
+
+@pytest.mark.django_db
+def test_external_ref_round_trips_arbitrary_json():
+    payload = {
+        "access_manager_member_id": "abc-123",
+        "github_login": "alice",
+        "nested": {"list": [1, 2, 3]},
+    }
+    user = UserFactory(external_ref=payload)
+    user.refresh_from_db()
+    assert user.external_ref == payload

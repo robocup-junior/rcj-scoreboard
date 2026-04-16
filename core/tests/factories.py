@@ -10,6 +10,5 @@ class UserFactory(factory.django.DjangoModelFactory):
         # if anything ever imports this file before Django is set up.
         model = "core.User"
 
-    username = factory.Sequence(lambda n: f"user{n}")
     # `example.test` is reserved by RFC 6761 — guaranteed non-resolving.
-    email = factory.LazyAttribute(lambda o: f"{o.username}@example.test")
+    email = factory.Sequence(lambda n: f"user{n}@example.test")
