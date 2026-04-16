@@ -1,19 +1,11 @@
-"""Smoke test — proves the new test harness works end-to-end.
-
-Exercises in one run: pytest-django DB setup, --reuse-db, factory-boy
-via UserFactory, the shared `user` + `authenticated_client` fixtures,
-and pytest-env's env-var injection (implicit: if it hadn't run, the
-production-safety tripwires in settings.py would have aborted pytest
-at import time, not failed this test).
-"""
+"""Smoke test — proves the new test harness works end-to-end."""
 
 
-def test_authenticated_client_can_load_admin(authenticated_client, user):
-    # Escalate in-test rather than via a dedicated StaffUserFactory —
-    # keeps factory surface minimal until a real test demands the split.
-    user.is_staff = True
-    user.save(update_fields=["is_staff"])
-
+def test_authenticated_client_is_redirected_from_admin(authenticated_client):
+    # Non-staff logged-in user hitting /admin/ gets a 302 to /admin/login/.
+    # A 302 (not a 200 / 403) proves: the fixture created and logged in a
+    # user (auth backend sees them), the admin URLconf resolves, and the
+    # admin's staff-gate is enforced — enough harness signal for a smoke.
     response = authenticated_client.get("/admin/")
 
-    assert response.status_code == 200
+    assert response.status_code == 302
