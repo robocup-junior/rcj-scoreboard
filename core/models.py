@@ -6,6 +6,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower
 from django_countries.fields import CountryField
 
 
@@ -111,6 +112,14 @@ class User(AbstractUser):
 
     objects = UserManager()
 
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                Lower("email"),
+                name="core_user_email_ci_uniq",
+            ),
+        ]
+
     def save(self, *args, **kwargs):
         if self.email:
             self.email = UserManager._normalize_email_full(self.email)
@@ -206,6 +215,16 @@ class Tournament(models.Model):
             errors["end_date"] = "End date cannot be before start date."
         if errors:
             raise ValidationError(errors)
+
+        # Auto-synchronise archived_at with is_archived so callers don't
+        # need to manage both fields manually. The DB CheckConstraint is
+        # the hard safety net; this keeps clean/save paths consistent.
+        if self.is_archived and not self.archived_at:
+            from django.utils import timezone as tz
+
+            self.archived_at = tz.now()
+        elif not self.is_archived and self.archived_at:
+            self.archived_at = None
 
 
 class TournamentMembership(models.Model):

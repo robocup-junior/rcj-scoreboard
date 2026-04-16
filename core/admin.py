@@ -2,7 +2,6 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
-from django.utils import timezone
 
 from core.models import Region, RegionAdmin, Tournament, TournamentMembership
 
@@ -31,6 +30,16 @@ class UserModelAdmin(BaseUserAdmin):
     ordering = ("email",)
     list_display = ("email", "first_name", "last_name", "is_staff")
     search_fields = ("email", "first_name", "last_name")
+    fieldsets = (
+        (None, {"fields": ("email", "password")}),
+        ("Personal info", {"fields": ("first_name", "last_name")}),
+        (
+            "Permissions",
+            {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")},
+        ),
+        ("Important dates", {"fields": ("last_login", "date_joined")}),
+        ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
+    )
     add_fieldsets = (
         (
             None,
@@ -61,6 +70,7 @@ class RegionModelAdmin(admin.ModelAdmin):
 class RegionAdminModelAdmin(admin.ModelAdmin):
     list_display = ("user", "region", "granted_at")
     list_filter = ("region",)
+    list_select_related = ("user", "region")
     search_fields = ("user__email", "region__name")
     autocomplete_fields = ("user", "region")
     readonly_fields = ("granted_at",)
@@ -70,6 +80,7 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
     list_filter = ("is_public", "is_archived", "region")
+    list_select_related = ("region",)
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ("region",)
@@ -86,18 +97,12 @@ class TournamentModelAdmin(admin.ModelAdmin):
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 
-    def save_model(self, request, obj, form, change):
-        if obj.is_archived and not obj.archived_at:
-            obj.archived_at = timezone.now()
-        elif not obj.is_archived and obj.archived_at:
-            obj.archived_at = None
-        super().save_model(request, obj, form, change)
-
 
 @admin.register(TournamentMembership)
 class TournamentMembershipModelAdmin(admin.ModelAdmin):
     list_display = ("user", "tournament", "role", "created_at")
     list_filter = ("role", "tournament")
+    list_select_related = ("user", "tournament")
     search_fields = ("user__email", "tournament__name")
     autocomplete_fields = ("user", "tournament")
     readonly_fields = ("created_at",)
