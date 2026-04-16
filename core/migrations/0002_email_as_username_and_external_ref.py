@@ -4,32 +4,62 @@ import core.models
 from django.db import migrations, models
 
 
+def check_email_data_integrity(apps, schema_editor):
+    """Abort with a clear message if existing rows would violate the
+    new unique + non-blank constraint on email."""
+    User = apps.get_model("core", "User")
+    blank = User.objects.filter(email="").count()
+    if blank:
+        raise RuntimeError(
+            f"Cannot apply migration: {blank} user(s) have a blank email. "
+            f"Populate their email addresses before re-running migrate."
+        )
+    from django.db.models import Count
+
+    dupes = (
+        User.objects.values("email")
+        .annotate(cnt=Count("id"))
+        .filter(cnt__gt=1)
+    )
+    if dupes.exists():
+        emails = [d["email"] for d in dupes[:10]]
+        raise RuntimeError(
+            f"Cannot apply migration: duplicate emails found: {emails}. "
+            f"Resolve duplicates before re-running migrate."
+        )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0001_initial'),
+        ("core", "0001_initial"),
     ]
 
     operations = [
+        migrations.RunPython(
+            check_email_data_integrity,
+            migrations.RunPython.noop,
+            elidable=True,
+        ),
         migrations.AlterModelManagers(
-            name='user',
+            name="user",
             managers=[
-                ('objects', core.models.UserManager()),
+                ("objects", core.models.UserManager()),
             ],
         ),
         migrations.AddField(
-            model_name='user',
-            name='external_ref',
+            model_name="user",
+            name="external_ref",
             field=models.JSONField(default=dict),
         ),
         migrations.AlterField(
-            model_name='user',
-            name='email',
+            model_name="user",
+            name="email",
             field=models.EmailField(max_length=254, unique=True),
         ),
         migrations.AlterField(
-            model_name='user',
-            name='username',
-            field=models.CharField(blank=True, default='', max_length=150),
+            model_name="user",
+            name="username",
+            field=models.CharField(blank=True, default="", max_length=150),
         ),
     ]
