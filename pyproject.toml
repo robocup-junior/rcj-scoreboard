@@ -26,7 +26,7 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "rcj_scoreboard.test_settings"
+DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 python_files = ["test_*.py"]
 testpaths = [
     "tests",
@@ -40,6 +40,18 @@ filterwarnings = [
     # happens after `collectstatic`, which is a prod concern (#37).
     "ignore:No directory at.*staticfiles.*:UserWarning",
 ]
+
+[tool.pytest_env]
+# Set BEFORE rcj_scoreboard.settings is imported so the production-safety
+# tripwires (SECRET_KEY / ALLOWED_HOSTS dev-sentinel checks) don't fire
+# during the test run. pytest-env overwrites any matching values already
+# exported in the dev's shell — which is exactly the case the tripwires
+# are meant to catch in production, so shell-leak safety matters here.
+# `testserver` is Django's default host for django.test.Client; we
+# deliberately avoid `localhost` / `127.0.0.1` because those are flagged
+# by the loopback tripwire.
+DJANGO_SECRET_KEY = "pytest-not-a-real-secret-key"
+ALLOWED_HOSTS = "testserver"
 
 [tool.ruff]
 line-length = 100
