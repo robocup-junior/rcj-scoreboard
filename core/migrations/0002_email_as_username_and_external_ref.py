@@ -14,18 +14,16 @@ def check_email_data_integrity(apps, schema_editor):
             f"Cannot apply migration: {blank} user(s) have a blank email. "
             f"Populate their email addresses before re-running migrate."
         )
-    from django.db.models import Count
-
     dupes = (
-        User.objects.values("email")
-        .annotate(cnt=Count("id"))
+        User.objects.values(email_lower=models.functions.Lower("email"))
+        .annotate(cnt=models.Count("id"))
         .filter(cnt__gt=1)
     )
     if dupes.exists():
-        emails = [d["email"] for d in dupes[:10]]
+        emails = [d["email_lower"] for d in dupes[:10]]
         raise RuntimeError(
-            f"Cannot apply migration: duplicate emails found: {emails}. "
-            f"Resolve duplicates before re-running migrate."
+            f"Cannot apply migration: duplicate emails (case-insensitive) "
+            f"found: {emails}. Resolve duplicates before re-running migrate."
         )
 
 
@@ -39,7 +37,7 @@ class Migration(migrations.Migration):
         migrations.RunPython(
             check_email_data_integrity,
             migrations.RunPython.noop,
-            elidable=True,
+            elidable=False,
         ),
         migrations.AlterModelManagers(
             name="user",
