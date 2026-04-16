@@ -139,3 +139,59 @@ class RegionAdmin(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.region}"
+
+
+class Tournament(models.Model):
+    """A competition event owned by a region.
+
+    ``is_public`` defaults to False so exposure is opt-in (privacy-first).
+    ``slug`` is unique site-wide and used in the public URL ``/t/<slug>/``.
+    """
+
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(max_length=200, unique=True)
+    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="tournaments")
+    start_date = models.DateField()
+    end_date = models.DateField()
+    timezone = models.CharField(max_length=63, help_text="IANA timezone name, e.g. Europe/London")
+    is_public = models.BooleanField(default=False)
+    description = models.TextField(blank=True, default="")
+    points_win = models.PositiveSmallIntegerField(default=3)
+    points_draw = models.PositiveSmallIntegerField(default=1)
+    points_loss = models.PositiveSmallIntegerField(default=0)
+    has_third_place_match = models.BooleanField(default=True)
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    external_ref = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class TournamentMembership(models.Model):
+    """Grants a user a role (host or editor) within a tournament."""
+
+    class Role(models.TextChoices):
+        HOST = "host", "Host"
+        EDITOR = "editor", "Editor"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
+    role = models.CharField(max_length=10, choices=Role.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament"],
+                name="core_tournamentmembership_user_tournament_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.tournament} ({self.get_role_display()})"

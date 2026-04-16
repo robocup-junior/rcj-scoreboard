@@ -3,7 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 
-from core.models import Region, RegionAdmin
+from core.models import Region, RegionAdmin, Tournament, TournamentMembership
 
 User = get_user_model()
 
@@ -63,3 +63,33 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
     search_fields = ("user__email", "region__name")
     autocomplete_fields = ("user", "region")
     readonly_fields = ("granted_at",)
+
+
+@admin.register(Tournament)
+class TournamentModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
+    list_filter = ("is_public", "is_archived", "region")
+    search_fields = ("name", "slug")
+    prepopulated_fields = {"slug": ("name",)}
+    autocomplete_fields = ("region",)
+    readonly_fields = ("created_at", "updated_at")
+    fieldsets = (
+        (None, {"fields": ("name", "slug", "region", "description")}),
+        ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
+        (
+            "Scoring",
+            {"fields": ("points_win", "points_draw", "points_loss", "has_third_place_match")},
+        ),
+        ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
+        ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
+        ("Timestamps", {"fields": ("created_at", "updated_at")}),
+    )
+
+
+@admin.register(TournamentMembership)
+class TournamentMembershipModelAdmin(admin.ModelAdmin):
+    list_display = ("user", "tournament", "role", "created_at")
+    list_filter = ("role", "tournament")
+    search_fields = ("user__email", "tournament__name")
+    autocomplete_fields = ("user", "tournament")
+    readonly_fields = ("created_at",)

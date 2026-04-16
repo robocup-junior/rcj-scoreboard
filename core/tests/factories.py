@@ -28,3 +28,24 @@ class RegionAdminFactory(factory.django.DjangoModelFactory):
 
     user = factory.SubFactory(UserFactory)
     region = factory.SubFactory(RegionFactory)
+
+
+class TournamentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Tournament"
+
+    name = factory.Sequence(lambda n: f"Tournament {n}")
+    slug = factory.Sequence(lambda n: f"tournament-{n}")
+    region = factory.SubFactory(RegionFactory)
+    start_date = factory.LazyFunction(lambda: __import__("datetime").date(2026, 7, 1))
+    end_date = factory.LazyFunction(lambda: __import__("datetime").date(2026, 7, 3))
+    timezone = "Europe/London"
+
+
+class TournamentMembershipFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.TournamentMembership"
+
+    user = factory.SubFactory(UserFactory)
+    tournament = factory.SubFactory(TournamentFactory)
+    role = "host"
