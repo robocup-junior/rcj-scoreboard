@@ -72,7 +72,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ("region",)
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("archived_at", "created_at", "updated_at")
     fieldsets = (
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),

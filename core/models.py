@@ -1,10 +1,20 @@
 from typing import ClassVar
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
+from django.core.exceptions import ValidationError
 from django.db import models
 from django_countries.fields import CountryField
+
+
+def validate_timezone(value):
+    """Reject values that are not valid IANA timezone names."""
+    try:
+        ZoneInfo(value)
+    except ZoneInfoNotFoundError, KeyError:
+        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
 
 
 class UserManager(BaseUserManager):
@@ -153,7 +163,11 @@ class Tournament(models.Model):
     region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="tournaments")
     start_date = models.DateField()
     end_date = models.DateField()
-    timezone = models.CharField(max_length=63, help_text="IANA timezone name, e.g. Europe/London")
+    timezone = models.CharField(
+        max_length=63,
+        validators=[validate_timezone],
+        help_text="IANA timezone name, e.g. Europe/London",
+    )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
     points_win = models.PositiveSmallIntegerField(default=3)
@@ -168,9 +182,34 @@ class Tournament(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="core_tournament_end_date_gte_start_date",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(is_archived=True, archived_at__isnull=False)
+                    | models.Q(is_archived=False, archived_at__isnull=True)
+                ),
+                name="core_tournament_archived_state_consistent",
+            ),
+        ]
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            errors["end_date"] = "End date cannot be before start date."
+        if self.is_archived and not self.archived_at:
+            errors["archived_at"] = "Archived tournaments must have an archived_at timestamp."
+        if not self.is_archived and self.archived_at:
+            errors["is_archived"] = "Cannot set archived_at without marking as archived."
+        if errors:
+            raise ValidationError(errors)
 
 
 class TournamentMembership(models.Model):
@@ -190,6 +229,10 @@ class TournamentMembership(models.Model):
             models.UniqueConstraint(
                 fields=["user", "tournament"],
                 name="core_tournamentmembership_user_tournament_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(role__in=["host", "editor"]),
+                name="core_tournamentmembership_role_valid",
             ),
         ]
 
