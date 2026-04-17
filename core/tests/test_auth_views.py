@@ -164,25 +164,39 @@ def test_new_email_creates_shell_user(client):
 def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
     """Simulate two concurrent POSTs for the same brand-new email: an
     earlier request already inserted the row, but our request's
-    `filter().first()` missed it (race window). The view's `create()`
-    then collides on `core_user_email_ci_uniq`; the except branch
-    must refetch and return a generic 302 instead of a 500."""
+    `filter().first()` missed it (race window). The view's `create_user`
+    then collides on `core_user_email_ci_uniq`; the except branch must
+    refetch and return a generic 302 instead of a 500."""
     from django.contrib.auth import get_user_model
+    from django.db import IntegrityError
 
     User = get_user_model()
     email = "race@example.test"
 
     # Pre-seed the row — stands in for the winning concurrent POST.
-    User.objects.create(email=email)
+    User.objects.create_user(email=email)
 
+    # Force create_user to raise exactly once with the integrity error
+    # the unique constraint would produce. This guarantees the except
+    # branch runs; asserting the exception was raised is what proves
+    # the branch actually executed (vs the test passing silently
+    # because the initial lookup happened to find the user).
+    create_calls = {"n": 0}
+
+    def exploding_create_user(**kwargs):
+        create_calls["n"] += 1
+        raise IntegrityError("simulated race on core_user_email_ci_uniq")
+
+    monkeypatch.setattr(User.objects, "create_user", exploding_create_user)
+
+    # Also force the view's initial filter lookup to miss (the race
+    # window) while leaving the except-branch refetch intact.
     original_filter = User.objects.filter
-    patched = [True]
+    filter_miss_fired = [False]
 
     def racy_filter(*args, **kwargs):
-        # Force the view's first lookup to miss, then restore normal
-        # behaviour for the except-branch refetch.
-        if patched[0] and kwargs == {"email__iexact": email}:
-            patched[0] = False
+        if not filter_miss_fired[0] and kwargs == {"email__iexact": email}:
+            filter_miss_fired[0] = True
             return User.objects.none()
         return original_filter(*args, **kwargs)
 
@@ -191,10 +205,45 @@ def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
     response = client.post(LOGIN_URL, {"email": email})
     assert response.status_code == 302
     assert response["Location"] == SENT_URL
-    # No duplicate row — the racing create was rolled back.
     assert User.objects.filter(email__iexact=email).count() == 1
-    # Confirm the race path was exercised, not short-circuited.
-    assert patched[0] is False
+    # Branch-coverage asserts: BOTH the create attempt AND the initial
+    # lookup miss must have fired. If either is False the test passed
+    # for the wrong reason.
+    assert create_calls["n"] == 1
+    assert filter_miss_fired[0] is True
+
+
+@pytest.mark.django_db
+def test_smtp_failure_returns_generic_302_not_500(client, monkeypatch):
+    """A dead SMTP backend must not produce a 500 — that would both
+    break enumeration safety and leak mail-infrastructure state. The
+    view swallows send_mail exceptions and returns the generic 302.
+    """
+    import smtplib
+
+    def dead_send_mail(*_args, **_kwargs):
+        raise smtplib.SMTPConnectError(421, b"simulated outage")
+
+    monkeypatch.setattr("core.auth_views.send_mail", dead_send_mail)
+
+    response = client.post(LOGIN_URL, {"email": "smtp-down@example.test"})
+    assert response.status_code == 302
+    assert response["Location"] == SENT_URL
+    # No challenge was stashed since the send failed → verify path will
+    # reject any link the attacker claims to have.
+    assert _session_challenge(client) is None
+
+
+@pytest.mark.django_db
+def test_new_shell_user_has_unusable_password(client):
+    """Spec §10.1: no passwords in v1. Shell users created on first
+    sight of a brand-new email must not be password-loginable."""
+    from django.contrib.auth import get_user_model
+
+    User = get_user_model()
+    client.post(LOGIN_URL, {"email": "no-password@example.test"})
+    user = User.objects.get(email__iexact="no-password@example.test")
+    assert not user.has_usable_password()
 
 
 # ---------------------------------------------------------------------------

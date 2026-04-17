@@ -16,7 +16,9 @@ Calling ``sesame.utils.get_user(request)`` manually inside this view is
 the correct pattern for this challenge-gated design.
 """
 
+import logging
 import secrets
+import smtplib
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
@@ -33,6 +35,7 @@ from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 SESSION_CHALLENGE_KEY = "login_challenge"
 
@@ -101,13 +104,26 @@ def login_view(request):
         # other raises on the `core_user_email_ci_uniq` constraint.
         # Re-fetching after the raise yields the winning row, so the
         # losing request still produces the generic 302 instead of 500.
+        #
+        # ``create_user`` (vs ``create``) sets an unusable password —
+        # spec §10.1 is explicit that there are no passwords in v1, so
+        # freshly-seeded shell users must never be password-loginable.
         user = User.objects.filter(email__iexact=email).first()
         if user is None:
             try:
                 with transaction.atomic():
-                    user = User.objects.create(email=email)
+                    user = User.objects.create_user(email=email)
             except IntegrityError:
-                user = User.objects.get(email__iexact=email)
+                # The competing INSERT should be visible now; if it
+                # isn't (row deleted mid-race, or the integrity error
+                # was something unrelated), fall through to the
+                # generic response with no mail sent instead of 500.
+                user = User.objects.filter(email__iexact=email).first()
+                if user is None:
+                    logger.warning(
+                        "IntegrityError on create but no row visible on refetch",
+                        extra={"email_hash": hash(email)},
+                    )
 
     if user is not None:
         challenge = secrets.token_urlsafe(32)
@@ -127,12 +143,17 @@ def login_view(request):
                 recipient_list=[email],
                 fail_silently=False,
             )
-        except ValueError:
-            # Defence in depth: Django 6 surfaces header-injection
-            # attempts as ValueError. EmailValidator should have
-            # caught the same input upstream, but if it ever slips
-            # through we fall back to the generic response instead of
-            # leaking a 500.
+        except (ValueError, smtplib.SMTPException, OSError) as exc:
+            # ValueError: Django 6 surfaces header-injection attempts
+            # here (EmailValidator should have caught the same input
+            # upstream — this is belt and braces).
+            # SMTPException / OSError: SMTP backend is down, DNS
+            # failed, connection refused, etc. A 500 here would (a)
+            # break the enumeration-safety contract (attackers could
+            # tell which requests failed to send) and (b) leak the
+            # fact that the mail backend is unreachable. Swallow,
+            # log, and fall through to the generic 302.
+            logger.warning("send_mail failed for login link: %s", exc)
             user = None
         else:
             # Store the nonce server-side. The session cookie (set by
