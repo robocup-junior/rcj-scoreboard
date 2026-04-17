@@ -6,11 +6,13 @@ an unauthenticated visitor (they would see a login redirect only for
 slugs that exist; a 404 for others).
 """
 
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
 from core.models import Tournament
-from core.scopes import tournaments_visible_to
+from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
 class _TournamentScopedMixin:
@@ -39,3 +41,39 @@ class PublicOrMemberMixin(_TournamentScopedMixin):
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
             raise Http404
         return super().dispatch(request, *args, **kwargs)
+
+
+class _RoleGuardedMixin(_TournamentScopedMixin):
+    """Shared check order for editor/host mixins.
+
+    Subclasses implement :meth:`has_required_role` (user + tournament →
+    bool). The dispatch sequence — visibility → authentication → role —
+    is fixed here so subclasses cannot accidentally reorder it.
+    """
+
+    def has_required_role(self, user, tournament) -> bool:
+        raise NotImplementedError
+
+    def dispatch(self, request, *args, **kwargs):
+        self.tournament = self.get_tournament()
+        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
+            raise Http404
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not self.has_required_role(request.user, self.tournament):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+
+class EditorRequiredMixin(_RoleGuardedMixin):
+    """Allow if the caller can write match results (scopes.can_enter_results)."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return can_enter_results(user, tournament)
+
+
+class HostRequiredMixin(_RoleGuardedMixin):
+    """Allow if the caller can edit tournament config (scopes.can_edit_tournament)."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return can_edit_tournament(user, tournament)

@@ -740,7 +740,7 @@ EOF
 - Modify: `core/mixins.py`
 - Modify: `core/tests/test_mixins.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `core/tests/test_mixins.py`:
 
@@ -848,12 +848,12 @@ class TestHostRequiredMixin:
         assert response.status_code == 200
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `uv run pytest core/tests/test_mixins.py -v -k "TestEditor or TestHost"`
 Expected: `ImportError: cannot import name 'EditorRequiredMixin' from 'core.mixins'`.
 
-- [ ] **Step 3: Append the implementations**
+- [x] **Step 3: Append the implementations**
 
 Append to `core/mixins.py`:
 
@@ -900,17 +900,17 @@ class HostRequiredMixin(_RoleGuardedMixin):
         return can_edit_tournament(user, tournament)
 ```
 
-- [ ] **Step 4: Run the full mixin suite**
+- [x] **Step 4: Run the full mixin suite**
 
 Run: `uv run pytest core/tests/test_mixins.py -v`
 Expected: every test in the file passes.
 
-- [ ] **Step 5: Run the entire core test suite**
+- [x] **Step 5: Run the entire core test suite**
 
 Run: `uv run pytest core/tests/ -v`
 Expected: all pre-existing tests still pass; scope and mixin suites pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add core/mixins.py core/tests/test_mixins.py
@@ -943,8 +943,8 @@ EOF
 
 Run after Task 5 completes:
 
-- [ ] **`uv run pytest core/tests/test_scopes.py core/tests/test_mixins.py -v`** — all tests pass.
-- [ ] **Issue #9 acceptance criteria (from the issue body):**
+- [x] **`uv run pytest core/tests/test_scopes.py core/tests/test_mixins.py -v`** — all tests pass.
+- [x] **Issue #9 acceptance criteria (from the issue body):**
   - `core/scopes.py` implements all five functions — ✓ Tasks 1–3.
   - HTML mixins `PublicOrMemberMixin`, `EditorRequiredMixin`, `HostRequiredMixin` — ✓ Tasks 4–5.
   - Private tournament returns `404` (leak-free) to anonymous AND other logged-in users — ✓ tests in Tasks 4–5.
