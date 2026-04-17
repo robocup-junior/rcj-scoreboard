@@ -241,28 +241,13 @@ class TestCanEnterResults:
 
 
 # ---------------------------------------------------------------------------
-# can_manage_members  (same set as can_edit_tournament in v1 — mirror coverage
-# so an accidental future divergence is caught on every branch, not just four)
+# can_manage_members  (aliases can_edit_tournament in v1 — spec §10.3 lists
+# the two rights as independent rows, so we keep the callable but test it
+# as an alias rather than duplicating can_edit_tournament's full matrix)
 # ---------------------------------------------------------------------------
 
 
 class TestCanManageMembers:
-    def test_site_admin_yes(self, private):
-        assert (
-            scopes.can_manage_members(UserFactory(is_superuser=True, is_staff=True), private)
-            is True
-        )
-
-    def test_region_admin_yes(self, private):
-        user = UserFactory()
-        RegionAdminFactory(user=user, region=private.region)
-        assert scopes.can_manage_members(user, private) is True
-
-    def test_region_admin_other_region_no(self, private):
-        user = UserFactory()
-        RegionAdminFactory(user=user, region=RegionFactory())
-        assert scopes.can_manage_members(user, private) is False
-
     def test_host_yes(self, private):
         user = UserFactory()
         TournamentMembershipFactory(user=user, tournament=private, role="host")
@@ -273,16 +258,42 @@ class TestCanManageMembers:
         TournamentMembershipFactory(user=user, tournament=private, role="editor")
         assert scopes.can_manage_members(user, private) is False
 
-    def test_anon_public_no(self, public):
-        assert scopes.can_manage_members(AnonymousUser(), public) is False
+    def test_matches_can_edit_tournament_across_roles(self, private):
+        """While the functions are aliases, every caller kind must agree.
 
-    def test_anon_private_no(self, private):
-        assert scopes.can_manage_members(AnonymousUser(), private) is False
+        If someone ever stops delegating (deliberately or by accident), this
+        test fails loudly for the branch that drifted — stronger than a
+        "both return True for a host" test could.
+        """
+        region = private.region
 
-    def test_inactive_user_no(self, private):
-        user = UserFactory(is_active=False)
-        TournamentMembershipFactory(user=user, tournament=private, role="host")
-        assert scopes.can_manage_members(user, private) is False
+        site_admin = UserFactory(is_superuser=True, is_staff=True)
+        region_admin = UserFactory()
+        RegionAdminFactory(user=region_admin, region=region)
+        foreign_admin = UserFactory()
+        RegionAdminFactory(user=foreign_admin, region=RegionFactory())
+        host = UserFactory()
+        TournamentMembershipFactory(user=host, tournament=private, role="host")
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=private, role="editor")
+        non_member = UserFactory()
+        inactive_host = UserFactory(is_active=False)
+        TournamentMembershipFactory(user=inactive_host, tournament=private, role="host")
+
+        callers = [
+            site_admin,
+            region_admin,
+            foreign_admin,
+            host,
+            editor,
+            non_member,
+            inactive_host,
+            AnonymousUser(),
+        ]
+        for caller in callers:
+            assert scopes.can_manage_members(caller, private) == scopes.can_edit_tournament(
+                caller, private
+            ), f"alias drift for caller={caller!r}"
 
     def test_unknown_caller_raises_not_implemented(self, private):
         class FakeToken:
