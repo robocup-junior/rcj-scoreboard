@@ -4,10 +4,11 @@ import time
 
 import pytest
 from django.conf import settings
+from django.contrib.sessions.models import Session
 from django.core import mail
 from sesame.utils import get_query_string
 
-from core.auth_views import LOGIN_CHALLENGE_COOKIE
+from core.auth_views import SESSION_CHALLENGE_KEY
 from core.tests.factories import UserFactory
 
 
@@ -29,6 +30,12 @@ VERIFY_URL = "/accounts/login/verify/"
 LOGOUT_URL = "/accounts/logout/"
 
 
+def _session_challenge(client):
+    """Pull the current challenge out of the session backend. The test
+    client's ``client.session`` property gives direct access."""
+    return client.session.get(SESSION_CHALLENGE_KEY)
+
+
 # ---------------------------------------------------------------------------
 # GET / form render
 # ---------------------------------------------------------------------------
@@ -43,36 +50,30 @@ def test_login_form_renders(client):
 
 
 # ---------------------------------------------------------------------------
-# POST / happy path — email send + challenge cookie
+# POST / happy path — email send + session-stored challenge
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_post_sends_email_and_sets_challenge_cookie(client):
+def test_post_sends_email_and_stores_challenge_in_session(client):
     user = UserFactory(email="member@example.test")
     response = client.post(LOGIN_URL, {"email": user.email})
     assert response.status_code == 302
     assert response["Location"] == SENT_URL
 
-    # Cookie set, HttpOnly, 1-hour lifetime.
-    cookie = response.cookies[LOGIN_CHALLENGE_COOKIE]
-    assert cookie.value
-    assert cookie["httponly"]
-    assert cookie["max-age"] == settings.SESAME_MAX_AGE
+    challenge = _session_challenge(client)
+    assert challenge  # nonce present in the session backend
 
-    # Mail sent, link carries the same challenge as the cookie.
     assert len(mail.outbox) == 1
     message = mail.outbox[0]
     assert message.to == [user.email]
     assert "login/verify" in message.body
-    assert f"challenge={cookie.value}" in message.body
+    assert f"challenge={challenge}" in message.body
 
 
 @pytest.mark.django_db
-def test_post_email_is_lowercased_for_lookup(client):
+def test_post_mixed_case_email_is_normalised(client):
     user = UserFactory(email="mixed@example.test")
-    # Form value mixed-case; model lowercases on save so the lookup
-    # must match.
     response = client.post(LOGIN_URL, {"email": "MIXED@Example.Test"})
     assert response.status_code == 302
     assert len(mail.outbox) == 1
@@ -80,43 +81,77 @@ def test_post_email_is_lowercased_for_lookup(client):
 
 
 @pytest.mark.django_db
+def test_post_finds_user_stored_with_unnormalised_casing(client):
+    """Belt-and-braces: even if a row slipped in with mixed-case email
+    (manual admin insert, legacy import), the case-insensitive lookup
+    still resolves it — so login is not silently broken for that user."""
+    User = UserFactory._meta.model
+    # Bypass save() (which lowercases) by going straight to SQL.
+    User.objects.filter(pk=UserFactory().pk).update(email="MixedCase@Example.Test")
+
+    response = client.post(LOGIN_URL, {"email": "mixedcase@example.test"})
+    assert response.status_code == 302
+    assert len(mail.outbox) == 1
+    # Recipient uses the normalised form the form supplied; the server
+    # does not create a duplicate row (the iexact lookup found the
+    # pre-existing one — we can verify by counting matching users).
+    assert User.objects.filter(email__iexact="mixedcase@example.test").count() == 1
+
+
+@pytest.mark.django_db
 def test_sent_page_is_generic(client):
     response = client.get(SENT_URL)
     assert response.status_code == 200
-    # No email address echoed back — generic message only.
     assert b"a login link has been sent" in response.content
 
 
 # ---------------------------------------------------------------------------
-# Enumeration safety — identical response for existing vs new email
+# Enumeration safety — identical response for existing, new, empty, invalid
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
 def test_enumeration_safe_response_equal_for_existing_and_new_email(client):
-    """§10.1 requires identical responses regardless of whether the
-    email exists. The landing URL, the status code, and the fact that
-    a cookie + mail are produced must all match."""
     UserFactory(email="exists@example.test")
 
     existing = client.post(LOGIN_URL, {"email": "exists@example.test"})
     from django.core.cache import cache
 
-    cache.clear()  # reset per-email rate limit counter between the two calls
+    cache.clear()  # reset per-email rate-limit between the two calls
 
     new = client.post(LOGIN_URL, {"email": "brand-new@example.test"})
 
     assert existing.status_code == new.status_code == 302
     assert existing["Location"] == new["Location"]
-    assert (LOGIN_CHALLENGE_COOKIE in existing.cookies) == (LOGIN_CHALLENGE_COOKIE in new.cookies)
     assert len(mail.outbox) == 2
 
 
 @pytest.mark.django_db
-def test_unknown_email_creates_shell_user(client):
-    """Spec calls this out: always go through get_or_create to equalise
-    the lookup-vs-insert timing. The side effect is a shell user with
-    no memberships — harmless, and explicitly intended."""
+def test_empty_email_post_returns_generic_response_without_mail(client):
+    """An empty or missing email field must land on the same generic
+    page as a valid email — distinguishing the two would let an
+    attacker probe for "did you accept my payload as an email?"."""
+    response = client.post(LOGIN_URL, {"email": ""})
+    assert response.status_code == 302
+    assert response["Location"] == SENT_URL
+    assert len(mail.outbox) == 0
+    assert _session_challenge(client) is None
+
+
+@pytest.mark.django_db
+def test_malformed_email_post_returns_generic_response_without_mail(client):
+    """Header-injection-shaped inputs (CR/LF in the email) must be
+    rejected by EmailValidator upstream of send_mail, producing the
+    generic 302 — never a 500."""
+    response = client.post(LOGIN_URL, {"email": "victim@example.test\r\nBcc: attacker@evil"})
+    assert response.status_code == 302
+    assert response["Location"] == SENT_URL
+    assert len(mail.outbox) == 0
+
+
+@pytest.mark.django_db
+def test_new_email_creates_shell_user(client):
+    """Documented side effect of the constant-time path (§10.1)."""
     from django.contrib.auth import get_user_model
 
     User = get_user_model()
@@ -126,12 +161,11 @@ def test_unknown_email_creates_shell_user(client):
 
 
 # ---------------------------------------------------------------------------
-# Verify — challenge cookie binding
+# Verify — challenge binding via Django session
 # ---------------------------------------------------------------------------
 
 
 def _magic_link_query(user, challenge):
-    """Build the `?token=…&challenge=…` tail for a given user + nonce."""
     return f"{get_query_string(user)}&challenge={challenge}"
 
 
@@ -139,7 +173,7 @@ def _magic_link_query(user, challenge):
 def test_verify_with_matching_challenge_logs_in(client):
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
-    challenge = client.cookies[LOGIN_CHALLENGE_COOKIE].value
+    challenge = _session_challenge(client)
 
     response = client.get(VERIFY_URL + _magic_link_query(user, challenge))
     assert response.status_code == 302
@@ -151,72 +185,89 @@ def test_verify_with_matching_challenge_logs_in(client):
 def test_verify_with_mismatched_challenge_rejected(client):
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
-    # Simulate the magic link being forwarded to a different browser:
-    # keep the token but drop the real cookie and send a bogus one.
-    real_cookie = client.cookies[LOGIN_CHALLENGE_COOKIE].value
-    client.cookies.pop(LOGIN_CHALLENGE_COOKIE)
-    client.cookies[LOGIN_CHALLENGE_COOKIE] = "attacker-supplied-nonce"
+    real_challenge = _session_challenge(client)
 
-    response = client.get(VERIFY_URL + _magic_link_query(user, real_cookie))
+    # Attacker replays the URL but uses a bogus challenge value — even
+    # though they have the real token, the URL nonce won't match the
+    # server-side session state.
+    response = client.get(VERIFY_URL + _magic_link_query(user, "attacker-supplied"))
     assert response.status_code == 400
     assert "_auth_user_id" not in client.session
+    # Session challenge was popped by the failed verify → retry with
+    # the real value also fails (one-time nonce semantics).
+    retry = client.get(VERIFY_URL + _magic_link_query(user, real_challenge))
+    assert retry.status_code == 400
 
 
 @pytest.mark.django_db
-def test_verify_without_cookie_rejected(client):
-    """The cross-device steal case: attacker has the URL but no cookie."""
+def test_verify_in_different_browser_is_rejected(client, django_user_model):
+    """Simulate a forwarded link: the same token + challenge-query are
+    replayed from a browser that never POSTed the form, so has no
+    matching session data."""
+    import django.test
+
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
-    challenge = client.cookies[LOGIN_CHALLENGE_COOKIE].value
-    client.cookies.clear()
+    challenge = _session_challenge(client)
 
-    response = client.get(VERIFY_URL + _magic_link_query(user, challenge))
+    attacker = django.test.Client()  # fresh session, no login_challenge
+    response = attacker.get(VERIFY_URL + _magic_link_query(user, challenge))
     assert response.status_code == 400
-    assert "_auth_user_id" not in client.session
+    assert "_auth_user_id" not in attacker.session
 
 
 @pytest.mark.django_db
 def test_verify_token_is_one_time(client):
-    """SESAME_ONE_TIME=True — a second verify attempt with the same
-    token must fail even from the same browser."""
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
-    challenge = client.cookies[LOGIN_CHALLENGE_COOKIE].value
+    challenge = _session_challenge(client)
     query = _magic_link_query(user, challenge)
 
     first = client.get(VERIFY_URL + query)
     assert first.status_code == 302
-    # Log out so the second request runs as anonymous.
-    client.cookies.clear()
-    # Re-arm the cookie (an attacker who somehow captured it) but the
-    # token itself is invalidated.
-    client.cookies[LOGIN_CHALLENGE_COOKIE] = challenge
 
+    # Second attempt: session was rotated by login() and the challenge
+    # was already popped — both layers must reject.
     second = client.get(VERIFY_URL + query)
     assert second.status_code == 400
 
 
 @pytest.mark.django_db
-def test_verify_clears_challenge_cookie_on_success(client):
+def test_verify_clears_session_challenge(client):
     user = UserFactory()
     client.post(LOGIN_URL, {"email": user.email})
-    challenge = client.cookies[LOGIN_CHALLENGE_COOKIE].value
+    challenge = _session_challenge(client)
+    assert challenge is not None
+
+    client.get(VERIFY_URL + _magic_link_query(user, challenge))
+    # Session was rotated on login(); either it's a new empty session or
+    # the challenge was popped pre-login — in both cases, gone.
+    assert _session_challenge(client) is None
+
+
+@pytest.mark.django_db
+def test_verify_rotates_session_key(client):
+    """Django's login() cycles the session key — session-fixation
+    defence. Make sure the auth flow does not break that guarantee."""
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email})
+    pre_key = client.session.session_key
+    challenge = _session_challenge(client)
 
     response = client.get(VERIFY_URL + _magic_link_query(user, challenge))
     assert response.status_code == 302
-    # Django sets max-age=0 on delete_cookie; cookie is effectively gone.
-    deleted = response.cookies[LOGIN_CHALLENGE_COOKIE]
-    assert deleted["max-age"] == 0
+    assert client.session.session_key != pre_key
+    # Pre-rotation session row is actually deleted from the store.
+    assert not Session.objects.filter(session_key=pre_key).exists()
 
 
 # ---------------------------------------------------------------------------
-# Rate limits — 20/hour per IP, 5/hour per email
+# Rate limits — 20/hour per IP, 5/hour per normalised email
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
 def test_rate_limit_per_ip_returns_429(client):
-    # Vary emails so the per-email limit (5/h) doesn't trip first.
     for i in range(20):
         r = client.post(LOGIN_URL, {"email": f"user{i}@example.test"})
         assert r.status_code == 302
@@ -234,6 +285,26 @@ def test_rate_limit_per_email_returns_429(client):
     assert blocked.status_code == 429
 
 
+@pytest.mark.django_db
+def test_rate_limit_per_email_is_case_and_whitespace_insensitive(client):
+    """The canonical-key bypass: without normalisation an attacker could
+    send ``Target@x`` / ``target@x`` / `` target@x `` to bypass the 5/h
+    cap while still spamming the same normalised address."""
+    variants = [
+        "target@example.test",
+        "Target@Example.Test",
+        " target@example.test ",
+        "TARGET@EXAMPLE.TEST",
+        "target@example.TEST",
+    ]
+    for v in variants:
+        r = client.post(LOGIN_URL, {"email": v})
+        assert r.status_code == 302
+    # Sixth variant → all hit the same normalised bucket → 429.
+    blocked = client.post(LOGIN_URL, {"email": "TaRgEt@Example.test"})
+    assert blocked.status_code == 429
+
+
 # ---------------------------------------------------------------------------
 # Timing parity — existing vs new email must be within a tight bound
 # ---------------------------------------------------------------------------
@@ -241,10 +312,6 @@ def test_rate_limit_per_email_returns_429(client):
 
 @pytest.mark.django_db
 def test_post_timing_parity_between_existing_and_new_email(client):
-    """The constant-time path (always get_or_create + always hash a
-    dummy) should make the two branches indistinguishable at a coarse
-    scale. 3x tolerance absorbs CI noise but catches e.g. "skip the
-    hash entirely on the existing-user path" regressions."""
     UserFactory(email="existing@example.test")
 
     def timed(email):
@@ -255,7 +322,6 @@ def test_post_timing_parity_between_existing_and_new_email(client):
         client.post(LOGIN_URL, {"email": email})
         return time.perf_counter() - start
 
-    # Warm-up both paths to dodge first-call fixed costs.
     timed("existing@example.test")
     timed("warmup-new@example.test")
 
@@ -284,6 +350,5 @@ def test_logout_clears_session(client):
 
 @pytest.mark.django_db
 def test_logout_rejects_get(client):
-    """Logout must be POST to avoid drive-by CSRF via <img src=logout>."""
     response = client.get(LOGOUT_URL)
     assert response.status_code == 405

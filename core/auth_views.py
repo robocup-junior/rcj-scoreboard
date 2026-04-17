@@ -1,10 +1,19 @@
 """Magic-link auth views (§10.1).
 
-Flow: the login form sets an HttpOnly ``login_challenge`` nonce cookie
-AND emails a magic link whose URL carries the same nonce. The verify
-view accepts the link only if the cookie's nonce equals the query
-param — so a link forwarded to another browser/device cannot log the
-attacker in. Tokens are one-time and expire after 1 hour.
+Flow: the login form stores a random nonce in the Django session AND
+emails a magic link whose URL carries the same nonce. The verify view
+pops the nonce from the session, compares it to the query param, and
+accepts the login only on match. The session cookie is what binds a
+link to its originating browser — an attacker who forwarded the URL
+to another device has no matching session. Tokens are one-time and
+expire after 1 hour.
+
+Note: §10.1 mentions ``sesame.middleware.AuthenticationMiddleware`` as a
+possible deployment option. We deliberately do NOT enable it globally:
+the middleware would authenticate any request carrying ``?token=`` before
+``verify_view`` runs its challenge check, defeating the browser-binding.
+Calling ``sesame.utils.get_user(request)`` manually inside this view is
+the correct pattern for this challenge-gated design.
 """
 
 import secrets
@@ -12,7 +21,9 @@ import secrets
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.hashers import make_password
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
+from django.core.validators import validate_email
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -22,20 +33,38 @@ from sesame.utils import get_query_string, get_user
 
 User = get_user_model()
 
-LOGIN_CHALLENGE_COOKIE = "login_challenge"
-_CHALLENGE_MAX_AGE = settings.SESAME_MAX_AGE  # cookie expires with the token
+SESSION_CHALLENGE_KEY = "login_challenge"
 
-# Generic response for the POST path — identical text on every branch
-# (existing user, new user, missing field, rate-limited post-send) so an
-# attacker cannot enumerate emails by comparing response bodies.
+# Generic landing text — identical on every POST branch (existing user,
+# new user, invalid email, rate-limited post-send) so response bodies
+# cannot be used to enumerate registered emails.
 _GENERIC_SENT_MESSAGE = "If that email is registered, a login link has been sent."
+
+
+def _normalise_email(raw):
+    """Canonical form used for lookup, rate-limit key, and mail recipient.
+
+    ``strip().lower()`` matches ``User.save()`` in core/models.py so
+    ``iexact`` lookups always find the stored row regardless of how the
+    form was filled in. Empty string on falsy input keeps downstream
+    code simple.
+    """
+    return (raw or "").strip().lower()
+
+
+def _rate_limit_email_key(_group, request):
+    """django-ratelimit callable-key: bucket by the normalised email so
+    ``Target@x`` / ``target@x`` / `` target@x `` all hit the same 5/h
+    counter. The raw ``post:email`` accessor did not normalise, letting
+    an attacker bypass the per-email limit with casing variants."""
+    return _normalise_email(request.POST.get("email"))
 
 
 @require_http_methods(["GET", "POST"])
 @ratelimit(key="ip", rate="20/h", method="POST", block=False)
-@ratelimit(key="post:email", rate="5/h", method="POST", block=False)
+@ratelimit(key=_rate_limit_email_key, rate="5/h", method="POST", block=False)
 def login_view(request):
-    """GET: render the email form. POST: send the magic link + set cookie."""
+    """GET: render the email form. POST: send the magic link + store nonce."""
     if request.method == "GET":
         return render(request, "accounts/login.html")
 
@@ -46,69 +75,83 @@ def login_view(request):
             content_type="text/plain",
         )
 
-    email = (request.POST.get("email") or "").strip().lower()
+    email = _normalise_email(request.POST.get("email"))
 
-    # Enumeration-safe path: always run both branches, regardless of
-    # whether the email exists. ``get_or_create`` creates a shell user
-    # on first sight (they still have no TournamentMembership, so they
-    # cannot do anything until an admin grants a role — spec §10.3).
-    # The ``make_password`` call is a deliberate timing-equaliser: PBKDF2
-    # takes ~100ms and swamps the lookup-vs-insert timing delta.
+    # Timing-parity: always hash a dummy on the shared path so the
+    # existing/new/invalid branches look identical from the outside.
+    # PBKDF2 takes ~100ms and swamps any lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
+
     user = None
-    if email:
-        user, _created = User.objects.get_or_create(email=email)
+    try:
+        validate_email(email)
+    except ValidationError:
+        # Invalid / empty input: fall through to the generic response
+        # with no DB write and no mail. Returning 400 here would let an
+        # attacker distinguish "input malformed" from "input accepted",
+        # so keep the response identical to the happy path.
+        pass
+    else:
+        # Case-insensitive lookup so a user stored as ``Foo@x`` (for any
+        # reason — manual admin insert, legacy data) is still found when
+        # the form carries ``foo@x``. ``defaults`` supplies the already-
+        # normalised value for the create branch, matching ``User.save()``.
+        user = User.objects.filter(email__iexact=email).first()
+        if user is None:
+            user = User.objects.create(email=email)
 
     if user is not None:
         challenge = secrets.token_urlsafe(32)
-        token_qs = get_query_string(user)  # "?sesame=…" by default; we renamed to token
+        token_qs = get_query_string(user)  # ?token=… (SESAME_TOKEN_NAME)
         verify_url = request.build_absolute_uri(
             reverse("accounts:verify") + token_qs + f"&challenge={challenge}"
         )
-        send_mail(
-            subject="Your RCJ Scoreboard login link",
-            message=(
-                "Click the link below to sign in. The link works only in the browser "
-                "where you requested it, and expires in 1 hour.\n\n"
-                f"{verify_url}\n"
-            ),
-            from_email=None,  # settings.DEFAULT_FROM_EMAIL
-            recipient_list=[email],
-            fail_silently=False,
-        )
+        try:
+            send_mail(
+                subject="Your RCJ Scoreboard login link",
+                message=(
+                    "Click the link below to sign in. The link works only in the "
+                    "browser where you requested it, and expires in 1 hour.\n\n"
+                    f"{verify_url}\n"
+                ),
+                from_email=None,  # settings.DEFAULT_FROM_EMAIL
+                recipient_list=[email],
+                fail_silently=False,
+            )
+        except ValueError:
+            # Defence in depth: Django 6 surfaces header-injection
+            # attempts as ValueError. EmailValidator should have
+            # caught the same input upstream, but if it ever slips
+            # through we fall back to the generic response instead of
+            # leaking a 500.
+            user = None
+        else:
+            # Store the nonce server-side. The session cookie (set by
+            # Django's session middleware) is what binds this login
+            # attempt to the originating browser; the nonce itself is
+            # matched against the query param at verify time.
+            request.session[SESSION_CHALLENGE_KEY] = challenge
 
-    response = HttpResponseRedirect(reverse("accounts:login_sent"))
-    if user is not None:
-        response.set_cookie(
-            LOGIN_CHALLENGE_COOKIE,
-            challenge,
-            max_age=_CHALLENGE_MAX_AGE,
-            httponly=True,
-            secure=settings.SESSION_COOKIE_SECURE,
-            samesite="Lax",
-        )
-    return response
+    return HttpResponseRedirect(reverse("accounts:login_sent"))
 
 
 def login_sent(request):
-    return render(
-        request,
-        "accounts/login_sent.html",
-        {"message": _GENERIC_SENT_MESSAGE},
-    )
+    return render(request, "accounts/login_sent.html", {"message": _GENERIC_SENT_MESSAGE})
 
 
 @require_http_methods(["GET"])
 def verify_view(request):
-    """Consume the magic-link token iff the browser presents the matching
-    challenge cookie. One-time: sesame invalidates the token on success."""
-    cookie_challenge = request.COOKIES.get(LOGIN_CHALLENGE_COOKIE)
+    """Consume the magic-link token iff the browser's session carries
+    the matching nonce. Popping first makes the challenge one-time:
+    replay attempts find the session already drained.
+    """
+    session_challenge = request.session.pop(SESSION_CHALLENGE_KEY, None)
     url_challenge = request.GET.get("challenge")
 
     if (
-        not cookie_challenge
+        not session_challenge
         or not url_challenge
-        or not secrets.compare_digest(cookie_challenge, url_challenge)
+        or not secrets.compare_digest(session_challenge, url_challenge)
     ):
         return render(request, "accounts/login_invalid.html", status=400)
 
@@ -117,10 +160,7 @@ def verify_view(request):
         return render(request, "accounts/login_invalid.html", status=400)
 
     login(request, user)
-
-    response = HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
-    response.delete_cookie(LOGIN_CHALLENGE_COOKIE)
-    return response
+    return HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
 
 
 @require_http_methods(["POST"])
