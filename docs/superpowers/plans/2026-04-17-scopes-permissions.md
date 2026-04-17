@@ -31,7 +31,7 @@
 - Create: `core/scopes.py`
 - Create: `core/tests/test_scopes.py`
 
-- [ ] **Step 1: Write the failing tests for `tournaments_visible_to`**
+- [x] **Step 1: Write the failing tests for `tournaments_visible_to`**
 
 Create `core/tests/test_scopes.py`:
 
@@ -119,12 +119,12 @@ class TestTournamentsVisibleTo:
             scopes.tournaments_visible_to(FakeToken())
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `uv run pytest core/tests/test_scopes.py -v`
 Expected: `ModuleNotFoundError: No module named 'core.scopes'` (or equivalent).
 
-- [ ] **Step 3: Create `core/scopes.py` with the first function**
+- [x] **Step 3: Create `core/scopes.py` with the first function**
 
 ```python
 """Single source of truth for tournament-scoped permissions.
@@ -182,12 +182,12 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
     ).distinct()
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `uv run pytest core/tests/test_scopes.py -v`
 Expected: all nine `TestTournamentsVisibleTo` tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add core/scopes.py core/tests/test_scopes.py
