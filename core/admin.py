@@ -147,7 +147,6 @@ class TeamModelAdmin(admin.ModelAdmin):
     list_select_related = ("league", "league__tournament")
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
-    ordering = ("league", "name")
     readonly_fields = ("created_at",)
     fieldsets = (
         (None, {"fields": ("league", "name", "country", "created_at")}),
@@ -168,7 +167,6 @@ class VenueModelAdmin(admin.ModelAdmin):
     search_fields = ("name", "short_name", "tournament__name")
     autocomplete_fields = ("tournament",)
     filter_horizontal = ("leagues",)
-    ordering = ("tournament", "name")
     readonly_fields = ("created_at",)
 
 
@@ -187,5 +185,4 @@ class StageEntryModelAdmin(admin.ModelAdmin):
         "stage__league__name",
     )
     autocomplete_fields = ("stage", "team")
-    ordering = ("stage", "group", "seed", "id")
     readonly_fields = ("entered_at",)
