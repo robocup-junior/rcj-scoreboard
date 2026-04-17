@@ -229,7 +229,7 @@ class SoccerStageConfig(models.Model):
                     "se_bracket_size must be a power of 2 greater than or equal to 2."
                 )
 
-        if self.swiss_rounds is not None and stage is not None and stage.pk is not None:
+        if self.swiss_rounds is not None and stage is not None:
             n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
             # Spec §7.2: Swiss requires N >= 2. For saved stages we can
             # count entries and fail closed; for unsaved stages the

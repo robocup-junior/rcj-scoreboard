@@ -50,14 +50,13 @@ def test_stage_is_readonly_on_change_but_editable_on_add():
 
 @pytest.mark.django_db
 def test_change_form_post_cannot_swap_stage(admin_client):
-    """POST layer check: even a crafted change-form submission cannot
-    mutate the OneToOne target. Defence in depth — the ORM `save()`
-    guard would catch it even if the admin form were bypassed, but
-    testing both layers independently guards against regression on
-    either."""
+    """POST-layer belt-and-braces: a crafted change-form submission
+    cannot mutate the OneToOne target even if a browser tool bypasses
+    the read-only widget. The admin ignores the submitted `stage`
+    field because it's in ``get_readonly_fields`` and redirects on
+    save; the stored ``stage_id`` is unchanged."""
     cfg = SoccerStageConfigFactory()
     original_stage_id = cfg.stage_id
-    # Another free stage the attacker might try to swap to.
     other_stage = StageFactory(stage_type="round_robin")
     url = reverse("admin:soccer_soccerstageconfig_change", args=[cfg.pk])
     response = admin_client.post(
@@ -68,11 +67,7 @@ def test_change_form_post_cannot_swap_stage(admin_client):
             "_save": "Save",
         },
     )
-    # Either the admin redirects (200/302 depending on validation) or
-    # re-renders — the important bit is that the stored stage_id didn't
-    # change. 302 on a successful save, 200 on form re-render with
-    # validation errors; both are acceptable.
-    assert response.status_code in (200, 302)
+    assert response.status_code == 302  # successful no-op save
     cfg.refresh_from_db()
     assert cfg.stage_id == original_stage_id
 
