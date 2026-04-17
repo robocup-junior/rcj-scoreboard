@@ -4,6 +4,7 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 
 from core import scopes
+from core.models import TournamentMembership
 from core.tests.factories import (
     RegionAdminFactory,
     RegionFactory,
@@ -146,6 +147,27 @@ class TestTournamentsEditableBy:
         qs = scopes.tournaments_editable_by(user)
         assert qs.count() == 1
         assert qs.get().pk == private.pk
+
+    def test_future_viewer_role_would_not_grant_edit(self, private):
+        """Guard against the 'every membership role edits' latent bug.
+
+        If a future migration adds a non-editing role to the enum, the
+        scope function must exclude memberships with that role. Simulate
+        by flipping an existing membership's role to a non-enum value
+        via ``update()`` (bypassing model-level validation). If the DB
+        CHECK constraint rejects the raw value on the active backend,
+        skip — the portable regression guard is the explicit
+        ``role__in=[HOST, EDITOR]`` filter in the scope function itself.
+        """
+        from django.db import IntegrityError
+
+        user = UserFactory()
+        m = TournamentMembershipFactory(user=user, tournament=private, role="host")
+        try:
+            TournamentMembership.objects.filter(pk=m.pk).update(role="viewer")
+        except IntegrityError:
+            pytest.skip("DB rejects non-enum role; scope-layer filter still enforced")
+        assert _ids(scopes.tournaments_editable_by(user)) == set()
 
 
 # ---------------------------------------------------------------------------

@@ -62,7 +62,14 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     if user.is_superuser:
         return Tournament.objects.all()
     admin_regions = RegionAdmin.objects.filter(user=user).values("region")
-    member_tournaments = TournamentMembership.objects.filter(user=user).values("tournament")
+    # Filter role explicitly: today's enum has only HOST/EDITOR (both edit-
+    # capable), but a future role addition (e.g. `viewer`, `referee`) must
+    # NOT silently get edit rights here. The filter pins the policy at the
+    # scope layer, not at the enum definition.
+    member_tournaments = TournamentMembership.objects.filter(
+        user=user,
+        role__in=[TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR],
+    ).values("tournament")
     return Tournament.objects.filter(Q(region__in=admin_regions) | Q(pk__in=member_tournaments))
 
 
