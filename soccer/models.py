@@ -18,6 +18,11 @@ _SOCCER_TYPE_FIELD = {
     STAGE_TYPE_SINGLE_ELIM: "se_bracket_size",
 }
 
+# Bounded set of single-elim bracket sizes. Powers of two up to 256 cover
+# any realistic RCJ tournament. Bounded enumeration lets the DB enforce
+# power-of-two cross-backend without bitwise expressions.
+SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
+
 
 def max_rounds_for(n):
     """Maximum Swiss rounds for N teams without forcing rematches (§7.2).
@@ -96,7 +101,9 @@ class SoccerStageConfig(models.Model):
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["stage"]
+        # Order by the traversed Stage fields, not by `stage` (which
+        # orders by `stage_id` — insertion order, not human-meaningful).
+        ordering = ["stage__league", "stage__order"]
         constraints = [
             models.CheckConstraint(
                 condition=(
@@ -126,11 +133,16 @@ class SoccerStageConfig(models.Model):
                 condition=(models.Q(swiss_rounds__isnull=True) | models.Q(swiss_rounds__gte=1)),
                 name="soccer_stageconfig_swiss_rounds_positive",
             ),
+            # Bounded power-of-two set (portable across backends and
+            # safer than a bitwise expression). Keeps raw .update() /
+            # .save() honest; clean() still catches over-range at the
+            # Python layer with a friendlier message.
             models.CheckConstraint(
                 condition=(
-                    models.Q(se_bracket_size__isnull=True) | models.Q(se_bracket_size__gte=2)
+                    models.Q(se_bracket_size__isnull=True)
+                    | models.Q(se_bracket_size__in=SUPPORTED_SE_BRACKET_SIZES)
                 ),
-                name="soccer_stageconfig_se_bracket_size_at_least_2",
+                name="soccer_stageconfig_se_bracket_size_power_of_two",
             ),
             models.CheckConstraint(
                 condition=(models.Q(num_qualifiers__isnull=True) | models.Q(num_qualifiers__gte=1)),
@@ -141,23 +153,46 @@ class SoccerStageConfig(models.Model):
     def __str__(self):
         return f"Soccer config: {self.stage}"
 
+    def save(self, *args, **kwargs):
+        """Refuse to reassign ``stage`` after the row exists.
+
+        Swapping the OneToOne target either collides with another
+        config's stage (IntegrityError) or silently strands the old
+        stage's configuration. Admin freezes the field on the change
+        form, but a direct ORM ``.save()`` would bypass that. ``.update()``
+        still bypasses this, and intentionally so — bulk operations are
+        an operator-owned escape hatch.
+        """
+        if self.pk is not None:
+            previous_stage_id = (
+                type(self)
+                ._base_manager.filter(pk=self.pk)
+                .values_list("stage_id", flat=True)
+                .first()
+            )
+            if previous_stage_id is not None and previous_stage_id != self.stage_id:
+                raise ValueError(
+                    f"SoccerStageConfig.stage is immutable; existing pk={self.pk} "
+                    f"is bound to stage_id={previous_stage_id}, refusing to reassign "
+                    f"to stage_id={self.stage_id}."
+                )
+        super().save(*args, **kwargs)
+
     def clean(self):
         """Validate cross-table invariants not expressible in the DB.
 
-        The descriptor (``self.stage``) raises ``Stage.DoesNotExist``
-        when the FK is unset (no stage assigned yet) or when ``stage_id``
-        points to a pk that is no longer in the DB. Both cases are
-        benign here: a caller without a stage also cannot have useful
-        type-specific fields to validate, so we fall through to the
-        per-field range checks only.
+        When ``stage_id`` is unset (e.g. during ModelForm validation
+        before the field is populated) we skip the stage-dependent
+        checks and rely on per-field range checks. A dangling
+        ``stage_id`` pointing at a deleted row is *not* swallowed —
+        that's data corruption, not a happy path, and surfacing it as
+        ``Stage.DoesNotExist`` to the caller is more useful than
+        silently passing validation.
         """
         super().clean()
         errors = {}
 
-        try:
-            stage = self.stage
-        except Stage.DoesNotExist:
-            stage = None
+        stage = self.stage if self.stage_id is not None else None
 
         all_fields = ("rr_legs", "swiss_rounds", "se_bracket_size")
         set_fields = [f for f in all_fields if getattr(self, f) is not None]
@@ -213,7 +248,7 @@ class SoccerStageConfig(models.Model):
                         f"mathematically forced."
                     )
 
-        if self.seed_source_stage_id is not None and stage is not None and stage.pk is not None:
+        if self.seed_source_stage_id is not None and stage is not None:
             src = self.seed_source_stage
             if src.pk == stage.pk:
                 errors["seed_source_stage"] = "seed_source_stage must not be the stage itself."
@@ -222,9 +257,18 @@ class SoccerStageConfig(models.Model):
                     f"seed_source_stage must have league_app="
                     f"{SOCCER_LEAGUE_APP!r}, got {src.league_app!r}."
                 )
-            elif src.league.tournament_id != stage.league.tournament_id:
+            elif src.league_id != stage.league_id:
+                # Same-league invariant matches the typical RCJ workflow
+                # (RR group → SE finals within one league). Cross-league
+                # seeding would need a DAG model that does not exist
+                # yet; forbid it explicitly rather than allow nonsense.
                 errors["seed_source_stage"] = (
-                    "seed_source_stage must belong to the same tournament as the stage."
+                    "seed_source_stage must belong to the same league as the stage."
+                )
+            elif src.order >= stage.order:
+                errors["seed_source_stage"] = (
+                    "seed_source_stage must come before the stage "
+                    f"(source order {src.order}, target order {stage.order})."
                 )
 
         if errors:
