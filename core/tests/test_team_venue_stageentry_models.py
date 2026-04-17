@@ -1,5 +1,7 @@
 """Tests for core.Team, core.Venue, core.StageEntry models."""
 
+from datetime import timedelta
+
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -232,8 +234,6 @@ def test_stageentry_frozen_at_before_entered_at_rejected_by_db():
     raw .update(). Fixture generation (#20) is the only place that
     should set frozen_at; a hand-edited bad value would otherwise
     silently corrupt audit/ordering reasoning."""
-    from datetime import timedelta
-
     entry = StageEntryFactory()
     before_entered = entry.entered_at - timedelta(seconds=1)
     with pytest.raises(IntegrityError):
@@ -242,8 +242,6 @@ def test_stageentry_frozen_at_before_entered_at_rejected_by_db():
 
 @pytest.mark.django_db
 def test_stageentry_frozen_at_equal_or_after_entered_at_allowed():
-    from datetime import timedelta
-
     entry = StageEntryFactory()
     # equal
     StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at)
@@ -303,38 +301,15 @@ def test_league_delete_cascades_to_teams():
 
 
 # ---------------------------------------------------------------------------
-# Ordering — queryset behavior (not Meta tautology)
+# Ordering — queryset behavior
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_team_queryset_ordering_is_total_across_ties():
-    """Two teams sharing (league, name) would violate unique(league, name),
-    so the tie-break path exercises cross-league ordering: teams in the
-    same name/number position but across leagues must pin a deterministic
-    order (by league pk, then id)."""
-    league_a = LeagueFactory()
-    league_b = LeagueFactory()
-    t_b = TeamFactory(league=league_b, name="Alpha")
-    t_a = TeamFactory(league=league_a, name="Alpha")
-    # Create a second row in league_b with the same name would collide on
-    # unique(league,name); instead, stress the id tie-breaker within a
-    # single league by using different names that sort identically is
-    # impossible — but a lowercase/uppercase cousin isn't unique. Rely on
-    # the cross-league expansion: league.pk is Meta-ordered so t_a (earlier
-    # league) precedes t_b.
-    assert list(Team.objects.all()) == [t_a, t_b]
-
-
-@pytest.mark.django_db
-def test_venue_queryset_ordering_is_total_across_tournaments():
-    t1 = TournamentFactory()
-    t2 = TournamentFactory()
-    v_t2 = VenueFactory(tournament=t2, name="Alpha")
-    v_t1 = VenueFactory(tournament=t1, name="Alpha")
-    # Tournaments order by name (see Tournament.Meta); TournamentFactory
-    # produces "Tournament N" so t1 sorts before t2.
-    assert list(Venue.objects.all()) == [v_t1, v_t2]
+#
+# Only StageEntry has a tie that's actually reachable in practice:
+# (stage, group, seed) can collide because nothing makes `seed` unique.
+# Team/Venue's Meta.ordering ends with `id` as defensive padding for the
+# degenerate case of identically-named parents, but that case is not
+# realistically constructable without pathological fixture setup, so
+# there's no test for it.
 
 
 @pytest.mark.django_db

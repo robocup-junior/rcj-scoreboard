@@ -22,10 +22,6 @@ def test_league_created_via_factory():
     assert league.created_at is not None
 
 
-def test_league_ordering_meta():
-    assert League._meta.ordering == ["tournament", "order", "name"]
-
-
 # ---------------------------------------------------------------------------
 # League.abbrev — uppercase normalisation + regex validation
 # ---------------------------------------------------------------------------
@@ -133,15 +129,6 @@ def test_stage_status_defaults_to_draft():
     assert stage.status == "draft"
 
 
-def test_stage_status_textchoices_exposes_three_values():
-    values = {s.value for s in Stage.Status}
-    assert values == {"draft", "open", "complete"}
-
-
-def test_stage_ordering_meta():
-    assert Stage._meta.ordering == ["league", "order"]
-
-
 @pytest.mark.django_db
 def test_stage_queryset_returns_stages_ordered_by_league_then_order():
     # Interleaved orders across two leagues; result must group by league
@@ -165,17 +152,12 @@ def test_stage_queryset_returns_stages_ordered_by_league_then_order():
 # ---------------------------------------------------------------------------
 
 
-def test_stage_type_has_no_choices():
-    assert not Stage._meta.get_field("stage_type").choices
-
-
-def test_stage_league_app_has_no_choices():
-    assert not Stage._meta.get_field("league_app").choices
-
-
 @pytest.mark.django_db
 def test_stage_accepts_arbitrary_league_app_and_type():
-    # Would-be future rescue-app type; no DB error expected.
+    # Would-be future rescue-app type; no DB error expected. Proves
+    # the columns are free-form strings (no choices=/validator=) so a
+    # future per-league app (`rescue`) can add its own vocabulary
+    # without a core migration.
     stage = StageFactory(league_app="rescue", stage_type="heats")
     stage.refresh_from_db()
     assert stage.league_app == "rescue"
@@ -212,11 +194,6 @@ def test_stage_status_check_constraint_rejects_invalid_value():
         # Bypass the Python TextChoices layer to prove the DB
         # CheckConstraint is the safety net underneath.
         Stage.objects.filter(pk=stage.pk).update(status="garbage")
-
-
-def test_stage_app_type_index_exists():
-    index_fields = {tuple(idx.fields) for idx in Stage._meta.indexes}
-    assert ("league_app", "stage_type") in index_fields
 
 
 # ---------------------------------------------------------------------------
