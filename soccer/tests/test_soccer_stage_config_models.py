@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models.deletion import RestrictedError
 
-from core.models import Stage
+from core.models import Stage, StageEntry
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -255,7 +255,7 @@ def test_clean_swiss_feasibility_over_limit_rejected(n, rounds):
 def test_clean_swiss_feasibility_ignores_withdrawn_entries():
     """Only ``status=active`` entries count toward N (spec §7.2)."""
     stage = _swiss_stage_with_entries(4)
-    StageEntryFactory(stage=stage, status="withdrawn")
+    StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
     # N=4 (withdrawn excluded) → max=3, so swiss_rounds=4 must be rejected
     with pytest.raises(ValidationError):
         SoccerStageConfig(stage=stage, swiss_rounds=4).full_clean()
@@ -300,6 +300,38 @@ def test_clean_seed_source_stage_rejects_cross_tournament():
 
 
 @pytest.mark.django_db
+def test_clean_seed_source_stage_rejects_cross_league_same_tournament():
+    """Cross-league seed sources in the same tournament are rejected:
+    Round 2 tightened Round 1's tournament-scope invariant to a
+    same-league invariant to match the typical RCJ workflow."""
+    tournament = TournamentFactory()
+    source = StageFactory(
+        league=LeagueFactory(tournament=tournament), stage_type=STAGE_TYPE_ROUND_ROBIN
+    )
+    target = StageFactory(
+        league=LeagueFactory(tournament=tournament), stage_type=STAGE_TYPE_SINGLE_ELIM
+    )
+    cfg = SoccerStageConfig(stage=target, se_bracket_size=4, seed_source_stage=source)
+    with pytest.raises(ValidationError) as exc:
+        cfg.full_clean()
+    assert "seed_source_stage" in exc.value.message_dict
+    assert "same league" in exc.value.message_dict["seed_source_stage"][0]
+
+
+@pytest.mark.django_db
+def test_clean_seed_source_stage_rejects_later_stage_as_source():
+    """seed_source_stage must come before the config's stage in the
+    league order — forbids forward-seed and same-order loops."""
+    league = LeagueFactory()
+    earlier = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    later = StageFactory(league=league, order=5, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    cfg = SoccerStageConfig(stage=earlier, se_bracket_size=4, seed_source_stage=later)
+    with pytest.raises(ValidationError) as exc:
+        cfg.full_clean()
+    assert "seed_source_stage" in exc.value.message_dict
+
+
+@pytest.mark.django_db
 def test_clean_seed_source_stage_rejects_non_soccer_source():
     league = LeagueFactory()
     source = StageFactory(league=league, league_app="rescue", stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -311,10 +343,12 @@ def test_clean_seed_source_stage_rejects_non_soccer_source():
 
 
 @pytest.mark.django_db
-def test_clean_seed_source_stage_accepts_same_tournament():
+def test_clean_seed_source_stage_accepts_earlier_stage_same_league():
+    """Happy path: source and target in the same league, source's
+    order strictly less than target's — the typical RR → SE flow."""
     league = LeagueFactory()
-    source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
     cfg = SoccerStageConfig(stage=target, se_bracket_size=4, seed_source_stage=source)
     cfg.full_clean()
 
@@ -341,8 +375,8 @@ def test_reverse_accessor_soccer_config():
 @pytest.mark.django_db
 def test_reverse_accessor_seeds_for():
     league = LeagueFactory()
-    source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
     cfg = SoccerStageConfigFactory(stage=target, seed_source_stage=source)
     assert list(source.seeds_for.all()) == [cfg]
 
@@ -367,8 +401,8 @@ def test_seed_source_stage_restrict_blocks_standalone_delete():
     """Deleting only the source stage is rejected because the config
     still references it (RESTRICT). The config survives intact."""
     league = LeagueFactory()
-    source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
     cfg = SoccerStageConfigFactory(stage=target, seed_source_stage=source)
     with pytest.raises(RestrictedError):
         source.delete()
@@ -379,17 +413,23 @@ def test_seed_source_stage_restrict_blocks_standalone_delete():
 @pytest.mark.django_db
 def test_tournament_wide_delete_succeeds_even_with_cross_stage_seed_link():
     """The reason to use RESTRICT over PROTECT: deleting a whole
-    tournament cascades through leagues → stages → configs, and even
+    tournament cascades through leagues → stages → configs. Even
     though the config references a sibling stage, RESTRICT allows the
-    operation because the source stage is also part of the same
-    cascade. PROTECT would block the tournament delete entirely."""
+    operation because the source stage is swept in the same cascade.
+    PROTECT would block the tournament delete entirely.
+
+    Assert every row is gone — if the FK were quietly switched to
+    CASCADE / SET_NULL, the stage-row assertion alone would still pass
+    but the config would survive (a latent correctness regression)."""
     tournament = TournamentFactory()
     league = LeagueFactory(tournament=tournament)
-    source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-    SoccerStageConfigFactory(stage=target, seed_source_stage=source)
+    source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    cfg = SoccerStageConfigFactory(stage=target, seed_source_stage=source)
+    cfg_pk = cfg.pk
     tournament.delete()  # must not raise
     assert not Stage.objects.filter(pk__in=[source.pk, target.pk]).exists()
+    assert not SoccerStageConfig.objects.filter(pk=cfg_pk).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -435,11 +475,15 @@ def test_db_rejects_swiss_rounds_zero():
         SoccerStageConfig.objects.create(stage=stage, swiss_rounds=0)
 
 
+@pytest.mark.parametrize("bad_size", [1, 3, 5, 7, 100, 255, 512])
 @pytest.mark.django_db
-def test_db_rejects_se_bracket_size_below_two():
+def test_db_rejects_se_bracket_size_not_in_supported_set(bad_size):
+    """The DB CheckConstraint ``se_bracket_size_power_of_two`` rejects
+    any value outside the bounded set SUPPORTED_SE_BRACKET_SIZES even
+    via raw .objects.create() that bypasses clean()."""
     stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
     with pytest.raises(IntegrityError):
-        SoccerStageConfig.objects.create(stage=stage, se_bracket_size=1)
+        SoccerStageConfig.objects.create(stage=stage, se_bracket_size=bad_size)
 
 
 @pytest.mark.django_db
@@ -447,6 +491,34 @@ def test_db_rejects_num_qualifiers_zero():
     stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
     with pytest.raises(IntegrityError):
         SoccerStageConfig.objects.create(stage=stage, rr_legs=1, num_qualifiers=0)
+
+
+# ---------------------------------------------------------------------------
+# stage immutability via save()
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_save_rejects_stage_reassignment():
+    """Direct ORM .save() on an existing row must refuse to swap the
+    OneToOne target stage — admin freezes the widget but that's a UI
+    guard only. ``.update()`` deliberately remains an escape hatch."""
+    cfg = SoccerStageConfigFactory()
+    other_stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+    cfg.stage = other_stage
+    with pytest.raises(ValueError):
+        cfg.save()
+
+
+@pytest.mark.django_db
+def test_save_accepts_non_stage_field_updates():
+    """The immutability check only fires on stage_id changes; other
+    fields must remain editable via .save()."""
+    cfg = SoccerStageConfigFactory()
+    cfg.num_qualifiers = 2
+    cfg.save()
+    cfg.refresh_from_db()
+    assert cfg.num_qualifiers == 2
 
 
 # ---------------------------------------------------------------------------
