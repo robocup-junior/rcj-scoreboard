@@ -59,7 +59,7 @@ class Team(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["league", "name"]
+        ordering = ["league", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["league", "name"],
@@ -135,7 +135,7 @@ class Venue(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["tournament", "name"]
+        ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "name"],
@@ -211,6 +211,13 @@ class StageEntry(models.Model):
                 ),
                 name="core_stageentry_status_valid",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(frozen_at__isnull=True)
+                    | models.Q(frozen_at__gte=models.F("entered_at"))
+                ),
+                name="core_stageentry_frozen_gte_entered",
+            ),
         ]
         indexes = [
             models.Index(
@@ -221,6 +228,24 @@ class StageEntry(models.Model):
 
     def __str__(self):
         return f"{self.team} @ {self.stage} ({self.get_status_display()})"
+
+    def clean(self):
+        """Reject team/stage pairs from different leagues. Uses the FK
+        descriptors (not ``_id``) so unsaved related objects are caught
+        too. Full form/serializer enforcement lands with #13/#14; this
+        hook covers the admin-form + any ``full_clean()`` caller today.
+        """
+        super().clean()
+        errors = {}
+        try:
+            stage = self.stage
+            team = self.team
+        except (Stage.DoesNotExist, Team.DoesNotExist):
+            stage = team = None
+        if stage is not None and team is not None and stage.league_id != team.league_id:
+            errors["team"] = "Team's league must match the stage's league."
+        if errors:
+            raise ValidationError(errors)
 ```
 
 ### Design decisions
@@ -264,7 +289,19 @@ class StageEntry(models.Model):
 - **Ordering `["stage", "group", "seed", "id"]`.** Matches the sort that
   fixture generation and standings use conceptually; `id` breaks final
   ties so the ordering is total and the admin changelist is
-  deterministic.
+  deterministic. Team.Meta.ordering and Venue.Meta.ordering follow the
+  same principle (append `id` for total ordering).
+- **`CheckConstraint core_stageentry_frozen_gte_entered`.** Added
+  after review feedback — enforces `frozen_at IS NULL OR frozen_at >=
+  entered_at`. The field is written by fixture generation (#20) but
+  admin and bulk-import callers can currently hit the column, so the
+  DB is the safety net.
+- **Model-level `clean()` cross-league guard.** Added after review
+  feedback — the DB can't express `team.league == stage.league` as a
+  CheckConstraint, and the spec's deferral to #13/#14 left the admin
+  and any `full_clean()` caller unprotected in the meantime. Model
+  clean is the cheap middle ground; raw `.save()`/`.update()` still
+  bypass (operator-owned paths).
 
 ---
 
@@ -281,17 +318,15 @@ class TeamModelAdmin(admin.ModelAdmin):
     list_select_related = ("league", "league__tournament")
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
-    ordering = ("league", "name")
     readonly_fields = ("created_at",)
     fieldsets = (
-        (None, {"fields": ("league", "name", "country")}),
+        (None, {"fields": ("league", "name", "country", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
         (
             "Mentor / members (member-only)",
             {"fields": ("mentor_name", "mentor_email", "members")},
         ),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
-        ("Timestamps", {"fields": ("created_at",)}),
     )
 
 
@@ -303,8 +338,22 @@ class VenueModelAdmin(admin.ModelAdmin):
     search_fields = ("name", "short_name", "tournament__name")
     autocomplete_fields = ("tournament",)
     filter_horizontal = ("leagues",)
-    ordering = ("tournament", "name")
     readonly_fields = ("created_at",)
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        # Scope the leagues picker to the venue's own tournament —
+        # without this, admin users can attach cross-tournament leagues
+        # (parent spec invariant that #13's serializer will also
+        # enforce).
+        if db_field.name == "leagues":
+            venue_id = request.resolver_match.kwargs.get("object_id")
+            if venue_id:
+                venue = Venue.objects.filter(pk=venue_id).first()
+                if venue is not None:
+                    kwargs["queryset"] = League.objects.filter(
+                        tournament_id=venue.tournament_id
+                    )
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 
 @admin.register(StageEntry)
@@ -322,9 +371,15 @@ class StageEntryModelAdmin(admin.ModelAdmin):
         "stage__league__name",
     )
     autocomplete_fields = ("stage", "team")
-    ordering = ("stage", "group", "seed")
     readonly_fields = ("entered_at",)
 ```
+
+- **No `ModelAdmin.ordering = (...)` overrides.** Each of the three
+  admins inherits ordering from the model's `Meta.ordering`, which is
+  total (`id` as final tie-breaker). An admin-level override would
+  duplicate the declaration and risks drift (as happened mid-review —
+  the Team/Venue admin overrides were missing the `id` tie-breaker and
+  silently overrode the model).
 
 - `list_select_related` reaches two levels deep
   (`league__tournament`, `stage__league`) to avoid N+1 in the
@@ -498,6 +553,17 @@ stay as-is.
   `StageEntry` and `Match` as blockers; only `StageEntry` ships here.
   `Match`'s PROTECT FK to `Team` is a requirement on #16, tracked in
   that issue.
+- **`StageEntry.frozen_at >= entered_at` CheckConstraint.** Added
+  mid-review (not in the original spec). Closes a latent corruption
+  path before #20 starts writing the field.
+- **`StageEntry.clean()` cross-league validation.** Added mid-review
+  (not in the original spec). The spec deferred enforcement to
+  #13/#14's form/serializer layer; `clean()` is the cheaper middle
+  ground that protects the admin and `full_clean()` callers today.
+- **`VenueModelAdmin.formfield_for_manytomany`.** Added mid-review —
+  scopes the `leagues` M2M picker to the venue's own tournament so
+  admin can't persist a cross-tournament assignment before #13's
+  serializer enforcement lands.
 
 No other parent-spec deviations. Field names, constraint names, index
 name, and the `status` vocabulary match §5.1 exactly.

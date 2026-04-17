@@ -28,6 +28,14 @@
 2. Model tests (red→green proof of schema contract).
 3. Admin registrations + admin smoke tests.
 
+> **Note (post-review):** the initial three commits landed per this plan,
+> then three review rounds produced eight additional commits that
+> strengthened the code (StageEntry cross-league `clean()`, `frozen_at >=
+> entered_at` CheckConstraint, total Meta.ordering, Venue admin M2M
+> scoping) and removed tautological tests. See `git log
+> 5047da1..HEAD` for the full history; see the companion design spec
+> for the final shipped semantics.
+
 ---
 
 ## Task 1 — Add `Team`, `Venue`, `StageEntry` models + migration + factories
@@ -67,7 +75,7 @@ class Team(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["league", "name"]
+        ordering = ["league", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["league", "name"],
@@ -110,7 +118,7 @@ class Venue(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["tournament", "name"]
+        ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "name"],
