@@ -39,12 +39,3 @@ class PublicOrMemberMixin(_TournamentScopedMixin):
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
             raise Http404
         return super().dispatch(request, *args, **kwargs)
-
-
-# Placeholders — full implementations land in Task 5.
-class EditorRequiredMixin(_TournamentScopedMixin):
-    pass
-
-
-class HostRequiredMixin(_TournamentScopedMixin):
-    pass

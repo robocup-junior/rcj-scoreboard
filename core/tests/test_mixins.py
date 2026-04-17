@@ -6,11 +6,7 @@ from django.http import Http404, HttpResponse
 from django.test import RequestFactory
 from django.views.generic import View
 
-from core.mixins import (
-    EditorRequiredMixin,
-    HostRequiredMixin,
-    PublicOrMemberMixin,
-)
+from core.mixins import PublicOrMemberMixin
 from core.tests.factories import (
     RegionAdminFactory,
     TournamentFactory,
@@ -27,16 +23,6 @@ pytestmark = pytest.mark.django_db
 
 
 class PublicOrMemberProbe(PublicOrMemberMixin, View):
-    def get(self, request, *args, **kwargs):
-        return HttpResponse(f"ok:{self.tournament.slug}")
-
-
-class EditorRequiredProbe(EditorRequiredMixin, View):
-    def get(self, request, *args, **kwargs):
-        return HttpResponse(f"ok:{self.tournament.slug}")
-
-
-class HostRequiredProbe(HostRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         return HttpResponse(f"ok:{self.tournament.slug}")
 
