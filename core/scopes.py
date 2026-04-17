@@ -17,6 +17,8 @@ Queryset-returning functions stay composable (no ordering, no slicing,
 no pagination) — callers refine as needed.
 """
 
+from collections.abc import Iterable
+
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
 
@@ -74,7 +76,7 @@ def _is_region_admin(user: User, tournament: Tournament) -> bool:
     return RegionAdmin.objects.filter(user=user, region=tournament.region).exists()
 
 
-def _has_membership_role(user: User, tournament: Tournament, roles) -> bool:
+def _has_membership_role(user: User, tournament: Tournament, roles: Iterable[str]) -> bool:
     return TournamentMembership.objects.filter(
         user=user,
         tournament=tournament,
