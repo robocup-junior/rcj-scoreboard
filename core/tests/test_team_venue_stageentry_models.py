@@ -1,0 +1,264 @@
+"""Tests for core.Team, core.Venue, core.StageEntry models."""
+
+import pytest
+from django.db import IntegrityError
+from django.db.models import ProtectedError
+
+from core.models import StageEntry, Team, Venue
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    TeamFactory,
+    TournamentFactory,
+    VenueFactory,
+)
+
+# ---------------------------------------------------------------------------
+# Team — creation, defaults, __str__
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_team_created_via_factory():
+    team = TeamFactory()
+    assert team.pk is not None
+    assert team.league is not None
+    assert team.name
+    assert team.created_at is not None
+
+
+@pytest.mark.django_db
+def test_team_defaults():
+    team = TeamFactory()
+    assert team.external_ref == {}
+    assert team.mentor_name == ""
+    assert team.mentor_email == ""
+    assert team.members == ""
+    assert team.seed is None
+    assert team.start_number is None
+
+
+@pytest.mark.django_db
+def test_team_str():
+    team = TeamFactory(name="Robonauts")
+    assert str(team) == "Robonauts"
+
+
+# ---------------------------------------------------------------------------
+# Team — uniqueness (scoped to league)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_team_unique_league_name():
+    team = TeamFactory(name="Alpha")
+    with pytest.raises(IntegrityError):
+        TeamFactory(league=team.league, name="Alpha")
+
+
+@pytest.mark.django_db
+def test_team_same_name_across_leagues_allowed():
+    l1 = LeagueFactory()
+    l2 = LeagueFactory()
+    TeamFactory(league=l1, name="Alpha")
+    TeamFactory(league=l2, name="Alpha")  # must not raise
+
+
+@pytest.mark.django_db
+def test_team_unique_league_start_number_when_set():
+    team = TeamFactory(start_number=42)
+    with pytest.raises(IntegrityError):
+        TeamFactory(league=team.league, start_number=42)
+
+
+@pytest.mark.django_db
+def test_team_multiple_null_start_numbers_allowed_in_same_league():
+    """Partial unique constraint must not conflate NULLs."""
+    league = LeagueFactory()
+    TeamFactory(league=league, start_number=None, name="a")
+    TeamFactory(league=league, start_number=None, name="b")
+    # 2 teams in the league, both start_number=None, no constraint fired.
+    assert Team.objects.filter(league=league, start_number__isnull=True).count() == 2
+
+
+@pytest.mark.django_db
+def test_team_same_start_number_across_leagues_allowed():
+    l1 = LeagueFactory()
+    l2 = LeagueFactory()
+    TeamFactory(league=l1, start_number=7)
+    TeamFactory(league=l2, start_number=7)  # must not raise
+
+
+# ---------------------------------------------------------------------------
+# Venue — creation, defaults, uniqueness
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_venue_created_via_factory():
+    venue = VenueFactory()
+    assert venue.pk is not None
+    assert venue.tournament is not None
+    assert venue.name
+    assert venue.short_name
+    assert venue.created_at is not None
+
+
+@pytest.mark.django_db
+def test_venue_empty_leagues_means_any_league():
+    venue = VenueFactory()
+    assert venue.leagues.count() == 0
+
+
+@pytest.mark.django_db
+def test_venue_unique_tournament_name():
+    venue = VenueFactory(name="Field 01")
+    with pytest.raises(IntegrityError):
+        VenueFactory(tournament=venue.tournament, name="Field 01")
+
+
+@pytest.mark.django_db
+def test_venue_same_name_across_tournaments_allowed():
+    t1 = TournamentFactory()
+    t2 = TournamentFactory()
+    VenueFactory(tournament=t1, name="Field 01")
+    VenueFactory(tournament=t2, name="Field 01")  # must not raise
+
+
+# ---------------------------------------------------------------------------
+# StageEntry — creation defaults
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stageentry_created_via_factory():
+    entry = StageEntryFactory()
+    assert entry.pk is not None
+    assert entry.stage is not None
+    assert entry.team is not None
+    assert entry.entered_at is not None
+
+
+@pytest.mark.django_db
+def test_stageentry_status_defaults_to_active():
+    entry = StageEntryFactory()
+    assert entry.status == StageEntry.Status.ACTIVE
+
+
+@pytest.mark.django_db
+def test_stageentry_frozen_at_is_null_on_creation():
+    """Acceptance criterion: frozen_at null on creation.
+    Fixture generation (#20) sets this later."""
+    entry = StageEntryFactory()
+    assert entry.frozen_at is None
+
+
+# ---------------------------------------------------------------------------
+# StageEntry — uniqueness and status constraint
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stageentry_unique_stage_team():
+    """Acceptance criterion: cannot add same team to a stage twice."""
+    entry = StageEntryFactory()
+    with pytest.raises(IntegrityError):
+        StageEntryFactory(stage=entry.stage, team=entry.team)
+
+
+@pytest.mark.django_db
+def test_stageentry_status_check_constraint_rejects_invalid_value():
+    """DB CheckConstraint must reject bogus status even via raw .update()."""
+    entry = StageEntryFactory()
+    with pytest.raises(IntegrityError):
+        StageEntry.objects.filter(pk=entry.pk).update(status="garbage")
+
+
+@pytest.mark.django_db
+def test_stageentry_withdrawn_flow_persists():
+    """Acceptance criterion: status=withdrawn flow validated."""
+    entry = StageEntryFactory()
+    entry.status = StageEntry.Status.WITHDRAWN
+    entry.save()
+    entry.refresh_from_db()
+    assert entry.status == "withdrawn"
+    # Entry still exists — withdrawal is a state, not a delete.
+    assert StageEntry.objects.filter(pk=entry.pk).exists()
+
+
+def test_stageentry_status_textchoices_exposes_four_values():
+    values = {s.value for s in StageEntry.Status}
+    assert values == {"active", "withdrawn", "advanced", "eliminated"}
+
+
+def test_stageentry_stage_group_index_exists():
+    index_fields = {tuple(idx.fields) for idx in StageEntry._meta.indexes}
+    assert ("stage", "group") in index_fields
+
+
+# ---------------------------------------------------------------------------
+# Delete semantics
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_team_delete_protected_by_stageentry():
+    """Acceptance criterion: deleting a Team is PROTECTed while
+    a StageEntry references it."""
+    entry = StageEntryFactory()
+    with pytest.raises(ProtectedError):
+        entry.team.delete()
+
+
+@pytest.mark.django_db
+def test_team_deletes_after_stageentry_removed():
+    entry = StageEntryFactory()
+    team = entry.team
+    entry.delete()
+    team.delete()  # must not raise
+    assert not Team.objects.filter(pk=team.pk).exists()
+
+
+@pytest.mark.django_db
+def test_stage_delete_cascades_stageentries_but_keeps_teams():
+    entry = StageEntryFactory()
+    team_pk = entry.team.pk
+    entry.stage.delete()
+    assert not StageEntry.objects.filter(pk=entry.pk).exists()
+    assert Team.objects.filter(pk=team_pk).exists()
+
+
+@pytest.mark.django_db
+def test_tournament_delete_cascades_to_venues():
+    venue = VenueFactory()
+    tournament = venue.tournament
+    venue_pk = venue.pk
+    tournament.delete()
+    assert not Venue.objects.filter(pk=venue_pk).exists()
+
+
+@pytest.mark.django_db
+def test_league_delete_cascades_to_teams():
+    team = TeamFactory()
+    league = team.league
+    team_pk = team.pk
+    # No StageEntry references this team, so PROTECT doesn't trigger.
+    league.delete()
+    assert not Team.objects.filter(pk=team_pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# Ordering meta
+# ---------------------------------------------------------------------------
+
+
+def test_team_ordering_meta():
+    assert Team._meta.ordering == ["league", "name"]
+
+
+def test_venue_ordering_meta():
+    assert Venue._meta.ordering == ["tournament", "name"]
+
+
+def test_stageentry_ordering_meta():
+    assert StageEntry._meta.ordering == ["stage", "group", "seed", "id"]
