@@ -217,7 +217,7 @@ EOF
 - Modify: `core/scopes.py`
 - Modify: `core/tests/test_scopes.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `core/tests/test_scopes.py`:
 
@@ -270,20 +270,19 @@ class TestTournamentsEditableBy:
             scopes.tournaments_editable_by(FakeToken())
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `uv run pytest core/tests/test_scopes.py::TestTournamentsEditableBy -v`
 Expected: `AttributeError: module 'core.scopes' has no attribute 'tournaments_editable_by'`.
 
-- [ ] **Step 3: Append the implementation**
+- [x] **Step 3: Append the implementation**
 
 Append to `core/scopes.py`:
 
 ```python
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     """Tournaments where the caller has *any* edit right (host OR editor)."""
-    _require_known_caller(user_or_token)
-    if _is_anon(user_or_token):
+    if _classify_caller(user_or_token) == "anon":
         return Tournament.objects.none()
     user = user_or_token
     if user.is_superuser:
@@ -292,15 +291,15 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     member_tournaments = TournamentMembership.objects.filter(user=user).values("tournament")
     return Tournament.objects.filter(
         Q(region__in=admin_regions) | Q(pk__in=member_tournaments)
-    ).distinct()
+    )
 ```
 
-- [ ] **Step 4: Run all scope tests**
+- [x] **Step 4: Run all scope tests**
 
 Run: `uv run pytest core/tests/test_scopes.py -v`
 Expected: all `TestTournamentsVisibleTo` + `TestTournamentsEditableBy` tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add core/scopes.py core/tests/test_scopes.py
@@ -330,7 +329,7 @@ EOF
 - Modify: `core/scopes.py`
 - Modify: `core/tests/test_scopes.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `core/tests/test_scopes.py`:
 
@@ -448,12 +447,12 @@ class TestCanManageMembers:
         assert scopes.can_manage_members(AnonymousUser(), private) is False
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `uv run pytest core/tests/test_scopes.py -v -k "TestCanEdit or TestCanEnter or TestCanManage"`
 Expected: `AttributeError: module 'core.scopes' has no attribute 'can_edit_tournament'`.
 
-- [ ] **Step 3: Append the implementation**
+- [x] **Step 3: Append the implementation**
 
 Append to `core/scopes.py`:
 
@@ -475,8 +474,7 @@ def _has_membership_role(user: User, tournament: Tournament, roles) -> bool:
 
 def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
     """True if the caller may edit tournament config (site / region / host)."""
-    _require_known_caller(user_or_token)
-    if _is_anon(user_or_token):
+    if _classify_caller(user_or_token) == "anon":
         return False
     user = user_or_token
     if user.is_superuser:
@@ -490,8 +488,7 @@ def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
 
 def can_enter_results(user_or_token, tournament: Tournament) -> bool:
     """True if the caller may write match results (site / region / host / editor)."""
-    _require_known_caller(user_or_token)
-    if _is_anon(user_or_token):
+    if _classify_caller(user_or_token) == "anon":
         return False
     user = user_or_token
     if user.is_superuser:
@@ -516,12 +513,12 @@ def can_manage_members(user_or_token, tournament: Tournament) -> bool:
     return can_edit_tournament(user_or_token, tournament)
 ```
 
-- [ ] **Step 4: Run the full scope suite**
+- [x] **Step 4: Run the full scope suite**
 
 Run: `uv run pytest core/tests/test_scopes.py -v`
 Expected: every test in the file passes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add core/scopes.py core/tests/test_scopes.py
@@ -556,7 +553,7 @@ EOF
 - Create: `core/mixins.py`
 - Create: `core/tests/test_mixins.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `core/tests/test_mixins.py`:
 
@@ -657,12 +654,12 @@ class TestPublicOrMemberMixin:
             _get(PublicOrMemberProbe, "does-not-exist", AnonymousUser())
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `uv run pytest core/tests/test_mixins.py -v`
 Expected: `ModuleNotFoundError: No module named 'core.mixins'`.
 
-- [ ] **Step 3: Create `core/mixins.py`**
+- [x] **Step 3: Create `core/mixins.py`**
 
 ```python
 """Django class-based-view mixins that consume core.scopes.
@@ -708,12 +705,12 @@ class PublicOrMemberMixin(_TournamentScopedMixin):
         return super().dispatch(request, *args, **kwargs)
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `uv run pytest core/tests/test_mixins.py -v`
 Expected: all `TestPublicOrMemberMixin` tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add core/mixins.py core/tests/test_mixins.py
