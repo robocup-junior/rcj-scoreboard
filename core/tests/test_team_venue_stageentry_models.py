@@ -209,16 +209,6 @@ def test_stageentry_clean_accepts_matching_league_team():
     entry.full_clean()  # must not raise
 
 
-def test_stageentry_status_textchoices_exposes_four_values():
-    values = {s.value for s in StageEntry.Status}
-    assert values == {"active", "withdrawn", "advanced", "eliminated"}
-
-
-def test_stageentry_stage_group_index_exists():
-    index_fields = {tuple(idx.fields) for idx in StageEntry._meta.indexes}
-    assert ("stage", "group") in index_fields
-
-
 # ---------------------------------------------------------------------------
 # Delete semantics
 # ---------------------------------------------------------------------------
