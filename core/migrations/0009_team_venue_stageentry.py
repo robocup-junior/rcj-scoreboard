@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(max_length=120)),
-                ('country', django_countries.fields.CountryField(help_text='ISO-3166-1 alpha-2 country code.', max_length=2)),
+                ('country', django_countries.fields.CountryField(max_length=2)),
                 ('seed', models.PositiveIntegerField(blank=True, null=True)),
                 ('start_number', models.PositiveIntegerField(blank=True, null=True)),
                 ('mentor_name', models.CharField(blank=True, default='', max_length=200)),

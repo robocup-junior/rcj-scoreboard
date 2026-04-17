@@ -89,7 +89,10 @@ class VenueFactory(factory.django.DjangoModelFactory):
 
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"Field {n:02d}")
-    short_name = factory.Sequence(lambda n: f"F{n:02d}")
+    # Derive short_name from name so a single VenueFactory() call produces
+    # internally consistent labels ("Field 03" / "F03"), not numbers drawn
+    # from two independent sequences.
+    short_name = factory.LazyAttribute(lambda o: o.name.replace("Field ", "F"))
 
 
 class StageEntryFactory(factory.django.DjangoModelFactory):

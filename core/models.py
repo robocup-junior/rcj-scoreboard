@@ -380,7 +380,7 @@ class Team(models.Model):
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="teams")
     name = models.CharField(max_length=120)
-    country = CountryField(help_text="ISO-3166-1 alpha-2 country code.")
+    country = CountryField()
     seed = models.PositiveIntegerField(null=True, blank=True)
     start_number = models.PositiveIntegerField(null=True, blank=True)
     mentor_name = models.CharField(max_length=200, blank=True, default="")
@@ -454,6 +454,14 @@ class StageEntry(models.Model):
     """
 
     class Status(models.TextChoices):
+        # ``active`` — eligible for pairing and counted in standings.
+        # ``withdrawn`` — operator-set; already-played matches keep
+        #                 results, scheduled ones convert to forfeits
+        #                 (#16). Excluded from future pairings.
+        # ``advanced`` — set by fixture auto-seeding (#20) when the team
+        #                qualified into the next stage.
+        # ``eliminated`` — set by fixture auto-seeding (#20) when the
+        #                  team did not qualify.
         ACTIVE = "active", "Active"
         WITHDRAWN = "withdrawn", "Withdrawn"
         ADVANCED = "advanced", "Advanced"
