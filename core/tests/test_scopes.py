@@ -323,3 +323,47 @@ class TestCanManageMembers:
 
         with pytest.raises(NotImplementedError, match="#32"):
             scopes.can_manage_members(FakeToken(), private)
+
+
+# ---------------------------------------------------------------------------
+# can_create_tournament_in_region  (site / region admin of that region)
+# ---------------------------------------------------------------------------
+
+
+class TestCanCreateTournamentInRegion:
+    def test_site_admin_yes(self):
+        admin = UserFactory(is_superuser=True, is_staff=True)
+        region = RegionFactory()
+        assert scopes.can_create_tournament_in_region(admin, region) is True
+
+    def test_region_admin_of_that_region_yes(self):
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        assert scopes.can_create_tournament_in_region(user, region) is True
+
+    def test_region_admin_of_other_region_no(self):
+        user = UserFactory()
+        region = RegionFactory()
+        other = RegionFactory()
+        RegionAdminFactory(user=user, region=other)
+        assert scopes.can_create_tournament_in_region(user, region) is False
+
+    def test_anon_no(self):
+        region = RegionFactory()
+        assert scopes.can_create_tournament_in_region(AnonymousUser(), region) is False
+
+    def test_inactive_user_no(self):
+        region = RegionFactory()
+        user = UserFactory(is_active=False)
+        RegionAdminFactory(user=user, region=region)
+        assert scopes.can_create_tournament_in_region(user, region) is False
+
+    def test_unknown_caller_raises_not_implemented(self):
+        region = RegionFactory()
+
+        class FakeToken:
+            pass
+
+        with pytest.raises(NotImplementedError, match="#32"):
+            scopes.can_create_tournament_in_region(FakeToken(), region)

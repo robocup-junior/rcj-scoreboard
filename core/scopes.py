@@ -130,3 +130,19 @@ def can_manage_members(user_or_token, tournament: Tournament) -> bool:
     them without touching call sites.
     """
     return can_edit_tournament(user_or_token, tournament)
+
+
+def can_create_tournament_in_region(user_or_token, region) -> bool:
+    """True if the caller may create a tournament in ``region``.
+
+    Site admins may create anywhere. Region admins may create only in
+    regions they administer. Editors / hosts / anonymous get no rights
+    from this predicate — creation is a region-admin concern, orthogonal
+    to any tournament-scoped role.
+    """
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    if user.is_superuser:
+        return True
+    return RegionAdmin.objects.filter(user=user, region=region).exists()
