@@ -87,8 +87,10 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # --- Auth (§10.1 magic-link) --------------------------------------------
 # No passwords in v1. django-sesame mints one-time URL tokens; the login
-# view binds each token to a browser session via an HttpOnly challenge
-# cookie so intercepted / forwarded links are not usable.
+# view binds each token to the originating browser by storing the nonce
+# in the Django session (server-side, keyed off the random sessionid
+# cookie). An attacker who forwards the link to a different browser has
+# no matching session row, so the nonce check fails.
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",  # admin login via createsuperuser
     "sesame.backends.ModelBackend",

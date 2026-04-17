@@ -160,6 +160,43 @@ def test_new_email_creates_shell_user(client):
     assert User.objects.filter(email="brand-new@example.test").exists()
 
 
+@pytest.mark.django_db
+def test_concurrent_create_race_returns_generic_302(client, monkeypatch):
+    """Simulate two concurrent POSTs for the same brand-new email: an
+    earlier request already inserted the row, but our request's
+    `filter().first()` missed it (race window). The view's `create()`
+    then collides on `core_user_email_ci_uniq`; the except branch
+    must refetch and return a generic 302 instead of a 500."""
+    from django.contrib.auth import get_user_model
+
+    User = get_user_model()
+    email = "race@example.test"
+
+    # Pre-seed the row — stands in for the winning concurrent POST.
+    User.objects.create(email=email)
+
+    original_filter = User.objects.filter
+    patched = [True]
+
+    def racy_filter(*args, **kwargs):
+        # Force the view's first lookup to miss, then restore normal
+        # behaviour for the except-branch refetch.
+        if patched[0] and kwargs == {"email__iexact": email}:
+            patched[0] = False
+            return User.objects.none()
+        return original_filter(*args, **kwargs)
+
+    monkeypatch.setattr(User.objects, "filter", racy_filter)
+
+    response = client.post(LOGIN_URL, {"email": email})
+    assert response.status_code == 302
+    assert response["Location"] == SENT_URL
+    # No duplicate row — the racing create was rolled back.
+    assert User.objects.filter(email__iexact=email).count() == 1
+    # Confirm the race path was exercised, not short-circuited.
+    assert patched[0] is False
+
+
 # ---------------------------------------------------------------------------
 # Verify — challenge binding via Django session
 # ---------------------------------------------------------------------------
@@ -200,7 +237,7 @@ def test_verify_with_mismatched_challenge_rejected(client):
 
 
 @pytest.mark.django_db
-def test_verify_in_different_browser_is_rejected(client, django_user_model):
+def test_verify_in_different_browser_is_rejected(client):
     """Simulate a forwarded link: the same token + challenge-query are
     replayed from a browser that never POSTed the form, so has no
     matching session data."""

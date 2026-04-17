@@ -24,6 +24,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -92,13 +93,21 @@ def login_view(request):
         # so keep the response identical to the happy path.
         pass
     else:
-        # Case-insensitive lookup so a user stored as ``Foo@x`` (for any
-        # reason — manual admin insert, legacy data) is still found when
-        # the form carries ``foo@x``. ``defaults`` supplies the already-
-        # normalised value for the create branch, matching ``User.save()``.
+        # Case-insensitive lookup so a user stored as ``Foo@x`` (manual
+        # admin insert, legacy data) still resolves when the form
+        # carries ``foo@x``. The create path is wrapped in a savepoint
+        # + IntegrityError catch: two concurrent POSTs for the same
+        # brand-new email both miss the lookup, one INSERT wins, the
+        # other raises on the `core_user_email_ci_uniq` constraint.
+        # Re-fetching after the raise yields the winning row, so the
+        # losing request still produces the generic 302 instead of 500.
         user = User.objects.filter(email__iexact=email).first()
         if user is None:
-            user = User.objects.create(email=email)
+            try:
+                with transaction.atomic():
+                    user = User.objects.create(email=email)
+            except IntegrityError:
+                user = User.objects.get(email__iexact=email)
 
     if user is not None:
         challenge = secrets.token_urlsafe(32)
@@ -144,6 +153,15 @@ def verify_view(request):
     """Consume the magic-link token iff the browser's session carries
     the matching nonce. Popping first makes the challenge one-time:
     replay attempts find the session already drained.
+
+    Concurrency note: ``request.session.pop`` + save is not atomic in
+    Django's DB session backend. Two near-simultaneous verify requests
+    on the *same* session (user double-clicking the link) can both
+    observe the nonce before either save commits, and both succeed in
+    logging in — producing two valid sessions for the same legitimate
+    user. A dedicated ``LoginChallenge`` model with conditional DELETE
+    would close this fully; the practical impact is zero (same user,
+    same browser — not an attacker vector) so it's deferred.
     """
     session_challenge = request.session.pop(SESSION_CHALLENGE_KEY, None)
     url_challenge = request.GET.get("challenge")
