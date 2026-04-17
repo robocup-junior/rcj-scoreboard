@@ -488,3 +488,17 @@ class StageEntry(models.Model):
 
     def __str__(self):
         return f"{self.team} @ {self.stage} ({self.get_status_display()})"
+
+    def clean(self):
+        """Reject entries where team and stage belong to different leagues.
+
+        StageEntry has independent FKs to Stage and Team, so the database
+        cannot express 'team.league == stage.league' as a CheckConstraint.
+        Form/serializer enforcement lives in #13/#14; this hook catches the
+        admin-form path and any caller that goes through ``full_clean()``.
+        Raw ``.save()`` or ``.update()`` still bypass this — those are
+        operator-owned paths that the host is expected to use deliberately.
+        """
+        super().clean()
+        if self.stage_id and self.team_id and self.stage.league_id != self.team.league_id:
+            raise ValidationError({"team": "Team's league must match the stage's league."})

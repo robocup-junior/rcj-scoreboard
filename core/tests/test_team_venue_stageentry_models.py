@@ -1,6 +1,7 @@
 """Tests for core.Team, core.Venue, core.StageEntry models."""
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
@@ -8,6 +9,7 @@ from core.models import StageEntry, Team, Venue
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
     VenueFactory,
@@ -176,14 +178,35 @@ def test_stageentry_status_check_constraint_rejects_invalid_value():
 
 @pytest.mark.django_db
 def test_stageentry_withdrawn_flow_persists():
-    """Acceptance criterion: status=withdrawn flow validated."""
+    """Acceptance criterion: status=withdrawn flow validated.
+    Withdrawal is a state, not a delete — the row stays."""
     entry = StageEntryFactory()
     entry.status = StageEntry.Status.WITHDRAWN
     entry.save()
     entry.refresh_from_db()
     assert entry.status == "withdrawn"
-    # Entry still exists — withdrawal is a state, not a delete.
-    assert StageEntry.objects.filter(pk=entry.pk).exists()
+
+
+@pytest.mark.django_db
+def test_stageentry_clean_rejects_cross_league_team():
+    """StageEntry.clean() must reject a team whose league differs from
+    the stage's league — SSOT semantics would break otherwise."""
+    stage = StageFactory()
+    other_league = LeagueFactory()
+    foreign_team = TeamFactory(league=other_league)
+    entry = StageEntry(stage=stage, team=foreign_team)
+    with pytest.raises(ValidationError) as exc:
+        entry.full_clean()
+    # Error should be attached to the team field for admin-form UX.
+    assert "team" in exc.value.message_dict
+
+
+@pytest.mark.django_db
+def test_stageentry_clean_accepts_matching_league_team():
+    stage = StageFactory()
+    team = TeamFactory(league=stage.league)
+    entry = StageEntry(stage=stage, team=team)
+    entry.full_clean()  # must not raise
 
 
 def test_stageentry_status_textchoices_exposes_four_values():
