@@ -209,6 +209,31 @@ def test_stageentry_clean_accepts_matching_league_team():
     entry.full_clean()  # must not raise
 
 
+@pytest.mark.django_db
+def test_stageentry_frozen_at_before_entered_at_rejected_by_db():
+    """DB CheckConstraint must reject frozen_at < entered_at even via
+    raw .update(). Fixture generation (#20) is the only place that
+    should set frozen_at; a hand-edited bad value would otherwise
+    silently corrupt audit/ordering reasoning."""
+    from datetime import timedelta
+
+    entry = StageEntryFactory()
+    before_entered = entry.entered_at - timedelta(seconds=1)
+    with pytest.raises(IntegrityError):
+        StageEntry.objects.filter(pk=entry.pk).update(frozen_at=before_entered)
+
+
+@pytest.mark.django_db
+def test_stageentry_frozen_at_equal_or_after_entered_at_allowed():
+    from datetime import timedelta
+
+    entry = StageEntryFactory()
+    # equal
+    StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at)
+    # strictly after
+    StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at + timedelta(seconds=1))
+
+
 # ---------------------------------------------------------------------------
 # Delete semantics
 # ---------------------------------------------------------------------------

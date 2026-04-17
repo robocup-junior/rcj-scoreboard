@@ -82,6 +82,10 @@ class Migration(migrations.Migration):
             constraint=models.CheckConstraint(condition=models.Q(('status__in', ['active', 'withdrawn', 'advanced', 'eliminated'])), name='core_stageentry_status_valid'),
         ),
         migrations.AddConstraint(
+            model_name='stageentry',
+            constraint=models.CheckConstraint(condition=models.Q(('frozen_at__isnull', True), ('frozen_at__gte', models.F('entered_at')), _connector='OR'), name='core_stageentry_frozen_gte_entered'),
+        ),
+        migrations.AddConstraint(
             model_name='venue',
             constraint=models.UniqueConstraint(fields=('tournament', 'name'), name='core_venue_tournament_name_uniq'),
         ),

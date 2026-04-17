@@ -478,6 +478,13 @@ class StageEntry(models.Model):
                 condition=models.Q(status__in=["active", "withdrawn", "advanced", "eliminated"]),
                 name="core_stageentry_status_valid",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(frozen_at__isnull=True)
+                    | models.Q(frozen_at__gte=models.F("entered_at"))
+                ),
+                name="core_stageentry_frozen_gte_entered",
+            ),
         ]
         indexes = [
             models.Index(
