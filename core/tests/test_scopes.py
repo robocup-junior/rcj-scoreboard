@@ -106,7 +106,7 @@ class TestTournamentsEditableBy:
         RegionAdminFactory(user=user, region=private.region)
         assert _ids(scopes.tournaments_editable_by(user)) == {private.pk}
 
-    def test_region_admin_other_region_sees_nothing(self, public, private):
+    def test_region_admin_other_region_edits_nothing(self, public, private):
         user = UserFactory()
         RegionAdminFactory(user=user, region=RegionFactory())
         assert _ids(scopes.tournaments_editable_by(user)) == set()
@@ -138,3 +138,11 @@ class TestTournamentsEditableBy:
 
         with pytest.raises(NotImplementedError, match="#32"):
             scopes.tournaments_editable_by(FakeToken())
+
+    def test_region_admin_and_member_of_same_tournament_appears_once(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=private.region)
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        qs = scopes.tournaments_editable_by(user)
+        assert qs.count() == 1
+        assert qs.get().pk == private.pk
