@@ -81,3 +81,11 @@ class TestTournamentsVisibleTo:
 
         with pytest.raises(NotImplementedError, match="#32"):
             scopes.tournaments_visible_to(FakeToken())
+
+    def test_region_admin_and_member_of_same_tournament_appears_once(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=private.region)
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        qs = scopes.tournaments_visible_to(user)
+        assert qs.count() == 1
+        assert qs.get().pk == private.pk
