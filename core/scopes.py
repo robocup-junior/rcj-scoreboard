@@ -1,17 +1,14 @@
 """Single source of truth for tournament-scoped permissions.
 
-Each function accepts ``user_or_token`` and dispatches on caller type
-via :func:`_classify_caller`:
+Each function accepts ``user_or_token`` and calls
+:func:`_resolve_principal` to normalise it to either:
 
-- ``None`` / ``AnonymousUser`` / inactive ``User`` → anonymous branch.
-- Authenticated, active ``User``                   → user branch.
-- Any other type                                   → ``NotImplementedError``.
-  ``ApiToken`` support lands in #32; making the stub loud is intentional
-  so a token slipping in silently can never be interpreted as "no access".
+- ``None``     — anonymous path (``None`` / ``AnonymousUser`` / inactive User)
+- a ``User``   — authenticated path
+- (future)     — an ``ApiToken`` for #32; unknown types raise today
 
-Consolidating classification into a single helper avoids an implicit
-call-order invariant between separate ``_is_anon`` / ``_require_known_caller``
-checks — the combined helper cannot be half-called.
+Consolidating resolution into a single helper avoids an implicit
+call-order invariant — the combined helper cannot be half-called.
 
 Queryset-returning functions stay composable (no ordering, no slicing,
 no pagination) — callers refine as needed.
@@ -25,27 +22,29 @@ from django.db.models import Q, QuerySet
 from core.models import RegionAdmin, Tournament, TournamentMembership, User
 
 
-def _classify_caller(user_or_token) -> str:
-    """Classify ``user_or_token`` for scope dispatch.
+def _resolve_principal(user_or_token) -> User | None:
+    """Normalise ``user_or_token`` to an authenticated principal or None.
 
-    Returns ``"anon"`` for None, AnonymousUser, and inactive User.
-    Returns ``"user"`` for an authenticated active User.
-    Raises ``NotImplementedError`` for anything else — ``ApiToken``
-    support lands in #32; the loud stub is intentional so a token
-    slipping in cannot silently be interpreted as "no access".
+    Returns None for anonymous callers (``None`` / ``AnonymousUser`` /
+    inactive ``User``). Returns the ``User`` instance for an authenticated,
+    active caller. Raises ``NotImplementedError`` for any other type —
+    ``ApiToken`` support lands in #32, where the return type becomes
+    ``User | ApiToken | None`` and callers ``isinstance``-dispatch on the
+    token branch. Making the stub loud is intentional so a token cannot
+    silently be treated as "no access".
     """
     if user_or_token is None or isinstance(user_or_token, AnonymousUser):
-        return "anon"
+        return None
     if isinstance(user_or_token, User):
-        return "anon" if not user_or_token.is_active else "user"
+        return user_or_token if user_or_token.is_active else None
     raise NotImplementedError("ApiToken support lands in #32")
 
 
 def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
     """Tournaments the caller may *see* (list views, detail reads)."""
-    if _classify_caller(user_or_token) == "anon":
+    user = _resolve_principal(user_or_token)
+    if user is None:
         return Tournament.objects.filter(is_public=True)
-    user = user_or_token
     if user.is_superuser:
         return Tournament.objects.all()
     admin_regions = RegionAdmin.objects.filter(user=user).values("region")
@@ -57,9 +56,9 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
 
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     """Tournaments where the caller has *any* edit right (host OR editor)."""
-    if _classify_caller(user_or_token) == "anon":
+    user = _resolve_principal(user_or_token)
+    if user is None:
         return Tournament.objects.none()
-    user = user_or_token
     if user.is_superuser:
         return Tournament.objects.all()
     admin_regions = RegionAdmin.objects.filter(user=user).values("region")
@@ -86,9 +85,9 @@ def _has_membership_role(user: User, tournament: Tournament, roles: Iterable[str
 
 def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
     """True if the caller may edit tournament config (site / region / host)."""
-    if _classify_caller(user_or_token) == "anon":
+    user = _resolve_principal(user_or_token)
+    if user is None:
         return False
-    user = user_or_token
     if user.is_superuser:
         return True
     if _is_region_admin(user, tournament):
@@ -98,9 +97,9 @@ def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
 
 def can_enter_results(user_or_token, tournament: Tournament) -> bool:
     """True if the caller may write match results (site / region / host / editor)."""
-    if _classify_caller(user_or_token) == "anon":
+    user = _resolve_principal(user_or_token)
+    if user is None:
         return False
-    user = user_or_token
     if user.is_superuser:
         return True
     if _is_region_admin(user, tournament):
