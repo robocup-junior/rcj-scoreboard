@@ -125,7 +125,6 @@ class LeagueModelAdmin(admin.ModelAdmin):
     list_select_related = ("tournament",)
     search_fields = ("name", "abbrev", "tournament__name")
     autocomplete_fields = ("tournament",)
-    ordering = ("tournament", "order")
     readonly_fields = ("created_at",)
 
 
@@ -136,7 +135,6 @@ class StageModelAdmin(admin.ModelAdmin):
     list_select_related = ("league", "league__tournament")
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
-    ordering = ("league", "order")
     readonly_fields = ("created_at",)
 
 
