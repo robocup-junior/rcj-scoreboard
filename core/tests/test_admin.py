@@ -7,8 +7,11 @@ from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
     RegionFactory,
+    StageEntryFactory,
     StageFactory,
+    TeamFactory,
     UserFactory,
+    VenueFactory,
 )
 
 # admin_user and admin_client fixtures are in root conftest.py
@@ -159,3 +162,104 @@ def test_stage_admin_league_autocomplete_returns_match(admin_client):
     assert response.status_code == 200
     ids = {int(r["id"]) for r in response.json()["results"]}
     assert league.pk in ids
+
+
+# ---------------------------------------------------------------------------
+# Team admin
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_team_changelist_loads(admin_client):
+    TeamFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:core_team_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_team_add_form_loads(admin_client):
+    response = admin_client.get(reverse("admin:core_team_add"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_team_change_form_loads(admin_client):
+    team = TeamFactory()
+    response = admin_client.get(reverse("admin:core_team_change", args=[team.pk]))
+    assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Venue admin
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_venue_changelist_loads(admin_client):
+    VenueFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:core_venue_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_venue_add_form_loads(admin_client):
+    response = admin_client.get(reverse("admin:core_venue_add"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_venue_change_form_loads(admin_client):
+    venue = VenueFactory()
+    response = admin_client.get(reverse("admin:core_venue_change", args=[venue.pk]))
+    assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# StageEntry admin
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stageentry_changelist_loads(admin_client):
+    StageEntryFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:core_stageentry_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_stageentry_add_form_loads(admin_client):
+    response = admin_client.get(reverse("admin:core_stageentry_add"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_stageentry_change_form_loads(admin_client):
+    entry = StageEntryFactory()
+    response = admin_client.get(reverse("admin:core_stageentry_change", args=[entry.pk]))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_stageentry_admin_team_autocomplete_returns_match(admin_client):
+    """Proves StageEntryAdmin's autocomplete_fields=('stage','team') works
+    end-to-end against TeamAdmin's search_fields configuration."""
+    team = TeamFactory(name="Robonauts")
+    url = reverse("admin:autocomplete") + (
+        "?app_label=core&model_name=stageentry&field_name=team&term=Robon"
+    )
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    ids = {int(r["id"]) for r in response.json()["results"]}
+    assert team.pk in ids
+
+
+@pytest.mark.django_db
+def test_stageentry_admin_stage_autocomplete_returns_match(admin_client):
+    stage = StageFactory(name="Round 1")
+    url = reverse("admin:autocomplete") + (
+        "?app_label=core&model_name=stageentry&field_name=stage&term=Round"
+    )
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    ids = {int(r["id"]) for r in response.json()["results"]}
+    assert stage.pk in ids

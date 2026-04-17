@@ -3,7 +3,17 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 
-from core.models import League, Region, RegionAdmin, Stage, Tournament, TournamentMembership
+from core.models import (
+    League,
+    Region,
+    RegionAdmin,
+    Stage,
+    StageEntry,
+    Team,
+    Tournament,
+    TournamentMembership,
+    Venue,
+)
 
 User = get_user_model()
 
@@ -128,3 +138,55 @@ class StageModelAdmin(admin.ModelAdmin):
     autocomplete_fields = ("league",)
     ordering = ("league", "order")
     readonly_fields = ("created_at",)
+
+
+@admin.register(Team)
+class TeamModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "league", "country", "seed", "start_number")
+    list_filter = ("league__tournament", "league", "country")
+    list_select_related = ("league", "league__tournament")
+    search_fields = ("name", "league__name", "league__tournament__name")
+    autocomplete_fields = ("league",)
+    ordering = ("league", "name")
+    readonly_fields = ("created_at",)
+    fieldsets = (
+        (None, {"fields": ("league", "name", "country")}),
+        ("Seeding", {"fields": ("seed", "start_number")}),
+        (
+            "Mentor / members (member-only)",
+            {"fields": ("mentor_name", "mentor_email", "members")},
+        ),
+        ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
+        ("Timestamps", {"fields": ("created_at",)}),
+    )
+
+
+@admin.register(Venue)
+class VenueModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "short_name", "tournament")
+    list_filter = ("tournament",)
+    list_select_related = ("tournament",)
+    search_fields = ("name", "short_name", "tournament__name")
+    autocomplete_fields = ("tournament",)
+    filter_horizontal = ("leagues",)
+    ordering = ("tournament", "name")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(StageEntry)
+class StageEntryModelAdmin(admin.ModelAdmin):
+    list_display = ("team", "stage", "group", "seed", "status", "frozen_at")
+    list_filter = (
+        "status",
+        "stage__league__tournament",
+        "stage__league",
+    )
+    list_select_related = ("team", "stage", "stage__league")
+    search_fields = (
+        "team__name",
+        "stage__name",
+        "stage__league__name",
+    )
+    autocomplete_fields = ("stage", "team")
+    ordering = ("stage", "group", "seed")
+    readonly_fields = ("entered_at",)
