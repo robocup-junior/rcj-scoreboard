@@ -210,6 +210,23 @@ def test_stageentry_clean_accepts_matching_league_team():
 
 
 @pytest.mark.django_db
+def test_stageentry_clean_rejects_cross_league_team_with_unsaved_objects():
+    """clean() must fire on unsaved related objects too — i.e. when a
+    caller builds StageEntry(stage=Stage(league=X), team=Team(league=Y))
+    before saving. The older id-based guard silently skipped this case
+    because both stage_id and team_id are None on unsaved FKs."""
+    league_a = LeagueFactory()
+    league_b = LeagueFactory()
+    # Neither of these is saved yet — FK _id attributes will be None.
+    unsaved_stage = StageFactory.build(league=league_a)
+    unsaved_team = TeamFactory.build(league=league_b)
+    entry = StageEntry(stage=unsaved_stage, team=unsaved_team)
+    with pytest.raises(ValidationError) as exc:
+        entry.clean()
+    assert "team" in exc.value.message_dict
+
+
+@pytest.mark.django_db
 def test_stageentry_frozen_at_before_entered_at_rejected_by_db():
     """DB CheckConstraint must reject frozen_at < entered_at even via
     raw .update(). Fixture generation (#20) is the only place that

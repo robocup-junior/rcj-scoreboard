@@ -513,7 +513,22 @@ class StageEntry(models.Model):
         admin-form path and any caller that goes through ``full_clean()``.
         Raw ``.save()`` or ``.update()`` still bypass this — those are
         operator-owned paths that the host is expected to use deliberately.
+
+        Uses the descriptors (``self.stage`` / ``self.team``) rather than
+        the ``_id`` fields, so the invariant fires even when the FKs are
+        assigned to *unsaved* related objects (``StageEntry(stage=Stage(
+        league=...), team=Team(league=...))``) — a code path that bulk
+        import scripts and form processing pipelines may hit before the
+        first ``save()``.
         """
         super().clean()
-        if self.stage_id and self.team_id and self.stage.league_id != self.team.league_id:
-            raise ValidationError({"team": "Team's league must match the stage's league."})
+        errors = {}
+        try:
+            stage = self.stage
+            team = self.team
+        except Stage.DoesNotExist, Team.DoesNotExist:
+            stage = team = None
+        if stage is not None and team is not None and stage.league_id != team.league_id:
+            errors["team"] = "Team's league must match the stage's league."
+        if errors:
+            raise ValidationError(errors)
