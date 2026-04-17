@@ -85,6 +85,30 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
+# --- Auth (§10.1 magic-link) --------------------------------------------
+# No passwords in v1. django-sesame mints one-time URL tokens; the login
+# view binds each token to a browser session via an HttpOnly challenge
+# cookie so intercepted / forwarded links are not usable.
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",  # admin login via createsuperuser
+    "sesame.backends.ModelBackend",
+]
+SESAME_MAX_AGE = 3600  # 1 hour token lifetime
+SESAME_ONE_TIME = True  # single-use, invalidated on success
+SESAME_TOKEN_NAME = "token"
+
+# Session: server-side DB store so invalidation is effective. 14-day
+# sliding window via SAVE_EVERY_REQUEST (bumps expiry on each hit).
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_AGE = 14 * 24 * 3600
+SESSION_SAVE_EVERY_REQUEST = True
+
+LOGIN_URL = "accounts:login"
+LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "accounts:login"
+
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
+
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
