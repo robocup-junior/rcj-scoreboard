@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django_countries",
+    "auditlog",
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
     "public.apps.PublicConfig",
@@ -49,6 +50,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # AuditlogMiddleware MUST run after AuthenticationMiddleware so
+    # request.user is populated when auditlog's pre_save / post_delete
+    # signals fire; otherwise change entries have actor=None.
+    "auditlog.middleware.AuditlogMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

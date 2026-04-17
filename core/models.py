@@ -532,3 +532,10 @@ class StageEntry(models.Model):
             errors["team"] = "Team's league must match the stage's league."
         if errors:
             raise ValidationError(errors)
+
+
+# Audit-log registration (#10). Kept at module bottom so the import fires
+# after Tournament is fully defined. #38 will extend this to other models.
+from auditlog.registry import auditlog  # noqa: E402
+
+auditlog.register(Tournament)
