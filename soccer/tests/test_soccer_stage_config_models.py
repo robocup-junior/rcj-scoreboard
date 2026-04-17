@@ -4,7 +4,12 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.tests.factories import StageEntryFactory, StageFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TournamentFactory,
+)
 from soccer.models import SoccerStageConfig, max_rounds_for
 from soccer.tests.factories import SoccerStageConfigFactory
 
@@ -73,6 +78,8 @@ def test_clean_rr_valid():
 @pytest.mark.django_db
 def test_clean_swiss_valid():
     stage = StageFactory(stage_type="swiss")
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
     cfg = SoccerStageConfig(stage=stage, swiss_rounds=3)
     cfg.full_clean()
 
@@ -224,12 +231,15 @@ def test_clean_swiss_feasibility_ignores_withdrawn_entries():
 
 
 @pytest.mark.django_db
-def test_clean_swiss_feasibility_skipped_when_no_entries():
-    """Host may save config before seeding entries; fixture generator
-    enforces N>=2 at generation time, not config time."""
+def test_clean_swiss_rejected_when_stage_has_fewer_than_two_entries():
+    """Spec §7.2 requires N>=2. Saved Swiss stages with 0 or 1 active
+    entries are rejected at config save; unsaved stages (no pk) skip
+    the count-based check and the fixture generator catches it."""
     stage = StageFactory(stage_type="swiss")
-    cfg = SoccerStageConfig(stage=stage, swiss_rounds=99)
-    cfg.full_clean()  # must not raise — feasibility deferred
+    cfg = SoccerStageConfig(stage=stage, swiss_rounds=3)
+    with pytest.raises(ValidationError) as exc:
+        cfg.full_clean()
+    assert "swiss_rounds" in exc.value.message_dict
 
 
 @pytest.mark.django_db
@@ -278,14 +288,20 @@ def test_stage_delete_cascades_to_config():
 
 
 @pytest.mark.django_db
-def test_seed_source_stage_protect_on_delete():
-    from django.db.models.deletion import ProtectedError
+def test_seed_source_stage_restrict_blocks_standalone_delete():
+    """Deleting only the source stage is rejected because the config
+    still references it (RESTRICT). The config is unaffected."""
+    from django.db.models.deletion import RestrictedError
 
-    source = StageFactory(stage_type="round_robin")
-    target = StageFactory(stage_type="single_elim")
-    SoccerStageConfigFactory(stage=target, seed_source_stage=source)
-    with pytest.raises(ProtectedError):
+    tournament = TournamentFactory()
+    league = LeagueFactory(tournament=tournament)
+    source = StageFactory(league=league, stage_type="round_robin")
+    target = StageFactory(league=league, stage_type="single_elim")
+    cfg = SoccerStageConfigFactory(stage=target, seed_source_stage=source)
+    with pytest.raises(RestrictedError):
         source.delete()
+    cfg.refresh_from_db()
+    assert cfg.seed_source_stage_id == source.pk
 
 
 # ---------------------------------------------------------------------------
