@@ -63,3 +63,59 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     admin_regions = RegionAdmin.objects.filter(user=user).values("region")
     member_tournaments = TournamentMembership.objects.filter(user=user).values("tournament")
     return Tournament.objects.filter(Q(region__in=admin_regions) | Q(pk__in=member_tournaments))
+
+
+# ---------------------------------------------------------------------------
+# Per-tournament predicates
+# ---------------------------------------------------------------------------
+
+
+def _is_region_admin(user: User, tournament: Tournament) -> bool:
+    return RegionAdmin.objects.filter(user=user, region=tournament.region).exists()
+
+
+def _has_membership_role(user: User, tournament: Tournament, roles) -> bool:
+    return TournamentMembership.objects.filter(
+        user=user,
+        tournament=tournament,
+        role__in=roles,
+    ).exists()
+
+
+def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
+    """True if the caller may edit tournament config (site / region / host)."""
+    if _classify_caller(user_or_token) == "anon":
+        return False
+    user = user_or_token
+    if user.is_superuser:
+        return True
+    if _is_region_admin(user, tournament):
+        return True
+    return _has_membership_role(user, tournament, [TournamentMembership.Role.HOST])
+
+
+def can_enter_results(user_or_token, tournament: Tournament) -> bool:
+    """True if the caller may write match results (site / region / host / editor)."""
+    if _classify_caller(user_or_token) == "anon":
+        return False
+    user = user_or_token
+    if user.is_superuser:
+        return True
+    if _is_region_admin(user, tournament):
+        return True
+    return _has_membership_role(
+        user,
+        tournament,
+        [TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR],
+    )
+
+
+def can_manage_members(user_or_token, tournament: Tournament) -> bool:
+    """True if the caller may invite / remove tournament members.
+
+    Kept separate from ``can_edit_tournament`` per spec §10.3 which lists
+    the two rights as independent rows; the v1 permission sets happen to
+    coincide but a future role (e.g. a billing-only admin) could diverge
+    them without touching call sites.
+    """
+    return can_edit_tournament(user_or_token, tournament)

@@ -146,3 +146,120 @@ class TestTournamentsEditableBy:
         qs = scopes.tournaments_editable_by(user)
         assert qs.count() == 1
         assert qs.get().pk == private.pk
+
+
+# ---------------------------------------------------------------------------
+# can_edit_tournament  (site / region / host — NOT editor)
+# ---------------------------------------------------------------------------
+
+
+class TestCanEditTournament:
+    def test_site_admin_yes(self, private):
+        assert (
+            scopes.can_edit_tournament(UserFactory(is_superuser=True, is_staff=True), private)
+            is True
+        )
+
+    def test_region_admin_yes(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=private.region)
+        assert scopes.can_edit_tournament(user, private) is True
+
+    def test_region_admin_other_region_no(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=RegionFactory())
+        assert scopes.can_edit_tournament(user, private) is False
+
+    def test_host_yes(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_edit_tournament(user, private) is True
+
+    def test_editor_no(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="editor")
+        assert scopes.can_edit_tournament(user, private) is False
+
+    def test_anon_public_no(self, public):
+        assert scopes.can_edit_tournament(AnonymousUser(), public) is False
+
+    def test_anon_private_no(self, private):
+        assert scopes.can_edit_tournament(AnonymousUser(), private) is False
+
+    def test_inactive_user_no(self, private):
+        user = UserFactory(is_active=False)
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_edit_tournament(user, private) is False
+
+    def test_unknown_caller_raises_not_implemented(self, private):
+        class FakeToken:
+            pass
+
+        with pytest.raises(NotImplementedError, match="#32"):
+            scopes.can_edit_tournament(FakeToken(), private)
+
+
+# ---------------------------------------------------------------------------
+# can_enter_results  (site / region / host / editor)
+# ---------------------------------------------------------------------------
+
+
+class TestCanEnterResults:
+    def test_site_admin_yes(self, private):
+        assert (
+            scopes.can_enter_results(UserFactory(is_superuser=True, is_staff=True), private) is True
+        )
+
+    def test_region_admin_yes(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=private.region)
+        assert scopes.can_enter_results(user, private) is True
+
+    def test_host_yes(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_enter_results(user, private) is True
+
+    def test_editor_yes(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="editor")
+        assert scopes.can_enter_results(user, private) is True
+
+    def test_non_member_no(self, private):
+        assert scopes.can_enter_results(UserFactory(), private) is False
+
+    def test_anon_public_no(self, public):
+        assert scopes.can_enter_results(AnonymousUser(), public) is False
+
+    def test_anon_private_no(self, private):
+        assert scopes.can_enter_results(AnonymousUser(), private) is False
+
+    def test_inactive_user_no(self, private):
+        user = UserFactory(is_active=False)
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_enter_results(user, private) is False
+
+
+# ---------------------------------------------------------------------------
+# can_manage_members  (same set as can_edit_tournament in v1)
+# ---------------------------------------------------------------------------
+
+
+class TestCanManageMembers:
+    def test_host_yes(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_manage_members(user, private) is True
+
+    def test_editor_no(self, private):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="editor")
+        assert scopes.can_manage_members(user, private) is False
+
+    def test_region_admin_yes(self, private):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=private.region)
+        assert scopes.can_manage_members(user, private) is True
+
+    def test_anon_no(self, private):
+        assert scopes.can_manage_members(AnonymousUser(), private) is False
