@@ -51,3 +51,15 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
     return Tournament.objects.filter(
         Q(is_public=True) | Q(region__in=admin_regions) | Q(pk__in=member_tournaments)
     )
+
+
+def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
+    """Tournaments where the caller has *any* edit right (host OR editor)."""
+    if _classify_caller(user_or_token) == "anon":
+        return Tournament.objects.none()
+    user = user_or_token
+    if user.is_superuser:
+        return Tournament.objects.all()
+    admin_regions = RegionAdmin.objects.filter(user=user).values("region")
+    member_tournaments = TournamentMembership.objects.filter(user=user).values("tournament")
+    return Tournament.objects.filter(Q(region__in=admin_regions) | Q(pk__in=member_tournaments))
