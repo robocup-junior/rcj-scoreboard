@@ -169,6 +169,20 @@ class VenueModelAdmin(admin.ModelAdmin):
     filter_horizontal = ("leagues",)
     readonly_fields = ("created_at",)
 
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        """Scope the ``leagues`` picker to the same tournament as the
+        venue being edited. Without this, the admin shows every league
+        across every tournament and lets a host attach cross-tournament
+        leagues — bad scheduling state that the parent spec defers to
+        #13 but which is reachable today through the admin."""
+        if db_field.name == "leagues":
+            venue_id = request.resolver_match.kwargs.get("object_id")
+            if venue_id:
+                venue = Venue.objects.filter(pk=venue_id).first()
+                if venue is not None:
+                    kwargs["queryset"] = League.objects.filter(tournament_id=venue.tournament_id)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
 
 @admin.register(StageEntry)
 class StageEntryModelAdmin(admin.ModelAdmin):

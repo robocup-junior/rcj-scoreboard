@@ -214,6 +214,24 @@ def test_venue_change_form_loads(admin_client):
     assert response.status_code == 200
 
 
+@pytest.mark.django_db
+def test_venue_admin_leagues_picker_scoped_to_venue_tournament(admin_client):
+    """The `leagues` M2M picker on an existing Venue must only offer
+    leagues from the venue's own tournament — no cross-tournament
+    league selection (parent spec invariant deferred to #13 in
+    serializers, but enforced in the admin form today)."""
+    venue = VenueFactory()
+    same_tournament_league = LeagueFactory(tournament=venue.tournament)
+    other_tournament_league = LeagueFactory()  # different tournament
+    response = admin_client.get(reverse("admin:core_venue_change", args=[venue.pk]))
+    assert response.status_code == 200
+    content = response.content.decode()
+    # The <select name="leagues"> block should list the same-tournament
+    # league and NOT the other-tournament league. Check by id.
+    assert f'value="{same_tournament_league.pk}"' in content
+    assert f'value="{other_tournament_league.pk}"' not in content
+
+
 # ---------------------------------------------------------------------------
 # StageEntry admin
 # ---------------------------------------------------------------------------
