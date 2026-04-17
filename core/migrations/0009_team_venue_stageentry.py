@@ -28,7 +28,7 @@ class Migration(migrations.Migration):
                 ('league', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='teams', to='core.league')),
             ],
             options={
-                'ordering': ['league', 'name'],
+                'ordering': ['league', 'name', 'id'],
             },
         ),
         migrations.CreateModel(
@@ -58,7 +58,7 @@ class Migration(migrations.Migration):
                 ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='venues', to='core.tournament')),
             ],
             options={
-                'ordering': ['tournament', 'name'],
+                'ordering': ['tournament', 'name', 'id'],
             },
         ),
         migrations.AddConstraint(

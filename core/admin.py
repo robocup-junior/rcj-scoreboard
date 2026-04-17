@@ -188,5 +188,5 @@ class StageEntryModelAdmin(admin.ModelAdmin):
         "stage__league__name",
     )
     autocomplete_fields = ("stage", "team")
-    ordering = ("stage", "group", "seed")
+    ordering = ("stage", "group", "seed", "id")
     readonly_fields = ("entered_at",)

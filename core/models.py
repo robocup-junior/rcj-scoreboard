@@ -390,7 +390,7 @@ class Team(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["league", "name"]
+        ordering = ["league", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["league", "name"],
@@ -428,7 +428,7 @@ class Venue(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["tournament", "name"]
+        ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tournament", "name"],

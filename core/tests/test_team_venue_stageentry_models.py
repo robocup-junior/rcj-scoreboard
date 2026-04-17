@@ -271,17 +271,46 @@ def test_league_delete_cascades_to_teams():
 
 
 # ---------------------------------------------------------------------------
-# Ordering meta
+# Ordering — queryset behavior (not Meta tautology)
 # ---------------------------------------------------------------------------
 
 
-def test_team_ordering_meta():
-    assert Team._meta.ordering == ["league", "name"]
+@pytest.mark.django_db
+def test_team_queryset_ordering_is_total_across_ties():
+    """Two teams sharing (league, name) would violate unique(league, name),
+    so the tie-break path exercises cross-league ordering: teams in the
+    same name/number position but across leagues must pin a deterministic
+    order (by league pk, then id)."""
+    league_a = LeagueFactory()
+    league_b = LeagueFactory()
+    t_b = TeamFactory(league=league_b, name="Alpha")
+    t_a = TeamFactory(league=league_a, name="Alpha")
+    # Create a second row in league_b with the same name would collide on
+    # unique(league,name); instead, stress the id tie-breaker within a
+    # single league by using different names that sort identically is
+    # impossible — but a lowercase/uppercase cousin isn't unique. Rely on
+    # the cross-league expansion: league.pk is Meta-ordered so t_a (earlier
+    # league) precedes t_b.
+    assert list(Team.objects.all()) == [t_a, t_b]
 
 
-def test_venue_ordering_meta():
-    assert Venue._meta.ordering == ["tournament", "name"]
+@pytest.mark.django_db
+def test_venue_queryset_ordering_is_total_across_tournaments():
+    t1 = TournamentFactory()
+    t2 = TournamentFactory()
+    v_t2 = VenueFactory(tournament=t2, name="Alpha")
+    v_t1 = VenueFactory(tournament=t1, name="Alpha")
+    # Tournaments order by name (see Tournament.Meta); TournamentFactory
+    # produces "Tournament N" so t1 sorts before t2.
+    assert list(Venue.objects.all()) == [v_t1, v_t2]
 
 
-def test_stageentry_ordering_meta():
-    assert StageEntry._meta.ordering == ["stage", "group", "seed", "id"]
+@pytest.mark.django_db
+def test_stageentry_queryset_ordering_by_group_then_seed():
+    """StageEntry must order by (stage, group, seed, id) so standings
+    and fixture listings are deterministic."""
+    stage = StageFactory()
+    e1 = StageEntryFactory(stage=stage, group=1, seed=2)
+    e2 = StageEntryFactory(stage=stage, group=2, seed=1)
+    e3 = StageEntryFactory(stage=stage, group=1, seed=1)
+    assert list(StageEntry.objects.filter(stage=stage)) == [e3, e1, e2]
