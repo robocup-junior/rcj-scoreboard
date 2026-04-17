@@ -79,7 +79,10 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
 
 
 def _is_region_admin(user: User, tournament: Tournament) -> bool:
-    return RegionAdmin.objects.filter(user=user, region=tournament.region).exists()
+    # Compare on region_id (already loaded with the Tournament row) instead
+    # of tournament.region (which triggers a lazy FK fetch). Permission
+    # checks fire on every request, so saving one SELECT per call matters.
+    return RegionAdmin.objects.filter(user=user, region_id=tournament.region_id).exists()
 
 
 def _has_membership_role(user: User, tournament: Tournament, roles: Iterable[str]) -> bool:
