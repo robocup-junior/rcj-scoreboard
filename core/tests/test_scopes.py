@@ -367,3 +367,11 @@ class TestCanCreateTournamentInRegion:
 
         with pytest.raises(NotImplementedError, match="#32"):
             scopes.can_create_tournament_in_region(FakeToken(), region)
+
+    def test_inactive_superuser_no(self):
+        # Guard against a future refactor that moves the is_superuser
+        # check before _resolve_principal: inactive accounts must never
+        # be elevated by their flags.
+        region = RegionFactory()
+        admin = UserFactory(is_superuser=True, is_staff=True, is_active=False)
+        assert scopes.can_create_tournament_in_region(admin, region) is False

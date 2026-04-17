@@ -19,7 +19,7 @@ from collections.abc import Iterable
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
 
-from core.models import RegionAdmin, Tournament, TournamentMembership, User
+from core.models import Region, RegionAdmin, Tournament, TournamentMembership, User
 
 
 def _resolve_principal(user_or_token) -> User | None:
@@ -132,7 +132,7 @@ def can_manage_members(user_or_token, tournament: Tournament) -> bool:
     return can_edit_tournament(user_or_token, tournament)
 
 
-def can_create_tournament_in_region(user_or_token, region) -> bool:
+def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
     """True if the caller may create a tournament in ``region``.
 
     Site admins may create anywhere. Region admins may create only in
