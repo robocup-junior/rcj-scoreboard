@@ -117,8 +117,9 @@ class TestEditorRequiredMixin:
         response = _get(EditorRequiredProbe, t.slug, AnonymousUser())
         assert response.status_code == 302
         assert "/accounts/login/" in response["Location"]
-        # ?next=<percent-encoded path> — slug itself is slug-safe so
-        # it survives encoding unchanged. The '/' separators become %2F.
+        # ?next=<path> — Django's QueryDict.urlencode(safe="/") keeps
+        # "/" unencoded in the next-URL value, so the slug survives and
+        # the slash separators appear literally in the Location header.
         assert t.slug in response["Location"]
 
     def test_public_authenticated_non_member_403(self):
@@ -170,6 +171,16 @@ class TestHostRequiredMixin:
         response = _get(HostRequiredProbe, t.slug, AnonymousUser())
         assert response.status_code == 302
         assert "/accounts/login/" in response["Location"]
+
+    def test_private_non_member_404(self):
+        t = TournamentFactory(is_public=False)
+        with pytest.raises(Http404):
+            _get(HostRequiredProbe, t.slug, UserFactory())
+
+    def test_public_authenticated_non_member_403(self):
+        t = TournamentFactory(is_public=True)
+        with pytest.raises(PermissionDenied):
+            _get(HostRequiredProbe, t.slug, UserFactory())
 
     def test_private_editor_forbidden(self):
         t = TournamentFactory(is_public=False)

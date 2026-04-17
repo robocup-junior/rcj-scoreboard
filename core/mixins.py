@@ -4,6 +4,13 @@ Check order is **visibility → authentication → authorisation**.
 Doing auth before visibility would leak private-slug existence to
 an unauthenticated visitor (they would see a login redirect only for
 slugs that exist; a 404 for others).
+
+**MRO warning:** these mixins must be the *leftmost* auth-related
+entry in a view's base-class list. Stacking ``django.contrib.auth.mixins.
+LoginRequiredMixin`` (or any dispatch-overriding auth mixin) to the left
+of them runs the login redirect BEFORE the visibility check, re-introducing
+the slug-existence leak. Prefer the redirect_to_login call already baked
+into _RoleGuardedMixin.dispatch over composing with LoginRequiredMixin.
 """
 
 from django.contrib.auth.views import redirect_to_login
