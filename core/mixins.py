@@ -34,6 +34,18 @@ class _TournamentScopedMixin:
             self._tournament_cache = get_object_or_404(Tournament, slug=slug)
         return self._tournament_cache
 
+    def _ensure_visible_or_404(self, request) -> None:
+        """Raise Http404 if the caller cannot see self.tournament.
+
+        This is the load-bearing leak-free property: private slugs must be
+        indistinguishable from nonexistent ones. Every dispatch path in
+        PublicOrMemberMixin and _RoleGuardedMixin funnels through here, so
+        a would-be simplification of one of them cannot accidentally relax
+        the check for the other.
+        """
+        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
+            raise Http404
+
 
 class PublicOrMemberMixin(_TournamentScopedMixin):
     """Allow only if the caller can *see* the tournament (scopes.tournaments_visible_to).
@@ -45,8 +57,7 @@ class PublicOrMemberMixin(_TournamentScopedMixin):
 
     def dispatch(self, request, *args, **kwargs):
         self.tournament = self.get_tournament()
-        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
-            raise Http404
+        self._ensure_visible_or_404(request)
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -63,8 +74,7 @@ class _RoleGuardedMixin(_TournamentScopedMixin):
 
     def dispatch(self, request, *args, **kwargs):
         self.tournament = self.get_tournament()
-        if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
-            raise Http404
+        self._ensure_visible_or_404(request)
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
