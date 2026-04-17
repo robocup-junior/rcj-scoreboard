@@ -72,3 +72,32 @@ class StageFactory(factory.django.DjangoModelFactory):
     order = factory.Sequence(lambda n: n)
     league_app = "soccer"
     stage_type = "round_robin"
+
+
+class TeamFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Team"
+
+    league = factory.SubFactory(LeagueFactory)
+    name = factory.Sequence(lambda n: f"Team {n}")
+    country = "SK"
+
+
+class VenueFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Venue"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"Field {n:02d}")
+    short_name = factory.Sequence(lambda n: f"F{n:02d}")
+
+
+class StageEntryFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.StageEntry"
+
+    stage = factory.SubFactory(StageFactory)
+    # Pin team to the stage's league so factory-built entries are
+    # semantically consistent. Callers can override:
+    # ``StageEntryFactory(stage=s, team=t)``.
+    team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))

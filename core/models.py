@@ -367,3 +367,124 @@ class Stage(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.league.name})"
+
+
+class Team(models.Model):
+    """A team registered in a league of a tournament.
+
+    ``external_ref`` is a JSON bag for future ecosystem-sync IDs
+    (rcj-slot-manager, robocup-global). Mentor and members fields
+    carry PII about minors; they are member-only in the serializer
+    layer (#12) and never exposed in public views.
+    """
+
+    league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="teams")
+    name = models.CharField(max_length=120)
+    country = CountryField(help_text="ISO-3166-1 alpha-2 country code.")
+    seed = models.PositiveIntegerField(null=True, blank=True)
+    start_number = models.PositiveIntegerField(null=True, blank=True)
+    mentor_name = models.CharField(max_length=200, blank=True, default="")
+    mentor_email = models.EmailField(blank=True, default="")
+    members = models.TextField(blank=True, default="")
+    external_ref = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["league", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "name"],
+                name="core_team_league_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["league", "start_number"],
+                condition=models.Q(start_number__isnull=False),
+                name="core_team_league_start_number_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Venue(models.Model):
+    """A physical field/pitch in the tournament.
+
+    ``leagues`` is empty when the venue can host any league in the
+    tournament. The invariant "linked leagues share the venue's
+    tournament" is validated at the Venue form/serializer layer in
+    #13; it is not DB-enforced here.
+    """
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
+    name = models.CharField(max_length=120)
+    short_name = models.CharField(max_length=20)
+    leagues = models.ManyToManyField(
+        League,
+        blank=True,
+        related_name="venues",
+        help_text="Leagues this venue may host. Empty means any league.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["tournament", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "name"],
+                name="core_venue_tournament_name_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class StageEntry(models.Model):
+    """Frozen stage participation — SSOT for standings and fixtures.
+
+    Stage membership is decoupled from ``League.teams`` so mid-tournament
+    edits to the league roster never retroactively corrupt a
+    previously-played stage's fixtures or standings. ``frozen_at`` is
+    set by fixture generation (#20); until then it is null.
+
+    Deleting a ``Team`` is blocked while a ``StageEntry`` references it
+    (``PROTECT``); use ``status=withdrawn`` to remove a team from play
+    without touching matches that have already been scheduled.
+    """
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+        ADVANCED = "advanced", "Advanced"
+        ELIMINATED = "eliminated", "Eliminated"
+
+    stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="entries")
+    team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="stage_entries")
+    group = models.PositiveIntegerField(null=True, blank=True)
+    seed = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE)
+    entered_at = models.DateTimeField(auto_now_add=True)
+    frozen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["stage", "group", "seed", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "team"],
+                name="core_stageentry_stage_team_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "withdrawn", "advanced", "eliminated"]),
+                name="core_stageentry_status_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["stage", "group"],
+                name="core_stageentry_group_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.team} @ {self.stage} ({self.get_status_display()})"

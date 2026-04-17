@@ -215,7 +215,7 @@ class StageEntry(models.Model):
         indexes = [
             models.Index(
                 fields=["stage", "group"],
-                name="core_stageentry_stage_group_idx",
+                name="core_stageentry_group_idx",
             ),
         ]
 
