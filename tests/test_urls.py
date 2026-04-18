@@ -26,6 +26,11 @@ def test_all_reserved_namespaces_registered():
     # reverse() exceptions — NoReverseMatch is raised both for an
     # unknown namespace and for a missing name inside a known one, so
     # `reverse()` alone can't distinguish them.
+    #
+    # #10 vacated the `public` namespace (the /t/<slug>/ mount now goes
+    # to core.tournament_urls with app_name="tournament"); #30 will
+    # re-register `public` under a fresh mounting strategy for the
+    # public read pages.
     namespaces = set(get_resolver().namespace_dict)
-    for expected in ("api_v1", "accounts", "core", "public"):
+    for expected in ("api_v1", "accounts", "core", "tournament"):
         assert expected in namespaces, f"namespace {expected!r} not registered; got {namespaces}"
