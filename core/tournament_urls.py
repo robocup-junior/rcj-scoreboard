@@ -6,7 +6,7 @@ pages (standings / schedule / matches) under a fresh mounting strategy.
 
 from django.urls import path
 
-from core import league_views, team_views, tournament_views
+from core import league_views, team_import_views, team_views, tournament_views
 
 app_name = "tournament"
 
@@ -98,12 +98,12 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/teams/import/",
-        team_views.TeamImportUploadView.as_view(),
+        team_import_views.TeamImportUploadView.as_view(),
         name="team_import",
     ),
     path(
         "leagues/<str:abbrev>/teams/import/confirm/",
-        team_views.TeamImportConfirmView.as_view(),
+        team_import_views.TeamImportConfirmView.as_view(),
         name="team_import_confirm",
     ),
 ]
