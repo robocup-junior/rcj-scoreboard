@@ -250,14 +250,58 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
 
 
 def _validate_and_classify(data_rows, league):
-    """Validate every row; classification lands in Task 5.
-
-    Rows start classified as ``create`` (or ``error``); Task 5 will
-    flip ``create`` → ``update`` when the team already exists, and
-    add the within-file dup check.
-    """
-    del league  # used in Task 5
+    """Validate every row, classify create vs update, flag within-file dups."""
     rows: list[ParsedRow] = []
-    for idx, raw in enumerate(data_rows, start=2):  # header is row 1
+    for idx, raw in enumerate(data_rows, start=2):
         rows.append(_validate_row(raw, row_number=idx))
+
+    # --- Upsert classification: flip "create" → "update" for rows
+    #     whose name matches an existing team in this league.
+    #     Gather candidate names, issue one SELECT.
+    create_candidates = [r for r in rows if r.action == "create"]
+    names = [r.data["name"] for r in create_candidates]
+    if names:
+        existing = {t.name: t.pk for t in league.teams.filter(name__in=names).only("pk", "name")}
+        for row in create_candidates:
+            pk = existing.get(row.data["name"])
+            if pk is not None:
+                row.action = "update"
+                row.existing_pk = pk
+
+    # --- Within-file duplicate detection (run AFTER classification so
+    #     the final "action" reflects both row-level errors and dups).
+    #     Duplicate NAME across rows → both flagged as error, regardless
+    #     of whether they were previously create/update.
+    name_rows: dict[str, list[ParsedRow]] = {}
+    for row in rows:
+        if row.action == "error":
+            continue
+        name_rows.setdefault(row.data["name"], []).append(row)
+    for dup_rows in name_rows.values():
+        if len(dup_rows) > 1:
+            row_numbers = [r.row_number for r in dup_rows]
+            for row in dup_rows:
+                others = [str(n) for n in row_numbers if n != row.row_number]
+                row.action = "error"
+                row.errors["name"] = f"Duplicate of row(s) {', '.join(others)} in this file."
+
+    # --- Duplicate non-null start_number across rows → same treatment.
+    sn_rows: dict[int, list[ParsedRow]] = {}
+    for row in rows:
+        if row.action == "error":
+            continue
+        sn = row.data.get("start_number")
+        if sn is None:
+            continue
+        sn_rows.setdefault(sn, []).append(row)
+    for sn, dup_rows in sn_rows.items():
+        if len(dup_rows) > 1:
+            row_numbers = [r.row_number for r in dup_rows]
+            for row in dup_rows:
+                others = [str(n) for n in row_numbers if n != row.row_number]
+                row.action = "error"
+                row.errors["start_number"] = (
+                    f"Duplicate start_number {sn} with row(s) {', '.join(others)} in this file."
+                )
+
     return rows

@@ -233,3 +233,117 @@ def test_row_mentor_name_over_200_chars_is_error():
     result = parse_teams_csv(_csv([f"Alice,SK,,,{big},,"]), league)
     assert result.rows[0].action == "error"
     assert "mentor_name" in result.rows[0].errors
+
+
+# ---------------------------------------------------------------------------
+# Upsert classification (create vs update)
+# ---------------------------------------------------------------------------
+
+
+def test_row_matching_existing_team_name_is_update():
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    existing = TeamFactory(league=league, name="Robonauts")
+    result = parse_teams_csv(_csv(["Robonauts,SK,,,,,"]), league)
+    assert result.rows[0].action == "update"
+    assert result.rows[0].existing_pk == existing.pk
+
+
+def test_row_with_new_name_is_create():
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    TeamFactory(league=league, name="Existing")
+    result = parse_teams_csv(_csv(["Newcomer,SK,,,,,"]), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[0].existing_pk is None
+
+
+def test_row_matching_team_in_other_league_is_create_not_update():
+    """Team names are unique per-league; a same-named team in a
+    different league must not trigger an update classification."""
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    other_league = LeagueFactory()
+    TeamFactory(league=other_league, name="Robonauts")
+    result = parse_teams_csv(_csv(["Robonauts,SK,,,,,"]), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[0].existing_pk is None
+
+
+def test_summary_counts_creates_and_updates_separately():
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    TeamFactory(league=league, name="Existing1")
+    TeamFactory(league=league, name="Existing2")
+    rows = [
+        "Existing1,SK,,,,,",  # update
+        "Existing2,SK,,,,,",  # update
+        "NewA,SK,,,,,",  # create
+        "NewB,US,,,,,",  # create
+        "NewC,JP,,,,,",  # create
+    ]
+    result = parse_teams_csv(_csv(rows), league)
+    assert result.summary == {"create": 3, "update": 2, "error": 0}
+
+
+# ---------------------------------------------------------------------------
+# Within-file duplicate detection
+# ---------------------------------------------------------------------------
+
+
+def test_duplicate_name_within_file_flags_both_rows_as_error():
+    league = LeagueFactory()
+    rows = [
+        "Alice,SK,,,,,",
+        "Alice,US,,,,,",
+    ]
+    result = parse_teams_csv(_csv(rows), league)
+    assert result.rows[0].action == "error"
+    assert result.rows[1].action == "error"
+    assert "name" in result.rows[0].errors
+    assert "name" in result.rows[1].errors
+    # Messages should name the duplicating row numbers so the host can
+    # locate them in the CSV.
+    assert "3" in result.rows[0].errors["name"]  # row 3 duplicates row 2
+    assert "2" in result.rows[1].errors["name"]
+
+
+def test_duplicate_nonnull_start_number_within_file_flags_both_rows():
+    league = LeagueFactory()
+    rows = [
+        "Alice,SK,,7,,,",
+        "Bob,US,,7,,,",
+    ]
+    result = parse_teams_csv(_csv(rows), league)
+    assert result.rows[0].action == "error"
+    assert result.rows[1].action == "error"
+    assert "start_number" in result.rows[0].errors
+    assert "start_number" in result.rows[1].errors
+
+
+def test_null_start_numbers_do_not_trigger_dup():
+    league = LeagueFactory()
+    rows = [
+        "Alice,SK,,,,,",  # null start_number
+        "Bob,US,,,,,",  # null start_number
+    ]
+    result = parse_teams_csv(_csv(rows), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[1].action == "create"
+
+
+def test_row_with_field_level_error_stays_error_even_if_classification_would_update():
+    """A row that matches an existing team's name but also has an
+    invalid country code must stay classified as error — field-level
+    validation wins over upsert classification."""
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    TeamFactory(league=league, name="Robonauts")
+    result = parse_teams_csv(_csv(["Robonauts,GRM,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors
