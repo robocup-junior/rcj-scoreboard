@@ -31,7 +31,7 @@
   }
 
   function sameOrder(a, b) {
-    if (a.length !== b.length) return false;
+    if (!a || !b || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
@@ -50,24 +50,34 @@
 
   async function flush(el) {
     const url = el.dataset.reorderUrl;
-    // Loop until the latest pending order has been sent.
-    while (el.__pendingOrder && !sameOrder(el.__pendingOrder, el.__lastSent)) {
-      const toSend = el.__pendingOrder;
-      el.__lastSent = toSend;
-      let response;
-      try {
-        response = await postOrder(url, toSend);
-      } catch {
-        // Network failure - DOM may not reflect server state. Reload.
-        window.location.reload();
-        return;
+    try {
+      // Loop until the latest pending order has been sent.
+      while (
+        el.__pendingOrder &&
+        !sameOrder(el.__pendingOrder, el.__lastSent)
+      ) {
+        const toSend = el.__pendingOrder;
+        el.__lastSent = toSend;
+        let response;
+        try {
+          response = await postOrder(url, toSend);
+        } catch {
+          // Network failure - DOM may not reflect server state. Reload.
+          window.location.reload();
+          return;
+        }
+        if (!response.ok) {
+          window.location.reload();
+          return;
+        }
       }
-      if (!response.ok) {
-        window.location.reload();
-        return;
-      }
+    } finally {
+      // Always clear the pending flag. Without this, an unexpected
+      // throw mid-loop would leave reorderPending="1" permanently
+      // and subsequent drags would silently update the pending
+      // order without ever being sent.
+      el.dataset.reorderPending = "";
     }
-    el.dataset.reorderPending = "";
   }
 
   function wireReorder(el) {
@@ -88,7 +98,10 @@
           return;
         }
         el.dataset.reorderPending = "1";
-        flush(el);
+        // flush() returns a Promise. Attach a catch so any
+        // unexpected rejection reloads the page rather than leaving
+        // the DOM and DB silently out of sync.
+        flush(el).catch(() => window.location.reload());
       },
     });
   }
