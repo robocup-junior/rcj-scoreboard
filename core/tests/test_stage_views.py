@@ -115,3 +115,73 @@ def test_stage_create_rejects_cross_tournament_abbrev(client):
     )
     response = client.get(url)
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# StageUpdateView
+# ---------------------------------------------------------------------------
+
+
+def test_stage_update_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    url = reverse(
+        "tournament:stage_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 302
+
+
+def test_stage_update_editor_is_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=t,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    client.force_login(editor)
+    url = reverse(
+        "tournament:stage_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 403
+
+
+def test_stage_update_host_renames_and_redirects(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, name="Original", stage_type=STAGE_TYPE_ROUND_ROBIN)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.post(
+        url,
+        {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS},
+    )
+    assert response.status_code == 302
+    stage.refresh_from_db()
+    assert stage.name == "Renamed"
+    assert stage.stage_type == STAGE_TYPE_SWISS
+
+
+def test_stage_update_rejects_pk_from_different_league(client):
+    """A stage's pk must belong to the URL's <abbrev> league or 404."""
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    league_vis = LeagueFactory(tournament=t, abbrev="VIS")
+    stage_in_vis = StageFactory(league=league_vis)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage_in_vis.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 404

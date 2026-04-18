@@ -21,6 +21,7 @@ from core.forms import (
     LeagueCreateForm,
     LeagueUpdateForm,
     StageCreateForm,
+    StageUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament
@@ -312,6 +313,39 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
             "tournament:league_detail",
             slug=self.tournament.slug,
             abbrev=league.abbrev,
+        )
+
+
+class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
+    """Edit a stage. Host-only. URL carries both <abbrev> and <pk>;
+    the view enforces that the stage belongs to the league so URL
+    tampering ("edit pk=42 under league=IR even though pk=42 is in
+    league=VIS") 404s instead of quietly editing the wrong row.
+    """
+
+    form_class = StageUpdateForm
+    template_name = "stage/form.html"
+    pk_url_kwarg = "pk"
+
+    def get_queryset(self):
+        return self.get_league().stages.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"Edit stage: {self.object.name}"
+        ctx["submit_label"] = "Save"
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:league_detail",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+            },
         )
 
 

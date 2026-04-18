@@ -68,7 +68,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/edit/",
-        league_views._Stub.as_view(),
+        league_views.StageUpdateView.as_view(),
         name="stage_edit",
     ),
     path(
