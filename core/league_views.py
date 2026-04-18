@@ -431,15 +431,3 @@ class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, View):
             _reindex_order_inner(queryset, ordered_ids)
 
         return HttpResponse(status=204)
-
-
-class _Stub(View):
-    """Placeholder while the rest of #11's views are filled in task-by-task.
-
-    Removed in Task 15 once all real views exist.
-    """
-
-    def get(self, request, *args, **kwargs):
-        return HttpResponse("stub", status=501)
-
-    post = get
