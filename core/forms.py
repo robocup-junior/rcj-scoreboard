@@ -1,4 +1,4 @@
-"""Forms for core HTML views (issue #10)."""
+"""Forms for core HTML views."""
 
 import re
 import zoneinfo
@@ -8,11 +8,10 @@ from django import forms
 from core.models import League, Region, Stage, Tournament
 from core.scopes import can_create_tournament_in_region
 
-# v1 exception — first and only core -> soccer import in the codebase.
-# Bounded to this module. The day a second league app lands (e.g. rescue
-# or quiz), #38's registry pattern replaces this import with a pluggable
-# lookup; until then duplicating the three constants into a core-owned
-# list would be busywork with a drift-detection test as its only value.
+# The stage-type choices live in the soccer app because stage types
+# are app-specific. Importing them here is the only place core depends
+# on soccer; keep it bounded to this module. If a second league app
+# ever ships, replace this import with a registry.
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,

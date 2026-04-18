@@ -1,9 +1,9 @@
-"""HTML class-based views for League + Stage CRUD (issue #11).
+"""HTML class-based views for League + Stage CRUD.
 
-Mirrors the structure of ``core.tournament_views``: mutating views
-use ``HostRequiredMixin``, read views use ``PublicOrMemberMixin``.
-Each league-specific view composes ``_LeagueScopedMixin`` to resolve
-``self.get_league()`` from the ``<abbrev>`` URL kwarg.
+Mutating views use ``HostRequiredMixin``; read views use
+``PublicOrMemberMixin``. Each league-specific view composes
+``_LeagueScopedMixin`` to resolve ``self.get_league()`` from the
+``<abbrev>`` URL kwarg.
 """
 
 import json
@@ -365,10 +365,9 @@ class LeagueReorderView(HostRequiredMixin, _ReorderPostMixin, View):
 class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     """Create a new stage within a league. Host-only.
 
-    ``league_app`` is hardcoded to the string ``"soccer"`` — v1
-    supports exactly one league app; #38 replaces this literal with
-    a registry lookup. ``order`` is set to max(existing)+1.
-    ``status`` stays at the model default.
+    ``league_app`` is hardcoded to ``"soccer"`` (the only supported
+    league app). ``order`` is set to max(existing)+1. ``status`` stays
+    at the model default.
     """
 
     form_class = StageForm

@@ -1,4 +1,4 @@
-// Shared reorder handler (issue #11).
+// Shared reorder handler.
 //
 // Any element with data-reorder-url becomes a Sortable.js target.
 // Its onEnd handler POSTs {"ordered_ids": [...]} with X-CSRFToken
