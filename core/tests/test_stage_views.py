@@ -185,3 +185,85 @@ def test_stage_update_rejects_pk_from_different_league(client):
     )
     response = client.get(url)
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# StageDeleteView
+# ---------------------------------------------------------------------------
+
+
+def test_stage_delete_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 302
+
+
+def test_stage_delete_host_gets_confirmation_page(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, name="Groups")
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Groups" in response.content
+
+
+def test_stage_delete_host_deletes_and_redirects(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.post(url)
+    assert response.status_code == 302
+    assert response["Location"] == reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    assert league.stages.count() == 0
+
+
+def test_stage_delete_cascades_soccer_config(client):
+    """SoccerStageConfig is CASCADE-linked to Stage via OneToOne.
+    Deleting the stage takes the config with it."""
+    from soccer.tests.factories import SoccerStageConfigFactory
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    SoccerStageConfigFactory(stage=stage)
+
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    client.post(url)
+    assert league.stages.count() == 0
+
+
+def test_stage_delete_rejects_pk_from_different_league(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    league_vis = LeagueFactory(tournament=t, abbrev="VIS")
+    stage_in_vis = StageFactory(league=league_vis)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage_in_vis.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 404

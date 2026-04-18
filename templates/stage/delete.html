@@ -1,0 +1,27 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Delete stage: {{ stage.name }}</h2>
+
+<div class="alert alert-warning">
+  <strong>This action cannot be undone.</strong>
+  Deleting this stage will also remove:
+  <ul class="mb-0">
+    <li>{{ stage.entries.count }} stage entry/entries</li>
+    {% if stage.soccer_config %}<li>The soccer configuration for this stage</li>{% endif %}
+  </ul>
+</div>
+
+{% if delete_error %}
+  <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
+{% endif %}
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-danger">Delete stage</button>
+    <a class="btn btn-outline-secondary"
+       href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -73,7 +73,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/delete/",
-        league_views._Stub.as_view(),
+        league_views.StageDeleteView.as_view(),
         name="stage_delete",
     ),
 ]

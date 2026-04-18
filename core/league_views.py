@@ -349,6 +349,51 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         )
 
 
+class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+    """Delete a stage. Host-only. Single-button confirmation — the
+    blast radius is narrower than a League (no PROTECTed inbound
+    references in v1). ProtectedError catch is future-proofing for
+    #20's Match.stage (expected PROTECT); today the except branch is
+    unreachable.
+    """
+
+    template_name = "stage/delete.html"
+    pk_url_kwarg = "pk"
+
+    def get_queryset(self):
+        return self.get_league().stages.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["stage"] = self.object
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx.setdefault("delete_error", None)
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:league_detail",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+            },
+        )
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        try:
+            return super().post(request, *args, **kwargs)
+        except ProtectedError:
+            ctx = self.get_context_data(object=self.object)
+            ctx["delete_error"] = (
+                "This stage cannot be deleted because it has "
+                "protected references. Resolve those first."
+            )
+            return self.render_to_response(ctx)
+
+
 class _Stub(View):
     """Placeholder while the rest of #11's views are filled in task-by-task.
 
