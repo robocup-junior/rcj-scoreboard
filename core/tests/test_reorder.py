@@ -340,3 +340,34 @@ def test_stage_reorder_cross_tournament_abbrev_404s(client):
         content_type="application/json",
     )
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# _reindex_order_inner — dynamic sentinel base (regression for review feedback)
+# ---------------------------------------------------------------------------
+
+
+def test_reindex_handles_existing_high_order_values_without_collision(client):
+    """Before R1d, pass 1 offset was a hard-coded pk + 1_000_000, which
+    collided with legacy rows that already had order > 1_000_000. The
+    fix computes a dynamic base from the current max + N + 1, so any
+    pre-existing value is strictly below the sentinel range. This test
+    seeds a row with a large order (simulating a repaired/imported row)
+    and proves the reorder still completes cleanly."""
+    t = TournamentFactory(is_public=False)
+    l1 = LeagueFactory(tournament=t, order=1)
+    l2 = LeagueFactory(tournament=t, order=2)
+    # Simulate a legacy row manually nudged into the old sentinel range.
+    l_big = LeagueFactory(tournament=t, order=2_000_000)
+    client = _host_client(client, t)
+    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": [l_big.pk, l1.pk, l2.pk]}),
+        content_type="application/json",
+    )
+    assert response.status_code == 204
+    l_big.refresh_from_db()
+    l1.refresh_from_db()
+    l2.refresh_from_db()
+    assert (l_big.order, l1.order, l2.order) == (1, 2, 3)

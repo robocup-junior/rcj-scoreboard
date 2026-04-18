@@ -276,13 +276,33 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
 
 def _reindex_order_inner(queryset, ordered_ids):
     """Two-pass reindex assuming ordered_ids is validated to match the
-    queryset's pk set exactly. Pass 1 offsets each row's order by
-    pk + 1_000_000 (guaranteed unique above any plausible existing
-    order). Pass 2 assigns final ranks 1..N in submitted sequence.
-    Must run inside transaction.atomic() — the caller's responsibility.
+    queryset's pk set exactly.
+
+    Pass 1 assigns each row a temporary ``order`` value that is
+    guaranteed to be:
+
+    * unique across the set (bijective with rank), and
+    * strictly greater than every ``order`` currently persisted for the
+      queryset,
+
+    so the per-parent ``UniqueConstraint(order)`` can never fire
+    mid-update. The temporary base is computed inside this helper from
+    the queryset's current Max("order") plus the number of rows being
+    reindexed, then each pk gets ``base + rank``. This is safe against
+    legacy data with arbitrarily large ``order`` values (no hard-coded
+    million-offset assumption) and against pk ranges that exceed 1e6.
+
+    Pass 2 assigns the final 1..N ranks in submitted sequence.
+
+    The caller MUST wrap in ``transaction.atomic()`` and hold a
+    ``select_for_update()`` on the parent row; this helper does not
+    take the lock itself, because it runs inside endpoints that have
+    already validated the ordered_ids against the locked queryset.
     """
-    for pk in ordered_ids:
-        queryset.filter(pk=pk).update(order=pk + 1_000_000)
+    current_max = queryset.aggregate(m=Max("order"))["m"] or 0
+    temp_base = current_max + len(ordered_ids) + 1
+    for rank, pk in enumerate(ordered_ids, start=1):
+        queryset.filter(pk=pk).update(order=temp_base + rank)
     for rank, pk in enumerate(ordered_ids, start=1):
         queryset.filter(pk=pk).update(order=rank)
 
@@ -291,10 +311,21 @@ class LeagueReorderView(HostRequiredMixin, View):
     """POST JSON {"ordered_ids": [pk, ...]} to reorder leagues.
 
     Response: 204 on success; 400 with {"error": "...", "detail": ...}
-    on validation failure. All reindex work runs inside a single
-    transaction.atomic() so a partial failure (see
-    test_league_reorder_atomicity_rolls_back_on_pass2_failure) leaves
-    every row's order at its pre-POST value.
+    on validation failure.
+
+    The id-set validation AND the two-pass reindex both run inside
+    the same ``transaction.atomic()`` block with a
+    ``select_for_update()`` on the parent ``Tournament`` row. This
+    prevents two races that otherwise slip through:
+
+    1. Stale membership: a concurrent league create/delete between
+       the id-set check and the reindex would leave the submitted
+       set inconsistent with the DB; validating inside the locked
+       scope means the check reflects the same snapshot the reindex
+       operates on.
+    2. Interleaved reorders: two concurrent drag-drop saves would
+       otherwise see the same pre-state and last-writer-wins on the
+       final order. The lock serialises them.
     """
 
     http_method_names = ["post", "options"]
@@ -309,22 +340,23 @@ class LeagueReorderView(HostRequiredMixin, View):
         if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
             return JsonResponse({"error": "malformed_body"}, status=400)
 
-        queryset = self.tournament.leagues.all()
-        current_ids = set(queryset.values_list("pk", flat=True))
-        submitted_ids = set(ordered_ids)
-
-        missing = sorted(current_ids - submitted_ids)
-        extra = sorted(submitted_ids - current_ids)
-        if missing or extra:
-            return JsonResponse(
-                {
-                    "error": "id_set_mismatch",
-                    "detail": {"missing": missing, "extra": extra},
-                },
-                status=400,
-            )
-
         with transaction.atomic():
+            Tournament.objects.select_for_update().filter(pk=self.tournament.pk).get()
+            queryset = self.tournament.leagues.all()
+            current_ids = set(queryset.values_list("pk", flat=True))
+            submitted_ids = set(ordered_ids)
+            missing = sorted(current_ids - submitted_ids)
+            extra = sorted(submitted_ids - current_ids)
+            if missing or extra:
+                # Returning from inside atomic() rolls back the empty
+                # transaction cleanly; no writes have happened yet.
+                return JsonResponse(
+                    {
+                        "error": "id_set_mismatch",
+                        "detail": {"missing": missing, "extra": extra},
+                    },
+                    status=400,
+                )
             _reindex_order_inner(queryset, ordered_ids)
 
         return HttpResponse(status=204)
@@ -482,8 +514,8 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
 
 class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, View):
     """POST JSON {"ordered_ids": [pk, ...]} to reorder stages within
-    a league. Same shape as LeagueReorderView; scope differs
-    (self.get_league().stages vs self.tournament.leagues).
+    a league. Same shape and race-safety contract as LeagueReorderView;
+    scope differs (locks ``League`` row, operates on ``league.stages``).
     """
 
     http_method_names = ["post", "options"]
@@ -498,22 +530,22 @@ class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, View):
         if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
             return JsonResponse({"error": "malformed_body"}, status=400)
 
-        queryset = self.get_league().stages.all()
-        current_ids = set(queryset.values_list("pk", flat=True))
-        submitted_ids = set(ordered_ids)
-
-        missing = sorted(current_ids - submitted_ids)
-        extra = sorted(submitted_ids - current_ids)
-        if missing or extra:
-            return JsonResponse(
-                {
-                    "error": "id_set_mismatch",
-                    "detail": {"missing": missing, "extra": extra},
-                },
-                status=400,
-            )
-
+        league = self.get_league()
         with transaction.atomic():
+            League.objects.select_for_update().filter(pk=league.pk).get()
+            queryset = league.stages.all()
+            current_ids = set(queryset.values_list("pk", flat=True))
+            submitted_ids = set(ordered_ids)
+            missing = sorted(current_ids - submitted_ids)
+            extra = sorted(submitted_ids - current_ids)
+            if missing or extra:
+                return JsonResponse(
+                    {
+                        "error": "id_set_mismatch",
+                        "detail": {"missing": missing, "extra": extra},
+                    },
+                    status=400,
+                )
             _reindex_order_inner(queryset, ordered_ids)
 
         return HttpResponse(status=204)
