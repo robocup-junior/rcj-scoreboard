@@ -9,10 +9,11 @@ resolve ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 """
 
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import ListView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import TeamForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
@@ -137,3 +138,61 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
                 "this league. Try a different value.",
             )
             return self.form_invalid(form)
+
+
+class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+    """Delete a team. Host-only.
+
+    PROTECT via StageEntry.team (and Match.* when #16 lands) blocks
+    the DB-level cascade once the team is in play, so we do not need
+    a typed-name confirmation gate — a misclick before any stage
+    entry exists is recoverable (re-create via form or re-import).
+
+    HTTP DELETE is stripped from http_method_names for consistency
+    with League/Stage delete: Django's DeletionMixin.delete() is
+    wired to dispatch independently of post(), so keeping DELETE
+    available would bypass the confirmation page with a raw HTTP
+    DELETE + CSRF token.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "team/delete.html"
+    pk_url_kwarg = "pk"
+    context_object_name = "team"
+
+    def get_queryset(self):
+        return self.get_league().teams.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["stage_entry_count"] = self.object.stage_entries.count()
+        # Match-count cannot be computed until #16 adds the Match model
+        # with a FK to Team. Until then, zero is the accurate placeholder.
+        ctx["match_count"] = 0
+        ctx.setdefault("delete_error", None)
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:team_list",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+            },
+        )
+
+    def post(self, request, *args, **kwargs):
+        try:
+            return super().post(request, *args, **kwargs)
+        except ProtectedError:
+            self.object = self.get_object()
+            ctx = self.get_context_data(object=self.object)
+            ctx["delete_error"] = (
+                "This team cannot be deleted because it is entered "
+                "in one or more stages. Withdraw its stage entries "
+                "first, or delete the stage."
+            )
+            return self.render_to_response(ctx)

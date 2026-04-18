@@ -51,10 +51,10 @@
           {% if can_edit %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">
-                {# team_edit URL lands in Task 9 #}
-                <a class="btn btn-outline-secondary disabled" aria-disabled="true" href="#">Edit</a>
-                {# team_delete URL lands in Task 10 #}
-                <a class="btn btn-outline-danger disabled" aria-disabled="true" href="#">Delete</a>
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
+                <a class="btn btn-outline-danger"
+                   href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}

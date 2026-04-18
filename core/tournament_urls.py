@@ -91,4 +91,9 @@ urlpatterns = [
         team_views.TeamUpdateView.as_view(),
         name="team_edit",
     ),
+    path(
+        "leagues/<str:abbrev>/teams/<int:pk>/delete/",
+        team_views.TeamDeleteView.as_view(),
+        name="team_delete",
+    ),
 ]

@@ -360,3 +360,105 @@ def test_update_view_post_collision_rerenders(client):
     assert response.status_code == 200
     team.refresh_from_db()
     assert team.name == "Mine"
+
+
+# ---------------------------------------------------------------------------
+# TeamDeleteView
+# ---------------------------------------------------------------------------
+
+
+def _delete_url(tournament, league, team):
+    return reverse(
+        "tournament:team_delete",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": team.pk,
+        },
+    )
+
+
+def test_delete_view_get_shows_confirmation(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league, name="Goner")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.get(_delete_url(t, league, team))
+    assert response.status_code == 200
+    assert b"Goner" in response.content
+
+
+def test_delete_view_editor_gets_403(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league)
+    editor = UserFactory()
+    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
+    client.force_login(editor)
+    response = client.get(_delete_url(t, league, team))
+    assert response.status_code == 403
+
+
+def test_delete_view_host_post_deletes_team(client):
+    from core.models import Team
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league, name="Goner")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(_delete_url(t, league, team))
+    assert response.status_code == 302
+    assert response.url == _list_url(t, league)
+    assert not Team.objects.filter(pk=team.pk).exists()
+
+
+def test_delete_view_blocked_when_team_has_stage_entry(client):
+    """PROTECT via StageEntry.team blocks deletion; the view catches
+    ProtectedError and re-renders with an error message."""
+    from core.models import Team
+    from core.tests.factories import StageEntryFactory, StageFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league, name="Rooted")
+    stage = StageFactory(league=league)
+    StageEntryFactory(stage=stage, team=team)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(_delete_url(t, league, team))
+    # ProtectedError -> re-render confirmation page with error
+    assert response.status_code == 200
+    assert Team.objects.filter(pk=team.pk).exists()
+    assert b"cannot be deleted" in response.content.lower()
+
+
+def test_delete_view_http_DELETE_is_rejected(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.delete(_delete_url(t, league, team))
+    assert response.status_code == 405
+
+
+def test_delete_view_pk_from_another_league_404s(client):
+    t = TournamentFactory(is_public=True)
+    league_a = LeagueFactory(tournament=t, abbrev="AA")
+    league_b = LeagueFactory(tournament=t, abbrev="BB")
+    team_in_b = TeamFactory(league=league_b)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    url = reverse(
+        "tournament:team_delete",
+        kwargs={"slug": t.slug, "abbrev": league_a.abbrev, "pk": team_in_b.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 404
