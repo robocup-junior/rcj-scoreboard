@@ -45,7 +45,7 @@
 - Modify: `core/scopes.py`
 - Modify: `core/tests/test_scopes.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `core/tests/test_scopes.py`:
 
@@ -94,12 +94,12 @@ class TestCanCreateTournamentInRegion:
             scopes.can_create_tournament_in_region(FakeToken(), region)
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `uv run pytest core/tests/test_scopes.py::TestCanCreateTournamentInRegion -v`
 Expected: `AttributeError: module 'core.scopes' has no attribute 'can_create_tournament_in_region'`.
 
-- [ ] **Step 3: Append the implementation**
+- [x] **Step 3: Append the implementation**
 
 Append to `core/scopes.py` (after `can_manage_members`):
 
@@ -120,12 +120,12 @@ def can_create_tournament_in_region(user_or_token, region) -> bool:
     return RegionAdmin.objects.filter(user=user, region=region).exists()
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `uv run pytest core/tests/test_scopes.py -v`
 Expected: all existing tests + 6 new tests pass (41 + 6 = 47, plus 1 skip on SQLite = 47 passed, 1 skipped).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add core/scopes.py core/tests/test_scopes.py
@@ -157,7 +157,7 @@ EOF
 - Modify: `core/models.py`
 - Create: `core/tests/test_auditlog_registration.py`
 
-- [ ] **Step 1: Add the dependency**
+- [x] **Step 1: Add the dependency**
 
 Edit `pyproject.toml`. In the `[project].dependencies` list, add this line alphabetically (between `django-sesame` and `psycopg`, because `auditlog` comes before `countries` in the existing order of `django-auditlog` vs `django-countries` — actually `auditlog` < `countries` alphabetically, so it comes right after `django`):
 
@@ -195,12 +195,12 @@ Then sync the lock file:
 Run: `uv lock`
 Expected: `uv.lock` is updated with `django-auditlog` entries, no errors.
 
-- [ ] **Step 2: Install the package**
+- [x] **Step 2: Install the package**
 
 Run: `uv sync`
 Expected: `django-auditlog` (and its dependency `python-dateutil`, already transitively installed) appears in the environment.
 
-- [ ] **Step 3: Enable in settings**
+- [x] **Step 3: Enable in settings**
 
 Edit `rcj_scoreboard/settings.py`. In `INSTALLED_APPS`, append `"auditlog"` at the end:
 
@@ -239,7 +239,7 @@ MIDDLEWARE = [
 ]
 ```
 
-- [ ] **Step 4: Register the Tournament model**
+- [x] **Step 4: Register the Tournament model**
 
 Edit `core/models.py`. At the very end of the file (after the last class), append:
 
@@ -255,12 +255,12 @@ auditlog.register(Tournament)
 
 The `# noqa: E402` silences ruff's "module level import not at top" — intentional because `auditlog.register` consumes the concrete class.
 
-- [ ] **Step 5: Apply migrations**
+- [x] **Step 5: Apply migrations**
 
 Run: `uv run python manage.py migrate`
 Expected: `auditlog` migrations apply successfully; no errors. The dev SQLite database now has an `auditlog_logentry` table.
 
-- [ ] **Step 6: Write a smoke test proving the registration works**
+- [x] **Step 6: Write a smoke test proving the registration works**
 
 Create `core/tests/test_auditlog_registration.py`:
 
@@ -302,17 +302,17 @@ def test_updating_a_tournament_field_produces_an_audit_entry():
     assert "name" in update_entries[0].changes_dict
 ```
 
-- [ ] **Step 7: Run the new tests**
+- [x] **Step 7: Run the new tests**
 
 Run: `uv run pytest core/tests/test_auditlog_registration.py -v`
 Expected: 3 passed.
 
-- [ ] **Step 8: Run the full core test suite to confirm no regressions**
+- [x] **Step 8: Run the full core test suite to confirm no regressions**
 
 Run: `uv run pytest core/tests/ -q`
 Expected: all pre-existing tests still pass (47 scopes + 35 mixins + others + 3 new auditlog = ~260+ passing, 1 skipped).
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add pyproject.toml uv.lock rcj_scoreboard/settings.py core/models.py core/tests/test_auditlog_registration.py
