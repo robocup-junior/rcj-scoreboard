@@ -4,6 +4,8 @@ Only the dashboard lives here after Task 4. Create / update / delete
 arrive in Tasks 5-7.
 """
 
+from typing import NamedTuple
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -20,26 +22,49 @@ from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.scopes import can_edit_tournament
 
 
+class NavItem(NamedTuple):
+    """One entry in the tournament-scope left-nav.
+
+    ``tracking_issue`` is the GitHub issue that will flip ``enabled``
+    to True and populate ``url_name``; we keep it as data (not as a
+    comment next to the tuple) so renames in the issue tracker don't
+    rot and so the template can surface it as a hover tooltip later
+    without re-plumbing the helper.
+    """
+
+    label: str
+    url_name: str | None
+    enabled: bool
+    tracking_issue: int | None = None
+
+
+# Pre-built nav entries. The `tournament` argument to ``_nav_items`` is
+# currently unused — carried forward so future items can gate on
+# tournament state (e.g. hide Standings until a Stage is complete) with
+# one helper signature change, not a per-caller rewrite.
+_BASE_NAV_ITEMS: tuple[NavItem, ...] = (
+    NavItem("Dashboard", "tournament:dashboard", True),
+    NavItem("Venues", None, False, tracking_issue=13),
+    NavItem("Leagues", None, False, tracking_issue=11),
+    NavItem("Stages", None, False, tracking_issue=11),
+    NavItem("Teams", None, False, tracking_issue=12),
+    NavItem("Referees", None, False, tracking_issue=17),
+    NavItem("Schedule", None, False, tracking_issue=26),
+    NavItem("Matches", None, False, tracking_issue=27),
+    NavItem("Standings", None, False, tracking_issue=30),
+    NavItem("Publish", None, False, tracking_issue=30),
+)
+
+
 def _nav_items(tournament):
     """Left-nav entries for the tournament frame.
 
-    Each tuple is (label, url_name or None, enabled: bool). Items whose
-    downstream views do not yet exist render as disabled placeholders.
-    Downstream issues (#11 / #12 / #13 / #27 / #28 / #30) flip `enabled`
-    to True and point url_name at their concrete route.
+    Returns the shared nav list for the given tournament. Today the
+    argument is unused; downstream issues may narrow or reorder items
+    based on tournament state without changing this helper's signature.
     """
-    return [
-        ("Dashboard", "tournament:dashboard", True),
-        ("Venues", None, False),  # #13
-        ("Leagues", None, False),  # #11
-        ("Stages", None, False),  # #11
-        ("Teams", None, False),  # #12
-        ("Referees", None, False),  # #17
-        ("Schedule", None, False),  # #26
-        ("Matches", None, False),  # #27 / #28
-        ("Standings", None, False),  # #30
-        ("Publish", None, False),  # #30 (is_public toggle)
-    ]
+    del tournament  # reserved for future per-tournament gating
+    return _BASE_NAV_ITEMS
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):

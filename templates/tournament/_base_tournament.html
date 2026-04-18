@@ -9,14 +9,14 @@
       <h6 class="list-group-item list-group-item-secondary mb-0">
         {{ tournament.name }}
       </h6>
-      {% for label, url_name, enabled in nav_items %}
-        {% if enabled %}
-          <a href="{% url url_name slug=tournament.slug %}"
-             class="list-group-item list-group-item-action">{{ label }}</a>
+      {% for item in nav_items %}
+        {% if item.enabled %}
+          <a href="{% url item.url_name slug=tournament.slug %}"
+             class="list-group-item list-group-item-action">{{ item.label }}</a>
         {% else %}
           <span class="list-group-item text-muted"
                 aria-disabled="true"
-                title="Not available yet">{{ label }}</span>
+                title="Not available yet">{{ item.label }}</span>
         {% endif %}
       {% endfor %}
     </div>
