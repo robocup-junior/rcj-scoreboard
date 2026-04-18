@@ -229,6 +229,17 @@ def test_create_view_duplicate_name_rerenders_with_error(client):
     )
     assert response.status_code == 200
     assert league.teams.filter(name="Existing").count() == 1
+    # With ``league`` pinned on the form instance at construction time,
+    # the duplicate must be caught by ``validate_unique`` (surfacing
+    # Django's stock "Team with this League and Name already exists"
+    # message) rather than the IntegrityError fallback (which emits
+    # the generic "name or start_number" catch-all message). The
+    # fallback remains as a race-safety net for concurrent inserts.
+    form = response.context["form"]
+    assert not form.is_valid()
+    error_text = " ".join(str(e) for errors in form.errors.values() for e in errors)
+    assert "already exists" in error_text
+    assert "name or start_number" not in error_text
 
 
 def test_create_view_duplicate_start_number_rerenders_with_error(client):

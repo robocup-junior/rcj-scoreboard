@@ -69,9 +69,7 @@ def test_team_form_rejects_invalid_country_code():
 def test_team_form_surfaces_league_name_uniqueness_as_error():
     league = LeagueFactory()
     TeamFactory(league=league, name="Existing")
-    form = TeamForm(data={"name": "Existing", "country": "SK"}, instance=None)
-    # Simulate view-side league assignment before validate_unique runs.
-    form.instance.league = league
+    form = TeamForm(data={"name": "Existing", "country": "SK"}, league=league)
     assert not form.is_valid()
     assert "name" in form.errors or "__all__" in form.errors
 
@@ -79,8 +77,10 @@ def test_team_form_surfaces_league_name_uniqueness_as_error():
 def test_team_form_surfaces_league_start_number_uniqueness_as_error():
     league = LeagueFactory()
     TeamFactory(league=league, name="Other", start_number=7)
-    form = TeamForm(data={"name": "New", "country": "SK", "start_number": 7})
-    form.instance.league = league
+    form = TeamForm(
+        data={"name": "New", "country": "SK", "start_number": 7},
+        league=league,
+    )
     assert not form.is_valid()
     assert "start_number" in form.errors or "__all__" in form.errors
 
@@ -89,9 +89,17 @@ def test_team_form_allows_null_start_numbers_to_coexist():
     """Partial-index uniqueness: multiple null start_numbers are OK."""
     league = LeagueFactory()
     TeamFactory(league=league, name="A", start_number=None)
-    form = TeamForm(data={"name": "B", "country": "SK"})
-    form.instance.league = league
+    form = TeamForm(data={"name": "B", "country": "SK"}, league=league)
     assert form.is_valid(), form.errors
+
+
+def test_team_form_accepts_league_kwarg_and_pins_it_on_instance():
+    """The constructor must accept ``league=`` and pin it on
+    ``self.instance`` so validate_unique and validate_constraints run
+    with league in scope at form-load time."""
+    league = LeagueFactory()
+    form = TeamForm(league=league)
+    assert form.instance.league_id == league.pk
 
 
 # ---------------------------------------------------------------------------

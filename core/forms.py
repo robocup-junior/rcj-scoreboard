@@ -156,9 +156,18 @@ class StageForm(forms.ModelForm):
 class TeamForm(forms.ModelForm):
     """Create or edit a team (same shape for both).
 
-    ``league`` is set by the view, not the form: a hidden field would
-    be tamperable via devtools, and view-level assignment is the
-    authoritative boundary.
+    ``league`` is passed by the view as a constructor kwarg, not as
+    a form field: a hidden field would be tamperable via devtools,
+    and view-level assignment is the authoritative boundary. Pinning
+    league on ``self.instance`` at ``__init__`` time — before any
+    validation runs — lets Django's stock ``validate_unique`` include
+    ``(league, name)`` and ``(league, start_number)`` in its checks,
+    so collisions surface as field-level form errors instead of
+    IntegrityError at save-time.
+
+    Views must pass ``league=...``. UpdateView also passes it even
+    though ``instance`` already carries a league — re-assigning the
+    same FK is a no-op and keeps the view layer uniform.
     """
 
     class Meta:
@@ -176,14 +185,22 @@ class TeamForm(forms.ModelForm):
             "members": forms.Textarea(attrs={"rows": 4}),
         }
 
+    def __init__(self, *args, league=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if league is not None:
+            self.instance.league = league
+
     def validate_unique(self):
-        # ``league`` is set on ``self.instance`` by the view before
-        # ``is_valid()`` runs, but Django's default exclusion logic
-        # excludes fields not present in the form — which would disable
-        # the ``(league, name)`` and ``(league, start_number)`` unique
-        # checks. Re-run the model's uniqueness/constraint validation
-        # with ``league`` back in scope so those constraints surface as
-        # form errors instead of IntegrityError at save-time.
+        # ``league`` is pinned on ``self.instance`` by ``__init__``,
+        # but Django's default exclusion logic
+        # (``BaseModelForm._get_validation_exclusions``) excludes any
+        # field not present in ``self.fields`` — which would drop
+        # ``league`` from the exclusion-aware unique checks and
+        # disable the ``(league, name)`` /
+        # ``(league, start_number)`` uniqueness constraints at form
+        # time. Re-run validation with ``league`` back in scope so
+        # those constraints surface as form errors instead of
+        # IntegrityError at save-time.
         exclude = self._get_validation_exclusions()
         exclude.discard("league")
         try:

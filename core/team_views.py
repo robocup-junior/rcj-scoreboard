@@ -60,17 +60,24 @@ class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
 class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     """Create a new team in the current league. Host-only.
 
-    ``league`` is set in ``form_valid``; the form does not expose it
-    so devtools cannot rewrite the hidden field. The race-safety
-    `IntegrityError` catch mirrors LeagueCreateView: `validate_unique`
-    catches the common collision, but two concurrent inserts can
-    both pass validation and collide at the DB layer on
-    `(league, name)` or `(league, start_number)` — surface as a
-    form-level error rather than a 500.
+    ``league`` is passed to ``TeamForm`` via ``get_form_kwargs``; the
+    form pins it on ``self.instance`` at construction time so
+    ``validate_unique`` runs with ``(league, name)`` /
+    ``(league, start_number)`` in scope and collisions surface as
+    proper field errors. The race-safety ``IntegrityError`` catch
+    mirrors LeagueCreateView: ``validate_unique`` catches the common
+    collision, but two concurrent inserts can both pass validation and
+    collide at the DB layer — surface as a form-level error rather
+    than a 500.
     """
 
     form_class = TeamForm
     template_name = "team/form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["league"] = self.get_league()
+        return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -82,7 +89,6 @@ class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         return ctx
 
     def form_valid(self, form):
-        form.instance.league = self.get_league()
         try:
             with transaction.atomic():
                 self.object = form.save()
@@ -115,6 +121,16 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
 
     def get_queryset(self):
         return self.get_league().teams.all()
+
+    def get_form_kwargs(self):
+        # UpdateView already attaches the team instance (which carries
+        # a league FK) to the form, so setting ``instance.league`` in
+        # ``TeamForm.__init__`` is a no-op here. Passing ``league``
+        # anyway keeps the view layer uniform with TeamCreateView and
+        # documents the invariant.
+        kwargs = super().get_form_kwargs()
+        kwargs["league"] = self.get_league()
+        return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
