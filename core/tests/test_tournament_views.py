@@ -3,7 +3,10 @@
 import pytest
 from django.test import Client
 
+from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
+    RegionAdminFactory,
+    RegionFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -62,3 +65,109 @@ class TestTournamentDashboardView:
     def test_nonexistent_slug_gets_404(self):
         response = Client().get("/t/does-not-exist/")
         assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# TournamentCreateView  (/tournaments/new/)
+# ---------------------------------------------------------------------------
+
+
+class TestTournamentCreateView:
+    def _post_payload(self, region, **overrides):
+        payload = {
+            "name": "My Tournament",
+            "slug": "my-tournament",
+            "region": region.pk,
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-03",
+            "timezone": "Europe/Bratislava",
+            "description": "",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_anonymous_is_redirected_to_login(self):
+        response = Client().get("/tournaments/new/")
+        assert response.status_code == 302
+        assert "/accounts/login/" in response["Location"]
+
+    def test_authenticated_non_region_admin_gets_403(self):
+        client = Client()
+        client.force_login(UserFactory())
+        response = client.get("/tournaments/new/")
+        assert response.status_code == 403
+
+    def test_region_admin_can_load_the_form(self):
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+        response = client.get("/tournaments/new/")
+        assert response.status_code == 200
+
+    def test_region_admin_creates_tournament_and_becomes_host(self):
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+
+        response = client.post("/tournaments/new/", self._post_payload(region))
+        assert response.status_code == 302
+        assert response["Location"] == "/t/my-tournament/"
+
+        t = Tournament.objects.get(slug="my-tournament")
+        assert t.region == region
+        assert TournamentMembership.objects.filter(user=user, tournament=t, role="host").exists()
+
+    def test_region_admin_cannot_create_in_foreign_region(self):
+        user = UserFactory()
+        own = RegionFactory()
+        foreign = RegionFactory()
+        RegionAdminFactory(user=user, region=own)
+        client = Client()
+        client.force_login(user)
+
+        response = client.post("/tournaments/new/", self._post_payload(foreign))
+        # Form re-renders with a region-choice validation error; no row
+        # was created.
+        assert response.status_code == 200
+        assert Tournament.objects.filter(slug="my-tournament").count() == 0
+
+    def test_site_admin_creates_without_host_membership_row(self):
+        admin = UserFactory(is_superuser=True, is_staff=True)
+        region = RegionFactory()
+        client = Client()
+        client.force_login(admin)
+
+        response = client.post("/tournaments/new/", self._post_payload(region))
+        assert response.status_code == 302
+
+        t = Tournament.objects.get(slug="my-tournament")
+        # Site admins already have can_edit via is_superuser; avoid
+        # adding noise to the audit trail with a redundant membership.
+        assert not TournamentMembership.objects.filter(user=admin, tournament=t).exists()
+
+    def test_invalid_slug_re_renders_form(self):
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+
+        payload = self._post_payload(region, slug="Invalid Slug!")
+        response = client.post("/tournaments/new/", payload)
+        assert response.status_code == 200
+        assert Tournament.objects.filter(name="My Tournament").count() == 0
+
+    def test_duplicate_slug_re_renders_form(self):
+        existing = TournamentFactory(slug="my-tournament")
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=existing.region)
+        client = Client()
+        client.force_login(user)
+
+        response = client.post("/tournaments/new/", self._post_payload(existing.region))
+        assert response.status_code == 200
+        assert Tournament.objects.filter(slug="my-tournament").count() == 1

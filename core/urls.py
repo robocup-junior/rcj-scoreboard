@@ -1,5 +1,15 @@
-"""Root-mounted URLs for the core app. Populated by issue #10."""
+"""Root-mounted URLs for the core app."""
+
+from django.urls import path
+
+from core import tournament_views
 
 app_name = "core"
 
-urlpatterns: list = []
+urlpatterns = [
+    path(
+        "tournaments/new/",
+        tournament_views.TournamentCreateView.as_view(),
+        name="tournament_create",
+    ),
+]
