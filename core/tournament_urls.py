@@ -58,7 +58,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/new/",
-        league_views._Stub.as_view(),
+        league_views.StageCreateView.as_view(),
         name="stage_create",
     ),
     path(

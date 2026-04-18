@@ -17,7 +17,11 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import LeagueCreateForm, LeagueUpdateForm
+from core.forms import (
+    LeagueCreateForm,
+    LeagueUpdateForm,
+    StageCreateForm,
+)
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
@@ -274,6 +278,41 @@ class LeagueReorderView(HostRequiredMixin, View):
             _reindex_order_inner(queryset, ordered_ids)
 
         return HttpResponse(status=204)
+
+
+class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+    """Create a new stage within a league. Host-only.
+
+    ``league_app`` is hardcoded to the string ``"soccer"`` — v1
+    supports exactly one league app; #38 replaces this literal with
+    a registry lookup. ``order`` is set to max(existing)+1.
+    ``status`` stays at the model default.
+    """
+
+    form_class = StageCreateForm
+    template_name = "stage/form.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"New stage in {self.get_league().abbrev}"
+        ctx["submit_label"] = "Create"
+        return ctx
+
+    def form_valid(self, form):
+        league = self.get_league()
+        form.instance.league = league
+        form.instance.league_app = "soccer"
+        current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
+        form.instance.order = current_max + 1
+        self.object = form.save()
+        return redirect(
+            "tournament:league_detail",
+            slug=self.tournament.slug,
+            abbrev=league.abbrev,
+        )
 
 
 class _Stub(View):
