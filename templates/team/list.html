@@ -3,8 +3,8 @@
 
 {% block tournament_actions %}
   {% if can_edit %}
-    {# team_import URL lands in Task 11 #}
-    <button type="button" class="btn btn-outline-secondary btn-sm me-2 disabled">Import CSV</button>
+    <a class="btn btn-outline-secondary btn-sm me-2"
+       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
        href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">New team</a>
   {% endif %}
@@ -67,7 +67,8 @@
     No teams yet.
     {% if can_edit %}
       <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">Add one manually</a>
-      (CSV import activates in a later commit).
+      or
+      <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.
     {% endif %}
   </p>
 {% endif %}

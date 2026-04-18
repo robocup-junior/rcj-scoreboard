@@ -1,0 +1,39 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Import teams — {{ league.abbrev }}</h2>
+
+<div class="alert alert-secondary">
+  <strong>CSV format:</strong> UTF-8 encoded, header row required, max 1 MB / 500 rows.
+  <br>
+  <strong>Columns (all required, any order):</strong>
+  <code>name</code>, <code>country</code>, <code>seed</code>,
+  <code>start_number</code>, <code>mentor_name</code>,
+  <code>mentor_email</code>, <code>members</code>.
+  <br>
+  <strong>Country:</strong> ISO-2 code (e.g. <code>SK</code>, <code>JP</code>).
+  <br>
+  <strong>Upsert:</strong> rows matching an existing team's name update it in place;
+  blank cells on updates leave the existing value alone.
+</div>
+
+{% if file_errors %}
+  <div class="alert alert-danger" role="alert">
+    <ul class="mb-0">
+      {% for err in file_errors %}<li>{{ err }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% for field in form %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">Upload and preview</button>
+    <a class="btn btn-outline-secondary"
+       href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

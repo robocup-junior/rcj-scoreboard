@@ -96,4 +96,14 @@ urlpatterns = [
         team_views.TeamDeleteView.as_view(),
         name="team_delete",
     ),
+    path(
+        "leagues/<str:abbrev>/teams/import/",
+        team_views.TeamImportUploadView.as_view(),
+        name="team_import",
+    ),
+    path(
+        "leagues/<str:abbrev>/teams/import/confirm/",
+        team_views.TeamImportConfirmView.as_view(),
+        name="team_import_confirm",
+    ),
 ]
