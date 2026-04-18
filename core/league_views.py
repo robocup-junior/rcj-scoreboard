@@ -307,28 +307,32 @@ def _reindex_order_inner(queryset, ordered_ids):
         queryset.filter(pk=pk).update(order=rank)
 
 
-class LeagueReorderView(HostRequiredMixin, View):
-    """POST JSON {"ordered_ids": [pk, ...]} to reorder leagues.
+class _ReorderPostMixin:
+    """Shared POST flow for League and Stage reorder endpoints.
 
-    Response: 204 on success; 400 with {"error": "...", "detail": ...}
-    on validation failure.
+    Subclasses implement two tiny hooks:
 
-    The id-set validation AND the two-pass reindex both run inside
-    the same ``transaction.atomic()`` block with a
-    ``select_for_update()`` on the parent ``Tournament`` row. This
-    prevents two races that otherwise slip through:
+    * ``acquire_reorder_lock()`` — take a ``select_for_update()``
+      on the parent row (Tournament for leagues, League for stages)
+      so that concurrent reorders and concurrent create/delete of
+      child rows serialise against each other.
+    * ``get_reorder_queryset()`` — return the scoped queryset of
+      reorderable rows (e.g. ``self.tournament.leagues.all()``).
 
-    1. Stale membership: a concurrent league create/delete between
-       the id-set check and the reindex would leave the submitted
-       set inconsistent with the DB; validating inside the locked
-       scope means the check reflects the same snapshot the reindex
-       operates on.
-    2. Interleaved reorders: two concurrent drag-drop saves would
-       otherwise see the same pre-state and last-writer-wins on the
-       final order. The lock serialises them.
+    The mixin then parses the JSON body, validates the id-set
+    against the locked queryset, and runs ``_reindex_order_inner``
+    all inside a single ``transaction.atomic()``. Returning a 400
+    from inside the atomic block rolls the empty transaction back
+    cleanly; no writes have happened before that branch.
     """
 
     http_method_names = ["post", "options"]
+
+    def acquire_reorder_lock(self):  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    def get_reorder_queryset(self):  # pragma: no cover - abstract
+        raise NotImplementedError
 
     def post(self, request, *args, **kwargs):
         try:
@@ -341,15 +345,13 @@ class LeagueReorderView(HostRequiredMixin, View):
             return JsonResponse({"error": "malformed_body"}, status=400)
 
         with transaction.atomic():
-            Tournament.objects.select_for_update().filter(pk=self.tournament.pk).get()
-            queryset = self.tournament.leagues.all()
+            self.acquire_reorder_lock()
+            queryset = self.get_reorder_queryset()
             current_ids = set(queryset.values_list("pk", flat=True))
             submitted_ids = set(ordered_ids)
             missing = sorted(current_ids - submitted_ids)
             extra = sorted(submitted_ids - current_ids)
             if missing or extra:
-                # Returning from inside atomic() rolls back the empty
-                # transaction cleanly; no writes have happened yet.
                 return JsonResponse(
                     {
                         "error": "id_set_mismatch",
@@ -360,6 +362,16 @@ class LeagueReorderView(HostRequiredMixin, View):
             _reindex_order_inner(queryset, ordered_ids)
 
         return HttpResponse(status=204)
+
+
+class LeagueReorderView(HostRequiredMixin, _ReorderPostMixin, View):
+    """POST JSON {"ordered_ids": [pk, ...]} to reorder leagues."""
+
+    def acquire_reorder_lock(self):
+        Tournament.objects.select_for_update().filter(pk=self.tournament.pk).get()
+
+    def get_reorder_queryset(self):
+        return self.tournament.leagues.all()
 
 
 class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
@@ -512,40 +524,14 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             return self.render_to_response(ctx)
 
 
-class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, View):
+class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, _ReorderPostMixin, View):
     """POST JSON {"ordered_ids": [pk, ...]} to reorder stages within
     a league. Same shape and race-safety contract as LeagueReorderView;
     scope differs (locks ``League`` row, operates on ``league.stages``).
     """
 
-    http_method_names = ["post", "options"]
+    def acquire_reorder_lock(self):
+        League.objects.select_for_update().filter(pk=self.get_league().pk).get()
 
-    def post(self, request, *args, **kwargs):
-        try:
-            body = json.loads(request.body.decode("utf-8"))
-        except json.JSONDecodeError, UnicodeDecodeError:
-            return JsonResponse({"error": "invalid_json"}, status=400)
-
-        ordered_ids = body.get("ordered_ids")
-        if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
-            return JsonResponse({"error": "malformed_body"}, status=400)
-
-        league = self.get_league()
-        with transaction.atomic():
-            League.objects.select_for_update().filter(pk=league.pk).get()
-            queryset = league.stages.all()
-            current_ids = set(queryset.values_list("pk", flat=True))
-            submitted_ids = set(ordered_ids)
-            missing = sorted(current_ids - submitted_ids)
-            extra = sorted(submitted_ids - current_ids)
-            if missing or extra:
-                return JsonResponse(
-                    {
-                        "error": "id_set_mismatch",
-                        "detail": {"missing": missing, "extra": extra},
-                    },
-                    status=400,
-                )
-            _reindex_order_inner(queryset, ordered_ids)
-
-        return HttpResponse(status=204)
+    def get_reorder_queryset(self):
+        return self.get_league().stages.all()
