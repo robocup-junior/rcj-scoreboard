@@ -18,7 +18,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from core.models import Tournament
+from core.models import League, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
@@ -59,6 +59,35 @@ class PublicOrMemberMixin(_TournamentScopedMixin):
         self.tournament = self.get_tournament()
         self._ensure_visible_or_404(request)
         return super().dispatch(request, *args, **kwargs)
+
+
+class _LeagueScopedMixin(_TournamentScopedMixin):
+    """Adds ``self.get_league()`` resolving the league from a URL kwarg.
+
+    Must combine with a visibility or role mixin (PublicOrMemberMixin,
+    HostRequiredMixin, EditorRequiredMixin) that sets ``self.tournament``
+    before callers access ``get_league()``. This mixin deliberately does
+    NOT override dispatch — keeping it dispatch-free avoids MRO entanglement
+    with the role mixins and makes it safe to drop into any order in the
+    bases list.
+
+    The URL kwarg is normalised to uppercase before the lookup so that
+    ``/t/foo/leagues/ir/`` and ``/t/foo/leagues/IR/`` both resolve the
+    same row (matching ``League.save()`` which uppercases on write).
+    """
+
+    #: Override in subclasses if the URL kwarg is named differently.
+    league_url_kwarg = "abbrev"
+
+    def get_league(self) -> League:
+        if not hasattr(self, "_league_cache"):
+            abbrev_raw = self.kwargs.get(self.league_url_kwarg, "")
+            self._league_cache = get_object_or_404(
+                League,
+                tournament=self.tournament,
+                abbrev=abbrev_raw.upper(),
+            )
+        return self._league_cache
 
 
 class _RoleGuardedMixin(_TournamentScopedMixin):
