@@ -1,0 +1,46 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_actions %}
+  {% if can_edit %}
+    {# Hard-coded paths until Task 7 wires tournament:edit / :delete. #}
+    <a class="btn btn-outline-primary btn-sm me-2"
+       href="/t/{{ tournament.slug }}/edit/">Edit</a>
+    <a class="btn btn-outline-danger btn-sm"
+       href="/t/{{ tournament.slug }}/delete/">Delete</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<dl class="row">
+  <dt class="col-sm-3">Region</dt>
+  <dd class="col-sm-9">{{ tournament.region.name }}</dd>
+
+  <dt class="col-sm-3">Dates</dt>
+  <dd class="col-sm-9">{{ tournament.start_date }} — {{ tournament.end_date }} ({{ tournament.timezone }})</dd>
+
+  <dt class="col-sm-3">Visibility</dt>
+  <dd class="col-sm-9">
+    {% if tournament.is_public %}
+      <span class="badge bg-success">Public</span>
+    {% else %}
+      <span class="badge bg-secondary">Private</span>
+    {% endif %}
+  </dd>
+
+  {% if tournament.description %}
+    <dt class="col-sm-3">Description</dt>
+    <dd class="col-sm-9">{{ tournament.description|linebreaksbr }}</dd>
+  {% endif %}
+</dl>
+
+<h2 class="h5 mt-4">Leagues</h2>
+{% if leagues %}
+  <ul class="list-unstyled">
+    {% for league in leagues %}
+      <li><strong>{{ league.abbrev }}</strong> — {{ league.name }}</li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="text-muted">No leagues yet.</p>
+{% endif %}
+{% endblock %}

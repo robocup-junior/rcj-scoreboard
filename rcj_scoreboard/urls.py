@@ -14,6 +14,6 @@ urlpatterns = [
     # use `include(("soccer.urls_api", "api_v1"), namespace="api_v1")`.
     path("api/v1/", include(([], "api_v1"))),
     path("accounts/", include("core.auth_urls")),
-    path("t/<slug:slug>/", include("public.urls")),
+    path("t/<slug:slug>/", include("core.tournament_urls")),
     path("", include("core.urls")),
 ]
