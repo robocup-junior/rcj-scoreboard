@@ -5,8 +5,19 @@ import zoneinfo
 
 from django import forms
 
-from core.models import League, Region, Tournament
+from core.models import League, Region, Stage, Tournament
 from core.scopes import can_create_tournament_in_region
+
+# v1 exception — first and only core -> soccer import in the codebase.
+# Bounded to this module. The day a second league app lands (e.g. rescue
+# or quiz), #38's registry pattern replaces this import with a pluggable
+# lookup; until then duplicating the three constants into a core-owned
+# list would be busywork with a drift-detection test as its only value.
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+)
 
 # Timezone choices computed once at module import; same set for the
 # lifetime of the process (several hundred entries, ~10KB).
@@ -138,4 +149,40 @@ class LeagueUpdateForm(LeagueCreateForm):
     """Edit an existing league. Same fields as create."""
 
     class Meta(LeagueCreateForm.Meta):
+        pass
+
+
+_STAGE_TYPE_CHOICES = [
+    (STAGE_TYPE_ROUND_ROBIN, "Round-robin"),
+    (STAGE_TYPE_SWISS, "Swiss"),
+    (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
+]
+
+
+class StageCreateForm(forms.ModelForm):
+    """Create a new stage within a league.
+
+    ``league`` is set by the view (from the URL's <abbrev>).
+    ``league_app`` is set by the view to the hardcoded string
+    ``"soccer"`` — v1 supports exactly one league app; #38's
+    registry widens this. ``order`` is set by the view to
+    max(existing)+1. ``status`` stays at the model default
+    (``draft``); transitions are driven by later features
+    (#20 fixture generation, #27/#28 result entry) and are not
+    exposed to the host in v1.
+    """
+
+    stage_type = forms.ChoiceField(choices=_STAGE_TYPE_CHOICES)
+
+    class Meta:
+        model = Stage
+        fields = ["name", "stage_type"]
+
+
+class StageUpdateForm(StageCreateForm):
+    """Edit an existing stage. Same field set as create; the separate
+    class reserves a hook for future divergence (e.g. freezing
+    stage_type after fixtures are generated)."""
+
+    class Meta(StageCreateForm.Meta):
         pass
