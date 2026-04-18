@@ -142,14 +142,22 @@ class TournamentUpdateView(HostRequiredMixin, UpdateView):
 class TournamentDeleteView(HostRequiredMixin, DeleteView):
     """Delete a tournament. Host-only; audit-logged via django-auditlog.
 
-    The cascade from Tournament reaches Team via League, and Team is
-    PROTECT-referenced by StageEntry (core.models §StageEntry: "use
-    status=withdrawn to remove a team from play without touching
-    matches that have already been scheduled"). When a host tries to
-    delete a tournament that already has StageEntries, Django's
-    collector raises ProtectedError before any row is touched. We
-    intercept that here and re-render the confirmation page with a
-    user-visible message rather than letting the 500 escape.
+    Two hazard mitigations on top of the baseline DeleteView:
+
+    1. The cascade from Tournament reaches Team via League, and Team is
+       PROTECT-referenced by StageEntry (core.models §StageEntry: "use
+       status=withdrawn to remove a team from play without touching
+       matches that have already been scheduled"). When a host tries to
+       delete a tournament that already has StageEntries, Django's
+       collector raises ProtectedError before any row is touched. We
+       intercept that here and re-render the confirmation page with a
+       user-visible message rather than letting the 500 escape.
+
+    2. The cascade blast radius (memberships, leagues, stages, teams,
+       venues, …) makes a misclick expensive. Require the host to
+       re-type the tournament slug in the confirmation form before the
+       POST is honoured; a mismatch re-renders the page with an inline
+       error. Archive-first deletion (spec §15.4) lands in #45.
     """
 
     model = Tournament
@@ -163,6 +171,20 @@ class TournamentDeleteView(HostRequiredMixin, DeleteView):
         ctx["tournament"] = self.object
         ctx["nav_items"] = _nav_items(self.object)
         return ctx
+
+    def post(self, request, *args, **kwargs):
+        # Resolve the object first (same as DeleteView.post) so the
+        # confirm-slug check and the template error path both have
+        # self.object available.
+        self.object = self.get_object()
+        confirm = request.POST.get("confirm_slug", "").strip()
+        if confirm != self.object.slug:
+            context = self.get_context_data(object=self.object)
+            context["confirm_error"] = (
+                f"Type the tournament slug '{self.object.slug}' exactly to confirm."
+            )
+            return self.render_to_response(context)
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         try:

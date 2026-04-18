@@ -14,6 +14,23 @@
 
 <form method="post">
   {% csrf_token %}
+
+  <div class="mb-3">
+    <label for="id_confirm_slug" class="form-label">
+      To confirm, type the tournament slug
+      <code>{{ tournament.slug }}</code> below:
+    </label>
+    <input type="text"
+           id="id_confirm_slug"
+           name="confirm_slug"
+           class="form-control"
+           autocomplete="off"
+           required>
+    {% if confirm_error %}
+      <div class="invalid-feedback d-block">{{ confirm_error }}</div>
+    {% endif %}
+  </div>
+
   <button type="submit" class="btn btn-danger">Confirm delete</button>
   <a href="{% url 'tournament:dashboard' slug=tournament.slug %}"
      class="btn btn-link">Cancel</a>

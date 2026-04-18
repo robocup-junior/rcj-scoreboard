@@ -339,7 +339,7 @@ class TestTournamentDeleteView:
         client = Client()
         client.force_login(user)
 
-        response = client.post(f"/t/{t.slug}/delete/")
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
         assert response.status_code == 302
         assert response["Location"] == "/"
         assert Tournament.objects.filter(pk=t.pk).count() == 0
@@ -352,7 +352,7 @@ class TestTournamentDeleteView:
         client = Client()
         client.force_login(user)
 
-        client.post(f"/t/{t.slug}/delete/")
+        client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
 
         delete_entries = LogEntry.objects.filter(
             object_pk=str(pk),
@@ -365,7 +365,9 @@ class TestTournamentDeleteView:
         t = TournamentFactory(is_public=False)
         client = Client()
         client.force_login(UserFactory())
-        response = client.post(f"/t/{t.slug}/delete/")
+        # Visibility check fires before the slug-confirm check, so a
+        # non-member hits 404 regardless of the confirm field.
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
         assert response.status_code == 404
         assert Tournament.objects.filter(pk=t.pk).exists()
 
@@ -390,11 +392,41 @@ class TestTournamentDeleteView:
         client = Client()
         client.force_login(user)
 
-        response = client.post(f"/t/{t.slug}/delete/")
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
         # 302 to the dashboard (redirect-with-message), not 500.
         assert response.status_code == 302
         assert response["Location"] == f"/t/{t.slug}/"
         # Tournament is intact — nothing was deleted.
+        assert Tournament.objects.filter(pk=t.pk).exists()
+
+    def test_delete_without_matching_slug_re_renders_form(self):
+        """Guardrail: require the host to re-type the slug exactly.
+
+        Given the cascade blast radius (memberships, leagues, stages,
+        teams, venues, ...), a misclick on the Confirm Delete button
+        is an expensive mistake. We make the host copy the slug into
+        a text field; a mismatch re-renders the page with an error.
+        """
+        t = TournamentFactory(is_public=False, slug="cup-2026")
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": "wrong"})
+        assert response.status_code == 200
+        assert Tournament.objects.filter(pk=t.pk).exists()
+        assert b"cup-2026" in response.content
+
+    def test_delete_with_empty_confirm_re_renders_form(self):
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": ""})
+        assert response.status_code == 200
         assert Tournament.objects.filter(pk=t.pk).exists()
 
     def test_dashboard_host_buttons_use_reverse_urls(self):
