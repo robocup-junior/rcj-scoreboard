@@ -534,8 +534,15 @@ class StageEntry(models.Model):
             raise ValidationError(errors)
 
 
-# Audit-log registration (#10). Kept at module bottom so the import fires
-# after Tournament is fully defined. #38 will extend this to other models.
+# Audit-log registration. Kept at module bottom so the import fires
+# after each target model class is fully defined.
+#
+# Tournament: issue #10.
+# League, Stage: issue #11 — shrinks #38's scope by one model (Stage).
+# Remaining #38 targets (Match, StageEntry, Team, Referee, ApiToken) are
+# unchanged.
 from auditlog.registry import auditlog  # noqa: E402
 
 auditlog.register(Tournament)
+auditlog.register(League)
+auditlog.register(Stage)
