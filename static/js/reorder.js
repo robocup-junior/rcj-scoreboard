@@ -25,16 +25,23 @@
         const orderedIds = Array.from(el.querySelectorAll("[data-pk]")).map(
           (row) => parseInt(row.dataset.pk, 10),
         );
-        const response = await fetch(url, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRFToken": getCSRFToken(),
-          },
-          body: JSON.stringify({ ordered_ids: orderedIds }),
-        });
-        if (!response.ok) {
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRFToken": getCSRFToken(),
+            },
+            body: JSON.stringify({ ordered_ids: orderedIds }),
+          });
+          if (!response.ok) {
+            window.location.reload();
+          }
+        } catch {
+          // Network failure (offline, DNS, TLS). The server never
+          // received the POST; reload so the DOM re-syncs with the
+          // (unchanged) server state.
           window.location.reload();
         }
       },
