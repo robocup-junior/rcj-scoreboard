@@ -29,23 +29,6 @@ from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
 
-class _LeagueHasTeams(Exception):
-    """Internal control-flow sentinel for LeagueDeleteView.
-
-    Raised from inside the delete atomic() block when the locked
-    re-check finds teams on the league. Catching a real exception
-    is the clean way to roll the transaction back and surface a
-    user-visible error; a plain ``return`` from inside
-    ``transaction.atomic()`` would commit the (empty) transaction
-    without rolling back the select_for_update advisory lock on
-    backends that hold it beyond statement scope.
-    """
-
-    def __init__(self, count: int):
-        self.count = count
-        super().__init__(f"league has {count} teams")
-
-
 class LeagueListView(PublicOrMemberMixin, ListView):
     """Reorderable list of leagues in a tournament.
 
@@ -202,11 +185,12 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
        silently. SQLite's row-level lock semantics are weaker but
        the serialisation still matches at the wall-clock boundary.
 
-    4. ProtectedError catch: the cascade collector surfaces PROTECT
-       violations from ``StageEntry.team`` (a team that is in a
-       frozen entry cannot be cascade-deleted). This path is
-       reachable today via a league with teams that already have
-       entries; not a future-only concern.
+    4. ProtectedError catch: a last-resort fallback in case the
+       locked pre-check in (3) was somehow bypassed (broken lock
+       semantics, future cascade path) and a PROTECTed relation
+       blocks the cascade. The error message stays generic because
+       the caught exception doesn't carry enough detail to name the
+       specific blocker.
     """
 
     http_method_names = ["get", "post", "head", "options"]
@@ -224,9 +208,8 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        # Hold the confirm-abbrev check outside the transaction: it does
-        # not touch the DB and a mismatch should re-render without opening
-        # a write connection.
+        # The confirm-abbrev check lives outside the transaction: a
+        # mismatch should re-render without opening a write connection.
         self.object = self.get_object()
         confirm = request.POST.get("confirm_abbrev", "").strip().upper()
         if confirm != self.object.abbrev:
@@ -236,36 +219,39 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             )
             return self.render_to_response(ctx)
 
+        blocked_team_count = 0
         try:
             with transaction.atomic():
-                # Lock the target row so a concurrent team-insert
+                # Lock the target row so a concurrent team insert
                 # referencing this league serialises against us. The
                 # re-fetch is required because select_for_update cannot
                 # run on an already-loaded instance.
                 locked = League.objects.select_for_update().filter(pk=self.object.pk).get()
                 self.object = locked
-                if locked.teams.exists():
-                    # Not an exception we raise from inside the atomic
-                    # block; roll back implicitly by returning the
-                    # rendered response below (atomic exits cleanly).
-                    raise _LeagueHasTeams(locked.teams.count())
-                return super().post(request, *args, **kwargs)
-        except _LeagueHasTeams as e:
-            ctx = self.get_context_data(object=self.object)
-            ctx["confirm_error"] = (
-                f"This league has {e.count} team(s). Remove "
-                "teams first, or withdraw them, before deleting the "
-                "league."
-            )
-            return self.render_to_response(ctx)
+                blocked_team_count = locked.teams.count()
+                if blocked_team_count == 0:
+                    # Proceed with the real delete inside the locked
+                    # transaction; super().post() calls self.object.delete()
+                    # and redirects to get_success_url on success.
+                    return super().post(request, *args, **kwargs)
+                # Fall through to the post-atomic render below; the
+                # empty transaction commits and releases the row lock.
         except ProtectedError:
             ctx = self.get_context_data(object=self.object)
             ctx["confirm_error"] = (
-                "This league cannot be deleted because one or more of "
-                "its teams are recorded in frozen stage entries. "
-                "Resolve those first."
+                "This league cannot be deleted because one of its "
+                "rows is referenced by a protected relationship. "
+                "Resolve the blocker and try again."
             )
             return self.render_to_response(ctx)
+
+        ctx = self.get_context_data(object=self.object)
+        ctx["confirm_error"] = (
+            f"This league has {blocked_team_count} team(s). Remove "
+            "teams first, or withdraw them, before deleting the "
+            "league."
+        )
+        return self.render_to_response(ctx)
 
     def get_success_url(self):
         return reverse(
