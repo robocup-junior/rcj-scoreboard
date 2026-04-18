@@ -324,14 +324,18 @@ def test_confirm_view_rollback_on_integrity_error(client):
     )
     # Race: a concurrent insert grabs Bob's start_number=7 before confirm.
     TeamFactory(league=league, name="Intruder", start_number=7)
-    response = client.post(_confirm_url(t, league))
-    assert response.status_code == 302
-    assert response.url == _upload_url(t, league)
+    response = client.post(_confirm_url(t, league), follow=True)
+    assert response.status_code == 200
+    assert response.redirect_chain == [(_upload_url(t, league), 302)]
     # No partial commit — Alice should NOT exist despite being first.
     assert not Team.objects.filter(league=league, name="Alice").exists()
     assert not Team.objects.filter(league=league, name="Bob").exists()
     # Stash cleared
     assert f"team_import:{league.pk}" not in client.session
+    # Flash message names the failing row (row 3 = header + Alice + Bob)
+    # and the team name, so the host can locate the bad row in the CSV.
+    messages = [m.message for m in response.context["messages"]]
+    assert any("row 3" in m and "Bob" in m for m in messages), messages
 
 
 def test_confirm_view_update_row_pk_deleted_since_preview_rolls_back(client):

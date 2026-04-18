@@ -132,6 +132,7 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
                 abbrev=league.abbrev,
             )
 
+        current_row: dict | None = None
         try:
             with transaction.atomic():
                 # Lock the league row to serialise against concurrent
@@ -139,6 +140,7 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
                 League.objects.select_for_update().filter(pk=league.pk).get()
 
                 for row in stash["rows"]:
+                    current_row = row
                     data = row["data"]
                     if row["action"] == "create":
                         team = Team(league=league, **data)
@@ -175,9 +177,17 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
             )
         except (IntegrityError, ValidationError) as exc:
             request.session.pop(session_key, None)
+            if current_row is not None:
+                row_info = (
+                    f" at row {current_row['row_number']} "
+                    f"(team {current_row['data'].get('name', '')!r})"
+                )
+            else:
+                row_info = ""
             messages.error(
                 request,
-                f"Import failed: {exc}. No rows were committed. Please re-upload your CSV.",
+                f"Import failed{row_info}: {exc}. "
+                "No rows were committed. Please re-upload your CSV.",
             )
             return redirect(
                 "tournament:team_import",
