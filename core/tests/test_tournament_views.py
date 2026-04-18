@@ -126,6 +126,27 @@ class TestTournamentCreateView:
         assert t.region == region
         assert TournamentMembership.objects.filter(user=user, tournament=t, role="host").exists()
 
+    def test_create_audit_entry_records_acting_user(self):
+        """AuditlogMiddleware must thread request.user into the CREATE
+        entry. If the middleware is ever removed or re-ordered, this
+        assertion fails loudly — complements the delete-actor check.
+        """
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+
+        client.post("/tournaments/new/", self._post_payload(region))
+
+        t = Tournament.objects.get(slug="my-tournament")
+        create_entries = LogEntry.objects.filter(
+            object_pk=str(t.pk),
+            action=LogEntry.Action.CREATE,
+        )
+        assert create_entries.count() == 1
+        assert create_entries.first().actor == user
+
     def test_region_admin_cannot_create_in_foreign_region(self):
         user = UserFactory()
         own = RegionFactory()
@@ -280,6 +301,30 @@ class TestTournamentUpdateView:
         assert t.name == "Post-rename"
         assert t.is_public is True
 
+    def test_crafted_region_post_does_not_transfer_tournament(self):
+        """Region is intentionally NOT an editable field on the update form
+        (cross-region transfers are a site-admin Django-admin operation).
+        A crafted POST that includes a region= value must be ignored, not
+        silently accepted.
+        """
+        original_region = RegionFactory()
+        foreign_region = RegionFactory()
+        t = TournamentFactory(is_public=False, region=original_region)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        payload = self._payload(t)
+        payload["region"] = foreign_region.pk  # crafted — not in Meta.fields
+        response = client.post(f"/t/{t.slug}/edit/", payload)
+
+        assert response.status_code == 302
+        t.refresh_from_db()
+        # region is unchanged: the tampered POST value is ignored because
+        # TournamentUpdateForm.Meta.fields omits 'region'.
+        assert t.region == original_region
+
     def test_invalid_dates_re_render_form(self):
         t = TournamentFactory(is_public=False)
         user = UserFactory()
@@ -300,6 +345,26 @@ class TestTournamentUpdateView:
         t.refresh_from_db()
         # start_date didn't change.
         assert t.start_date.isoformat() != "2026-06-03"
+
+    def test_update_audit_entry_records_acting_user(self):
+        """Same AuditlogMiddleware guarantee as the create/delete tests,
+        but for UPDATE. Covers the missing leg of the three-action
+        actor-attribution matrix.
+        """
+        t = TournamentFactory(is_public=False, name="Before")
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        client.post(f"/t/{t.slug}/edit/", self._payload(t, name="After"))
+
+        update_entries = LogEntry.objects.filter(
+            object_pk=str(t.pk),
+            action=LogEntry.Action.UPDATE,
+        )
+        assert update_entries.count() == 1
+        assert update_entries.first().actor == user
 
     def test_concurrent_slug_rename_race_re_renders_form_not_500(self, monkeypatch):
         """Two hosts rename tournaments to the same slug concurrently.
