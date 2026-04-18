@@ -6,7 +6,7 @@ pages (standings / schedule / matches) under a fresh mounting strategy.
 
 from django.urls import path
 
-from core import tournament_views
+from core import league_views, tournament_views
 
 app_name = "tournament"
 
@@ -25,5 +25,55 @@ urlpatterns = [
         "delete/",
         tournament_views.TournamentDeleteView.as_view(),
         name="delete",
+    ),
+    path(
+        "leagues/",
+        league_views.LeagueListView.as_view(),
+        name="league_list",
+    ),
+    path(
+        "leagues/new/",
+        league_views._Stub.as_view(),
+        name="league_create",
+    ),
+    path(
+        "leagues/reorder/",
+        league_views._Stub.as_view(),
+        name="league_reorder",
+    ),
+    path(
+        "leagues/<str:abbrev>/",
+        league_views._Stub.as_view(),
+        name="league_detail",
+    ),
+    path(
+        "leagues/<str:abbrev>/edit/",
+        league_views._Stub.as_view(),
+        name="league_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/delete/",
+        league_views._Stub.as_view(),
+        name="league_delete",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/new/",
+        league_views._Stub.as_view(),
+        name="stage_create",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/reorder/",
+        league_views._Stub.as_view(),
+        name="stage_reorder",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/edit/",
+        league_views._Stub.as_view(),
+        name="stage_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/delete/",
+        league_views._Stub.as_view(),
+        name="stage_delete",
     ),
 ]
