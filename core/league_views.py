@@ -330,6 +330,13 @@ class _ReorderPostMixin:
         if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
             return JsonResponse({"error": "malformed_body"}, status=400)
 
+        # Reject duplicates BEFORE the set-equality check. Without this,
+        # ordered_ids=[1, 1, 2] against current_ids={1, 2} would pass the
+        # missing/extra diff (both sets equal) but then reindex would
+        # update pk 1 twice and leave pk 2 at a stale order.
+        if len(ordered_ids) != len(set(ordered_ids)):
+            return JsonResponse({"error": "duplicate_ids"}, status=400)
+
         with transaction.atomic():
             self.acquire_reorder_lock()
             queryset = self.get_reorder_queryset()
@@ -438,24 +445,36 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
 class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     """Delete a stage. Host-only. Single-button confirmation.
 
-    Two pre-checks protect tournament history:
+    Four safeguards on top of the baseline DeleteView:
 
-    1. ``stage.entries.exists()`` — StageEntry.stage is CASCADE, so
-       deleting a stage silently drops participation records that are
-       the SSOT for standings and fixtures (see StageEntry docstring).
-       A draft stage without entries is safe to delete; anything else
-       is refused.
-    2. ``stage.status != DRAFT`` — once fixture generation (#20) flips
-       a stage to open/complete, deleting it would erase results too.
-       Forbid delete outside draft state regardless of entry count.
+    1. HTTP DELETE is stripped from ``http_method_names`` for the same
+       reason it is stripped from tournament and league delete:
+       Django's ``DeletionMixin.delete()`` is wired to ``View.dispatch``
+       independently of ``post()``, so an authenticated host with a
+       CSRF token could bypass the status/entries pre-checks by
+       sending a raw ``DELETE /t/.../stages/<pk>/delete/`` request.
 
-    ``RestrictedError`` is raised by Django when ``RESTRICT`` FKs block
-    a cascade; the current path is ``SoccerStageConfig.seed_source_stage``
-    (soccer/models.py), which prevents deleting a stage whose standings
-    seed another stage. Catch it and re-render with a user-visible
-    error instead of a 500.
+    2. ``stage.status != DRAFT`` refuses deletion once fixture
+       generation or match results have advanced the stage; removing
+       it would erase fixtures and results along with it.
+
+    3. ``stage.entries.exists()`` refuses deletion while frozen
+       participation records exist (StageEntry is the SSOT for
+       standings and fixtures). A draft stage without entries is the
+       only deletable shape.
+
+    4. Both pre-checks + the delete itself run inside
+       ``transaction.atomic()`` with a ``select_for_update`` on the
+       stage row, so a concurrent INSERT on ``StageEntry.stage``
+       cannot land between the pre-check and the cascade and be
+       silently cascade-deleted.
+
+    ``RestrictedError`` covers the ``SoccerStageConfig.seed_source_stage``
+    RESTRICT path today; the error message stays generic because the
+    exception does not carry enough detail to name the blocker.
     """
 
+    http_method_names = ["get", "post", "head", "options"]
     template_name = "stage/delete.html"
     pk_url_kwarg = "pk"
 
@@ -482,24 +501,32 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        if self.object.status != Stage.Status.DRAFT:
-            ctx = self.get_context_data(object=self.object)
-            ctx["delete_error"] = (
-                f"This stage is {self.object.get_status_display().lower()}, "
-                "not draft. Stages that have been opened or completed "
-                "cannot be deleted; archive the tournament instead."
-            )
-            return self.render_to_response(ctx)
-        if self.object.entries.exists():
-            ctx = self.get_context_data(object=self.object)
-            entry_count = self.object.entries.count()
-            ctx["delete_error"] = (
-                f"This stage has {entry_count} entered team(s). "
-                "Remove entries first before deleting the stage."
-            )
-            return self.render_to_response(ctx)
+        # All state checks and the delete itself must share one atomic
+        # block, with the stage row locked, so that a concurrent
+        # INSERT on StageEntry.stage cannot slip past the entry check
+        # and be cascade-deleted. Render the refusal templates AFTER
+        # the atomic block so the response is built outside the
+        # transaction; we carry the reason out via a local.
+        refusal = None
         try:
-            return super().post(request, *args, **kwargs)
+            with transaction.atomic():
+                locked = Stage.objects.select_for_update().filter(pk=self.object.pk).get()
+                self.object = locked
+                if locked.status != Stage.Status.DRAFT:
+                    refusal = (
+                        f"This stage is {locked.get_status_display().lower()}, "
+                        "not draft. Stages that have been opened or "
+                        "completed cannot be deleted; archive the "
+                        "tournament instead."
+                    )
+                elif locked.entries.exists():
+                    entry_count = locked.entries.count()
+                    refusal = (
+                        f"This stage has {entry_count} entered team(s). "
+                        "Remove entries first before deleting the stage."
+                    )
+                else:
+                    return super().post(request, *args, **kwargs)
         except RestrictedError:
             ctx = self.get_context_data(object=self.object)
             ctx["delete_error"] = (
@@ -508,6 +535,11 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
                 "dependent stage first."
             )
             return self.render_to_response(ctx)
+
+        # Atomic exited cleanly without deleting: render the refusal.
+        ctx = self.get_context_data(object=self.object)
+        ctx["delete_error"] = refusal
+        return self.render_to_response(ctx)
 
 
 class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, _ReorderPostMixin, View):

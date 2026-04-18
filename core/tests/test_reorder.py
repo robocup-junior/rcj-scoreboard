@@ -329,3 +329,27 @@ def test_reindex_handles_existing_high_order_values_without_collision(client):
     l1.refresh_from_db()
     l2.refresh_from_db()
     assert (l_big.order, l1.order, l2.order) == (1, 2, 3)
+
+
+def test_reorder_rejects_duplicate_ids(client):
+    """Without a duplicate check, ordered_ids=[1, 1, 2] against
+    current {1, 2} would pass the set-equality missing/extra diff
+    (both sets equal) but then reindex pk 1 twice, leaving pk 2 at
+    a stale order. Endpoint must reject duplicates before reindex."""
+    t = TournamentFactory(is_public=False)
+    l1 = LeagueFactory(tournament=t, order=1)
+    l2 = LeagueFactory(tournament=t, order=2)
+    client = _host_client(client, t)
+    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": [l1.pk, l1.pk, l2.pk]}),
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "duplicate_ids"
+    # Orders unchanged.
+    l1.refresh_from_db()
+    l2.refresh_from_db()
+    assert l1.order == 1
+    assert l2.order == 2

@@ -339,3 +339,29 @@ def test_stage_delete_refuses_when_seeded_by_another_stage(client):
     assert response.status_code == 200
     assert league.stages.filter(pk=source.pk).exists()
     assert b"seed source" in response.content.lower()
+
+
+def test_stage_delete_rejects_http_delete_method(client):
+    """http_method_names must strip 'delete'; otherwise a host with a
+    valid CSRF token could send `DELETE /...stages/<pk>/delete/` and
+    bypass the status + entries pre-checks entirely - the same class
+    of bypass already closed for tournament and league delete.
+    """
+    from core.tests.factories import StageEntryFactory
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, status=Stage.Status.OPEN)
+    # And plant an entry so even if status check slipped, entries
+    # check would still refuse - we are verifying the bypass does
+    # not succeed regardless of which guard would have caught it.
+    StageEntryFactory(stage=stage)
+
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.delete(url)
+    assert response.status_code == 405
+    assert league.stages.filter(pk=stage.pk).exists()
