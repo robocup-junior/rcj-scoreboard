@@ -86,4 +86,9 @@ urlpatterns = [
         team_views.TeamCreateView.as_view(),
         name="team_create",
     ),
+    path(
+        "leagues/<str:abbrev>/teams/<int:pk>/edit/",
+        team_views.TeamUpdateView.as_view(),
+        name="team_edit",
+    ),
 ]

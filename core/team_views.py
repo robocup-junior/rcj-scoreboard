@@ -10,8 +10,9 @@ resolve ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views.generic import ListView
-from django.views.generic.edit import CreateView
+from django.views.generic.edit import CreateView, UpdateView
 
 from core.forms import TeamForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
@@ -89,3 +90,50 @@ class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
             slug=self.tournament.slug,
             abbrev=self.get_league().abbrev,
         )
+
+
+class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
+    """Edit a team. Host-only.
+
+    URL tampering ("edit pk=42 under league=IR even though pk=42 is
+    in league=VIS") 404s instead of editing the wrong team — the
+    queryset scopes to self.get_league().teams so a cross-league pk
+    simply does not match.
+    """
+
+    form_class = TeamForm
+    template_name = "team/form.html"
+    pk_url_kwarg = "pk"
+
+    def get_queryset(self):
+        return self.get_league().teams.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"Edit team: {self.object.name}"
+        ctx["submit_label"] = "Save"
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:team_list",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+            },
+        )
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                return super().form_valid(form)
+        except IntegrityError:
+            form.add_error(
+                None,
+                "A team with this name or start_number already exists in "
+                "this league. Try a different value.",
+            )
+            return self.form_invalid(form)

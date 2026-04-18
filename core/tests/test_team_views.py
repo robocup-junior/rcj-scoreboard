@@ -252,3 +252,111 @@ def test_create_view_duplicate_start_number_rerenders_with_error(client):
     )
     assert response.status_code == 200
     assert not league.teams.filter(name="Second").exists()
+
+
+# ---------------------------------------------------------------------------
+# TeamUpdateView
+# ---------------------------------------------------------------------------
+
+
+def _edit_url(tournament, league, team):
+    return reverse(
+        "tournament:team_edit",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": team.pk,
+        },
+    )
+
+
+def test_update_view_host_get_returns_form_prefilled(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league, name="Original", country="SK")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.get(_edit_url(t, league, team))
+    assert response.status_code == 200
+    assert b"Original" in response.content
+
+
+def test_update_view_editor_gets_403(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league)
+    editor = UserFactory()
+    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
+    client.force_login(editor)
+    response = client.get(_edit_url(t, league, team))
+    assert response.status_code == 403
+
+
+def test_update_view_host_post_updates_team(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league, name="Original", country="SK")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _edit_url(t, league, team),
+        data={
+            "name": "Renamed",
+            "country": "US",
+            "start_number": "",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 302
+    team.refresh_from_db()
+    assert team.name == "Renamed"
+    assert team.country.code == "US"
+
+
+def test_update_view_pk_from_another_league_404s(client):
+    """URL tampering — a pk whose league does not match the URL
+    <abbrev> must 404 instead of editing the wrong team."""
+    t = TournamentFactory(is_public=True)
+    league_a = LeagueFactory(tournament=t, abbrev="AA")
+    league_b = LeagueFactory(tournament=t, abbrev="BB")
+    team_in_b = TeamFactory(league=league_b)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    # Use league_a's abbrev in the URL but team_in_b's pk.
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": t.slug, "abbrev": league_a.abbrev, "pk": team_in_b.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 404
+
+
+def test_update_view_post_collision_rerenders(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    TeamFactory(league=league, name="Taken")
+    team = TeamFactory(league=league, name="Mine")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _edit_url(t, league, team),
+        data={
+            "name": "Taken",
+            "country": "SK",
+            "start_number": "",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 200
+    team.refresh_from_db()
+    assert team.name == "Mine"
