@@ -63,7 +63,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/reorder/",
-        league_views._Stub.as_view(),
+        league_views.StageReorderView.as_view(),
         name="stage_reorder",
     ),
     path(

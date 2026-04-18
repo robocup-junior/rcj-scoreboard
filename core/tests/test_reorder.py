@@ -16,6 +16,7 @@ from django.urls import reverse
 from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
+    StageFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -232,3 +233,110 @@ def test_league_reorder_atomicity_rolls_back_on_pass2_failure(client):
     for league in [l1, l2, l3]:
         league.refresh_from_db()
         assert league.order == original_orders[league.pk]
+
+
+# ---------------------------------------------------------------------------
+# StageReorderView
+# ---------------------------------------------------------------------------
+
+
+def test_stage_reorder_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    StageFactory(league=league)
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": []}),
+        content_type="application/json",
+    )
+    assert response.status_code == 302
+
+
+def test_stage_reorder_editor_is_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    StageFactory(league=league)
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=t,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    client.force_login(editor)
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": []}),
+        content_type="application/json",
+    )
+    assert response.status_code == 403
+
+
+def test_stage_reorder_full_reverse(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    s1 = StageFactory(league=league, order=1)
+    s2 = StageFactory(league=league, order=2)
+    s3 = StageFactory(league=league, order=3)
+    client = _host_client(client, t)
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": [s3.pk, s2.pk, s1.pk]}),
+        content_type="application/json",
+    )
+    assert response.status_code == 204
+    s1.refresh_from_db()
+    s2.refresh_from_db()
+    s3.refresh_from_db()
+    assert s3.order == 1
+    assert s2.order == 2
+    assert s1.order == 3
+
+
+def test_stage_reorder_rejects_ids_from_other_league(client):
+    t = TournamentFactory(is_public=False)
+    league_ir = LeagueFactory(tournament=t, abbrev="IR")
+    league_vis = LeagueFactory(tournament=t, abbrev="VIS")
+    s1 = StageFactory(league=league_ir, order=1)
+    s_foreign = StageFactory(league=league_vis, order=1)
+    client = _host_client(client, t)
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": [s1.pk, s_foreign.pk]}),
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+    body = response.json()
+    assert body["error"] == "id_set_mismatch"
+    assert s_foreign.pk in body["detail"]["extra"]
+
+
+def test_stage_reorder_cross_tournament_abbrev_404s(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(abbrev="IR")  # different tournament
+    client = _host_client(client, t)
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        data=json.dumps({"ordered_ids": []}),
+        content_type="application/json",
+    )
+    assert response.status_code == 404

@@ -394,6 +394,45 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             return self.render_to_response(ctx)
 
 
+class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, View):
+    """POST JSON {"ordered_ids": [pk, ...]} to reorder stages within
+    a league. Same shape as LeagueReorderView; scope differs
+    (self.get_league().stages vs self.tournament.leagues).
+    """
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            body = json.loads(request.body.decode("utf-8"))
+        except json.JSONDecodeError, UnicodeDecodeError:
+            return JsonResponse({"error": "invalid_json"}, status=400)
+
+        ordered_ids = body.get("ordered_ids")
+        if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
+            return JsonResponse({"error": "malformed_body"}, status=400)
+
+        queryset = self.get_league().stages.all()
+        current_ids = set(queryset.values_list("pk", flat=True))
+        submitted_ids = set(ordered_ids)
+
+        missing = sorted(current_ids - submitted_ids)
+        extra = sorted(submitted_ids - current_ids)
+        if missing or extra:
+            return JsonResponse(
+                {
+                    "error": "id_set_mismatch",
+                    "detail": {"missing": missing, "extra": extra},
+                },
+                status=400,
+            )
+
+        with transaction.atomic():
+            _reindex_order_inner(queryset, ordered_ids)
+
+        return HttpResponse(status=204)
+
+
 class _Stub(View):
     """Placeholder while the rest of #11's views are filled in task-by-task.
 
