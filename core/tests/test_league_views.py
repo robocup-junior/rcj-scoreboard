@@ -417,11 +417,17 @@ def test_delete_view_mismatched_confirm_rerenders(client):
 
 
 def test_delete_view_league_with_teams_is_refused_even_on_matching_confirm(client):
+    """AC #5 end-to-end: a league with any team row cannot be deleted
+    even when the host types the abbrev correctly. Asserts both the
+    league AND the team survive the refusal - the entire refusal is
+    all-or-nothing, not just a view-level redirect that happens to
+    leave one of the two rows behind.
+    """
     from core.tests.factories import TeamFactory
 
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league)  # one team, no StageEntry
+    team = TeamFactory(league=league)
     host = UserFactory()
     TournamentMembershipFactory(
         user=host,
@@ -435,7 +441,9 @@ def test_delete_view_league_with_teams_is_refused_even_on_matching_confirm(clien
     )
     response = client.post(url, {"confirm_abbrev": "IR"})
     assert response.status_code == 200  # re-render, not redirect
-    assert t.leagues.count() == 1
+    assert t.leagues.filter(pk=league.pk).exists()
+    # Team is still there - not silently cascade-deleted.
+    assert league.teams.filter(pk=team.pk).exists()
     # Error message references teams.
     assert b"team" in response.content.lower()
 
@@ -459,43 +467,3 @@ def test_delete_view_rejects_http_delete_method(client):
     response = client.delete(url)
     assert response.status_code == 405
     assert t.leagues.count() == 1
-
-
-def test_delete_view_pre_check_runs_under_lock_and_blocks_teams_race(client):
-    """The teams pre-check runs inside transaction.atomic() with a
-    select_for_update on the league row. A concurrent INSERT on
-    Team.league that races against this delete serialises against the
-    lock, so the re-check under the lock sees the team and refuses;
-    the team is not cascade-deleted silently.
-
-    We can't easily construct a real concurrent INSERT in a single-
-    threaded test, but we can assert the post-condition that matters:
-    after the delete refusal, the league AND the team are both still
-    present. The atomicity property is that these two facts hold
-    together (either both deleted or neither deleted), never a state
-    where the league is gone but the team was silently cascade-
-    deleted.
-    """
-    from core.tests.factories import TeamFactory
-
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league)
-
-    host = UserFactory()
-    TournamentMembershipFactory(
-        user=host,
-        tournament=t,
-        role=TournamentMembership.Role.HOST,
-    )
-    client.force_login(host)
-    url = reverse(
-        "tournament:league_delete",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(url, {"confirm_abbrev": "IR"})
-
-    assert response.status_code == 200
-    assert t.leagues.filter(pk=league.pk).exists()
-    # Team is still there — not silently cascade-deleted.
-    assert league.teams.filter(pk=team.pk).exists()
