@@ -167,6 +167,37 @@ _email_validator = EmailValidator()
 _COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))
 
 
+def _required_str(value: str, field_name: str, max_len: int, errors: dict, data: dict) -> None:
+    """Required string: blank → ``Required.``, else max-length-check."""
+    if not value:
+        errors[field_name] = "Required."
+    elif len(value) > max_len:
+        errors[field_name] = f"Too long (max {max_len} characters)."
+    data[field_name] = value
+
+
+def _optional_str(value: str, field_name: str, max_len: int, errors: dict, data: dict) -> None:
+    """Optional string: blank is fine, overlong is an error."""
+    if len(value) > max_len:
+        errors[field_name] = f"Too long (max {max_len} characters)."
+    data[field_name] = value
+
+
+def _optional_non_negative_int(value: str, field_name: str, errors: dict, data: dict) -> None:
+    """Optional non-negative int: blank → ``None``, else int(>=0)."""
+    if value == "":
+        data[field_name] = None
+        return
+    try:
+        parsed = int(value)
+        if parsed < 0:
+            raise ValueError
+    except ValueError:
+        errors[field_name] = f"Not a non-negative integer: {value!r}"
+    else:
+        data[field_name] = parsed
+
+
 def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     """Normalize and shape-check one CSV row into a ParsedRow.
 
@@ -185,13 +216,8 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     def _strip(key: str) -> str:
         return (raw.get(key) or "").strip()
 
-    # name — required on every row (needed for classification) and max 120.
-    name = _strip("name")
-    if not name:
-        errors["name"] = "Required."
-    elif len(name) > 120:
-        errors["name"] = "Too long (max 120 characters)."
-    data["name"] = name
+    # name — required on every row (needed for classification).
+    _required_str(_strip("name"), "name", 120, errors, data)
 
     # country — validate shape when non-blank; required-ness is
     # action-dependent and checked in ``_apply_required_checks``.
@@ -203,37 +229,9 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         else:
             data["country"] = code
 
-    # seed — optional non-negative int.
-    seed_raw = _strip("seed")
-    if seed_raw == "":
-        data["seed"] = None
-    else:
-        try:
-            seed = int(seed_raw)
-            if seed < 0:
-                raise ValueError
-            data["seed"] = seed
-        except ValueError:
-            errors["seed"] = f"Not a non-negative integer: {seed_raw!r}"
-
-    # start_number — optional non-negative int.
-    sn_raw = _strip("start_number")
-    if sn_raw == "":
-        data["start_number"] = None
-    else:
-        try:
-            sn = int(sn_raw)
-            if sn < 0:
-                raise ValueError
-            data["start_number"] = sn
-        except ValueError:
-            errors["start_number"] = f"Not a non-negative integer: {sn_raw!r}"
-
-    # mentor_name — optional, max 200.
-    mentor_name = _strip("mentor_name")
-    if len(mentor_name) > 200:
-        errors["mentor_name"] = "Too long (max 200 characters)."
-    data["mentor_name"] = mentor_name
+    _optional_non_negative_int(_strip("seed"), "seed", errors, data)
+    _optional_non_negative_int(_strip("start_number"), "start_number", errors, data)
+    _optional_str(_strip("mentor_name"), "mentor_name", 200, errors, data)
 
     # mentor_email — optional; validated when non-blank.
     mentor_email = _strip("mentor_email")
@@ -244,11 +242,8 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
             errors["mentor_email"] = f"Not a valid email: {mentor_email!r}"
     data["mentor_email"] = mentor_email
 
-    # members — optional, max 4000 (TextField sanity cap).
-    members = _strip("members")
-    if len(members) > 4000:
-        errors["members"] = "Too long (max 4000 characters)."
-    data["members"] = members
+    # members — optional, capped at 4000 (TextField sanity cap).
+    _optional_str(_strip("members"), "members", 4000, errors, data)
 
     return ParsedRow(
         row_number=row_number,
