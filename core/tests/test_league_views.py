@@ -467,3 +467,23 @@ def test_delete_view_rejects_http_delete_method(client):
     response = client.delete(url)
     assert response.status_code == 405
     assert t.leagues.count() == 1
+
+
+def test_league_detail_shows_teams_link(client):
+    """The league detail page must expose a 'Teams' link pointing
+    at the league-scoped team list (the only navigation path now
+    that the top-level Teams nav entry is gone)."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": league.abbrev},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    expected_href = reverse(
+        "tournament:team_list",
+        kwargs={"slug": t.slug, "abbrev": league.abbrev},
+    )
+    assert expected_href.encode("utf-8") in response.content
+    assert b"Teams" in response.content

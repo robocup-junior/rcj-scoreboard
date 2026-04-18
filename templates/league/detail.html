@@ -19,6 +19,11 @@
   <dd class="col-sm-9">{{ league.order }}</dd>
 </dl>
 
+<div class="mb-4">
+  <a class="btn btn-outline-secondary"
+     href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
+</div>
+
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Stages</h3>
   {% if can_edit %}
