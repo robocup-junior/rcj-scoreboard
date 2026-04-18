@@ -539,10 +539,12 @@ class StageEntry(models.Model):
 #
 # Tournament: issue #10.
 # League, Stage: issue #11 — shrinks #38's scope by one model (Stage).
-# Remaining #38 targets (Match, StageEntry, Team, Referee, ApiToken) are
+# Team: issue #12 — shrinks #38's scope by one more model.
+# Remaining #38 targets (Match, StageEntry, Referee, ApiToken) are
 # unchanged.
 from auditlog.registry import auditlog  # noqa: E402
 
 auditlog.register(Tournament)
 auditlog.register(League)
 auditlog.register(Stage)
+auditlog.register(Team)

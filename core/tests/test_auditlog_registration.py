@@ -67,3 +67,24 @@ def test_updating_a_stage_name_produces_an_audit_entry():
     update_entries = [e for e in entries if e.action == LogEntry.Action.UPDATE]
     assert len(update_entries) == 1
     assert "name" in update_entries[0].changes_dict
+
+
+def test_creating_a_team_produces_an_audit_entry():
+    from core.tests.factories import TeamFactory
+
+    team = TeamFactory()
+    entries = LogEntry.objects.get_for_object(team)
+    assert entries.count() == 1
+    assert entries.first().action == LogEntry.Action.CREATE
+
+
+def test_updating_a_team_name_produces_an_audit_entry():
+    from core.tests.factories import TeamFactory
+
+    team = TeamFactory(name="Original")
+    team.name = "Renamed"
+    team.save()
+    entries = LogEntry.objects.get_for_object(team)
+    update_entries = [e for e in entries if e.action == LogEntry.Action.UPDATE]
+    assert len(update_entries) == 1
+    assert "name" in update_entries[0].changes_dict
