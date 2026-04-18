@@ -90,43 +90,33 @@ class TournamentUpdateForm(forms.ModelForm):
     timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
 
-class LeagueCreateForm(forms.ModelForm):
-    """Create a new league within a tournament.
+class LeagueForm(forms.ModelForm):
+    """Create or edit a league (same shape for both).
 
-    The ``tournament`` and ``order`` fields are set by the view, not
-    the form — hidden fields would be tamperable via devtools; view-
-    level assignment is the authoritative boundary. The model-level
-    unique constraints on (tournament, Upper(abbrev)) and
-    (tournament, name) surface duplicates as form errors; the narrow
-    concurrent-insert race window is caught as IntegrityError by the
-    view.
+    ``tournament`` and ``order`` are set by the view, not the form:
+    hidden fields would be tamperable via devtools; view-level
+    assignment is the authoritative boundary.
 
     ``abbrev`` is redeclared as a plain CharField (no inherited regex
-    validator) so that ``clean_abbrev`` can uppercase the input first,
-    then validate the result. Django runs field-level validators before
-    ``clean_<field>``, so keeping the model's ``RegexValidator`` on the
-    form field would reject lowercase input before we had a chance to
-    coerce it.
+    validator) so ``clean_abbrev`` can uppercase the input first,
+    then validate. Django runs field-level validators before
+    ``clean_<field>``, so keeping the model's ``RegexValidator`` on
+    the form field would reject lowercase input before we had a
+    chance to coerce it.
 
-    Why ``clean_abbrev`` must uppercase (not just ``League.save()``):
-    ``ModelForm.validate_unique()`` runs *before* ``save()`` — it
-    queries the DB to check for duplicates. The unique index is
-    functional on ``Upper(abbrev)``
-    (``core_league_tournament_abbrev_ci_uniq``).  If
-    ``validate_unique`` sees ``"ir"`` while the DB already holds
-    ``"IR"`` for another row, the duplicate check misses and an
-    ``IntegrityError`` only surfaces at save-time in the view.
-    Coercing in ``clean_abbrev`` ensures ``validate_unique`` uses the
-    canonical upper form so duplicates surface as a clean form-field
-    error instead.
+    ``clean_abbrev`` must uppercase: ``ModelForm.validate_unique()``
+    runs before ``save()`` and queries against the ``Upper(abbrev)``
+    functional unique index (``core_league_tournament_abbrev_ci_uniq``).
+    If ``validate_unique`` saw ``"ir"`` while the DB already held
+    ``"IR"`` for another row, the duplicate check would miss and
+    ``IntegrityError`` would only surface at save-time. Coercing in
+    ``clean_abbrev`` keeps the duplicate check precise.
 
-    ``League.save()`` still uppercases independently for direct-ORM
-    callers (Django admin, shell sessions, bulk imports) that bypass
-    this form.  Both layers are deliberate.
+    ``League.save()`` also uppercases, for direct-ORM callers that
+    bypass this form (admin, shell, bulk imports). Both layers are
+    deliberate.
     """
 
-    # Redeclare without the model's RegexValidator so we can uppercase
-    # the value in clean_abbrev before the pattern check runs.
     abbrev = forms.CharField(max_length=10)
 
     class Meta:
@@ -134,22 +124,10 @@ class LeagueCreateForm(forms.ModelForm):
         fields = ["name", "abbrev"]
 
     def clean_abbrev(self):
-        # Uppercase before validate_unique runs: the unique index is
-        # functional on Upper(abbrev), so validate_unique must see the
-        # canonical upper form or duplicate checks will miss.
-        # (League.save() also uppercases for direct-ORM callers; both
-        # layers are intentional — see class docstring.)
         abbrev = self.cleaned_data["abbrev"].upper()
         if not re.fullmatch(r"[A-Z0-9]+", abbrev):
             raise forms.ValidationError("Use uppercase letters and digits only.")
         return abbrev
-
-
-class LeagueUpdateForm(LeagueCreateForm):
-    """Edit an existing league. Same fields as create."""
-
-    class Meta(LeagueCreateForm.Meta):
-        pass
 
 
 _STAGE_TYPE_CHOICES = [
@@ -159,17 +137,14 @@ _STAGE_TYPE_CHOICES = [
 ]
 
 
-class StageCreateForm(forms.ModelForm):
-    """Create a new stage within a league.
+class StageForm(forms.ModelForm):
+    """Create or edit a stage (same shape for both).
 
-    ``league`` is set by the view (from the URL's <abbrev>).
-    ``league_app`` is set by the view to the hardcoded string
-    ``"soccer"`` — v1 supports exactly one league app; #38's
-    registry widens this. ``order`` is set by the view to
-    max(existing)+1. ``status`` stays at the model default
-    (``draft``); transitions are driven by later features
-    (#20 fixture generation, #27/#28 result entry) and are not
-    exposed to the host in v1.
+    ``league`` and ``order`` are set by the view (league from the URL,
+    order as max+1). ``league_app`` is hardcoded to ``"soccer"`` in
+    the view; soccer is the only supported league app today.
+    ``status`` stays at the model default and is not host-editable —
+    transitions are driven by fixture generation and match entry.
     """
 
     stage_type = forms.ChoiceField(choices=_STAGE_TYPE_CHOICES)
@@ -177,12 +152,3 @@ class StageCreateForm(forms.ModelForm):
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
-
-
-class StageUpdateForm(StageCreateForm):
-    """Edit an existing stage. Same field set as create; the separate
-    class reserves a hook for future divergence (e.g. freezing
-    stage_type after fixtures are generated)."""
-
-    class Meta(StageCreateForm.Meta):
-        pass

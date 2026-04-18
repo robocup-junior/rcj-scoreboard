@@ -17,12 +17,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import (
-    LeagueCreateForm,
-    LeagueUpdateForm,
-    StageCreateForm,
-    StageUpdateForm,
-)
+from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, Tournament
 from core.scopes import can_edit_tournament
@@ -61,7 +56,7 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
     as a form-level error rather than a 500.
     """
 
-    form_class = LeagueCreateForm
+    form_class = LeagueForm
     template_name = "league/form.html"
 
     def get_context_data(self, **kwargs):
@@ -128,7 +123,7 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     self.get_league() so a single code path resolves the league.
     """
 
-    form_class = LeagueUpdateForm
+    form_class = LeagueForm
     template_name = "league/form.html"
 
     def get_object(self, queryset=None):
@@ -376,7 +371,7 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     ``status`` stays at the model default.
     """
 
-    form_class = StageCreateForm
+    form_class = StageForm
     template_name = "stage/form.html"
 
     def get_context_data(self, **kwargs):
@@ -416,7 +411,7 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     league=VIS") 404s instead of quietly editing the wrong row.
     """
 
-    form_class = StageUpdateForm
+    form_class = StageForm
     template_name = "stage/form.html"
     pk_url_kwarg = "pk"
 
