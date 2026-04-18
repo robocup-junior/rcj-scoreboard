@@ -6,9 +6,11 @@ Each league-specific view composes ``_LeagueScopedMixin`` to resolve
 ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 """
 
+import json
+
 from django.db import IntegrityError, transaction
 from django.db.models import Max, ProtectedError
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
@@ -216,6 +218,62 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             "tournament:league_list",
             kwargs={"slug": self.tournament.slug},
         )
+
+
+def _reindex_order_inner(queryset, ordered_ids):
+    """Two-pass reindex assuming ordered_ids is validated to match the
+    queryset's pk set exactly. Pass 1 offsets each row's order by
+    pk + 1_000_000 (guaranteed unique above any plausible existing
+    order). Pass 2 assigns final ranks 1..N in submitted sequence.
+    Must run inside transaction.atomic() — the caller's responsibility.
+    """
+    for pk in ordered_ids:
+        queryset.filter(pk=pk).update(order=pk + 1_000_000)
+    for rank, pk in enumerate(ordered_ids, start=1):
+        queryset.filter(pk=pk).update(order=rank)
+
+
+class LeagueReorderView(HostRequiredMixin, View):
+    """POST JSON {"ordered_ids": [pk, ...]} to reorder leagues.
+
+    Response: 204 on success; 400 with {"error": "...", "detail": ...}
+    on validation failure. All reindex work runs inside a single
+    transaction.atomic() so a partial failure (see
+    test_league_reorder_atomicity_rolls_back_on_pass2_failure) leaves
+    every row's order at its pre-POST value.
+    """
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            body = json.loads(request.body.decode("utf-8"))
+        except json.JSONDecodeError, UnicodeDecodeError:
+            return JsonResponse({"error": "invalid_json"}, status=400)
+
+        ordered_ids = body.get("ordered_ids")
+        if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
+            return JsonResponse({"error": "malformed_body"}, status=400)
+
+        queryset = self.tournament.leagues.all()
+        current_ids = set(queryset.values_list("pk", flat=True))
+        submitted_ids = set(ordered_ids)
+
+        missing = sorted(current_ids - submitted_ids)
+        extra = sorted(submitted_ids - current_ids)
+        if missing or extra:
+            return JsonResponse(
+                {
+                    "error": "id_set_mismatch",
+                    "detail": {"missing": missing, "extra": extra},
+                },
+                status=400,
+            )
+
+        with transaction.atomic():
+            _reindex_order_inner(queryset, ordered_ids)
+
+        return HttpResponse(status=204)
 
 
 class _Stub(View):

@@ -38,7 +38,7 @@ urlpatterns = [
     ),
     path(
         "leagues/reorder/",
-        league_views._Stub.as_view(),
+        league_views.LeagueReorderView.as_view(),
         name="league_reorder",
     ),
     path(
