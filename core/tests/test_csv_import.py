@@ -347,3 +347,77 @@ def test_row_with_field_level_error_stays_error_even_if_classification_would_upd
     result = parse_teams_csv(_csv(["Robonauts,GRM,,,,,"]), league)
     assert result.rows[0].action == "error"
     assert "country" in result.rows[0].errors
+
+
+# ---------------------------------------------------------------------------
+# UTF-8 BOM handling (Excel-exported CSVs)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_strips_utf8_bom_on_header():
+    """Excel writes UTF-8 CSVs with a BOM (\ufeff) at the start of the
+    file. The first header name must be recognized as 'name', not
+    '\ufeffname'."""
+    league = LeagueFactory()
+    # Note the explicit BOM prefix on the bytes.
+    body = b"\xef\xbb\xbf" + (HEADER + "\nAlice,SK,,,,,\n").encode("utf-8")
+    result = parse_teams_csv(io.BytesIO(body), league)
+    assert result.file_errors == []
+    assert len(result.rows) == 1
+    assert result.rows[0].action == "create"
+    assert result.rows[0].data["name"] == "Alice"
+
+
+# ---------------------------------------------------------------------------
+# Upsert sparse semantics: blank cells on UPDATE rows are allowed
+# ---------------------------------------------------------------------------
+
+
+def test_update_row_with_blank_country_is_not_error():
+    """Per spec §9.2, blank cells on UPDATE rows mean 'leave existing
+    DB value alone' and must not be flagged as required-field errors."""
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    existing = TeamFactory(league=league, name="Robonauts", country="SK")
+    # Only name present; country and everything else blank.
+    result = parse_teams_csv(_csv(["Robonauts,,,,,,"]), league)
+    assert result.rows[0].action == "update"
+    assert result.rows[0].existing_pk == existing.pk
+    assert result.rows[0].errors == {}
+    # Blank country should not be carried into data as "" — it means
+    # "leave alone" in the commit phase; the commit code skips blanks.
+    assert result.rows[0].data.get("country", "") == ""
+
+
+def test_update_row_with_blank_mentor_email_only_updates_single_field():
+    """A host supplying name + mentor_email only (all other cells blank)
+    on an UPDATE row must parse cleanly."""
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    TeamFactory(league=league, name="Robonauts", country="SK")
+    result = parse_teams_csv(_csv(["Robonauts,,,,,new@example.test,"]), league)
+    assert result.rows[0].action == "update"
+    assert result.rows[0].errors == {}
+    assert result.rows[0].data["mentor_email"] == "new@example.test"
+
+
+def test_update_row_invalid_nonblank_country_is_still_error():
+    """Blank = leave alone, but a non-blank bad code is still rejected
+    on update rows."""
+    from core.tests.factories import TeamFactory
+
+    league = LeagueFactory()
+    TeamFactory(league=league, name="Robonauts", country="SK")
+    result = parse_teams_csv(_csv(["Robonauts,GRM,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors
+
+
+def test_create_row_with_blank_country_is_still_error():
+    """Required-field rules still apply on CREATE rows."""
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Newcomer,,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors

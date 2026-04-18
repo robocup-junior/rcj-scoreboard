@@ -95,9 +95,14 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     Per-row validation and classification land in Tasks 4-5.
     """
     # --- Decode ---
+    # Use ``utf-8-sig`` so an Excel-exported CSV that starts with the
+    # UTF-8 BOM (``\ufeff``) does not leave a stray BOM on the first
+    # header name and break header validation. Plain UTF-8 input (no
+    # BOM) is still accepted unchanged — ``utf-8-sig`` only strips a
+    # BOM when one is present.
     raw = file_like.read()
     try:
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return ParsedImport(
             rows=[],
@@ -155,17 +160,24 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
 
 
 _email_validator = EmailValidator()
-_COUNTRIES = Countries()
+# Pre-compute the ISO-2 country code set once at import time. Membership
+# checks against ``django_countries.Countries`` would otherwise rebuild
+# a dict per row (``dict(Countries())`` iterates the full catalogue),
+# which is needless work when parsing hundreds of rows.
+_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))
 
 
-def _validate_row(raw: dict, row_number: int) -> ParsedRow:
-    """Validate one CSV row; return a ParsedRow with action=create or error.
+def _parse_row(raw: dict, row_number: int) -> ParsedRow:
+    """Normalize and shape-check one CSV row into a ParsedRow.
 
-    Classification (update vs create) is applied later by
-    ``_validate_and_classify``; this helper only knows "is this row
-    well-formed as a create candidate?" The distinction keeps the
-    row-validation logic free of DB queries and therefore cheap to
-    unit-test.
+    Only two kinds of check run here: ones that are needed to classify
+    the row (``name`` must be non-blank so we can look it up), and
+    shape-level validation that applies equally to create and update
+    rows (duplicate fields, malformed ints, overlong strings, etc.).
+
+    Action-sensitive required-field checks (e.g. "country is required
+    on create rows but blank-means-leave-alone on update rows") live
+    in ``_apply_required_checks`` and run after classification.
     """
     errors: dict[str, str] = {}
     data: dict = {}
@@ -173,7 +185,7 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
     def _strip(key: str) -> str:
         return (raw.get(key) or "").strip()
 
-    # name — required, max 120
+    # name — required on every row (needed for classification) and max 120.
     name = _strip("name")
     if not name:
         errors["name"] = "Required."
@@ -181,20 +193,17 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
         errors["name"] = "Too long (max 120 characters)."
     data["name"] = name
 
-    # country — required, valid ISO-2 (case-insensitive, normalized upper)
+    # country — validate shape when non-blank; required-ness is
+    # action-dependent and checked in ``_apply_required_checks``.
     country_raw = _strip("country")
-    if not country_raw:
-        errors["country"] = "Required."
-    else:
+    if country_raw:
         code = country_raw.upper()
-        # django-countries `Countries()` exposes .countries dict keyed by
-        # ISO-2 upper codes — membership check suffices.
-        if code not in dict(_COUNTRIES):
+        if code not in _COUNTRY_CODES:
             errors["country"] = f"Not a valid ISO-2 country code: {country_raw!r}"
         else:
             data["country"] = code
 
-    # seed — optional positive int
+    # seed — optional non-negative int.
     seed_raw = _strip("seed")
     if seed_raw == "":
         data["seed"] = None
@@ -207,7 +216,7 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
         except ValueError:
             errors["seed"] = f"Not a non-negative integer: {seed_raw!r}"
 
-    # start_number — optional positive int
+    # start_number — optional non-negative int.
     sn_raw = _strip("start_number")
     if sn_raw == "":
         data["start_number"] = None
@@ -220,13 +229,13 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
         except ValueError:
             errors["start_number"] = f"Not a non-negative integer: {sn_raw!r}"
 
-    # mentor_name — optional, max 200
+    # mentor_name — optional, max 200.
     mentor_name = _strip("mentor_name")
     if len(mentor_name) > 200:
         errors["mentor_name"] = "Too long (max 200 characters)."
     data["mentor_name"] = mentor_name
 
-    # mentor_email — optional; validated when non-blank
+    # mentor_email — optional; validated when non-blank.
     mentor_email = _strip("mentor_email")
     if mentor_email:
         try:
@@ -235,7 +244,7 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
             errors["mentor_email"] = f"Not a valid email: {mentor_email!r}"
     data["mentor_email"] = mentor_email
 
-    # members — optional, max 4000 (TextField sanity cap)
+    # members — optional, max 4000 (TextField sanity cap).
     members = _strip("members")
     if len(members) > 4000:
         errors["members"] = "Too long (max 4000 characters)."
@@ -243,35 +252,79 @@ def _validate_row(raw: dict, row_number: int) -> ParsedRow:
 
     return ParsedRow(
         row_number=row_number,
+        # Tentative: may flip to "update" after classification, or to
+        # "error" if required-field checks or dup checks add entries
+        # to ``errors``.
         action="error" if errors else "create",
         data=data,
         errors=errors,
     )
 
 
+# Fields that are required on CREATE rows but "leave alone" on UPDATE
+# rows (per spec §9.2 sparse-upsert semantics). ``name`` is required
+# unconditionally (see ``_parse_row``).
+_CREATE_REQUIRED_FIELDS = ("country",)
+
+
+def _apply_required_checks(row: ParsedRow) -> None:
+    """Apply required-field checks whose semantics depend on action.
+
+    On a CREATE row, ``country`` is required. On an UPDATE row, a
+    blank country means "leave the existing DB value alone" and is
+    therefore allowed. Called after classification so the action is
+    already known.
+    """
+    if row.action != "create":
+        return
+    for field_name in _CREATE_REQUIRED_FIELDS:
+        if row.data.get(field_name):
+            continue
+        row.errors.setdefault(field_name, "Required.")
+    if row.errors:
+        row.action = "error"
+
+
 def _validate_and_classify(data_rows, league):
-    """Validate every row, classify create vs update, flag within-file dups."""
-    rows: list[ParsedRow] = []
-    for idx, raw in enumerate(data_rows, start=2):
-        rows.append(_validate_row(raw, row_number=idx))
+    """Parse, classify create vs update, apply required checks, and
+    flag within-file dups. Order matters: classification must precede
+    required-field checks so sparse-upsert semantics apply.
+    """
+    rows: list[ParsedRow] = [
+        _parse_row(raw, row_number=idx) for idx, raw in enumerate(data_rows, start=2)
+    ]
 
     # --- Upsert classification: flip "create" → "update" for rows
-    #     whose name matches an existing team in this league.
-    #     Gather candidate names, issue one SELECT.
-    create_candidates = [r for r in rows if r.action == "create"]
-    names = [r.data["name"] for r in create_candidates]
+    #     whose name matches an existing team in this league. Error
+    #     rows are skipped only when the error is on ``name`` itself
+    #     (we cannot look up a blank name); rows with non-name shape
+    #     errors still participate in classification so blank-country
+    #     does not block an update.
+    classifiable = [r for r in rows if r.data.get("name") and "name" not in r.errors]
+    names = [r.data["name"] for r in classifiable]
     if names:
         existing = {t.name: t.pk for t in league.teams.filter(name__in=names).only("pk", "name")}
-        for row in create_candidates:
+        for row in classifiable:
             pk = existing.get(row.data["name"])
-            if pk is not None:
+            if pk is None:
+                continue
+            row.existing_pk = pk
+            # Rows with no shape errors become "update"; rows that
+            # already carry shape errors stay "error" but retain the
+            # pk so downstream tooling could correlate them.
+            if row.action == "create":
                 row.action = "update"
-                row.existing_pk = pk
 
-    # --- Within-file duplicate detection (run AFTER classification so
-    #     the final "action" reflects both row-level errors and dups).
-    #     Duplicate NAME across rows → both flagged as error, regardless
-    #     of whether they were previously create/update.
+    # --- Apply action-sensitive required-field checks. After this
+    #     pass, any row missing a required field on create will have
+    #     action="error".
+    for row in rows:
+        _apply_required_checks(row)
+
+    # --- Within-file duplicate detection (run AFTER classification +
+    #     required checks so the final "action" reflects row-level
+    #     errors). Duplicate NAME across non-error rows → all flagged
+    #     as error.
     name_rows: dict[str, list[ParsedRow]] = {}
     for row in rows:
         if row.action == "error":
