@@ -25,6 +25,46 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 
 
+class TestHomeView:
+    def test_anonymous_sees_landing(self):
+        response = Client().get("/")
+        assert response.status_code == 200
+        assert b"Sign in" in response.content
+
+    def test_authenticated_sees_their_visible_tournaments(self):
+        user = UserFactory()
+        mine = TournamentFactory(is_public=False, name="Private One")
+        TournamentMembershipFactory(user=user, tournament=mine, role="host")
+        public_other = TournamentFactory(is_public=True, name="Public One")
+        TournamentFactory(is_public=False, name="Hidden")  # not visible
+        client = Client()
+        client.force_login(user)
+
+        response = client.get("/")
+        assert response.status_code == 200
+        assert mine.name.encode() in response.content
+        assert public_other.name.encode() in response.content
+        assert b"Hidden" not in response.content
+
+    def test_region_admin_sees_create_button(self):
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+        response = client.get("/")
+        assert response.status_code == 200
+        assert b"Create a tournament" in response.content
+
+    def test_non_admin_user_does_not_see_create_button(self):
+        user = UserFactory()
+        client = Client()
+        client.force_login(user)
+        response = client.get("/")
+        assert response.status_code == 200
+        assert b"Create a tournament" not in response.content
+
+
 class TestTournamentDashboardView:
     def test_public_anon_sees_dashboard(self):
         t = TournamentFactory(is_public=True, name="Open Cup")

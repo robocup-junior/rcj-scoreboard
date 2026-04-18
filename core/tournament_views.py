@@ -1,7 +1,10 @@
 """HTML class-based views for tournament CRUD (issue #10).
 
-Exposes four class-based views:
+Exposes four tournament-scoped views plus a minimal root landing:
 
+- ``HomeView`` (``/``) — lightweight landing so LOGIN_REDIRECT_URL,
+  the navbar brand, and TournamentDeleteView's success redirect do
+  not hit a 404. Lists tournaments the caller can see.
 - ``TournamentDashboardView`` (``/t/<slug>/``) — shared host/public
   landing, gated by ``PublicOrMemberMixin``.
 - ``TournamentCreateView`` (``/tournaments/new/``) — region-admin entry
@@ -76,6 +79,36 @@ def _nav_items(tournament):
     """
     del tournament  # reserved for future per-tournament gating
     return _BASE_NAV_ITEMS
+
+
+class HomeView(TemplateView):
+    """Minimal root landing at ``/``.
+
+    Exists primarily so that LOGIN_REDIRECT_URL (``/``), the navbar
+    brand (``/``), the create form's Cancel link (``/``), and
+    TournamentDeleteView's success redirect (``/``) all land on a real
+    page. A proper "my tournaments" list design is deferred to a
+    follow-up; this view is intentionally lean — it lists what the
+    caller can see via core.scopes.tournaments_visible_to, offers
+    the create button to region admins / site admins, and prompts
+    anonymous visitors to sign in.
+    """
+
+    template_name = "home.html"
+
+    def get_context_data(self, **kwargs):
+        from core.scopes import tournaments_visible_to
+
+        ctx = super().get_context_data(**kwargs)
+        ctx["visible_tournaments"] = tournaments_visible_to(self.request.user).order_by(
+            "-start_date"
+        )[:20]
+        user = self.request.user
+        ctx["can_create_tournament"] = bool(
+            user.is_authenticated
+            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
+        )
+        return ctx
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):

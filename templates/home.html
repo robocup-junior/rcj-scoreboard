@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}RCJ Scoreboard{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-lg-8 col-xl-6 mx-auto text-center py-5">
+    <h1 class="display-5 mb-3">RCJ Scoreboard</h1>
+
+    {% if request.user.is_authenticated %}
+      {% if visible_tournaments %}
+        <p class="lead text-muted mb-4">
+          Tournaments you can view:
+        </p>
+        <ul class="list-group text-start">
+          {% for t in visible_tournaments %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              <a href="{% url 'tournament:dashboard' slug=t.slug %}">{{ t.name }}</a>
+              <small class="text-muted">{{ t.start_date }} — {{ t.end_date }}</small>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="lead text-muted mb-4">
+          No tournaments visible to you yet.
+        </p>
+      {% endif %}
+
+      {% if can_create_tournament %}
+        <a href="{% url 'core:tournament_create' %}"
+           class="btn btn-primary mt-4">Create a tournament</a>
+      {% endif %}
+    {% else %}
+      <p class="lead text-muted mb-4">
+        Sign in to manage tournaments, or browse a public tournament
+        directly at <code>/t/&lt;slug&gt;/</code>.
+      </p>
+      <a href="{% url 'accounts:login' %}" class="btn btn-primary">Sign in</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
