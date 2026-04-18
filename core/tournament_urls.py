@@ -48,7 +48,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/edit/",
-        league_views._Stub.as_view(),
+        league_views.LeagueUpdateView.as_view(),
         name="league_edit",
     ),
     path(

@@ -245,3 +245,77 @@ def test_detail_view_shows_stages_in_order(client):
     assert response.status_code == 200
     body = response.content.decode()
     assert body.index("Groups") < body.index("Finals")
+
+
+# ---------------------------------------------------------------------------
+# LeagueUpdateView
+# ---------------------------------------------------------------------------
+
+
+def test_update_view_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR")
+    url = reverse(
+        "tournament:league_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 302
+
+
+def test_update_view_editor_is_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR")
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=t,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    client.force_login(editor)
+    url = reverse(
+        "tournament:league_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 403
+
+
+def test_update_view_host_renames_and_redirects(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR", name="Infrared")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"name": "Infrared (renamed)", "abbrev": "IRR"})
+    assert response.status_code == 302
+    league.refresh_from_db()
+    assert league.name == "Infrared (renamed)"
+    assert league.abbrev == "IRR"
+
+
+def test_update_view_rejects_duplicate_abbrev(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    LeagueFactory(tournament=t, abbrev="VIS")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_edit",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"name": "Renamed", "abbrev": "VIS"})
+    assert response.status_code == 200  # re-render

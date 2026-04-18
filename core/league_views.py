@@ -10,11 +10,12 @@ from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.http import HttpResponse
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
-from django.views.generic.edit import CreateView
+from django.views.generic.edit import CreateView, UpdateView
 
-from core.forms import LeagueCreateForm
+from core.forms import LeagueCreateForm, LeagueUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
@@ -101,6 +102,46 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
+
+
+class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
+    """Edit a league. Host-only. Uses _LeagueScopedMixin to resolve the
+    target row; UpdateView's get_object is overridden to defer to
+    self.get_league() so a single code path resolves the league.
+    """
+
+    form_class = LeagueUpdateForm
+    template_name = "league/form.html"
+
+    def get_object(self, queryset=None):
+        return self.get_league()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"Edit {self.object.abbrev}"
+        ctx["submit_label"] = "Save"
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:league_detail",
+            kwargs={"slug": self.tournament.slug, "abbrev": self.object.abbrev},
+        )
+
+    def form_valid(self, form):
+        # Mirror of LeagueCreateView race handling: validate_unique catches
+        # the common case, but concurrent renames can race at the DB layer.
+        try:
+            with transaction.atomic():
+                return super().form_valid(form)
+        except IntegrityError:
+            form.add_error(
+                "abbrev",
+                "A league with this name or abbrev already exists. Try a different value.",
+            )
+            return self.form_invalid(form)
 
 
 class _Stub(View):
