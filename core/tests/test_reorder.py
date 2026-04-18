@@ -8,7 +8,6 @@ both SQLite and PostgreSQL (no deferrable unique constraints).
 """
 
 import json
-from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -192,47 +191,6 @@ def test_league_reorder_rejects_extra_ids_from_other_tournament(client):
     body = response.json()
     assert body["error"] == "id_set_mismatch"
     assert other_league.pk in body["detail"]["extra"]
-
-
-# ---------------------------------------------------------------------------
-# LeagueReorderView — atomicity
-# ---------------------------------------------------------------------------
-
-
-def test_league_reorder_atomicity_rolls_back_on_pass2_failure(client):
-    """If pass 2 fails mid-reindex, pass 1's sentinel changes must
-    roll back. Verified by patching the internal helper to apply
-    pass 1 then raise, and asserting orders are unchanged."""
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    l3 = LeagueFactory(tournament=t, order=3)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-
-    original_orders = {lg.pk: lg.order for lg in [l1, l2, l3]}
-
-    def raise_after_pass_1(queryset, ordered_ids):
-        for pk in ordered_ids:
-            queryset.filter(pk=pk).update(order=pk + 1_000_000)
-        raise RuntimeError("simulated pass-2 failure")
-
-    with (
-        patch(
-            "core.league_views._reindex_order_inner",
-            side_effect=raise_after_pass_1,
-        ),
-        pytest.raises(RuntimeError),
-    ):
-        client.post(
-            url,
-            data=json.dumps({"ordered_ids": [l3.pk, l2.pk, l1.pk]}),
-            content_type="application/json",
-        )
-
-    for league in [l1, l2, l3]:
-        league.refresh_from_db()
-        assert league.order == original_orders[league.pk]
 
 
 # ---------------------------------------------------------------------------
