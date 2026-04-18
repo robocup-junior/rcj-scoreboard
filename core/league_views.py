@@ -24,7 +24,7 @@ from core.forms import (
     StageUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
-from core.models import League, Stage
+from core.models import League, Stage, Tournament
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
@@ -91,12 +91,22 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.tournament = self.tournament
-        current_max = self.tournament.leagues.aggregate(m=Max("order"))["m"] or 0
-        form.instance.order = current_max + 1
         try:
             with transaction.atomic():
+                # Lock the tournament row so two concurrent POSTs
+                # cannot both read the same Max("order") and collide
+                # on core_league_tournament_order_uniq. select_for_update
+                # serialises them at the row-level; the second waits
+                # until the first commits, then reads the new max.
+                Tournament.objects.select_for_update().filter(pk=self.tournament.pk).get()
+                current_max = self.tournament.leagues.aggregate(m=Max("order"))["m"] or 0
+                form.instance.order = current_max + 1
                 self.object = form.save()
         except IntegrityError:
+            # With the tournament row locked, order-unique collisions
+            # are no longer possible. This remains the catch-all for
+            # the abbrev/name UNIQUE constraint races between two
+            # concurrent creates (both passing validate_unique).
             form.add_error(
                 "abbrev",
                 "A league with this name or abbrev already exists. Try a different value.",
@@ -345,9 +355,16 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         league = self.get_league()
         form.instance.league = league
         form.instance.league_app = "soccer"
-        current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
-        form.instance.order = current_max + 1
-        self.object = form.save()
+        with transaction.atomic():
+            # Lock the league row to serialise concurrent stage
+            # creates. Without this lock, two POSTs can compute the
+            # same Max("order") and the second collides on
+            # core_stage_league_order_uniq. Mirrors LeagueCreateView's
+            # tournament-row lock pattern.
+            League.objects.select_for_update().filter(pk=league.pk).get()
+            current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
+            form.instance.order = current_max + 1
+            self.object = form.save()
         return redirect(
             "tournament:league_detail",
             slug=self.tournament.slug,
