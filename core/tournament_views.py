@@ -60,7 +60,6 @@ _BASE_NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("Dashboard", "tournament:dashboard", True),
     NavItem("Venues", None, False, tracking_issue=13),
     NavItem("Leagues", "tournament:league_list", True),
-    NavItem("Teams", None, False, tracking_issue=12),
     NavItem("Referees", None, False, tracking_issue=17),
     NavItem("Schedule", None, False, tracking_issue=26),
     NavItem("Matches", None, False, tracking_issue=27),
