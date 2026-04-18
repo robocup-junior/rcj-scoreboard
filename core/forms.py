@@ -5,7 +5,7 @@ import zoneinfo
 
 from django import forms
 
-from core.models import League, Region, Stage, Tournament
+from core.models import League, Region, Stage, Team, Tournament
 from core.scopes import can_create_tournament_in_region
 
 # The stage-type choices live in the soccer app because stage types
@@ -151,3 +151,70 @@ class StageForm(forms.ModelForm):
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+
+
+class TeamForm(forms.ModelForm):
+    """Create or edit a team (same shape for both).
+
+    ``league`` is set by the view, not the form: a hidden field would
+    be tamperable via devtools, and view-level assignment is the
+    authoritative boundary.
+    """
+
+    class Meta:
+        model = Team
+        fields = [
+            "name",
+            "country",
+            "start_number",
+            "seed",
+            "mentor_name",
+            "mentor_email",
+            "members",
+        ]
+        widgets = {
+            "members": forms.Textarea(attrs={"rows": 4}),
+        }
+
+    def validate_unique(self):
+        # ``league`` is set on ``self.instance`` by the view before
+        # ``is_valid()`` runs, but Django's default exclusion logic
+        # excludes fields not present in the form — which would disable
+        # the ``(league, name)`` and ``(league, start_number)`` unique
+        # checks. Re-run the model's uniqueness/constraint validation
+        # with ``league`` back in scope so those constraints surface as
+        # form errors instead of IntegrityError at save-time.
+        exclude = self._get_validation_exclusions()
+        exclude.discard("league")
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+        try:
+            self.instance.validate_constraints(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+
+
+class TeamImportUploadForm(forms.Form):
+    """CSV upload for bulk team import.
+
+    Plain Form (not ModelForm) — the preview/confirm flow writes Team
+    rows itself; this form only validates the upload. The row-count
+    cap is enforced in core.csv_import.parse_teams_csv, not here, since
+    the form has no parse step.
+    """
+
+    csv_file = forms.FileField(
+        label="CSV file",
+        help_text="UTF-8 CSV with a header row. Max 1 MB, 500 rows.",
+    )
+
+    def clean_csv_file(self):
+        f = self.cleaned_data["csv_file"]
+        if f.size > 1024 * 1024:
+            raise forms.ValidationError(
+                "File too large (max 1 MB). Got %(size)s bytes.",
+                params={"size": f.size},
+            )
+        return f
