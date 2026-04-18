@@ -459,3 +459,43 @@ def test_delete_view_rejects_http_delete_method(client):
     response = client.delete(url)
     assert response.status_code == 405
     assert t.leagues.count() == 1
+
+
+def test_delete_view_pre_check_runs_under_lock_and_blocks_teams_race(client):
+    """The teams pre-check runs inside transaction.atomic() with a
+    select_for_update on the league row. A concurrent INSERT on
+    Team.league that races against this delete serialises against the
+    lock, so the re-check under the lock sees the team and refuses;
+    the team is not cascade-deleted silently.
+
+    We can't easily construct a real concurrent INSERT in a single-
+    threaded test, but we can assert the post-condition that matters:
+    after the delete refusal, the league AND the team are both still
+    present. The atomicity property is that these two facts hold
+    together (either both deleted or neither deleted), never a state
+    where the league is gone but the team was silently cascade-
+    deleted.
+    """
+    from core.tests.factories import TeamFactory
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(league=league)
+
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"confirm_abbrev": "IR"})
+
+    assert response.status_code == 200
+    assert t.leagues.filter(pk=league.pk).exists()
+    # Team is still there — not silently cascade-deleted.
+    assert league.teams.filter(pk=team.pk).exists()

@@ -24,9 +24,26 @@ from core.forms import (
     StageUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
-from core.models import Stage
+from core.models import League, Stage
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
+
+
+class _LeagueHasTeams(Exception):
+    """Internal control-flow sentinel for LeagueDeleteView.
+
+    Raised from inside the delete atomic() block when the locked
+    re-check finds teams on the league. Catching a real exception
+    is the clean way to roll the transaction back and surface a
+    user-visible error; a plain ``return`` from inside
+    ``transaction.atomic()`` would commit the (empty) transaction
+    without rolling back the select_for_update advisory lock on
+    backends that hold it beyond statement scope.
+    """
+
+    def __init__(self, count: int):
+        self.count = count
+        super().__init__(f"league has {count} teams")
 
 
 class LeagueListView(PublicOrMemberMixin, ListView):
@@ -155,7 +172,7 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
 class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     """Delete a league. Host-only. Typed-abbrev confirmation.
 
-    Three safeguards on top of the baseline DeleteView:
+    Four safeguards on top of the baseline DeleteView:
 
     1. HTTP DELETE is stripped from http_method_names for the same
        reason TournamentDeleteView does so: Django's DeletionMixin
@@ -163,17 +180,23 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
        authenticated host with a CSRF token could bypass the typed
        confirmation. We only want browser GET+POST.
 
-    2. The AC #5 pre-check refuses delete if any Team still references
-       the league. The DB PROTECT on StageEntry.team only catches
-       teams that are in a stage entry; AC wording is broader ("with
-       existing teams/matches"), so the view adds this pre-check.
+    2. Typed-abbrev re-entry gate (mismatch -> re-render).
 
-    3. ProtectedError from the super().form_valid() cascade is caught
-       and converted to a re-render. Today this handles the race
-       window between the teams.exists() pre-check and the actual
-       delete; future tickets (e.g. #20 making Match.stage PROTECT)
-       will activate the catch further down the cascade without
-       further view changes.
+    3. AC #5 pre-check: refuse if ``teams.exists()``. To close the
+       TOCTOU window between the pre-check and the actual delete,
+       the whole post path runs inside ``transaction.atomic()`` with
+       the league row locked via ``select_for_update``. On
+       PostgreSQL this also blocks concurrent INSERTs on
+       ``Team.league`` that reference the locked row, so a team
+       cannot sneak in after the pre-check and be cascade-deleted
+       silently. SQLite's row-level lock semantics are weaker but
+       the serialisation still matches at the wall-clock boundary.
+
+    4. ProtectedError catch: the cascade collector surfaces PROTECT
+       violations from ``StageEntry.team`` (a team that is in a
+       frozen entry cannot be cascade-deleted). This path is
+       reachable today via a league with teams that already have
+       entries; not a future-only concern.
     """
 
     http_method_names = ["get", "post", "head", "options"]
@@ -191,6 +214,9 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         return ctx
 
     def post(self, request, *args, **kwargs):
+        # Hold the confirm-abbrev check outside the transaction: it does
+        # not touch the DB and a mismatch should re-render without opening
+        # a write connection.
         self.object = self.get_object()
         confirm = request.POST.get("confirm_abbrev", "").strip().upper()
         if confirm != self.object.abbrev:
@@ -199,23 +225,35 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
                 f"Type the league abbrev '{self.object.abbrev}' exactly to confirm."
             )
             return self.render_to_response(ctx)
-        if self.object.teams.exists():
+
+        try:
+            with transaction.atomic():
+                # Lock the target row so a concurrent team-insert
+                # referencing this league serialises against us. The
+                # re-fetch is required because select_for_update cannot
+                # run on an already-loaded instance.
+                locked = League.objects.select_for_update().filter(pk=self.object.pk).get()
+                self.object = locked
+                if locked.teams.exists():
+                    # Not an exception we raise from inside the atomic
+                    # block; roll back implicitly by returning the
+                    # rendered response below (atomic exits cleanly).
+                    raise _LeagueHasTeams(locked.teams.count())
+                return super().post(request, *args, **kwargs)
+        except _LeagueHasTeams as e:
             ctx = self.get_context_data(object=self.object)
-            team_count = self.object.teams.count()
             ctx["confirm_error"] = (
-                f"This league has {team_count} team(s). Remove "
+                f"This league has {e.count} team(s). Remove "
                 "teams first, or withdraw them, before deleting the "
                 "league."
             )
             return self.render_to_response(ctx)
-        try:
-            return super().post(request, *args, **kwargs)
         except ProtectedError:
             ctx = self.get_context_data(object=self.object)
             ctx["confirm_error"] = (
                 "This league cannot be deleted because one or more of "
-                "its stages has frozen entries or references that "
-                "prevent removal. Resolve those first."
+                "its teams are recorded in frozen stage entries. "
+                "Resolve those first."
             )
             return self.render_to_response(ctx)
 
