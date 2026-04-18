@@ -135,3 +135,120 @@ def test_list_view_teams_are_alphabetical(client):
     response = client.get(_list_url(t, league))
     body = response.content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
+
+
+# ---------------------------------------------------------------------------
+# TeamCreateView
+# ---------------------------------------------------------------------------
+
+
+def _create_url(tournament, league):
+    return reverse(
+        "tournament:team_create",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def test_create_view_anon_on_private_404s(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    response = client.get(_create_url(t, league))
+    assert response.status_code == 404
+
+
+def test_create_view_anon_on_public_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    response = client.get(_create_url(t, league))
+    assert response.status_code == 302
+    assert "/accounts/login" in response.url
+
+
+def test_create_view_editor_gets_403(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    editor = UserFactory()
+    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
+    client.force_login(editor)
+    response = client.get(_create_url(t, league))
+    assert response.status_code == 403
+
+
+def test_create_view_host_get_returns_form(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.get(_create_url(t, league))
+    assert response.status_code == 200
+    assert b"name" in response.content.lower()
+
+
+def test_create_view_host_post_happy_path_creates_team(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _create_url(t, league),
+        data={
+            "name": "Robonauts",
+            "country": "SK",
+            "start_number": "",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == _list_url(t, league)
+    assert league.teams.filter(name="Robonauts").exists()
+
+
+def test_create_view_duplicate_name_rerenders_with_error(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    TeamFactory(league=league, name="Existing")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _create_url(t, league),
+        data={
+            "name": "Existing",
+            "country": "SK",
+            "start_number": "",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 200
+    assert league.teams.filter(name="Existing").count() == 1
+
+
+def test_create_view_duplicate_start_number_rerenders_with_error(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    TeamFactory(league=league, name="First", start_number=7)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _create_url(t, league),
+        data={
+            "name": "Second",
+            "country": "SK",
+            "start_number": "7",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 200
+    assert not league.teams.filter(name="Second").exists()

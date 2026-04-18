@@ -8,9 +8,13 @@ cannot CRUD teams. Every view composes ``_LeagueScopedMixin`` to
 resolve ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 """
 
+from django.db import IntegrityError, transaction
+from django.shortcuts import redirect
 from django.views.generic import ListView
+from django.views.generic.edit import CreateView
 
-from core.mixins import PublicOrMemberMixin, _LeagueScopedMixin
+from core.forms import TeamForm
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament, can_enter_results
 from core.tournament_views import _nav_items
 
@@ -42,3 +46,46 @@ class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         )
         ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
+
+
+class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+    """Create a new team in the current league. Host-only.
+
+    ``league`` is set in ``form_valid``; the form does not expose it
+    so devtools cannot rewrite the hidden field. The race-safety
+    `IntegrityError` catch mirrors LeagueCreateView: `validate_unique`
+    catches the common collision, but two concurrent inserts can
+    both pass validation and collide at the DB layer on
+    `(league, name)` or `(league, start_number)` — surface as a
+    form-level error rather than a 500.
+    """
+
+    form_class = TeamForm
+    template_name = "team/form.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"New team in {self.get_league().abbrev}"
+        ctx["submit_label"] = "Create"
+        return ctx
+
+    def form_valid(self, form):
+        form.instance.league = self.get_league()
+        try:
+            with transaction.atomic():
+                self.object = form.save()
+        except IntegrityError:
+            form.add_error(
+                None,
+                "A team with this name or start_number already exists in "
+                "this league. Try a different value.",
+            )
+            return self.form_invalid(form)
+        return redirect(
+            "tournament:team_list",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+        )
