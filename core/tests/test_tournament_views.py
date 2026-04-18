@@ -491,12 +491,16 @@ class TestTournamentDeleteView:
         client = Client()
         client.force_login(user)
 
-        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
-        # 302 to the dashboard (redirect-with-message), not 500.
-        assert response.status_code == 302
-        assert response["Location"] == f"/t/{t.slug}/"
-        # Tournament is intact — nothing was deleted.
+        response = client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug}, follow=True)
+        # Followed redirect lands on the dashboard (200) with the
+        # ProtectedError message surfaced through the Django messages
+        # framework — the fix for R4A's "message queued but never
+        # rendered" finding. Without base.html's {% messages %} block,
+        # the user would be silently redirected with no explanation.
+        assert response.status_code == 200
+        assert response.redirect_chain == [(f"/t/{t.slug}/", 302)]
         assert Tournament.objects.filter(pk=t.pk).exists()
+        assert b"cannot be deleted" in response.content.lower()
 
     def test_delete_without_matching_slug_re_renders_form(self):
         """Guardrail: require the host to re-type the slug exactly.
