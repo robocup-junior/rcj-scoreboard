@@ -6,8 +6,12 @@ from django.test import Client
 
 from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
+    LeagueFactory,
     RegionAdminFactory,
     RegionFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -332,6 +336,34 @@ class TestTournamentDeleteView:
         client.force_login(UserFactory())
         response = client.post(f"/t/{t.slug}/delete/")
         assert response.status_code == 404
+        assert Tournament.objects.filter(pk=t.pk).exists()
+
+    def test_delete_with_stage_entries_is_blocked_not_500(self):
+        """ProtectedError from StageEntry.team=PROTECT must NOT propagate.
+
+        The cascade Tournament → League → Team hits the PROTECT on
+        StageEntry.team (a Team cannot be deleted while a StageEntry
+        references it, even when that StageEntry is itself being
+        cascade-deleted via Stage → StageEntry). Without a guard the
+        host would see a 500; instead we re-render the dashboard with
+        a user-visible message and leave the tournament intact.
+        """
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league)
+        team = TeamFactory(league=league)
+        StageEntryFactory(stage=stage, team=team)
+
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.post(f"/t/{t.slug}/delete/")
+        # 302 to the dashboard (redirect-with-message), not 500.
+        assert response.status_code == 302
+        assert response["Location"] == f"/t/{t.slug}/"
+        # Tournament is intact — nothing was deleted.
         assert Tournament.objects.filter(pk=t.pk).exists()
 
     def test_dashboard_host_buttons_use_reverse_urls(self):

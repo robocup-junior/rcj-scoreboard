@@ -4,9 +4,11 @@ Only the dashboard lives here after Task 4. Create / update / delete
 arrive in Tasks 5-7.
 """
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
@@ -124,7 +126,17 @@ class TournamentUpdateView(HostRequiredMixin, UpdateView):
 
 
 class TournamentDeleteView(HostRequiredMixin, DeleteView):
-    """Delete a tournament. Host-only; audit-logged via django-auditlog."""
+    """Delete a tournament. Host-only; audit-logged via django-auditlog.
+
+    The cascade from Tournament reaches Team via League, and Team is
+    PROTECT-referenced by StageEntry (core.models §StageEntry: "use
+    status=withdrawn to remove a team from play without touching
+    matches that have already been scheduled"). When a host tries to
+    delete a tournament that already has StageEntries, Django's
+    collector raises ProtectedError before any row is touched. We
+    intercept that here and re-render the confirmation page with a
+    user-visible message rather than letting the 500 escape.
+    """
 
     model = Tournament
     template_name = "tournament/delete.html"
@@ -137,3 +149,16 @@ class TournamentDeleteView(HostRequiredMixin, DeleteView):
         ctx["tournament"] = self.object
         ctx["nav_items"] = _nav_items(self.object)
         return ctx
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except ProtectedError:
+            messages.error(
+                self.request,
+                "This tournament cannot be deleted because it contains "
+                "stage entries that reference teams with protected "
+                "relationships. Withdraw or remove stage entries first, "
+                "or archive the tournament instead.",
+            )
+            return redirect("tournament:dashboard", slug=self.object.slug)
