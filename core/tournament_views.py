@@ -137,12 +137,14 @@ class TournamentCreateView(LoginRequiredMixin, FormView):
         #
         # The catch is deliberately broad (any IntegrityError) rather
         # than parsed by message: non-slug IntegrityErrors in this view
-        # require an FK violation that would only arise from a
-        # concurrent admin deleting the selected Region in the same
-        # window. That scenario is unreachable for region admins
-        # (RegionAdmin.region is PROTECT-guarded) and vanishingly rare
-        # for site admins. Mislabeling it as "slug just created"
-        # confuses in the worst case; it does not corrupt data.
+        # would only arise from concurrent deletion of one of the FK
+        # targets in the same window — the selected Region
+        # (RegionAdmin.region is PROTECT-guarded so this is unreachable
+        # for region admins; only a site-admin + site-admin race),
+        # or the acting User for the TournamentMembership insert.
+        # Both are vanishingly rare in practice. Mislabeling them as
+        # "slug just created" confuses in the worst case; it does not
+        # corrupt data.
         try:
             with transaction.atomic():
                 tournament = form.save()
