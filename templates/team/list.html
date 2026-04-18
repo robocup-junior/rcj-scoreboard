@@ -1,0 +1,73 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
+
+{% block tournament_actions %}
+  {% if can_edit %}
+    {# team_import URL lands in Task 11 #}
+    <button type="button" class="btn btn-outline-secondary btn-sm me-2 disabled">Import CSV</button>
+    {# team_create URL lands in Task 8 #}
+    <button type="button" class="btn btn-primary btn-sm disabled">New team</button>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Teams — {{ league.abbrev }}</h2>
+
+{% if teams %}
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Country</th>
+        <th scope="col" class="text-end">Start #</th>
+        <th scope="col" class="text-end">Seed</th>
+        {% if can_see_member_fields %}
+          <th scope="col">Mentor</th>
+          <th scope="col">Members</th>
+        {% endif %}
+        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for team in teams %}
+        <tr>
+          <td>{{ team.name }}</td>
+          <td>
+            <span title="{{ team.country.name }}">{{ team.country.code }}</span>
+          </td>
+          <td class="text-end">{{ team.start_number|default:"—" }}</td>
+          <td class="text-end">{{ team.seed|default:"—" }}</td>
+          {% if can_see_member_fields %}
+            <td>
+              {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+              {% if team.mentor_email %}
+                <br><small class="text-muted">{{ team.mentor_email }}</small>
+              {% endif %}
+            </td>
+            <td>
+              {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
+            </td>
+          {% endif %}
+          {% if can_edit %}
+            <td class="text-end">
+              <span class="btn-group btn-group-sm">
+                {# team_edit URL lands in Task 9 #}
+                <a class="btn btn-outline-secondary disabled" aria-disabled="true" href="#">Edit</a>
+                {# team_delete URL lands in Task 10 #}
+                <a class="btn btn-outline-danger disabled" aria-disabled="true" href="#">Delete</a>
+              </span>
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p class="text-muted">
+    No teams yet.
+    {% if can_edit %}
+      Add one manually or import a CSV (buttons light up as later tasks complete).
+    {% endif %}
+  </p>
+{% endif %}
+{% endblock %}
