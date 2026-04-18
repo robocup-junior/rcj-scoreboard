@@ -267,3 +267,75 @@ def test_stage_delete_rejects_pk_from_different_league(client):
     )
     response = client.get(url)
     assert response.status_code == 404
+
+
+def test_stage_delete_refuses_when_entries_exist(client):
+    """StageEntry.stage is CASCADE; deleting a stage with entries would
+    silently drop participation records that are the SSOT for standings
+    and fixtures. The view pre-checks entries.exists() and refuses."""
+    from core.tests.factories import StageEntryFactory
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    StageEntryFactory(stage=stage)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.post(url)
+    assert response.status_code == 200  # re-render, not redirect
+    assert league.stages.count() == 1  # stage not deleted
+    assert b"entered team" in response.content.lower()
+
+
+def test_stage_delete_refuses_when_status_is_open(client):
+    """A stage that has been opened (or completed) must not be
+    deleted — doing so would erase results and fixtures."""
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, status=Stage.Status.OPEN)
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    response = client.post(url)
+    assert response.status_code == 200
+    assert league.stages.count() == 1
+    assert b"not draft" in response.content.lower()
+
+
+def test_stage_delete_refuses_when_seeded_by_another_stage(client):
+    """SoccerStageConfig.seed_source_stage is RESTRICT. Deleting a stage
+    that is referenced as another stage's seed source raises
+    RestrictedError; the view catches and re-renders rather than 500."""
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    source = StageFactory(
+        league=league,
+        order=1,
+        stage_type=STAGE_TYPE_ROUND_ROBIN,
+    )
+    dependent = StageFactory(
+        league=league,
+        order=2,
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+    )
+    SoccerStageConfig.objects.create(
+        stage=dependent,
+        se_bracket_size=2,
+        seed_source_stage=source,
+    )
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": source.pk},
+    )
+    response = client.post(url)
+    assert response.status_code == 200
+    assert league.stages.filter(pk=source.pk).exists()
+    assert b"seed source" in response.content.lower()

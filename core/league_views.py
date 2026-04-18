@@ -9,7 +9,7 @@ Each league-specific view composes ``_LeagueScopedMixin`` to resolve
 import json
 
 from django.db import IntegrityError, transaction
-from django.db.models import Max, ProtectedError
+from django.db.models import Max, ProtectedError, RestrictedError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -24,6 +24,7 @@ from core.forms import (
     StageUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.models import Stage
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
@@ -350,11 +351,24 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
 
 
 class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
-    """Delete a stage. Host-only. Single-button confirmation — the
-    blast radius is narrower than a League (no PROTECTed inbound
-    references in v1). ProtectedError catch is future-proofing for
-    #20's Match.stage (expected PROTECT); today the except branch is
-    unreachable.
+    """Delete a stage. Host-only. Single-button confirmation.
+
+    Two pre-checks protect tournament history:
+
+    1. ``stage.entries.exists()`` — StageEntry.stage is CASCADE, so
+       deleting a stage silently drops participation records that are
+       the SSOT for standings and fixtures (see StageEntry docstring).
+       A draft stage without entries is safe to delete; anything else
+       is refused.
+    2. ``stage.status != DRAFT`` — once fixture generation (#20) flips
+       a stage to open/complete, deleting it would erase results too.
+       Forbid delete outside draft state regardless of entry count.
+
+    ``RestrictedError`` is raised by Django when ``RESTRICT`` FKs block
+    a cascade; the current path is ``SoccerStageConfig.seed_source_stage``
+    (soccer/models.py), which prevents deleting a stage whose standings
+    seed another stage. Catch it and re-render with a user-visible
+    error instead of a 500.
     """
 
     template_name = "stage/delete.html"
@@ -383,13 +397,30 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        try:
-            return super().post(request, *args, **kwargs)
-        except ProtectedError:
+        if self.object.status != Stage.Status.DRAFT:
             ctx = self.get_context_data(object=self.object)
             ctx["delete_error"] = (
-                "This stage cannot be deleted because it has "
-                "protected references. Resolve those first."
+                f"This stage is {self.object.get_status_display().lower()}, "
+                "not draft. Stages that have been opened or completed "
+                "cannot be deleted; archive the tournament instead."
+            )
+            return self.render_to_response(ctx)
+        if self.object.entries.exists():
+            ctx = self.get_context_data(object=self.object)
+            entry_count = self.object.entries.count()
+            ctx["delete_error"] = (
+                f"This stage has {entry_count} entered team(s). "
+                "Remove entries first before deleting the stage."
+            )
+            return self.render_to_response(ctx)
+        try:
+            return super().post(request, *args, **kwargs)
+        except RestrictedError:
+            ctx = self.get_context_data(object=self.object)
+            ctx["delete_error"] = (
+                "This stage cannot be deleted because another stage's "
+                "seed source points at it. Reassign or delete the "
+                "dependent stage first."
             )
             return self.render_to_response(ctx)
 

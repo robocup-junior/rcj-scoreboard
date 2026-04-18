@@ -5,11 +5,12 @@
 
 <div class="alert alert-warning">
   <strong>This action cannot be undone.</strong>
-  Deleting this stage will also remove:
-  <ul class="mb-0">
-    <li>{{ stage.entries.count }} stage entry/entries</li>
-    {% if stage.soccer_config %}<li>The soccer configuration for this stage</li>{% endif %}
-  </ul>
+  Only draft stages with no entered teams can be deleted. If the
+  stage has any entries or is already open/complete, the delete is
+  refused to protect tournament history.
+  {% if stage.soccer_config %}
+    Deleting this stage also removes its soccer configuration.
+  {% endif %}
 </div>
 
 {% if delete_error %}
