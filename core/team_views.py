@@ -10,9 +10,10 @@ resolve ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 
 from datetime import UTC, datetime
 
+from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
-from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
@@ -22,6 +23,7 @@ from django.views.generic.edit import CreateView, DeleteView, FormView, UpdateVi
 from core.csv_import import parse_teams_csv
 from core.forms import TeamForm, TeamImportUploadForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.models import League, Team
 from core.scopes import can_edit_tournament, can_enter_results
 from core.tournament_views import _nav_items
 
@@ -285,10 +287,108 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
 
 
 class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
-    """Stub - full implementation lands in Task 12."""
+    """Commit a stashed team import.
+
+    POST-only. Reads the stashed payload from
+    session["team_import:<league.pk>"], locks the league row, and
+    applies creates + sparse updates inside transaction.atomic().
+    On any IntegrityError, ValidationError, or missing-pk error,
+    rolls back and redirects to the upload page with a flash
+    message naming the failing row.
+    """
 
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        # Task 12 replaces this body with the actual commit flow.
-        return HttpResponse(status=501)
+        league = self.get_league()
+        session_key = _session_key_for(league)
+        stash = request.session.get(session_key)
+        if not stash:
+            messages.error(
+                request,
+                "Import session expired; please re-upload your CSV.",
+            )
+            return redirect(
+                "tournament:team_import",
+                slug=self.tournament.slug,
+                abbrev=league.abbrev,
+            )
+
+        try:
+            with transaction.atomic():
+                # Lock the league row to serialise against concurrent
+                # team create/update operations. Mirrors LeagueCreateView.
+                League.objects.select_for_update().filter(pk=league.pk).get()
+
+                for row in stash["rows"]:
+                    data = row["data"]
+                    if row["action"] == "create":
+                        team = Team(league=league, **data)
+                        team.full_clean()
+                        team.save()
+                    elif row["action"] == "update":
+                        try:
+                            team = Team.objects.select_for_update().get(
+                                pk=row["existing_pk"], league=league
+                            )
+                        except Team.DoesNotExist as exc:
+                            raise _ImportRowError(
+                                row_number=row["row_number"],
+                                name=data.get("name", ""),
+                                reason="team was deleted after preview",
+                            ) from exc
+                        # Sparse update: blank cell = leave alone.
+                        for field_name, value in data.items():
+                            if value in (None, ""):
+                                continue
+                            setattr(team, field_name, value)
+                        team.full_clean()
+                        team.save()
+        except _ImportRowError as exc:
+            request.session.pop(session_key, None)
+            messages.error(
+                request,
+                f"Import failed at row {exc.row_number} (team {exc.name!r}): {exc.reason}.",
+            )
+            return redirect(
+                "tournament:team_import",
+                slug=self.tournament.slug,
+                abbrev=league.abbrev,
+            )
+        except (IntegrityError, ValidationError) as exc:
+            request.session.pop(session_key, None)
+            messages.error(
+                request,
+                f"Import failed: {exc}. No rows were committed. Please re-upload your CSV.",
+            )
+            return redirect(
+                "tournament:team_import",
+                slug=self.tournament.slug,
+                abbrev=league.abbrev,
+            )
+
+        # Success — clear stash and redirect to team list with summary.
+        summary = stash["summary"]
+        request.session.pop(session_key, None)
+        messages.success(
+            request,
+            f"Import complete: {summary['create']} created, {summary['update']} updated.",
+        )
+        return redirect(
+            "tournament:team_list",
+            slug=self.tournament.slug,
+            abbrev=league.abbrev,
+        )
+
+
+class _ImportRowError(Exception):
+    """Signals a row-specific commit failure so the outer handler can
+    render a per-row error message. Kept at module level (not nested
+    inside the view) so tests can import it if needed.
+    """
+
+    def __init__(self, *, row_number: int, name: str, reason: str):
+        super().__init__(f"row {row_number}: {reason}")
+        self.row_number = row_number
+        self.name = name
+        self.reason = reason
