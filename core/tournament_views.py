@@ -1,7 +1,18 @@
 """HTML class-based views for tournament CRUD (issue #10).
 
-Only the dashboard lives here after Task 4. Create / update / delete
-arrive in Tasks 5-7.
+Exposes four class-based views:
+
+- ``TournamentDashboardView`` (``/t/<slug>/``) — shared host/public
+  landing, gated by ``PublicOrMemberMixin``.
+- ``TournamentCreateView`` (``/tournaments/new/``) — region-admin entry
+  point; auto-creates a host membership for the caller inside a single
+  transaction.
+- ``TournamentUpdateView`` (``/t/<slug>/edit/``) — host-only form.
+- ``TournamentDeleteView`` (``/t/<slug>/delete/``) — POST-only with
+  typed-slug confirmation, ProtectedError guard, and HTTP ``DELETE``
+  method rejection so the safeguards cannot be bypassed.
+
+The shared left-nav items live in ``NavItem`` + ``_BASE_NAV_ITEMS``.
 """
 
 from typing import NamedTuple
