@@ -16,4 +16,9 @@ urlpatterns = [
         tournament_views.TournamentDashboardView.as_view(),
         name="dashboard",
     ),
+    path(
+        "edit/",
+        tournament_views.TournamentUpdateView.as_view(),
+        name="edit",
+    ),
 ]

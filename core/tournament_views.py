@@ -8,12 +8,13 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views.generic import TemplateView
-from django.views.generic.edit import FormView
+from django.views.generic.edit import FormView, UpdateView
 
-from core.forms import TournamentCreateForm
-from core.mixins import PublicOrMemberMixin
-from core.models import RegionAdmin, TournamentMembership
+from core.forms import TournamentCreateForm, TournamentUpdateForm
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin
+from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.scopes import can_edit_tournament
 
 
@@ -97,3 +98,26 @@ class TournamentCreateView(LoginRequiredMixin, FormView):
                 role=TournamentMembership.Role.HOST,
             )
         return redirect("tournament:dashboard", slug=tournament.slug)
+
+
+class TournamentUpdateView(HostRequiredMixin, UpdateView):
+    """Edit tournament config. Host-only (site/region admins pass via HostRequiredMixin).
+
+    The region FK is not editable — cross-region transfers are a
+    site-admin operation via Django admin (v1 scope cut).
+    """
+
+    model = Tournament
+    form_class = TournamentUpdateForm
+    template_name = "tournament/edit.html"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
+
+    def get_success_url(self):
+        return reverse("tournament:dashboard", kwargs={"slug": self.object.slug})
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.object
+        ctx["nav_items"] = _nav_items(self.object)
+        return ctx

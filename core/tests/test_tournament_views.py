@@ -171,3 +171,96 @@ class TestTournamentCreateView:
         response = client.post("/tournaments/new/", self._post_payload(existing.region))
         assert response.status_code == 200
         assert Tournament.objects.filter(slug="my-tournament").count() == 1
+
+
+# ---------------------------------------------------------------------------
+# TournamentUpdateView  (/t/<slug>/edit/)
+# ---------------------------------------------------------------------------
+
+
+class TestTournamentUpdateView:
+    def _payload(self, tournament, **overrides):
+        payload = {
+            "name": tournament.name,
+            "slug": tournament.slug,
+            "start_date": tournament.start_date.isoformat(),
+            "end_date": tournament.end_date.isoformat(),
+            "timezone": tournament.timezone,
+            "points_win": tournament.points_win,
+            "points_draw": tournament.points_draw,
+            "points_loss": tournament.points_loss,
+            "has_third_place_match": tournament.has_third_place_match,
+            "is_public": tournament.is_public,
+            "description": tournament.description,
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_private_anon_gets_404(self):
+        t = TournamentFactory(is_public=False)
+        response = Client().get(f"/t/{t.slug}/edit/")
+        assert response.status_code == 404
+
+    def test_private_non_member_gets_404(self):
+        t = TournamentFactory(is_public=False)
+        client = Client()
+        client.force_login(UserFactory())
+        response = client.get(f"/t/{t.slug}/edit/")
+        assert response.status_code == 404
+
+    def test_editor_gets_403(self):
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="editor")
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/edit/")
+        assert response.status_code == 403
+
+    def test_host_can_load_the_form(self):
+        t = TournamentFactory(is_public=False, name="Pre-rename")
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/edit/")
+        assert response.status_code == 200
+        assert b"Pre-rename" in response.content
+
+    def test_host_can_save_changes(self):
+        t = TournamentFactory(is_public=False, name="Pre-rename")
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.post(
+            f"/t/{t.slug}/edit/",
+            self._payload(t, name="Post-rename", is_public=True),
+        )
+        assert response.status_code == 302
+        assert response["Location"] == f"/t/{t.slug}/"
+        t.refresh_from_db()
+        assert t.name == "Post-rename"
+        assert t.is_public is True
+
+    def test_invalid_dates_re_render_form(self):
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        # end_date before start_date is rejected by Tournament.clean().
+        response = client.post(
+            f"/t/{t.slug}/edit/",
+            self._payload(
+                t,
+                start_date="2026-06-03",
+                end_date="2026-06-01",
+            ),
+        )
+        assert response.status_code == 200
+        t.refresh_from_db()
+        # start_date didn't change.
+        assert t.start_date.isoformat() != "2026-06-03"
