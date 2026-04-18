@@ -301,6 +301,40 @@ class TestTournamentUpdateView:
         # start_date didn't change.
         assert t.start_date.isoformat() != "2026-06-03"
 
+    def test_concurrent_slug_rename_race_re_renders_form_not_500(self, monkeypatch):
+        """Two hosts rename tournaments to the same slug concurrently.
+
+        Normal duplicate slugs are caught by ModelForm.validate_unique
+        before save; the race case is two valid form submissions that
+        both pass validation, then one wins the DB UNIQUE write and
+        the loser gets IntegrityError from form.save(). Mirror of
+        TestTournamentCreateView.test_concurrent_slug_race.
+        """
+        from django.db import IntegrityError
+
+        from core.forms import TournamentUpdateForm
+
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        def raise_integrity_error(self, commit=True):
+            raise IntegrityError("simulated concurrent-rename UNIQUE violation")
+
+        monkeypatch.setattr(TournamentUpdateForm, "save", raise_integrity_error)
+
+        response = client.post(
+            f"/t/{t.slug}/edit/",
+            self._payload(t, slug="new-slug"),
+        )
+        assert response.status_code == 200
+        assert b"slug" in response.content.lower()
+        t.refresh_from_db()
+        # Slug didn't change.
+        assert t.slug != "new-slug"
+
 
 # ---------------------------------------------------------------------------
 # TournamentDeleteView  (/t/<slug>/delete/)

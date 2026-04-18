@@ -163,6 +163,21 @@ class TournamentUpdateView(HostRequiredMixin, UpdateView):
         ctx["nav_items"] = _nav_items(self.object)
         return ctx
 
+    def form_valid(self, form):
+        # Mirror of TournamentCreateView.form_valid: ModelForm's
+        # validate_unique catches the common duplicate-slug case, but
+        # two concurrent slug-renames can both pass validation and race
+        # to the DB UNIQUE constraint. Catch the loser's IntegrityError
+        # and convert to a slug-field form error instead of a 500.
+        try:
+            return super().form_valid(form)
+        except IntegrityError:
+            form.add_error(
+                "slug",
+                "A tournament with this slug already exists. Try a different slug.",
+            )
+            return self.form_invalid(form)
+
 
 class TournamentDeleteView(HostRequiredMixin, DeleteView):
     """Delete a tournament. Host-only; audit-logged via django-auditlog.
