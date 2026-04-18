@@ -21,4 +21,9 @@ urlpatterns = [
         tournament_views.TournamentUpdateView.as_view(),
         name="edit",
     ),
+    path(
+        "delete/",
+        tournament_views.TournamentDeleteView.as_view(),
+        name="delete",
+    ),
 ]

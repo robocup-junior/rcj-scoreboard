@@ -2,11 +2,10 @@
 
 {% block tournament_actions %}
   {% if can_edit %}
-    {# Hard-coded paths until Task 7 wires tournament:edit / :delete. #}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="/t/{{ tournament.slug }}/edit/">Edit</a>
+       href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
-       href="/t/{{ tournament.slug }}/delete/">Delete</a>
+       href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}
 {% endblock %}
 

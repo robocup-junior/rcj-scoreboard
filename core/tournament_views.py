@@ -10,7 +10,7 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
-from django.views.generic.edit import FormView, UpdateView
+from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin
@@ -115,6 +115,22 @@ class TournamentUpdateView(HostRequiredMixin, UpdateView):
 
     def get_success_url(self):
         return reverse("tournament:dashboard", kwargs={"slug": self.object.slug})
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.object
+        ctx["nav_items"] = _nav_items(self.object)
+        return ctx
+
+
+class TournamentDeleteView(HostRequiredMixin, DeleteView):
+    """Delete a tournament. Host-only; audit-logged via django-auditlog."""
+
+    model = Tournament
+    template_name = "tournament/delete.html"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
+    success_url = "/"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

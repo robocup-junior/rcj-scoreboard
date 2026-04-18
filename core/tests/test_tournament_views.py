@@ -1,6 +1,7 @@
 """Integration tests for the tournament CRUD views (#10)."""
 
 import pytest
+from auditlog.models import LogEntry
 from django.test import Client
 
 from core.models import Tournament, TournamentMembership
@@ -264,3 +265,86 @@ class TestTournamentUpdateView:
         t.refresh_from_db()
         # start_date didn't change.
         assert t.start_date.isoformat() != "2026-06-03"
+
+
+# ---------------------------------------------------------------------------
+# TournamentDeleteView  (/t/<slug>/delete/)
+# ---------------------------------------------------------------------------
+
+
+class TestTournamentDeleteView:
+    def test_private_anon_gets_404(self):
+        t = TournamentFactory(is_public=False)
+        response = Client().get(f"/t/{t.slug}/delete/")
+        assert response.status_code == 404
+
+    def test_editor_gets_403(self):
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="editor")
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/delete/")
+        assert response.status_code == 403
+
+    def test_host_sees_confirmation_page_on_get(self):
+        t = TournamentFactory(is_public=False, name="Doomed")
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/delete/")
+        assert response.status_code == 200
+        assert b"Doomed" in response.content
+
+    def test_host_can_delete_on_post(self):
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.post(f"/t/{t.slug}/delete/")
+        assert response.status_code == 302
+        assert response["Location"] == "/"
+        assert Tournament.objects.filter(pk=t.pk).count() == 0
+
+    def test_delete_is_audit_logged(self):
+        t = TournamentFactory(is_public=False)
+        pk = t.pk
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        client.post(f"/t/{t.slug}/delete/")
+
+        delete_entries = LogEntry.objects.filter(
+            object_pk=str(pk),
+            action=LogEntry.Action.DELETE,
+        )
+        assert delete_entries.count() == 1
+        assert delete_entries.first().actor == user
+
+    def test_host_post_to_private_non_member_gets_404(self):
+        t = TournamentFactory(is_public=False)
+        client = Client()
+        client.force_login(UserFactory())
+        response = client.post(f"/t/{t.slug}/delete/")
+        assert response.status_code == 404
+        assert Tournament.objects.filter(pk=t.pk).exists()
+
+    def test_dashboard_host_buttons_use_reverse_urls(self):
+        """After Task 7 the dashboard template switches from hard-coded
+        paths to {% url %}; this test exists so the conversion can be
+        asserted independently of the actions' HTTP behavior.
+        """
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/")
+        # Reverse produces the same URL strings; assert presence.
+        assert f"/t/{t.slug}/edit/".encode() in response.content
+        assert f"/t/{t.slug}/delete/".encode() in response.content

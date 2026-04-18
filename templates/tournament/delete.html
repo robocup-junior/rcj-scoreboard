@@ -1,0 +1,21 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Delete {{ tournament.name }}?{% endblock %}
+
+{% block tournament_content %}
+<div class="alert alert-danger">
+  <p class="mb-2"><strong>This cannot be undone.</strong></p>
+  <p class="mb-0">
+    Deleting this tournament will also delete all attached leagues,
+    stages, teams, matches, and memberships. If you need a snapshot,
+    export it from the dashboard first.
+  </p>
+</div>
+
+<form method="post">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-danger">Confirm delete</button>
+  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}"
+     class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}
