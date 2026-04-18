@@ -134,6 +134,15 @@ class TournamentCreateView(LoginRequiredMixin, FormView):
         # Convert that into a form-level error and re-render instead of
         # leaking a 500 to the user. The atomic block keeps the
         # Tournament + TournamentMembership writes all-or-nothing.
+        #
+        # The catch is deliberately broad (any IntegrityError) rather
+        # than parsed by message: non-slug IntegrityErrors in this view
+        # require an FK violation that would only arise from a
+        # concurrent admin deleting the selected Region in the same
+        # window. That scenario is unreachable for region admins
+        # (RegionAdmin.region is PROTECT-guarded) and vanishingly rare
+        # for site admins. Mislabeling it as "slug just created"
+        # confuses in the worst case; it does not corrupt data.
         try:
             with transaction.atomic():
                 tournament = form.save()
