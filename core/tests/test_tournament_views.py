@@ -177,6 +177,37 @@ class TestTournamentCreateView:
         assert response.status_code == 200
         assert Tournament.objects.filter(slug="my-tournament").count() == 1
 
+    def test_concurrent_slug_race_re_renders_form_not_500(self, monkeypatch):
+        """Simulate the race where two creates both pass validate_unique.
+
+        Normal duplicate slugs are caught by ModelForm.validate_unique
+        during _post_clean, before form_valid runs. But two concurrent
+        creates can BOTH pass validation (neither sees the other's row
+        yet) and race to the DB; the loser hits the UNIQUE constraint
+        at save time. Simulate the loser's path by monkeypatching
+        form.save to raise IntegrityError directly, and assert the
+        view re-renders the form with a slug error instead of 500.
+        """
+        from django.db import IntegrityError
+
+        from core.forms import TournamentCreateForm
+
+        user = UserFactory()
+        region = RegionFactory()
+        RegionAdminFactory(user=user, region=region)
+        client = Client()
+        client.force_login(user)
+
+        def raise_integrity_error(self, commit=True):
+            raise IntegrityError("simulated concurrent-create UNIQUE violation")
+
+        monkeypatch.setattr(TournamentCreateForm, "save", raise_integrity_error)
+
+        response = client.post("/tournaments/new/", self._post_payload(region))
+        assert response.status_code == 200
+        assert b"slug" in response.content.lower()
+        assert Tournament.objects.filter(slug="my-tournament").count() == 0
+
 
 # ---------------------------------------------------------------------------
 # TournamentUpdateView  (/t/<slug>/edit/)

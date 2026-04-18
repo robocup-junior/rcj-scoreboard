@@ -7,7 +7,7 @@ arrive in Tasks 5-7.
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -90,15 +90,29 @@ class TournamentCreateView(LoginRequiredMixin, FormView):
         kwargs["user"] = self.request.user
         return kwargs
 
-    @transaction.atomic
     def form_valid(self, form):
-        tournament = form.save()
-        if not self.request.user.is_superuser:
-            TournamentMembership.objects.create(
-                user=self.request.user,
-                tournament=tournament,
-                role=TournamentMembership.Role.HOST,
+        # ModelForm.validate_unique catches the common duplicate-slug case
+        # before we ever reach here. But two concurrent creates can BOTH
+        # pass validation (neither sees the other's row yet) and then
+        # race to the UNIQUE constraint — the loser gets IntegrityError.
+        # Convert that into a form-level error and re-render instead of
+        # leaking a 500 to the user. The atomic block keeps the
+        # Tournament + TournamentMembership writes all-or-nothing.
+        try:
+            with transaction.atomic():
+                tournament = form.save()
+                if not self.request.user.is_superuser:
+                    TournamentMembership.objects.create(
+                        user=self.request.user,
+                        tournament=tournament,
+                        role=TournamentMembership.Role.HOST,
+                    )
+        except IntegrityError:
+            form.add_error(
+                "slug",
+                "A tournament with this slug was just created. Try a different slug.",
             )
+            return self.form_invalid(form)
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
