@@ -429,6 +429,41 @@ class TestTournamentDeleteView:
         assert response.status_code == 200
         assert Tournament.objects.filter(pk=t.pk).exists()
 
+    def test_http_delete_method_is_rejected_405(self):
+        """Django's DeletionMixin.delete() is wired independently of our
+        post() override. Leaving it enabled would let a host bypass the
+        typed-slug confirmation AND the ProtectedError handler via an
+        authenticated DELETE request with a valid CSRF token. We restrict
+        http_method_names to ["get", "post", "head", "options"] so
+        `DELETE /t/<slug>/delete/` returns 405 and leaves the row intact.
+        """
+        t = TournamentFactory(is_public=False)
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.delete(f"/t/{t.slug}/delete/")
+        assert response.status_code == 405
+        assert Tournament.objects.filter(pk=t.pk).exists()
+
+    def test_http_delete_with_protected_data_is_still_405_not_500(self):
+        """Even with ProtectedError-triggering data, DELETE must 405."""
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league)
+        team = TeamFactory(league=league)
+        StageEntryFactory(stage=stage, team=team)
+
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        client = Client()
+        client.force_login(user)
+
+        response = client.delete(f"/t/{t.slug}/delete/")
+        assert response.status_code == 405
+        assert Tournament.objects.filter(pk=t.pk).exists()
+
     def test_dashboard_host_buttons_use_reverse_urls(self):
         """After Task 7 the dashboard template switches from hard-coded
         paths to {% url %}; this test exists so the conversion can be

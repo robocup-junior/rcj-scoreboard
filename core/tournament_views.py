@@ -183,7 +183,18 @@ class TournamentDeleteView(HostRequiredMixin, DeleteView):
        re-type the tournament slug in the confirmation form before the
        POST is honoured; a mismatch re-renders the page with an inline
        error. Archive-first deletion (spec §15.4) lands in #45.
+
+    ``http_method_names`` explicitly excludes ``delete`` because
+    Django's ``DeletionMixin.delete()`` is wired to ``View.dispatch``
+    independently of our ``post()`` override; leaving it enabled would
+    let an authenticated host send ``DELETE /t/<slug>/delete/`` with a
+    valid CSRF token and bypass BOTH the typed-slug confirmation AND
+    the ProtectedError handler. We only want the browser flow (GET
+    renders the page, POST performs the action).
     """
+
+    # Intentionally drop "delete" — see class docstring.
+    http_method_names = ["get", "post", "head", "options"]
 
     model = Tournament
     template_name = "tournament/delete.html"
