@@ -11,11 +11,11 @@ from django.db.models import Max
 from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.views import View
-from django.views.generic import ListView
+from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
 
 from core.forms import LeagueCreateForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
@@ -81,6 +81,26 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
             slug=self.tournament.slug,
             abbrev=self.object.abbrev,
         )
+
+
+class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
+    """League detail = metadata + reorderable stages list.
+
+    Read-gated like LeagueListView. Host-only chrome (edit/delete
+    buttons, drag handles, new-stage button) is template-gated on
+    ``can_edit``.
+    """
+
+    template_name = "league/detail.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["stages"] = self.get_league().stages.order_by("order")
+        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
+        ctx["nav_items"] = _nav_items(self.tournament)
+        return ctx
 
 
 class _Stub(View):

@@ -43,7 +43,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/",
-        league_views._Stub.as_view(),
+        league_views.LeagueDetailView.as_view(),
         name="league_detail",
     ),
     path(

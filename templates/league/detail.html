@@ -1,0 +1,56 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_actions %}
+  {% if can_edit %}
+    <a class="btn btn-outline-primary btn-sm me-2"
+       href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
+    <a class="btn btn-outline-danger btn-sm me-2"
+       href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">{{ league.abbrev }} — {{ league.name }}</h2>
+
+<dl class="row">
+  <dt class="col-sm-3">Abbrev</dt>
+  <dd class="col-sm-9"><code>{{ league.abbrev }}</code></dd>
+  <dt class="col-sm-3">Order</dt>
+  <dd class="col-sm-9">{{ league.order }}</dd>
+</dl>
+
+<div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+  <h3 class="h5 mb-0">Stages</h3>
+  {% if can_edit %}
+    <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">New stage</a>
+  {% endif %}
+</div>
+
+{% if stages %}
+  <ul class="list-group" id="stage-list"
+      {% if can_edit %}data-reorder-url="{% url 'tournament:stage_reorder' slug=tournament.slug abbrev=league.abbrev %}"{% endif %}>
+    {% for stage in stages %}
+      <li class="list-group-item d-flex justify-content-between align-items-center"
+          data-pk="{{ stage.pk }}">
+        <span>
+          {% if can_edit %}<i class="bi bi-grip-vertical text-muted me-2"></i>{% endif %}
+          {{ stage.name }}
+          <span class="badge bg-secondary ms-2">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
+          <span class="badge bg-light text-dark border ms-1">{{ stage.get_status_display }}</span>
+        </span>
+        {% if can_edit %}
+          <span class="btn-group btn-group-sm">
+            <a class="btn btn-outline-secondary"
+               href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
+            <a class="btn btn-outline-danger"
+               href="{% url 'tournament:stage_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete</a>
+          </span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="text-muted">No stages yet.</p>
+{% endif %}
+{% endblock %}

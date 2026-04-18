@@ -178,3 +178,70 @@ def test_create_view_duplicate_abbrev_rerenders_with_error(client):
     response = client.post(url, {"name": "Infrared v2", "abbrev": "IR"})
     assert response.status_code == 200  # re-render, not redirect
     assert t.leagues.count() == 1
+
+
+# ---------------------------------------------------------------------------
+# LeagueDetailView
+# ---------------------------------------------------------------------------
+
+
+def test_detail_view_public_tournament_is_visible_to_anon(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR", name="Infrared")
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Infrared" in response.content
+
+
+def test_detail_view_private_tournament_404s_for_anon(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 404
+
+
+def test_detail_view_unknown_abbrev_404s(client):
+    t = TournamentFactory(is_public=True)
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "NOPE"},
+    )
+    response = client.get(url)
+    assert response.status_code == 404
+
+
+def test_detail_view_lowercase_abbrev_resolves_same_league(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR", name="Infrared")
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "ir"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Infrared" in response.content
+
+
+def test_detail_view_shows_stages_in_order(client):
+    from core.tests.factories import StageFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    StageFactory(league=league, name="Finals", order=2)
+    StageFactory(league=league, name="Groups", order=1)
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert body.index("Groups") < body.index("Finals")
