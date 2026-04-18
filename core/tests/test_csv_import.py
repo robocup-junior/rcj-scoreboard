@@ -118,3 +118,118 @@ def test_parse_row_numbers_are_1_based_with_header_as_row_1():
     result = parse_teams_csv(_csv(rows), league)
     assert result.rows[0].row_number == 2
     assert result.rows[1].row_number == 3
+
+
+# ---------------------------------------------------------------------------
+# Per-row validation
+# ---------------------------------------------------------------------------
+
+
+def test_row_with_blank_name_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv([",SK,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "name" in result.rows[0].errors
+
+
+def test_row_with_blank_country_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors
+
+
+def test_row_with_invalid_country_code_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,GRM,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors
+
+
+def test_row_country_lowercase_is_normalized_to_upper():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,sk,,,,,"]), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[0].data["country"] == "SK"
+
+
+def test_row_with_non_integer_start_number_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,,abc,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "start_number" in result.rows[0].errors
+
+
+def test_row_with_non_integer_seed_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,xyz,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "seed" in result.rows[0].errors
+
+
+def test_row_with_negative_integer_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,,-1,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "start_number" in result.rows[0].errors
+
+
+def test_row_with_blank_optional_integers_is_ok():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,,,,,"]), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[0].data["seed"] is None
+    assert result.rows[0].data["start_number"] is None
+
+
+def test_row_with_invalid_mentor_email_is_error():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,,,,not-an-email,"]), league)
+    assert result.rows[0].action == "error"
+    assert "mentor_email" in result.rows[0].errors
+
+
+def test_row_with_blank_mentor_email_is_ok():
+    league = LeagueFactory()
+    result = parse_teams_csv(_csv(["Alice,SK,,,,,"]), league)
+    assert result.rows[0].action == "create"
+    assert result.rows[0].data["mentor_email"] == ""
+
+
+def test_row_strips_whitespace_on_every_cell():
+    league = LeagueFactory()
+    result = parse_teams_csv(
+        _csv(["  Alice  ,  SK  , , , Bob Mentor , bob@example.test , Jr ; Ette "]),
+        league,
+    )
+    assert result.rows[0].action == "create"
+    data = result.rows[0].data
+    assert data["name"] == "Alice"
+    assert data["country"] == "SK"
+    assert data["mentor_name"] == "Bob Mentor"
+    assert data["mentor_email"] == "bob@example.test"
+    assert data["members"] == "Jr ; Ette"
+
+
+def test_row_members_over_4000_chars_is_error():
+    league = LeagueFactory()
+    big = "x" * 4001
+    result = parse_teams_csv(_csv([f"Alice,SK,,,,,{big}"]), league)
+    assert result.rows[0].action == "error"
+    assert "members" in result.rows[0].errors
+
+
+def test_row_name_over_120_chars_is_error():
+    league = LeagueFactory()
+    big = "x" * 121
+    result = parse_teams_csv(_csv([f"{big},SK,,,,,"]), league)
+    assert result.rows[0].action == "error"
+    assert "name" in result.rows[0].errors
+
+
+def test_row_mentor_name_over_200_chars_is_error():
+    league = LeagueFactory()
+    big = "x" * 201
+    result = parse_teams_csv(_csv([f"Alice,SK,,,{big},,"]), league)
+    assert result.rows[0].action == "error"
+    assert "mentor_name" in result.rows[0].errors

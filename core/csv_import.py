@@ -20,6 +20,10 @@ import io
 from dataclasses import dataclass, field
 from typing import IO
 
+from django.core.exceptions import ValidationError
+from django.core.validators import EmailValidator
+from django_countries import Countries
+
 from core.models import League
 
 EXPECTED_COLUMNS = frozenset(
@@ -150,11 +154,110 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     return ParsedImport(rows=rows, file_errors=[], summary=summary)
 
 
-def _validate_and_classify(data_rows, league):
-    """Placeholder expanded in Tasks 4-5. Returns an empty list today.
+_email_validator = EmailValidator()
+_COUNTRIES = Countries()
 
-    Split out as a named helper so the public ``parse_teams_csv`` does
-    not churn across the three tasks; only this function grows.
+
+def _validate_row(raw: dict, row_number: int) -> ParsedRow:
+    """Validate one CSV row; return a ParsedRow with action=create or error.
+
+    Classification (update vs create) is applied later by
+    ``_validate_and_classify``; this helper only knows "is this row
+    well-formed as a create candidate?" The distinction keeps the
+    row-validation logic free of DB queries and therefore cheap to
+    unit-test.
     """
-    del data_rows, league
-    return []
+    errors: dict[str, str] = {}
+    data: dict = {}
+
+    def _strip(key: str) -> str:
+        return (raw.get(key) or "").strip()
+
+    # name — required, max 120
+    name = _strip("name")
+    if not name:
+        errors["name"] = "Required."
+    elif len(name) > 120:
+        errors["name"] = "Too long (max 120 characters)."
+    data["name"] = name
+
+    # country — required, valid ISO-2 (case-insensitive, normalized upper)
+    country_raw = _strip("country")
+    if not country_raw:
+        errors["country"] = "Required."
+    else:
+        code = country_raw.upper()
+        # django-countries `Countries()` exposes .countries dict keyed by
+        # ISO-2 upper codes — membership check suffices.
+        if code not in dict(_COUNTRIES):
+            errors["country"] = f"Not a valid ISO-2 country code: {country_raw!r}"
+        else:
+            data["country"] = code
+
+    # seed — optional positive int
+    seed_raw = _strip("seed")
+    if seed_raw == "":
+        data["seed"] = None
+    else:
+        try:
+            seed = int(seed_raw)
+            if seed < 0:
+                raise ValueError
+            data["seed"] = seed
+        except ValueError:
+            errors["seed"] = f"Not a non-negative integer: {seed_raw!r}"
+
+    # start_number — optional positive int
+    sn_raw = _strip("start_number")
+    if sn_raw == "":
+        data["start_number"] = None
+    else:
+        try:
+            sn = int(sn_raw)
+            if sn < 0:
+                raise ValueError
+            data["start_number"] = sn
+        except ValueError:
+            errors["start_number"] = f"Not a non-negative integer: {sn_raw!r}"
+
+    # mentor_name — optional, max 200
+    mentor_name = _strip("mentor_name")
+    if len(mentor_name) > 200:
+        errors["mentor_name"] = "Too long (max 200 characters)."
+    data["mentor_name"] = mentor_name
+
+    # mentor_email — optional; validated when non-blank
+    mentor_email = _strip("mentor_email")
+    if mentor_email:
+        try:
+            _email_validator(mentor_email)
+        except ValidationError:
+            errors["mentor_email"] = f"Not a valid email: {mentor_email!r}"
+    data["mentor_email"] = mentor_email
+
+    # members — optional, max 4000 (TextField sanity cap)
+    members = _strip("members")
+    if len(members) > 4000:
+        errors["members"] = "Too long (max 4000 characters)."
+    data["members"] = members
+
+    return ParsedRow(
+        row_number=row_number,
+        action="error" if errors else "create",
+        data=data,
+        errors=errors,
+    )
+
+
+def _validate_and_classify(data_rows, league):
+    """Validate every row; classification lands in Task 5.
+
+    Rows start classified as ``create`` (or ``error``); Task 5 will
+    flip ``create`` → ``update`` when the team already exists, and
+    add the within-file dup check.
+    """
+    del league  # used in Task 5
+    rows: list[ParsedRow] = []
+    for idx, raw in enumerate(data_rows, start=2):  # header is row 1
+        rows.append(_validate_row(raw, row_number=idx))
+    return rows
