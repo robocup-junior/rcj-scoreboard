@@ -7,13 +7,13 @@ Each league-specific view composes ``_LeagueScopedMixin`` to resolve
 """
 
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Max, ProtectedError
 from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import LeagueCreateForm, LeagueUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
@@ -142,6 +142,80 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
                 "A league with this name or abbrev already exists. Try a different value.",
             )
             return self.form_invalid(form)
+
+
+class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+    """Delete a league. Host-only. Typed-abbrev confirmation.
+
+    Three safeguards on top of the baseline DeleteView:
+
+    1. HTTP DELETE is stripped from http_method_names for the same
+       reason TournamentDeleteView does so: Django's DeletionMixin
+       wires .delete() to dispatch independently of .post(), so an
+       authenticated host with a CSRF token could bypass the typed
+       confirmation. We only want browser GET+POST.
+
+    2. The AC #5 pre-check refuses delete if any Team still references
+       the league. The DB PROTECT on StageEntry.team only catches
+       teams that are in a stage entry; AC wording is broader ("with
+       existing teams/matches"), so the view adds this pre-check.
+
+    3. ProtectedError from the super().form_valid() cascade is caught
+       and converted to a re-render. Today this handles the race
+       window between the teams.exists() pre-check and the actual
+       delete; future tickets (e.g. #20 making Match.stage PROTECT)
+       will activate the catch further down the cascade without
+       further view changes.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "league/delete.html"
+
+    def get_object(self, queryset=None):
+        return self.get_league()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.object
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx.setdefault("confirm_error", None)
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        confirm = request.POST.get("confirm_abbrev", "").strip().upper()
+        if confirm != self.object.abbrev:
+            ctx = self.get_context_data(object=self.object)
+            ctx["confirm_error"] = (
+                f"Type the league abbrev '{self.object.abbrev}' exactly to confirm."
+            )
+            return self.render_to_response(ctx)
+        if self.object.teams.exists():
+            ctx = self.get_context_data(object=self.object)
+            team_count = self.object.teams.count()
+            ctx["confirm_error"] = (
+                f"This league has {team_count} team(s). Remove "
+                "teams first, or withdraw them, before deleting the "
+                "league."
+            )
+            return self.render_to_response(ctx)
+        try:
+            return super().post(request, *args, **kwargs)
+        except ProtectedError:
+            ctx = self.get_context_data(object=self.object)
+            ctx["confirm_error"] = (
+                "This league cannot be deleted because one or more of "
+                "its stages has frozen entries or references that "
+                "prevent removal. Resolve those first."
+            )
+            return self.render_to_response(ctx)
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:league_list",
+            kwargs={"slug": self.tournament.slug},
+        )
 
 
 class _Stub(View):

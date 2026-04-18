@@ -1,0 +1,34 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Delete league: {{ league.abbrev }} — {{ league.name }}</h2>
+
+<div class="alert alert-warning">
+  <strong>This action cannot be undone.</strong>
+  Deleting this league will also remove:
+  <ul class="mb-0">
+    <li>{{ league.stages.count }} stage(s)</li>
+    <li>Any teams registered to this league (currently: {{ league.teams.count }})</li>
+  </ul>
+</div>
+
+{% if confirm_error %}
+  <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+{% endif %}
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  <label class="form-label" for="confirm_abbrev">
+    Type the league abbrev <code>{{ league.abbrev }}</code> to confirm:
+  </label>
+  <input type="text" id="confirm_abbrev" name="confirm_abbrev"
+         class="form-control mb-3"
+         {% if confirm_error %}aria-invalid="true"{% endif %}
+         autocomplete="off" required>
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-danger">Delete league</button>
+    <a class="btn btn-outline-secondary"
+       href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

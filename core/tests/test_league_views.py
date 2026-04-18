@@ -319,3 +319,143 @@ def test_update_view_rejects_duplicate_abbrev(client):
     )
     response = client.post(url, {"name": "Renamed", "abbrev": "VIS"})
     assert response.status_code == 200  # re-render
+
+
+# ---------------------------------------------------------------------------
+# LeagueDeleteView
+# ---------------------------------------------------------------------------
+
+
+def test_delete_view_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR")
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 302
+
+
+def test_delete_view_editor_is_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR")
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=t,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    client.force_login(editor)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 403
+
+
+def test_delete_view_host_gets_confirmation_page(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR", name="Infrared")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"confirm_abbrev" in response.content
+
+
+def test_delete_view_empty_league_deletes_on_matching_confirm(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"confirm_abbrev": "IR"})
+    assert response.status_code == 302
+    assert response["Location"] == reverse(
+        "tournament:league_list",
+        kwargs={"slug": t.slug},
+    )
+    assert t.leagues.count() == 0
+
+
+def test_delete_view_mismatched_confirm_rerenders(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"confirm_abbrev": "WRONG"})
+    assert response.status_code == 200
+    assert t.leagues.count() == 1
+
+
+def test_delete_view_league_with_teams_is_refused_even_on_matching_confirm(client):
+    from core.tests.factories import TeamFactory
+
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    TeamFactory(league=league)  # one team, no StageEntry
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(url, {"confirm_abbrev": "IR"})
+    assert response.status_code == 200  # re-render, not redirect
+    assert t.leagues.count() == 1
+    # Error message references teams.
+    assert b"team" in response.content.lower()
+
+
+def test_delete_view_rejects_http_delete_method(client):
+    """DELETE /t/<slug>/leagues/<abbrev>/delete/ must not bypass the
+    typed-abbrev confirmation. http_method_names strips 'delete'."""
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse(
+        "tournament:league_delete",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.delete(url)
+    assert response.status_code == 405
+    assert t.leagues.count() == 1
