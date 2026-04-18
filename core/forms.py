@@ -96,6 +96,22 @@ class LeagueCreateForm(forms.ModelForm):
     ``clean_<field>``, so keeping the model's ``RegexValidator`` on the
     form field would reject lowercase input before we had a chance to
     coerce it.
+
+    Why ``clean_abbrev`` must uppercase (not just ``League.save()``):
+    ``ModelForm.validate_unique()`` runs *before* ``save()`` — it
+    queries the DB to check for duplicates. The unique index is
+    functional on ``Upper(abbrev)``
+    (``core_league_tournament_abbrev_ci_uniq``).  If
+    ``validate_unique`` sees ``"ir"`` while the DB already holds
+    ``"IR"`` for another row, the duplicate check misses and an
+    ``IntegrityError`` only surfaces at save-time in the view.
+    Coercing in ``clean_abbrev`` ensures ``validate_unique`` uses the
+    canonical upper form so duplicates surface as a clean form-field
+    error instead.
+
+    ``League.save()`` still uppercases independently for direct-ORM
+    callers (Django admin, shell sessions, bulk imports) that bypass
+    this form.  Both layers are deliberate.
     """
 
     # Redeclare without the model's RegexValidator so we can uppercase
@@ -107,13 +123,12 @@ class LeagueCreateForm(forms.ModelForm):
         fields = ["name", "abbrev"]
 
     def clean_abbrev(self):
-        # Uppercase here so the form's cleaned_data matches what
-        # League.save() will persist, and so validate_unique sees the
-        # same string the DB unique constraint compares.
-        abbrev = self.cleaned_data["abbrev"]
-        if not abbrev:
-            return abbrev
-        abbrev = abbrev.upper()
+        # Uppercase before validate_unique runs: the unique index is
+        # functional on Upper(abbrev), so validate_unique must see the
+        # canonical upper form or duplicate checks will miss.
+        # (League.save() also uppercases for direct-ORM callers; both
+        # layers are intentional — see class docstring.)
+        abbrev = self.cleaned_data["abbrev"].upper()
         if not re.fullmatch(r"[A-Z0-9]+", abbrev):
             raise forms.ValidationError("Use uppercase letters and digits only.")
         return abbrev
