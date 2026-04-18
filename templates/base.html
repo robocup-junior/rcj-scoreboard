@@ -21,8 +21,13 @@
         <div class="d-flex">
           {% if request.user.is_authenticated %}
             <span class="navbar-text me-3">{{ request.user.email }}</span>
-            <a class="btn btn-outline-light btn-sm"
-               href="{% url 'accounts:logout' %}">Log out</a>
+            {# logout_view is POST-only (magic-link flow); use a form so #}
+            {# the navbar button does not 405 and leave the user signed in. #}
+            <form method="post" action="{% url 'accounts:logout' %}" class="d-inline">
+              {% csrf_token %}
+              <button type="submit"
+                      class="btn btn-outline-light btn-sm">Log out</button>
+            </form>
           {% else %}
             <a class="btn btn-outline-light btn-sm"
                href="{% url 'accounts:login' %}">Log in</a>

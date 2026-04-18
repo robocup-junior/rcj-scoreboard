@@ -71,6 +71,23 @@ class TestTournamentDashboardView:
         response = Client().get("/t/does-not-exist/")
         assert response.status_code == 404
 
+    def test_navbar_logout_is_post_form_not_get_link(self):
+        """Navbar button must render as a POST form. Regression guard:
+        logout_view is POST-only (magic-link flow), so a GET <a> tag
+        would 405 and leave the user signed in — real bug introduced
+        by the original base.html in Task 3 and fixed in Round 4.
+        """
+        t = TournamentFactory(is_public=True)
+        user = UserFactory()
+        client = Client()
+        client.force_login(user)
+        response = client.get(f"/t/{t.slug}/")
+        assert response.status_code == 200
+        # The logout control is a form POSTing to /accounts/logout/,
+        # not an <a href="/accounts/logout/"> link.
+        assert b'action="/accounts/logout/"' in response.content
+        assert b'method="post"' in response.content
+
 
 # ---------------------------------------------------------------------------
 # TournamentCreateView  (/tournaments/new/)
