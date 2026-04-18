@@ -1,11 +1,22 @@
 // Shared reorder handler (issue #11).
 //
-// Any <ul>/<ol>/<tbody> with id="league-list" or id="stage-list"
-// (or any element with data-reorder-url set) gets a Sortable
-// instance whose onEnd handler POSTs {"ordered_ids": [...]} to
-// the URL in data-reorder-url, using the CSRF meta tag as
-// X-CSRFToken. On 204 we do nothing (the DOM already reflects
-// the new order). On 4xx we reload the page to re-sync.
+// Any element with data-reorder-url becomes a Sortable.js target.
+// Its onEnd handler POSTs {"ordered_ids": [...]} with X-CSRFToken
+// from the <meta name="csrf-token"> tag.
+//
+// Request serialisation (per element):
+//   - A reorder POST is in flight iff el.dataset.reorderPending === "1".
+//   - While a request is in flight, further drops only update the
+//     "pending" snapshot (el.__pendingOrder) without firing a POST.
+//   - When the in-flight request settles, if pending order !== the
+//     order we just saved, we fire one catch-up POST for the latest.
+// This avoids two failure modes of the naive fire-on-every-drop design:
+//   * overlapping fetches committing out of order (stale last-writer);
+//   * an in-flight POST being cancelled by navigation leaving the DOM
+//     and DB out of sync.
+//
+// On a non-2xx or network error we reload the page to re-sync the
+// DOM with the (unchanged or unknown) server state.
 
 (function () {
   function getCSRFToken() {
@@ -13,44 +24,76 @@
     return meta ? meta.content : "";
   }
 
+  function readOrder(el) {
+    return Array.from(el.querySelectorAll("[data-pk]")).map(
+      (row) => parseInt(row.dataset.pk, 10),
+    );
+  }
+
+  function sameOrder(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  async function postOrder(url, orderedIds) {
+    return fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCSRFToken(),
+      },
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    });
+  }
+
+  async function flush(el) {
+    const url = el.dataset.reorderUrl;
+    // Loop until the latest pending order has been sent.
+    while (el.__pendingOrder && !sameOrder(el.__pendingOrder, el.__lastSent)) {
+      const toSend = el.__pendingOrder;
+      el.__lastSent = toSend;
+      let response;
+      try {
+        response = await postOrder(url, toSend);
+      } catch {
+        // Network failure - DOM may not reflect server state. Reload.
+        window.location.reload();
+        return;
+      }
+      if (!response.ok) {
+        window.location.reload();
+        return;
+      }
+    }
+    el.dataset.reorderPending = "";
+  }
+
   function wireReorder(el) {
     const url = el.dataset.reorderUrl;
     if (!url || typeof Sortable === "undefined") {
       return;
     }
+    el.__lastSent = null;
+    el.__pendingOrder = null;
     Sortable.create(el, {
       animation: 150,
       handle: ".bi-grip-vertical",
-      onEnd: async function () {
-        const orderedIds = Array.from(el.querySelectorAll("[data-pk]")).map(
-          (row) => parseInt(row.dataset.pk, 10),
-        );
-        try {
-          const response = await fetch(url, {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              "X-CSRFToken": getCSRFToken(),
-            },
-            body: JSON.stringify({ ordered_ids: orderedIds }),
-          });
-          if (!response.ok) {
-            window.location.reload();
-          }
-        } catch {
-          // Network failure (offline, DNS, TLS). The server never
-          // received the POST; reload so the DOM re-syncs with the
-          // (unchanged) server state.
-          window.location.reload();
+      onEnd: function () {
+        el.__pendingOrder = readOrder(el);
+        if (el.dataset.reorderPending === "1") {
+          // A flush is already running; it will pick up the new
+          // pending order when the current POST settles.
+          return;
         }
+        el.dataset.reorderPending = "1";
+        flush(el);
       },
     });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    document
-      .querySelectorAll("[data-reorder-url]")
-      .forEach(wireReorder);
+    document.querySelectorAll("[data-reorder-url]").forEach(wireReorder);
   });
 })();
