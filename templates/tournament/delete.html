@@ -23,11 +23,14 @@
     <input type="text"
            id="id_confirm_slug"
            name="confirm_slug"
-           class="form-control"
+           class="form-control{% if confirm_error %} is-invalid{% endif %}"
            autocomplete="off"
-           required>
+           required
+           {% if confirm_error %}aria-invalid="true" aria-describedby="id_confirm_slug_error"{% endif %}>
     {% if confirm_error %}
-      <div class="invalid-feedback d-block">{{ confirm_error }}</div>
+      <div id="id_confirm_slug_error" class="invalid-feedback d-block">
+        {{ confirm_error }}
+      </div>
     {% endif %}
   </div>
 

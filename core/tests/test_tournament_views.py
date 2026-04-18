@@ -526,6 +526,10 @@ class TestTournamentDeleteView:
         teams, venues, ...), a misclick on the Confirm Delete button
         is an expensive mistake. We make the host copy the slug into
         a text field; a mismatch re-renders the page with an error.
+
+        Also asserts the rendered input carries aria-invalid="true"
+        and aria-describedby so assistive tech announces the error
+        when focus returns to the field.
         """
         t = TournamentFactory(is_public=False, slug="cup-2026")
         user = UserFactory()
@@ -537,6 +541,8 @@ class TestTournamentDeleteView:
         assert response.status_code == 200
         assert Tournament.objects.filter(pk=t.pk).exists()
         assert b"cup-2026" in response.content
+        assert b'aria-invalid="true"' in response.content
+        assert b'aria-describedby="id_confirm_slug_error"' in response.content
 
     def test_delete_with_empty_confirm_re_renders_form(self):
         t = TournamentFactory(is_public=False)
