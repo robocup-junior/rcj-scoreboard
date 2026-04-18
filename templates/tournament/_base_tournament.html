@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block content %}
+<div class="row">
+  <aside class="col-12 col-md-3 col-lg-2 mb-3">
+    <div class="list-group">
+      <h6 class="list-group-item list-group-item-secondary mb-0">
+        {{ tournament.name }}
+      </h6>
+      {% for label, url_name, enabled in nav_items %}
+        {% if enabled %}
+          <a href="{% url url_name slug=tournament.slug %}"
+             class="list-group-item list-group-item-action">{{ label }}</a>
+        {% else %}
+          <span class="list-group-item text-muted"
+                aria-disabled="true"
+                title="Not available yet">{{ label }}</span>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </aside>
+
+  <section class="col-12 col-md-9 col-lg-10">
+    <div class="d-flex justify-content-between align-items-start mb-3">
+      <h1 class="h3 mb-0">{% block tournament_heading %}{{ tournament.name }}{% endblock %}</h1>
+      <div>{% block tournament_actions %}{% endblock %}</div>
+    </div>
+
+    {% block tournament_content %}{% endblock %}
+  </section>
+</div>
+{% endblock %}
