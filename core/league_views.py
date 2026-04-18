@@ -6,11 +6,16 @@ Each league-specific view composes ``_LeagueScopedMixin`` to resolve
 ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
 """
 
+from django.db import IntegrityError, transaction
+from django.db.models import Max
 from django.http import HttpResponse
+from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import ListView
+from django.views.generic.edit import CreateView
 
-from core.mixins import PublicOrMemberMixin
+from core.forms import LeagueCreateForm
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
@@ -35,6 +40,47 @@ class LeagueListView(PublicOrMemberMixin, ListView):
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
+
+
+class LeagueCreateView(HostRequiredMixin, CreateView):
+    """Create a new league. Host-only (site/region admins pass via HostRequiredMixin).
+
+    The ``tournament`` FK and ``order`` field are set in form_valid:
+    tournament from the URL, order auto-appended as max(existing)+1.
+    Race handling mirrors TournamentCreateView — concurrent inserts
+    that both pass validate_unique but collide at the DB layer surface
+    as a form-level error rather than a 500.
+    """
+
+    form_class = LeagueCreateForm
+    template_name = "league/form.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = "New league"
+        ctx["submit_label"] = "Create"
+        return ctx
+
+    def form_valid(self, form):
+        form.instance.tournament = self.tournament
+        current_max = self.tournament.leagues.aggregate(m=Max("order"))["m"] or 0
+        form.instance.order = current_max + 1
+        try:
+            with transaction.atomic():
+                self.object = form.save()
+        except IntegrityError:
+            form.add_error(
+                "abbrev",
+                "A league with this name or abbrev already exists. Try a different value.",
+            )
+            return self.form_invalid(form)
+        return redirect(
+            "tournament:league_detail",
+            slug=self.tournament.slug,
+            abbrev=self.object.abbrev,
+        )
 
 
 class _Stub(View):

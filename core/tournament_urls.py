@@ -33,7 +33,7 @@ urlpatterns = [
     ),
     path(
         "leagues/new/",
-        league_views._Stub.as_view(),
+        league_views.LeagueCreateView.as_view(),
         name="league_create",
     ),
     path(

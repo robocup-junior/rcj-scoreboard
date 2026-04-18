@@ -87,3 +87,94 @@ def test_list_view_orders_leagues_by_order_field(client):
     response = client.get(url)
     body = response.content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
+
+
+# ---------------------------------------------------------------------------
+# LeagueCreateView
+# ---------------------------------------------------------------------------
+
+
+def test_create_view_anon_redirects_to_login(client):
+    t = TournamentFactory(is_public=True)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.get(url)
+    assert response.status_code == 302
+    assert "/accounts/login/" in response["Location"]
+
+
+def test_create_view_private_tournament_404s_for_anon(client):
+    t = TournamentFactory(is_public=False)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.get(url)
+    assert response.status_code == 404
+
+
+def test_create_view_editor_is_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=t,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    client.force_login(editor)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.get(url)
+    assert response.status_code == 403
+
+
+def test_create_view_host_creates_and_redirects(client):
+    t = TournamentFactory(is_public=False)
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.post(url, {"name": "Infrared", "abbrev": "ir"})
+    assert response.status_code == 302
+    detail_url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    assert response["Location"] == detail_url
+    assert t.leagues.count() == 1
+    league = t.leagues.get()
+    assert league.name == "Infrared"
+    assert league.abbrev == "IR"
+    assert league.order == 1
+
+
+def test_create_view_auto_appends_order(client):
+    t = TournamentFactory(is_public=False)
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    LeagueFactory(tournament=t, order=1)
+    LeagueFactory(tournament=t, order=2)
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.post(url, {"name": "Third", "abbrev": "THIRD"})
+    assert response.status_code == 302
+    assert t.leagues.get(abbrev="THIRD").order == 3
+
+
+def test_create_view_duplicate_abbrev_rerenders_with_error(client):
+    t = TournamentFactory(is_public=False)
+    LeagueFactory(tournament=t, abbrev="IR")
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host,
+        tournament=t,
+        role=TournamentMembership.Role.HOST,
+    )
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+    response = client.post(url, {"name": "Infrared v2", "abbrev": "IR"})
+    assert response.status_code == 200  # re-render, not redirect
+    assert t.leagues.count() == 1
