@@ -108,3 +108,96 @@ def test_detail_view_cross_league_tampering_404s(client):
     venue = _make_pinned_venue(vis)
     response = client.get(_detail_url(t, ir, venue))
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# VenueCreateView
+# ---------------------------------------------------------------------------
+
+
+def _create_url(t, league):
+    return reverse(
+        "tournament:venue_create",
+        kwargs={"slug": t.slug, "abbrev": league.abbrev},
+    )
+
+
+def _host(t):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.HOST)
+    return user
+
+
+def _editor(t):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
+    return user
+
+
+def test_venue_create_host_happy_path(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1"},
+    )
+    assert response.status_code == 302
+    venue = t.venues.get(name="Field 01")
+    assert list(venue.leagues.values_list("pk", flat=True)) == [league.pk]
+
+
+def test_venue_create_editor_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_editor(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1"},
+    )
+    assert response.status_code == 403
+
+
+def test_venue_create_duplicate_name_surfaces_form_error(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    VenueFactory(tournament=t, name="Field 01")
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1"},
+    )
+    assert response.status_code == 200  # re-render with form error
+    assert response.context["form"].errors.get("name")
+
+
+# ---------------------------------------------------------------------------
+# VenueUpdateView
+# ---------------------------------------------------------------------------
+
+
+def _edit_url(t, league, venue):
+    return reverse(
+        "tournament:venue_edit",
+        kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": venue.pk},
+    )
+
+
+def test_venue_update_preserves_admin_set_multi_league(client):
+    """Admin-created multi-league venues must survive an edit from
+    the per-league UI: the view MUST NOT re-assign venue.leagues on
+    edit."""
+    t = TournamentFactory(is_public=True)
+    ir = LeagueFactory(tournament=t, abbrev="IR")
+    vis = LeagueFactory(tournament=t, abbrev="VIS")
+    venue = VenueFactory(tournament=t, name="Shared")
+    venue.leagues.set([ir, vis])
+    client.force_login(_host(t))
+    response = client.post(
+        _edit_url(t, ir, venue),
+        data={"name": "Shared Renamed", "short_name": "SR"},
+    )
+    assert response.status_code == 302
+    venue.refresh_from_db()
+    assert venue.name == "Shared Renamed"
+    assert set(venue.leagues.values_list("pk", flat=True)) == {ir.pk, vis.pk}

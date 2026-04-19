@@ -14,9 +14,13 @@ views additionally compose ``_VenueScopedMixin`` (below) to resolve
 are invisible here — they live in admin.
 """
 
-from django.shortcuts import get_object_or_404
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView, UpdateView
 
+from core.forms import VenueForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import Venue
 from core.scopes import can_edit_tournament
@@ -87,12 +91,105 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
 # later tasks replace each stub with its real implementation.
 
 
-class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, TemplateView):
-    template_name = "venue/form.html"  # overridden in Task 5
+class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+    """Create a new venue pinned to the URL league.
+
+    Follows TeamCreateView's race-safety pattern: ``validate_unique``
+    catches the common (tournament, name) collision before save;
+    concurrent inserts that both pass validation hit IntegrityError
+    at commit and are converted into a field-level form error.
+
+    After save, ``venue.leagues = [url_league]`` is set inside the
+    same atomic block — this is how the per-league UI pins a new
+    venue to exactly one league (per Q4: universal and multi-league
+    venues are admin-only).
+    """
+
+    form_class = VenueForm
+    template_name = "venue/form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["league"] = self.get_league()
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"New venue in {self.get_league().abbrev}"
+        ctx["submit_label"] = "Create"
+        return ctx
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                self.object = form.save()
+                self.object.leagues.set([self.get_league()])
+        except IntegrityError:
+            form.add_error(
+                "name",
+                "A venue with this name already exists in this tournament. Try a different name.",
+            )
+            return self.form_invalid(form)
+        return redirect(
+            "tournament:venue_list",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+        )
 
 
-class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
-    template_name = "venue/form.html"  # overridden in Task 5
+class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
+    """Edit a venue. Host-only.
+
+    Scoped through ``_VenueScopedMixin`` so cross-league URL tampering
+    404s. ``venue.leagues`` is intentionally NOT re-assigned here —
+    admin-created multi-league or universal venues survive an edit
+    from the per-league UI unchanged.
+    """
+
+    form_class = VenueForm
+    template_name = "venue/form.html"
+    pk_url_kwarg = "pk"
+
+    def get_object(self, queryset=None):
+        return self.get_venue()
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["league"] = self.get_league()
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"Edit venue: {self.object.name}"
+        ctx["submit_label"] = "Save"
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:venue_detail",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+                "pk": self.object.pk,
+            },
+        )
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                return super().form_valid(form)
+        except IntegrityError:
+            form.add_error(
+                "name",
+                "A venue with this name already exists in this tournament. Try a different name.",
+            )
+            return self.form_invalid(form)
 
 
 class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
