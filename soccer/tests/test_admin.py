@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.tests.factories import StageFactory
 from soccer.models import SoccerStageConfig
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.tests.factories import SoccerStageConfigFactory, VenueAvailabilityFactory
 
 # admin_user and admin_client fixtures come from root conftest.py
 
@@ -110,3 +110,28 @@ def test_admin_autocomplete_excludes_non_soccer_stages(admin_client, field_name)
     ids = {int(r["id"]) for r in response.json()["results"]}
     assert soccer_stage.pk in ids
     assert rescue_stage.pk not in ids
+
+
+# ---------------------------------------------------------------------------
+# VenueAvailability admin — smoke tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_venueavailability_changelist_loads(admin_client):
+    VenueAvailabilityFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_venueavailability_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_venueavailability_add_form_loads(admin_client):
+    response = admin_client.get(reverse("admin:soccer_venueavailability_add"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_venueavailability_change_form_loads(admin_client):
+    va = VenueAvailabilityFactory()
+    response = admin_client.get(reverse("admin:soccer_venueavailability_change", args=[va.pk]))
+    assert response.status_code == 200

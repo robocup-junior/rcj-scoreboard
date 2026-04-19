@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from soccer.models import SoccerStageConfig
+from soccer.models import SoccerStageConfig, VenueAvailability
 
 
 @admin.register(SoccerStageConfig)
@@ -41,3 +41,13 @@ class SoccerStageConfigAdmin(admin.ModelAdmin):
         if obj is not None and "stage" not in base:
             base.append("stage")
         return tuple(base)
+
+
+@admin.register(VenueAvailability)
+class VenueAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ("venue", "date", "starts_at", "ends_at")
+    list_filter = ("venue__tournament", "venue")
+    list_select_related = ("venue", "venue__tournament")
+    search_fields = ("venue__name", "venue__short_name")
+    autocomplete_fields = ("venue",)
+    readonly_fields = ("created_at",)
