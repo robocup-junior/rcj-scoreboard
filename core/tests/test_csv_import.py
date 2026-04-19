@@ -421,3 +421,36 @@ def test_create_row_with_blank_country_is_still_error():
     result = parse_teams_csv(_csv(["Newcomer,,,,,,"]), league)
     assert result.rows[0].action == "error"
     assert "country" in result.rows[0].errors
+
+
+# ---------------------------------------------------------------------------
+# Row-shape guards: extra cells and duplicate headers
+# ---------------------------------------------------------------------------
+
+
+def test_row_with_extra_cells_beyond_header_is_error():
+    """A data row with more cells than the header must not silently
+    drop the overflow — ``csv.DictReader`` stuffs extras under a
+    restkey, and we flag the row so the host sees the problem."""
+    league = LeagueFactory()
+    # 8 cells, header has 7 columns -> one extra cell.
+    result = parse_teams_csv(_csv(["Alice,SK,,,,,,OVERFLOW"]), league)
+    assert result.rows[0].action == "error"
+    # Error message must mention extra cells so the host can locate it.
+    combined = " ".join(result.rows[0].errors.values()).lower()
+    assert "extra" in combined
+
+
+def test_duplicate_header_column_is_whole_file_error():
+    """Two ``name`` columns would make DictReader keep only the last
+    one, silently overwriting the first. Reject the file outright."""
+    league = LeagueFactory()
+    body = (
+        "name,name,country,seed,start_number,mentor_name,mentor_email,members\nAlice,Bob,SK,,,,,\n"
+    )
+    result = parse_teams_csv(io.BytesIO(body.encode("utf-8")), league)
+    assert result.rows == []
+    assert result.file_errors
+    joined = " ".join(result.file_errors).lower()
+    assert "duplicate" in joined
+    assert "name" in joined

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import IO
 
@@ -39,6 +40,12 @@ EXPECTED_COLUMNS = frozenset(
 )
 
 MAX_ROWS = 500
+
+# Key that ``csv.DictReader`` uses to stash overflow cells on rows with
+# more fields than the header. A non-empty value here means the row had
+# extra cells beyond the header columns — we surface that as a row-level
+# error rather than silently dropping the overflow.
+_EXTRA_CELLS_KEY = "__extra__"
 
 
 @dataclass
@@ -111,10 +118,13 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
         )
 
     # --- Parse CSV ---
+    # ``restkey`` captures any cells beyond the header width under the
+    # sentinel key so ``_parse_row`` can flag rows with extra cells as
+    # errors rather than silently dropping them.
     buf = io.StringIO(text)
     try:
-        reader = csv.DictReader(buf)
-        header = set(reader.fieldnames or [])
+        reader = csv.DictReader(buf, restkey=_EXTRA_CELLS_KEY)
+        fieldnames = list(reader.fieldnames or [])
         data_rows = list(reader)
     except csv.Error as exc:
         return ParsedImport(
@@ -124,9 +134,18 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
         )
 
     # --- Header validation ---
+    # Reject duplicate header columns first: ``DictReader`` would keep
+    # only the LAST value for a repeated name, silently overwriting
+    # earlier columns. A plain set-based missing/extra check would miss
+    # this because the set collapses the duplicate.
+    file_errors: list[str] = []
+    counts = Counter(fieldnames)
+    dupes = sorted(name for name, count in counts.items() if count > 1)
+    if dupes:
+        file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
+    header = set(fieldnames)
     missing = sorted(EXPECTED_COLUMNS - header)
     extra = sorted(header - EXPECTED_COLUMNS)
-    file_errors: list[str] = []
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -215,6 +234,13 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
 
     def _strip(key: str) -> str:
         return (raw.get(key) or "").strip()
+
+    # Extra cells beyond the header width — ``csv.DictReader`` parks
+    # them under ``restkey``. Any non-empty overflow is a row-level
+    # error so the host sees the truncation rather than losing data.
+    overflow = raw.get(_EXTRA_CELLS_KEY) or []
+    if any((cell or "").strip() for cell in overflow):
+        errors["__all__"] = "Row has extra cells beyond the header columns."
 
     # name — required on every row (needed for classification).
     _required_str(_strip("name"), "name", 120, errors, data)

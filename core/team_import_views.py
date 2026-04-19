@@ -135,8 +135,10 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
         current_row: dict | None = None
         try:
             with transaction.atomic():
-                # Lock the league row to serialise against concurrent
-                # team create/update operations. Mirrors LeagueCreateView.
+                # Lock the league row to serialise concurrent IMPORT
+                # confirms on the same league; manual team create/update
+                # rely on the row-level unique constraints for race
+                # safety (they only catch IntegrityError).
                 League.objects.select_for_update().filter(pk=league.pk).get()
 
                 for row in stash["rows"]:
