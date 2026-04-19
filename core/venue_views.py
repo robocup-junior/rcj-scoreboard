@@ -87,11 +87,6 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
         return ctx
 
 
-# --- Stub views filled in by Tasks 7-9 ------------------------------------
-# These placeholders exist so tournament_urls.py can wire up routes now;
-# later tasks replace each stub with its real implementation.
-
-
 class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     """Create a new venue pinned to the URL league.
 
@@ -323,5 +318,40 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         return response
 
 
-class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
-    template_name = "venue/availability_delete.html"  # overridden in Task 9
+# --- Availability CRUD ---
+
+
+class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
+    """Delete one availability window. Host-only. Single-button.
+
+    Strips HTTP DELETE for the same reason Team/League/Stage/Venue
+    delete strips it: Django's DeletionMixin.delete() dispatches
+    independently of post(), so leaving it enabled would bypass the
+    confirmation page via raw DELETE + CSRF.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "venue/availability_delete.html"
+    pk_url_kwarg = "aid"
+    context_object_name = "window"
+
+    def get_queryset(self):
+        return self.get_venue().availability.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["venue"] = self.get_venue()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:venue_detail",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+                "pk": self.get_venue().pk,
+            },
+        )

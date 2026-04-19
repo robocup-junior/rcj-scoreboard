@@ -372,3 +372,43 @@ def test_availability_update_cross_venue_tampering_404s(client):
     client.force_login(_host(t))
     response = client.get(_avail_edit_url(t, league, venue_a, window_b))
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# AvailabilityDeleteView
+# ---------------------------------------------------------------------------
+
+
+def _avail_delete_url(t, league, venue, window):
+    return reverse(
+        "tournament:availability_delete",
+        kwargs={
+            "slug": t.slug,
+            "abbrev": league.abbrev,
+            "pk": venue.pk,
+            "aid": window.pk,
+        },
+    )
+
+
+def test_availability_delete_host_happy_path(client):
+    from soccer.models import VenueAvailability
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    window = VenueAvailabilityFactory(venue=venue)
+    client.force_login(_host(t))
+    response = client.post(_avail_delete_url(t, league, venue, window))
+    assert response.status_code == 302
+    assert not VenueAvailability.objects.filter(pk=window.pk).exists()
+
+
+def test_availability_delete_editor_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    window = VenueAvailabilityFactory(venue=venue)
+    client.force_login(_editor(t))
+    response = client.post(_avail_delete_url(t, league, venue, window))
+    assert response.status_code == 403
