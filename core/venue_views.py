@@ -135,7 +135,7 @@ class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
                 self.object.leagues.set([self.get_league()])
         except IntegrityError:
             form.add_error(
-                "name",
+                None,
                 "A venue with this name already exists in this tournament. Try a different name.",
             )
             return self.form_invalid(form)
@@ -193,7 +193,7 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
                 return super().form_valid(form)
         except IntegrityError:
             form.add_error(
-                "name",
+                None,
                 "A venue with this name already exists in this tournament. Try a different name.",
             )
             return self.form_invalid(form)

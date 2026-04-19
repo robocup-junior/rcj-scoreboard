@@ -258,7 +258,6 @@ class VenueForm(forms.ModelForm):
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self._league = league
         # Only pin the tournament on create. On edit, the venue already
         # carries its tournament FK; silently rewriting it would let a
         # per-league edit (in tournament A) hijack a corrupt cross-tournament
@@ -267,25 +266,23 @@ class VenueForm(forms.ModelForm):
             self.instance.tournament = league.tournament
 
     def validate_unique(self):
-        # ``Venue`` defines its uniqueness via
-        # ``UniqueConstraint(fields=["tournament", "name"])``. Django's
-        # ``Model.validate_constraints`` surfaces multi-field UniqueConstraint
-        # errors on NON_FIELD_ERRORS (``__all__``), which would bury the
-        # message. Do a direct queryset probe instead so the error lands on
-        # the ``name`` field where the template renders it. ``TeamForm``
-        # structurally parallel but its test does not assert on a field, so
-        # it gets away with the default routing — we do not.
-        name = self.cleaned_data.get("name") if self.is_bound else None
-        if name and self.instance.tournament_id:
-            qs = Venue.objects.filter(tournament_id=self.instance.tournament_id, name=name)
-            if self.instance.pk:
-                qs = qs.exclude(pk=self.instance.pk)
-            if qs.exists():
-                self._update_errors(
-                    forms.ValidationError(
-                        {"name": "Venue with this name already exists in the tournament."}
-                    )
-                )
+        # The ``(tournament, name)`` UniqueConstraint is a multi-field
+        # constraint that Django routes to NON_FIELD_ERRORS (``__all__``)
+        # rather than to a named field. Surface it as a non-field error
+        # via the standard ``validate_constraints`` path. Mirrors
+        # ``TeamForm.validate_unique``: discard the FK-pinned exclusion
+        # so the constraint is checked, then let Django's machinery
+        # route the error.
+        exclude = self._get_validation_exclusions()
+        exclude.discard("tournament")
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+        try:
+            self.instance.validate_constraints(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
 
 
 class VenueAvailabilityForm(forms.ModelForm):
@@ -307,23 +304,21 @@ class VenueAvailabilityForm(forms.ModelForm):
             "ends_at": forms.TimeInput(attrs={"type": "time"}),
         }
 
-    def __init__(self, *args, venue=None, **kwargs):
+    def __init__(self, *args, venue, **kwargs):
         super().__init__(*args, **kwargs)
         self.warnings: list[str] = []
-        if venue is not None:
-            self.instance.venue = venue
-            self._tournament = venue.tournament
-        else:
-            self._tournament = None
+        self.instance.venue = venue
+        self._tournament = venue.tournament
 
     def clean(self):
         cleaned = super().clean()
+        self.warnings = []  # Re-validation must start fresh.
         starts_at = cleaned.get("starts_at")
         ends_at = cleaned.get("ends_at")
         if starts_at and ends_at and ends_at <= starts_at:
             raise forms.ValidationError({"ends_at": "End time must be after start time."})
         date = cleaned.get("date")
-        if date and self._tournament is not None:
+        if date:
             t = self._tournament
             if date < t.start_date or date > t.end_date:
                 self.warnings.append(

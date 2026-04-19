@@ -24,11 +24,15 @@ def test_venue_form_saves_with_tournament_pinned_from_league():
 
 
 def test_venue_form_duplicate_name_surfaces_as_form_error():
+    """Duplicate ``(tournament, name)`` is reported on the form. The
+    multi-field UniqueConstraint routes to NON_FIELD_ERRORS via
+    Django's standard validation machinery (mirrors TeamForm), so we
+    check `__all__`."""
     league = LeagueFactory()
     VenueFactory(tournament=league.tournament, name="Field 01")
     form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
     assert not form.is_valid()
-    assert "name" in form.errors
+    assert form.non_field_errors()
 
 
 # ---------------------------------------------------------------------------

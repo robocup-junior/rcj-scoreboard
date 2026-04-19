@@ -172,7 +172,7 @@ def test_venue_create_duplicate_name_surfaces_form_error(client):
         data={"name": "Field 01", "short_name": "F1"},
     )
     assert response.status_code == 200  # re-render with form error
-    assert response.context["form"].errors.get("name")
+    assert response.context["form"].non_field_errors()
 
 
 # ---------------------------------------------------------------------------
