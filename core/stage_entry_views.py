@@ -20,7 +20,6 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
@@ -86,38 +85,24 @@ def _lock_stage_for_write(stage):
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
 
 
-class _FreezeGateMixin:
-    """Block GET/POST on mutating views once any entry in the stage is frozen.
+def _freeze_redirect_or_none(view):
+    """Return a redirect to the entries list if the stage is frozen.
 
-    Composed AFTER ``HostRequiredMixin`` + ``_StageScopedMixin`` so the
-    role and visibility checks run first — leaking "stage is frozen"
-    to anonymous callers would be an information-disclosure channel
-    that the parent-spec §4 visibility model closes elsewhere.
-
-    The check lives in ``get`` / ``post`` (not ``dispatch``) so
-    HEAD/OPTIONS continue to 200 for monitoring and CORS preflight.
-
-    Hard-delete, create, and edit are blocked; Withdraw/Activate and
-    Unfreeze are deliberately NOT composed with this mixin — those are
-    the designed escape hatches and must work post-freeze.
+    Called at the top of every mutating view's GET/POST so frozen
+    stages short-circuit with a user-friendly banner instead of
+    falling through to form rendering. This is only the UX layer —
+    the authoritative freeze check happens AFTER
+    ``_lock_stage_for_write`` inside each view's write transaction.
     """
-
-    def _check_freeze(self):
-        if _stage_has_frozen_entries(self.get_stage()):
-            messages.error(
-                self.request,
-                "This stage is frozen. Withdraw teams instead, or "
-                "use 'Unfreeze' on the league page if you intend to "
-                "regenerate fixtures.",
-            )
-            return _list_redirect(self)
-        return None
-
-    def get(self, request, *args, **kwargs):
-        return self._check_freeze() or super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        return self._check_freeze() or super().post(request, *args, **kwargs)
+    if _stage_has_frozen_entries(view.get_stage()):
+        messages.error(
+            view.request,
+            "This stage is frozen. Withdraw teams instead, or "
+            "use 'Unfreeze' on the league page if you intend to "
+            "regenerate fixtures.",
+        )
+        return _list_redirect(view)
+    return None
 
 
 class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
@@ -143,25 +128,27 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         ctx["stage"] = stage
         ctx["is_frozen"] = _stage_has_frozen_entries(stage)
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        # Pipeline-owned statuses that the UI must not override.
-        ctx["pipeline_statuses"] = {
-            StageEntry.Status.ADVANCED,
-            StageEntry.Status.ELIMINATED,
-        }
+        ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
-class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixin, CreateView):
+class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
     """Add a team to a stage. Host-only. Pre-freeze only."""
 
     # Strip PUT/PATCH/DELETE/TRACE. Django's ``ProcessFormView.put``
     # defaults to delegating to ``post``, so without this constraint
     # an authenticated host with a CSRF token could mutate via a raw
-    # ``PUT``, bypassing the freeze gate's get/post hooks entirely.
+    # ``PUT``, bypassing the freeze check.
     http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
+
+    def get(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -213,7 +200,7 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixi
         return _list_redirect(self)
 
 
-class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixin, UpdateView):
+class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
     """Edit ``group`` / ``seed`` on an entry. Host-only. Pre-freeze only.
 
     ``team`` is NOT editable here — the form drops the field on update
@@ -223,11 +210,17 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixi
 
     # Same rationale as ``StageEntryCreateView``: strip PUT so the
     # default ProcessFormView PUT → POST delegation cannot bypass
-    # the freeze gate.
+    # the freeze check.
     http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
     pk_url_kwarg = "eid"
+
+    def get(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
 
     def get_queryset(self):
         return self.get_stage().entries.all()
@@ -317,77 +310,76 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
             return super().post(request, *args, **kwargs)
 
     def get_success_url(self):
-        return reverse(
-            "tournament:entry_list",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": self.get_stage().pk,
-            },
-        )
+        # Delegate to the module's shared helper so there is one
+        # URL-building code path for this view family.
+        return _list_redirect(self).url
 
 
-class _StatusFlipView(HostRequiredMixin, _StageScopedMixin, View):
-    """Shared POST-only base for Withdraw / Activate.
+def _flip_entry_status(view, request, entry_id, target_status):
+    """Shared body for Withdraw and Activate.
 
-    Subclasses set :attr:`target_status` to the status to flip TO. The
-    view refuses to overwrite ``advanced`` / ``eliminated`` — those
-    are set by fixture/standings pipelines (#20, #25) and may carry
-    invariants we cannot validate from here. The refusal is a banner
-    + redirect, not a 400, so the UI stays frictionless.
+    Both actions: scope the entry lookup through the view's stage
+    (404 on cross-stage URL tampering), take a row lock inside an
+    atomic block, re-read the status, and refuse overwrites of
+    pipeline-owned states (``advanced`` / ``eliminated``). Emits the
+    appropriate ``messages`` banner and redirects to the entries list.
 
-    Works both pre- and post-freeze — Withdraw is the designed escape
-    hatch once fixtures exist, so the freeze gate does NOT apply.
+    Pre- and post-freeze both work — Withdraw is the designed escape
+    hatch once fixtures exist.
+    """
+    scoped = view.get_stage().entries.filter(pk=entry_id)
+    if not scoped.exists():
+        raise Http404
+    with transaction.atomic():
+        # Lock the target row and re-read status inside the
+        # transaction. Without the lock, a pipeline write advancing
+        # the entry from ``active`` to ``advanced`` can land between
+        # the status read and our save, silently overwriting the
+        # pipeline's transition.
+        entry = scoped.select_for_update().select_related("team").get()
+        if entry.status in _PIPELINE_STATUSES:
+            messages.error(
+                request,
+                f"Cannot change status of {entry.team.name}: the "
+                f"fixtures pipeline marked it "
+                f"'{entry.get_status_display().lower()}'. Override "
+                "manually through the admin only if you know the "
+                "invariant is still satisfied.",
+            )
+            return _list_redirect(view)
+        if entry.status == target_status:
+            messages.info(
+                request,
+                f"{entry.team.name} is already {entry.get_status_display().lower()}.",
+            )
+            return _list_redirect(view)
+        entry.status = target_status
+        entry.save(update_fields=["status"])
+    return _list_redirect(view)
+
+
+class StageEntryWithdrawView(HostRequiredMixin, _StageScopedMixin, View):
+    """Flip an entry's status to ``withdrawn``. Host-only. POST-only.
+
+    Works both pre- and post-freeze — once fixtures exist, withdraw
+    is the correct way to remove a team from play without touching
+    matches that have already been scheduled.
     """
 
     http_method_names = ["post", "options"]
-    target_status: str = ""
 
     def post(self, request, *args, **kwargs):
-        # Scope the lookup to ``self.get_stage().entries`` before
-        # locking so cross-stage URL tampering returns 404 and never
-        # acquires the lock — matches the scoping on every other
-        # mutating view in this module.
-        scoped = self.get_stage().entries.filter(pk=kwargs["eid"])
-        if not scoped.exists():
-            raise Http404
-        with transaction.atomic():
-            # Lock the target row and re-read status inside the
-            # transaction. Without the lock, a pipeline write
-            # advancing the entry from ``active`` to ``advanced`` can
-            # land between the status read and our save, silently
-            # overwriting the pipeline's transition.
-            entry = scoped.select_for_update().select_related("team").get()
-            if entry.status in _PIPELINE_STATUSES:
-                messages.error(
-                    request,
-                    f"Cannot change status of {entry.team.name}: the "
-                    f"fixtures pipeline marked it "
-                    f"'{entry.get_status_display().lower()}'. Override "
-                    "manually through the admin only if you know the "
-                    "invariant is still satisfied.",
-                )
-                return _list_redirect(self)
-            if entry.status == self.target_status:
-                # No-op. Still redirect with a gentle banner so the
-                # UX is deterministic — the host clicked, something
-                # happened.
-                messages.info(
-                    request,
-                    f"{entry.team.name} is already {entry.get_status_display().lower()}.",
-                )
-                return _list_redirect(self)
-            entry.status = self.target_status
-            entry.save(update_fields=["status"])
-        return _list_redirect(self)
+        return _flip_entry_status(self, request, kwargs["eid"], StageEntry.Status.WITHDRAWN)
 
 
-class StageEntryWithdrawView(_StatusFlipView):
-    target_status = StageEntry.Status.WITHDRAWN
+class StageEntryActivateView(HostRequiredMixin, _StageScopedMixin, View):
+    """Flip a ``withdrawn`` entry back to ``active``. Host-only.
+    POST-only."""
 
+    http_method_names = ["post", "options"]
 
-class StageEntryActivateView(_StatusFlipView):
-    target_status = StageEntry.Status.ACTIVE
+    def post(self, request, *args, **kwargs):
+        return _flip_entry_status(self, request, kwargs["eid"], StageEntry.Status.ACTIVE)
 
 
 class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
