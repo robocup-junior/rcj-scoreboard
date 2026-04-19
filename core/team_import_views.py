@@ -8,6 +8,7 @@ composes ``_LeagueScopedMixin`` to resolve ``self.get_league()`` from
 the ``<abbrev>`` URL kwarg.
 """
 
+import logging
 from datetime import UTC, datetime
 
 from django.contrib import messages
@@ -22,6 +23,8 @@ from core.forms import TeamImportUploadForm
 from core.mixins import HostRequiredMixin, _LeagueScopedMixin
 from core.models import League, Team
 from core.tournament_views import _nav_items
+
+logger = logging.getLogger(__name__)
 
 TEAM_IMPORT_SESSION_KEY = "team_import:{league_pk}"
 
@@ -122,6 +125,13 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
         session_key = _session_key_for(league)
         stash = request.session.get(session_key)
         if not stash:
+            logger.info(
+                "team_import_confirm_expired_stash",
+                extra={
+                    "league_id": league.pk,
+                    "actor_email": request.user.email,
+                },
+            )
             messages.error(
                 request,
                 "Import session expired; please re-upload your CSV.",
@@ -168,6 +178,16 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
                         team.save()
         except _ImportRowError as exc:
             request.session.pop(session_key, None)
+            logger.warning(
+                "team_import_confirm_row_error",
+                extra={
+                    "league_id": league.pk,
+                    "actor_email": request.user.email,
+                    "row_number": exc.row_number,
+                    "team_name": exc.name,
+                    "reason": exc.reason,
+                },
+            )
             messages.error(
                 request,
                 f"Import failed at row {exc.row_number} (team {exc.name!r}): {exc.reason}.",
@@ -196,6 +216,7 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
             duplicate_reason = "a duplicate name or start number, or another constraint collision"
             if isinstance(exc, IntegrityError):
                 reason = duplicate_reason
+                reason_category = "duplicate_constraint"
             else:
                 raw_messages = list(getattr(exc, "messages", None) or [])
                 if any(
@@ -203,10 +224,22 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
                     for m in raw_messages
                 ):
                     reason = duplicate_reason
+                    reason_category = "duplicate_constraint"
                 elif raw_messages:
                     reason = "; ".join(raw_messages[:3])
+                    reason_category = "validation"
                 else:
                     reason = "invalid row data"
+                    reason_category = "other"
+            logger.warning(
+                "team_import_confirm_collision",
+                extra={
+                    "league_id": league.pk,
+                    "actor_email": request.user.email,
+                    "row_number": current_row.get("row_number") if current_row else None,
+                    "reason_category": reason_category,
+                },
+            )
             messages.error(
                 request,
                 f"Import failed{row_info}: {reason}. "
@@ -221,6 +254,16 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
         # Success — clear stash and redirect to team list with summary.
         summary = stash["summary"]
         request.session.pop(session_key, None)
+        logger.info(
+            "team_import_confirm_success",
+            extra={
+                "league_id": league.pk,
+                "tournament_slug": self.tournament.slug,
+                "actor_email": request.user.email,
+                "create_count": summary["create"],
+                "update_count": summary["update"],
+            },
+        )
         messages.success(
             request,
             f"Import complete: {summary['create']} created, {summary['update']} updated.",

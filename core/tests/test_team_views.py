@@ -329,6 +329,39 @@ def test_update_view_host_post_updates_team(client):
     assert team.country.code == "US"
 
 
+def test_update_view_clears_optional_fields_with_blank_values(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    team = TeamFactory(
+        league=league,
+        name="Alice",
+        country="SK",
+        mentor_name="Old Mentor",
+        mentor_email="old@example.test",
+        members="Alice Jr; Bob Jr",
+    )
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    response = client.post(
+        _edit_url(t, league, team),
+        data={
+            "name": "Alice",
+            "country": "SK",
+            "start_number": "",
+            "seed": "",
+            "mentor_name": "",
+            "mentor_email": "",
+            "members": "",
+        },
+    )
+    assert response.status_code == 302
+    team.refresh_from_db()
+    assert team.mentor_name == ""
+    assert team.mentor_email == ""
+    assert team.members == ""
+
+
 def test_update_view_pk_from_another_league_404s(client):
     """URL tampering — a pk whose league does not match the URL
     <abbrev> must 404 instead of editing the wrong team."""
