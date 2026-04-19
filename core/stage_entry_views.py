@@ -155,6 +155,11 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
 class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixin, CreateView):
     """Add a team to a stage. Host-only. Pre-freeze only."""
 
+    # Strip PUT/PATCH/DELETE/TRACE. Django's ``ProcessFormView.put``
+    # defaults to delegating to ``post``, so without this constraint
+    # an authenticated host with a CSRF token could mutate via a raw
+    # ``PUT``, bypassing the freeze gate's get/post hooks entirely.
+    http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
 
@@ -216,6 +221,10 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixi
     delete + re-create.
     """
 
+    # Same rationale as ``StageEntryCreateView``: strip PUT so the
+    # default ProcessFormView PUT → POST delegation cannot bypass
+    # the freeze gate.
+    http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
     pk_url_kwarg = "eid"

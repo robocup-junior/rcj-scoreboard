@@ -368,6 +368,47 @@ def test_delete_raw_http_delete_returns_405(client):
     assert StageEntry.objects.filter(pk=entry.pk).exists()
 
 
+def test_create_rejects_non_post_mutation_methods(client):
+    """``CreateView``'s default ``ProcessFormView.put`` delegates to
+    ``post`` — without ``http_method_names`` a host with a CSRF token
+    could mutate via PUT and bypass the freeze-gate ``get``/``post``
+    hooks entirely."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    team = TeamFactory(league=league)
+    client.force_login(_make_host(t))
+
+    for method in ("put", "patch", "delete"):
+        response = getattr(client, method)(
+            _create_url(stage),
+            data=f"team={team.pk}",
+            content_type="application/x-www-form-urlencoded",
+        )
+        assert response.status_code == 405, f"{method.upper()} should be 405"
+    assert not StageEntry.objects.filter(stage=stage, team=team).exists()
+
+
+def test_update_rejects_non_post_mutation_methods(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    team = TeamFactory(league=league)
+    entry = StageEntryFactory(stage=stage, team=team, group=1, seed=1)
+    client.force_login(_make_host(t))
+
+    for method in ("put", "patch", "delete"):
+        response = getattr(client, method)(
+            _edit_url(entry),
+            data="group=9&seed=9",
+            content_type="application/x-www-form-urlencoded",
+        )
+        assert response.status_code == 405, f"{method.upper()} should be 405"
+    entry.refresh_from_db()
+    assert entry.group == 1
+    assert entry.seed == 1
+
+
 # ---------------------------------------------------------------------------
 # Withdraw / Activate
 # ---------------------------------------------------------------------------
