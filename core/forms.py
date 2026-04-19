@@ -5,7 +5,7 @@ import zoneinfo
 
 from django import forms
 
-from core.models import League, Region, Stage, Team, Tournament, Venue
+from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
 
 # The stage-type choices live in the soccer app because stage types
@@ -324,3 +324,61 @@ class VenueAvailabilityForm(forms.ModelForm):
                     "still be saved."
                 )
         return cleaned
+
+
+class StageEntryForm(forms.ModelForm):
+    """Create or edit a single StageEntry.
+
+    The ``stage`` FK is pinned by the view via the required ``stage=``
+    kwarg so ``(stage, team)`` unique validation runs with stage in
+    scope. The team picker is narrowed to the stage's league and, on
+    create, excludes teams already entered into the stage so the
+    dropdown is the authoritative filter; the unique constraint remains
+    the DB-level safety net.
+
+    On update, ``team`` is dropped from the editable fields — team
+    identity is immutable for a given entry; the caller deletes +
+    re-creates if they need to swap teams.
+    """
+
+    class Meta:
+        model = StageEntry
+        fields = ["team", "group", "seed"]
+
+    def __init__(self, *args, stage=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if stage is None:
+            # Programmer error — the view is wired wrong. TypeError,
+            # not ValidationError, mirrors ``VenueAvailabilityForm``'s
+            # required-kwarg contract.
+            raise TypeError("StageEntryForm requires stage=")
+        self._stage = stage
+        self.instance.stage = stage
+
+        qs = Team.objects.filter(league=stage.league)
+        if self.instance.pk is None:
+            qs = qs.exclude(stage_entries__stage=stage)
+        self.fields["team"].queryset = qs.order_by("name")
+
+        # Update mode: team identity is immutable. Drop the field so a
+        # tampered POST cannot swap the team on an existing entry.
+        if self.instance.pk is not None:
+            self.fields.pop("team", None)
+
+    def validate_unique(self):
+        # Same rationale as ``TeamForm.validate_unique``: ``stage`` is
+        # pinned on ``self.instance`` but Django excludes fields not
+        # in ``self.fields`` from the exclusion-aware unique checks,
+        # which would drop ``(stage, team)`` uniqueness at form time.
+        # Re-run validation with ``stage`` back in scope so collisions
+        # surface as form errors instead of IntegrityError at save.
+        exclude = self._get_validation_exclusions()
+        exclude.discard("stage")
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+        try:
+            self.instance.validate_constraints(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
