@@ -246,7 +246,10 @@ class VenueForm(forms.ModelForm):
     ``tournament`` FK is set here via ``league.tournament`` at
     ``__init__`` so ``validate_unique`` runs with ``(tournament,
     name)`` in scope and collisions surface as form errors rather
-    than IntegrityError at save-time. Mirrors ``TeamForm``.
+    than IntegrityError at save-time. ``__init__`` / FK pinning /
+    hidden M2M mirror ``TeamForm``'s shape; the
+    uniqueness-surfacing mechanism is intentionally different (see
+    ``validate_unique`` below).
     """
 
     class Meta:
@@ -260,17 +263,14 @@ class VenueForm(forms.ModelForm):
             self.instance.tournament = league.tournament
 
     def validate_unique(self):
-        exclude = self._get_validation_exclusions()
-        exclude.discard("tournament")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        # ``validate_constraints`` raises NON_FIELD_ERRORS for the
-        # ``(tournament, name)`` UniqueConstraint, which would bury the
-        # message in ``__all__``. Catch it and re-raise on ``name`` so
-        # the template can surface it next to the field. Mirrors the
-        # pattern in TeamForm.
+        # ``Venue`` defines its uniqueness via
+        # ``UniqueConstraint(fields=["tournament", "name"])``. Django's
+        # ``Model.validate_constraints`` surfaces multi-field UniqueConstraint
+        # errors on NON_FIELD_ERRORS (``__all__``), which would bury the
+        # message. Do a direct queryset probe instead so the error lands on
+        # the ``name`` field where the template renders it. ``TeamForm``
+        # structurally parallel but its test does not assert on a field, so
+        # it gets away with the default routing — we do not.
         name = self.cleaned_data.get("name") if self.is_bound else None
         if name and self.instance.tournament_id:
             qs = Venue.objects.filter(tournament_id=self.instance.tournament_id, name=name)
