@@ -20,6 +20,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
@@ -31,14 +32,27 @@ from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
 
-def _list_redirect(view):
-    """Shared success/reject redirect back to the entries list."""
-    return redirect(
+def _list_url(view) -> str:
+    """URL of the entries list for the view's current stage.
+
+    Pure URL builder — no response object, no side effects. Useful
+    as a ``get_success_url`` return value when a CBV composes its
+    own response (e.g. ``DeleteView`` already constructs the
+    redirect internally).
+    """
+    return reverse(
         "tournament:entry_list",
-        slug=view.tournament.slug,
-        abbrev=view.get_league().abbrev,
-        pk=view.get_stage().pk,
+        kwargs={
+            "slug": view.tournament.slug,
+            "abbrev": view.get_league().abbrev,
+            "pk": view.get_stage().pk,
+        },
     )
+
+
+def _list_redirect(view):
+    """Redirect response to the entries list for the view's stage."""
+    return redirect(_list_url(view))
 
 
 def _stage_has_frozen_entries(stage) -> bool:
@@ -310,9 +324,7 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
             return super().post(request, *args, **kwargs)
 
     def get_success_url(self):
-        # Delegate to the module's shared helper so there is one
-        # URL-building code path for this view family.
-        return _list_redirect(self).url
+        return _list_url(self)
 
 
 def _flip_entry_status(view, request, entry_id, target_status):
