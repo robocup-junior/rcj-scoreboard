@@ -14,6 +14,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
     Venue,
+    _wrong_tournament,
 )
 
 User = get_user_model()
@@ -174,9 +175,9 @@ class _VenueAdminForm(forms.ModelForm):
         tournament = cleaned.get("tournament")
         leagues = cleaned.get("leagues")
         if tournament and leagues:
-            wrong = [league for league in leagues if league.tournament_id != tournament.pk]
+            wrong = _wrong_tournament(leagues, tournament.pk)
             if wrong:
-                names = ", ".join(sorted(league.name for league in wrong))
+                names = ", ".join(lg.name for lg in wrong)
                 raise forms.ValidationError(
                     {
                         "leagues": (

@@ -409,6 +409,23 @@ class Team(models.Model):
         return self.name
 
 
+def _wrong_tournament(rows, tournament_id):
+    """Return the subset of ``rows`` whose ``tournament_id`` differs
+    from the given ``tournament_id``. Accepts any iterable of model
+    instances with a ``tournament_id`` attribute, or a queryset.
+    Returns a list ordered by ``name`` for stable error messages.
+
+    Used by Venue.clean(), _VenueAdminForm.clean(), and the M2M
+    signal to centralize the cross-tournament invariant check (#13).
+    """
+    if hasattr(rows, "exclude"):
+        return list(rows.exclude(tournament_id=tournament_id).order_by("name"))
+    return sorted(
+        (r for r in rows if r.tournament_id != tournament_id),
+        key=lambda r: r.name,
+    )
+
+
 class Venue(models.Model):
     """A physical field/pitch in the tournament.
 
@@ -459,11 +476,9 @@ class Venue(models.Model):
         super().clean()
         if self.tournament_id is None or self.pk is None:
             return
-        wrong = [
-            league for league in self.leagues.all() if league.tournament_id != self.tournament_id
-        ]
+        wrong = _wrong_tournament(self.leagues.all(), self.tournament_id)
         if wrong:
-            names = ", ".join(sorted(league.name for league in wrong))
+            names = ", ".join(lg.name for lg in wrong)
             raise ValidationError(
                 {
                     "leagues": (
@@ -588,14 +603,16 @@ def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse,
         return
     if reverse:
         # instance is League; pk_set is venue pks.
-        wrong = Venue.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+        candidates = Venue.objects.filter(pk__in=pk_set)
+        wrong = _wrong_tournament(candidates, instance.tournament_id)
     else:
         # instance is Venue; pk_set is league pks.
         if instance.tournament_id is None:
             return
-        wrong = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
-    if wrong.exists():
-        names = ", ".join(sorted(wrong.values_list("name", flat=True)))
+        candidates = League.objects.filter(pk__in=pk_set)
+        wrong = _wrong_tournament(candidates, instance.tournament_id)
+    if wrong:
+        names = ", ".join(r.name for r in wrong)
         raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
 
 
