@@ -27,7 +27,7 @@
             <a href="{% url 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">{{ venue.name }}</a>
           </td>
           <td><code>{{ venue.short_name }}</code></td>
-          <td class="text-end">{{ venue.availability.all|length }}</td>
+          <td class="text-end">{{ venue.availability_count }}</td>
           {% if can_edit %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">

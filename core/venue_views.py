@@ -16,6 +16,7 @@ are invisible here — they live in admin.
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
@@ -61,7 +62,7 @@ class VenueListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         return (
             self.get_league()
             .venues.filter(tournament_id=self.tournament.pk)
-            .prefetch_related("availability")
+            .annotate(availability_count=Count("availability"))
         )
 
     def get_context_data(self, **kwargs):
