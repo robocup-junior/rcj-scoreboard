@@ -53,6 +53,32 @@ def test_venue_leagues_same_tournament_succeeds():
     assert list(venue.leagues.all()) == [league]
 
 
+@pytest.mark.django_db(transaction=True)
+def test_league_venues_add_rejects_cross_tournament_venue():
+    """The reverse M2M manager: league.venues.add(venue_from_other_tournament)
+    must also fail at the signal layer."""
+    t_a = TournamentFactory()
+    t_b = TournamentFactory()
+    league_a = LeagueFactory(tournament=t_a)
+    venue_b = VenueFactory(tournament=t_b)
+    with pytest.raises(ValueError):
+        league_a.venues.add(venue_b)
+    assert league_a.venues.count() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_league_venues_set_rejects_cross_tournament_venue():
+    """And league.venues.set([..., cross_tournament_venue]) too."""
+    t_a = TournamentFactory()
+    t_b = TournamentFactory()
+    league_a = LeagueFactory(tournament=t_a)
+    venue_a = VenueFactory(tournament=t_a)
+    venue_b = VenueFactory(tournament=t_b)
+    with pytest.raises(ValueError):
+        league_a.venues.set([venue_a, venue_b])
+    assert league_a.venues.count() == 0
+
+
 def test_venue_full_clean_rejects_corrupt_existing_links():
     """If a Venue somehow ends up with cross-tournament leagues (e.g.
     raw SQL, data migration that pre-existed the m2m_changed signal),

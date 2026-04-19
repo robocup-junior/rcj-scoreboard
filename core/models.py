@@ -569,20 +569,31 @@ class StageEntry(models.Model):
 
 
 @receiver(m2m_changed, sender=Venue.leagues.through)
-def _validate_venue_leagues_invariant(sender, instance, action, pk_set, **kwargs):
+def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
     """Block cross-tournament Venue.leagues additions at the M2M layer.
 
-    Fires for every mutator of Venue.leagues (admin, ModelForm,
-    ``venue.leagues.add(...)``, ``venue.leagues.set(...)``, fixtures,
-    bulk imports). Pre-actions raise ValueError before the through
-    rows are written so the invariant can never accumulate corrupt
-    data, regardless of caller path.
+    Fires for forward and reverse manager mutations:
+    - Forward: ``venue.leagues.add(...)`` / ``.set(...)`` -> instance is
+      a Venue, pk_set contains League pks, reverse is False.
+    - Reverse: ``league.venues.add(...)`` / ``.set(...)`` -> instance is
+      a League, pk_set contains Venue pks, reverse is True.
+
+    Only the ``pre_add`` action can introduce new cross-tournament
+    rows; ``pre_remove`` / ``pre_clear`` only delete and so are
+    benign. Raw through-table writes bypass this signal by design --
+    ``Venue.clean()`` is the safety net for callers that subsequently
+    invoke ``full_clean()``.
     """
-    if action not in {"pre_add", "pre_set"}:
+    if action != "pre_add" or not pk_set:
         return
-    if instance.tournament_id is None or not pk_set:
-        return
-    wrong = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+    if reverse:
+        # instance is League; pk_set is venue pks.
+        wrong = Venue.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+    else:
+        # instance is Venue; pk_set is league pks.
+        if instance.tournament_id is None:
+            return
+        wrong = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
     if wrong.exists():
         names = ", ".join(sorted(wrong.values_list("name", flat=True)))
         raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
