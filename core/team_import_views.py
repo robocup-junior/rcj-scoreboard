@@ -186,9 +186,30 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
                 )
             else:
                 row_info = ""
+            # Map known exceptions to stable user-facing reasons so we
+            # don't leak raw DB constraint text or ValidationError dicts
+            # into the flash. Django's full_clean() surfaces uniqueness
+            # violations as ValidationError with messages containing
+            # "Constraint ... is violated" (or the SQLite-shape "UNIQUE
+            # constraint failed"); treat those as duplicate/constraint
+            # collisions to match IntegrityError's user-facing wording.
+            duplicate_reason = "a duplicate name or start number, or another constraint collision"
+            if isinstance(exc, IntegrityError):
+                reason = duplicate_reason
+            else:
+                raw_messages = list(getattr(exc, "messages", None) or [])
+                if any(
+                    "Constraint" in m or "UNIQUE constraint" in m or "unique" in m
+                    for m in raw_messages
+                ):
+                    reason = duplicate_reason
+                elif raw_messages:
+                    reason = "; ".join(raw_messages[:3])
+                else:
+                    reason = "invalid row data"
             messages.error(
                 request,
-                f"Import failed{row_info}: {exc}. "
+                f"Import failed{row_info}: {reason}. "
                 "No rows were committed. Please re-upload your CSV.",
             )
             return redirect(

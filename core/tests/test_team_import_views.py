@@ -336,6 +336,11 @@ def test_confirm_view_rollback_on_integrity_error(client):
     # and the team name, so the host can locate the bad row in the CSV.
     messages = [m.message for m in response.context["messages"]]
     assert any("row 3" in m and "Bob" in m for m in messages), messages
+    # Stable, user-facing reason — never leak raw DB constraint text.
+    assert any(
+        "duplicate name or start number, or another constraint collision" in m for m in messages
+    ), messages
+    assert not any("UNIQUE constraint failed" in m for m in messages), messages
 
 
 def test_confirm_view_update_row_pk_deleted_since_preview_rolls_back(client):
@@ -370,3 +375,25 @@ def test_confirm_view_produces_auditlog_entries(client):
     entries = LogEntry.objects.get_for_object(alice)
     # One CREATE entry
     assert any(e.action == LogEntry.Action.CREATE for e in entries)
+
+
+def test_confirm_view_update_row_produces_auditlog_update_entry(client):
+    from auditlog.models import LogEntry
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    existing = TeamFactory(league=league, name="Alice", country="JP", mentor_name="Old")
+    _login_host(client, t)
+    _stash_upload(client, t, league, ["Alice,SK,,,New Mentor,,"])
+    client.post(_confirm_url(t, league))
+
+    existing.refresh_from_db()
+    entries = LogEntry.objects.get_for_object(existing)
+    update_entries = [e for e in entries if e.action == LogEntry.Action.UPDATE]
+    assert len(update_entries) >= 1
+    # Assert the changed fields are reflected in changes_dict
+    change_keys: set[str] = set()
+    for e in update_entries:
+        change_keys.update(e.changes_dict.keys())
+    assert "country" in change_keys
+    assert "mentor_name" in change_keys
