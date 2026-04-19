@@ -341,10 +341,12 @@ def test_delete_host_pre_freeze_removes_entry(client):
 
 
 def test_delete_post_on_frozen_stage_renders_error(client):
+    """Pin the refusal to the exact delete-path message, not the
+    generic "Withdraw" word that the delete template always carries
+    in its static warning banner."""
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league)
-    # Make one entry frozen so the stage is "frozen" for gating purposes.
     frozen_entry = StageEntryFactory(
         stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
     )
@@ -352,7 +354,11 @@ def test_delete_post_on_frozen_stage_renders_error(client):
 
     response = client.post(_delete_url(frozen_entry))
     assert response.status_code == 200
-    assert b"Withdraw" in response.content or b"withdraw" in response.content
+    # Assert via the context value so the test fails loudly if the
+    # tailored refusal branch is removed (the template's static
+    # warning already contains "Withdraw").
+    assert response.context["delete_error"] is not None
+    assert "Hard delete is unavailable" in response.context["delete_error"]
     assert StageEntry.objects.filter(pk=frozen_entry.pk).exists()
 
 
@@ -722,13 +728,20 @@ def test_bulk_copy_bypasses_auditlog(client):
 
 
 def test_unfreeze_emits_one_auditlog_update_per_entry(client):
+    """Assert not only the per-row count but also the shape of each
+    ``LogEntry``: the acting user, and the ``frozen_at`` change
+    tuple with the new value being ``None``. If auditlog registration
+    ever regresses for ``StageEntry``, the count check alone could
+    pass with zero-information rows; the actor+change assertions
+    give the test teeth."""
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league)
     frozen = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
     e1 = StageEntryFactory(stage=stage, frozen_at=frozen)
     e2 = StageEntryFactory(stage=stage, frozen_at=frozen)
-    client.force_login(_make_host(t))
+    host = _make_host(t)
+    client.force_login(host)
 
     ct = ContentType.objects.get_for_model(StageEntry)
     before = LogEntry.objects.filter(content_type=ct).count()
@@ -740,4 +753,14 @@ def test_unfreeze_emits_one_auditlog_update_per_entry(client):
         updates = _entries_log_entries(entry, action=LogEntry.Action.UPDATE)
         last = updates.order_by("-pk").first()
         assert last is not None
-        assert "frozen_at" in last.changes
+        # Actor must be the logged-in host — confirms the auditlog
+        # middleware captured the request's user, not an anonymous
+        # side-channel.
+        assert last.actor == host
+        # ``changes`` is stored as a JSON string or dict depending on
+        # django-auditlog version; normalise.
+        changes = last.changes_dict if hasattr(last, "changes_dict") else last.changes
+        assert "frozen_at" in changes
+        old_value, new_value = changes["frozen_at"]
+        assert new_value in (None, "None")  # auditlog renders None either way
+        assert old_value not in (None, "None")  # the previous frozen_at was set
