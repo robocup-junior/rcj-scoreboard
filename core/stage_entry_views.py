@@ -506,6 +506,14 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
 class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
     """Clear ``frozen_at`` on every entry in the stage. Host-only.
 
+    **UX: GET first, POST to commit.** Once fixture generation (#20)
+    lands, unfreezing a live stage and regenerating fixtures is a
+    high-impact action. The previous single-click POST form (from
+    either the list page or the league detail page) made an
+    accidental misclick the most likely on-call incident for this
+    view. The GET now renders a confirmation page that explains the
+    consequences; the POST performs the work.
+
     The per-row ``save()`` loop is intentional: ``QuerySet.update()``
     would be one SQL statement but bypass ``django-auditlog``. With
     ≤32 entries per stage the per-row save cost is negligible, and
@@ -517,7 +525,23 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
     exists so #20 only needs to set the column, not add UI.
     """
 
-    http_method_names = ["post", "options"]
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage_entry/unfreeze_confirm.html"
+
+    def _context(self):
+        stage = self.get_stage()
+        return {
+            "tournament": self.tournament,
+            "league": self.get_league(),
+            "stage": stage,
+            "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
+            "nav_items": _nav_items(self.tournament),
+        }
+
+    def get(self, request, *args, **kwargs):
+        from django.shortcuts import render
+
+        return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()

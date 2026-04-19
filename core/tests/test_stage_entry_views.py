@@ -727,6 +727,25 @@ def test_unfreeze_clears_frozen_at_on_all_entries(client):
     assert e2.frozen_at is None
 
 
+def test_unfreeze_get_renders_confirmation_and_does_not_mutate(client):
+    """GET on the unfreeze URL must render the confirmation template
+    and leave ``frozen_at`` untouched. This is the guardrail against
+    an accidental click causing fixture regeneration."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    frozen = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
+    entry = StageEntryFactory(stage=stage, frozen_at=frozen)
+    client.force_login(_make_host(t))
+
+    response = client.get(_unfreeze_url(stage))
+    assert response.status_code == 200
+    assert b"high-impact" in response.content
+    assert b"Yes, unfreeze" in response.content
+    entry.refresh_from_db()
+    assert entry.frozen_at is not None  # GET is safe — no mutation
+
+
 def test_unfreeze_on_unfrozen_stage_is_noop(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")

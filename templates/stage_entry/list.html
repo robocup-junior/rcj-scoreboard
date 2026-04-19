@@ -31,12 +31,8 @@
       unfreeze.
     </span>
     {% if can_edit %}
-      <form method="post"
-            action="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-            class="mb-0">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-warning btn-sm">Unfreeze</button>
-      </form>
+      <a class="btn btn-warning btn-sm"
+         href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
     {% endif %}
   </div>
 {% endif %}

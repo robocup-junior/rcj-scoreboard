@@ -54,12 +54,8 @@
              href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
           {% if can_edit %}
             {% if stage.has_frozen_entries %}
-              <form method="post"
-                    action="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-                    class="d-inline">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-outline-warning">Unfreeze</button>
-              </form>
+              <a class="btn btn-outline-warning"
+                 href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
             {% endif %}
             <a class="btn btn-outline-secondary"
                href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
