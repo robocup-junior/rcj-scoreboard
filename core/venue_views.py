@@ -45,7 +45,7 @@ class _VenueScopedMixin(_LeagueScopedMixin):
     def get_venue(self) -> Venue:
         if not hasattr(self, "_venue_cache"):
             self._venue_cache = get_object_or_404(
-                self.get_league().venues,
+                self.get_league().venues.filter(tournament_id=self.tournament.pk),
                 pk=self.kwargs[self.venue_url_kwarg],
             )
         return self._venue_cache
@@ -58,7 +58,11 @@ class VenueListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
     context_object_name = "venues"
 
     def get_queryset(self):
-        return self.get_league().venues.prefetch_related("availability")
+        return (
+            self.get_league()
+            .venues.filter(tournament_id=self.tournament.pk)
+            .prefetch_related("availability")
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

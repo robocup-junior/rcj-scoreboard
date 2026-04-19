@@ -259,7 +259,11 @@ class VenueForm(forms.ModelForm):
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._league = league
-        if league is not None:
+        # Only pin the tournament on create. On edit, the venue already
+        # carries its tournament FK; silently rewriting it would let a
+        # per-league edit (in tournament A) hijack a corrupt cross-tournament
+        # venue out from under tournament B. Codex review #13 round 1.
+        if league is not None and self.instance.pk is None:
             self.instance.tournament = league.tournament
 
     def validate_unique(self):

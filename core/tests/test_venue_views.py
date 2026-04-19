@@ -412,3 +412,67 @@ def test_availability_delete_editor_forbidden(client):
     client.force_login(_editor(t))
     response = client.post(_avail_delete_url(t, league, venue, window))
     assert response.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Cross-tournament authorization boundary
+#
+# Regression for codex review #13 round 1: a corrupt M2M row that links a
+# venue from tournament B to a league in tournament A must not let
+# tournament A operate on tournament B's venue. The DB does not enforce
+# `Venue.leagues` ⊆ `Venue.tournament.leagues`, so the views must.
+# ---------------------------------------------------------------------------
+
+
+def _corrupt_cross_tournament_setup():
+    """Build (tournament_a, league_a, tournament_b, venue_b) where
+    venue_b.tournament == tournament_b but venue_b.leagues includes
+    league_a (the corrupt invariant). Returns the four objects."""
+    t_a = TournamentFactory(is_public=True)
+    league_a = LeagueFactory(tournament=t_a, abbrev="IR")
+    t_b = TournamentFactory(is_public=True)
+    venue_b = VenueFactory(tournament=t_b, name="Stolen Field")
+    venue_b.leagues.add(league_a)  # corrupt: cross-tournament M2M
+    return t_a, league_a, t_b, venue_b
+
+
+def test_cross_tournament_list_does_not_leak_other_tournament_venue(client):
+    t_a, league_a, _, _venue_b = _corrupt_cross_tournament_setup()
+    client.force_login(_host(t_a))
+    response = client.get(_list_url(t_a, league_a))
+    assert response.status_code == 200
+    assert b"Stolen Field" not in response.content
+
+
+def test_cross_tournament_detail_404s(client):
+    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
+    client.force_login(_host(t_a))
+    response = client.get(_detail_url(t_a, league_a, venue_b))
+    assert response.status_code == 404
+
+
+def test_cross_tournament_edit_404s_and_does_not_rewrite_tournament(client):
+    """The most dangerous path: a per-league edit POST in tournament A
+    must not be allowed to mutate venue B's tournament FK or any other
+    field. The view must 404 before the form runs."""
+    t_a, league_a, _t_b, venue_b = _corrupt_cross_tournament_setup()
+    original_tournament_id = venue_b.tournament_id
+    client.force_login(_host(t_a))
+    response = client.post(
+        _edit_url(t_a, league_a, venue_b),
+        data={"name": "Hijacked", "short_name": "HJ"},
+    )
+    assert response.status_code == 404
+    venue_b.refresh_from_db()
+    assert venue_b.tournament_id == original_tournament_id
+    assert venue_b.name == "Stolen Field"
+
+
+def test_cross_tournament_delete_404s(client):
+    from core.models import Venue
+
+    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
+    client.force_login(_host(t_a))
+    response = client.post(_delete_url(t_a, league_a, venue_b))
+    assert response.status_code == 404
+    assert Venue.objects.filter(pk=venue_b.pk).exists()
