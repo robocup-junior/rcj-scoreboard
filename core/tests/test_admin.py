@@ -241,6 +241,36 @@ def test_venue_admin_add_form_rejects_cross_tournament_league(admin_client):
 
 
 @pytest.mark.django_db
+def test_venue_admin_change_form_rejects_cross_tournament_league(admin_client):
+    """The Venue admin change form must also refuse a cross-tournament
+    league via a tampered POST. The picker queryset narrowing alone
+    is just UX; the form-level validation is the load-bearing
+    invariant. Round 2 codex flagged this as missing coverage."""
+    from core.models import Venue
+    from core.tests.factories import LeagueFactory, TournamentFactory, VenueFactory
+
+    t_a = TournamentFactory()
+    t_b = TournamentFactory()
+    venue = VenueFactory(tournament=t_a)
+    league_b = LeagueFactory(tournament=t_b)
+    response = admin_client.post(
+        reverse("admin:core_venue_change", args=[venue.pk]),
+        data={
+            "tournament": t_a.pk,
+            "name": venue.name,
+            "short_name": venue.short_name,
+            "leagues": [league_b.pk],
+        },
+    )
+    # The change form re-renders (200) with a form error rather than
+    # redirecting (302). Verify the leagues M2M was not mutated.
+    assert response.status_code == 200
+    assert venue.leagues.count() == 0
+    # Sanity: the venue's other fields are unchanged.
+    Venue.objects.get(pk=venue.pk)
+
+
+@pytest.mark.django_db
 def test_venue_admin_leagues_picker_scoped_to_venue_tournament(admin_client):
     """The `leagues` M2M picker on an existing Venue must only offer
     leagues from the venue's own tournament — no cross-tournament

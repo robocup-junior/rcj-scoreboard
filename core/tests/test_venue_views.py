@@ -489,3 +489,49 @@ def test_cross_tournament_delete_404s(client):
     response = client.post(_delete_url(t_a, league_a, venue_b))
     assert response.status_code == 404
     assert Venue.objects.filter(pk=venue_b.pk).exists()
+
+
+def test_cross_tournament_availability_create_404s(client):
+    """A POST to availability_create under a corrupt cross-tournament
+    venue URL must 404 before any availability row is written."""
+    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
+    client.force_login(_host(t_a))
+    response = client.post(
+        _avail_create_url(t_a, league_a, venue_b),
+        data={
+            "date": t_a.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 404
+    assert venue_b.availability.count() == 0
+
+
+def test_cross_tournament_availability_edit_404s(client):
+    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
+    window = VenueAvailabilityFactory(venue=venue_b)
+    original_starts = window.starts_at
+    client.force_login(_host(t_a))
+    response = client.post(
+        _avail_edit_url(t_a, league_a, venue_b, window),
+        data={
+            "date": t_a.start_date.isoformat(),
+            "starts_at": "10:00",
+            "ends_at": "11:00",
+        },
+    )
+    assert response.status_code == 404
+    window.refresh_from_db()
+    assert window.starts_at == original_starts
+
+
+def test_cross_tournament_availability_delete_404s(client):
+    from soccer.models import VenueAvailability
+
+    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
+    window = VenueAvailabilityFactory(venue=venue_b)
+    client.force_login(_host(t_a))
+    response = client.post(_avail_delete_url(t_a, league_a, venue_b, window))
+    assert response.status_code == 404
+    assert VenueAvailability.objects.filter(pk=window.pk).exists()
