@@ -18,7 +18,8 @@ matches.
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView
@@ -45,10 +46,44 @@ def _stage_has_frozen_entries(stage) -> bool:
     """Single source of truth for the freeze gate.
 
     Returns True iff any ``StageEntry`` row for this stage has a
-    non-null ``frozen_at``. Called by every mutating view before
-    accepting a POST; see ``_FreezeGateMixin``.
+    non-null ``frozen_at``. Called twice by every mutating view: once
+    pre-transaction to short-circuit obviously-frozen stages with a
+    user-friendly redirect, and a second time **inside** the view's
+    write transaction after ``select_for_update`` on the ``Stage``
+    row so the freeze decision is consistent with the mutation.
     """
     return stage.entries.filter(frozen_at__isnull=False).exists()
+
+
+def _lock_stage_for_write(stage):
+    """Acquire the per-stage write lock that serialises every
+    StageEntry mutation in this module.
+
+    Must be called inside ``transaction.atomic()``. Every view that
+    creates, edits, deletes, status-flips, bulk-copies, or unfreezes
+    an entry takes this same lock so the following pairs are
+    serialised as intended:
+
+    - bulk-copy vs. manual create  (``(stage, team)`` unique races)
+    - create/update/delete vs. fixture generation (#20) setting
+      ``frozen_at`` on the same stage's entries
+    - two simultaneous unfreezes (audit ordering)
+    - status flip vs. pipeline status writes
+
+    **SQLite caveat:** ``select_for_update()`` is a no-op on SQLite;
+    the lock-based claims hold only under a backend with real
+    row-level locking (Postgres). The production deployment is
+    Postgres; dev/test SQLite will race under load but cannot drive
+    the concurrency exploited by the scenarios above in single-
+    process pytest runs.
+    """
+    Stage.objects.select_for_update().filter(pk=stage.pk).get()
+
+
+# Statuses whose transitions are owned by the fixture/standings
+# pipeline (#20, #25). The UI refuses to overwrite these; a host who
+# really needs to must go through the Django admin.
+_PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
 
 
 class _FreezeGateMixin:
@@ -139,14 +174,35 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixi
         return ctx
 
     def form_valid(self, form):
+        stage = self.get_stage()
         try:
             with transaction.atomic():
+                # Take the per-stage write lock BEFORE re-checking
+                # freeze state, so a fixture-gen that is about to set
+                # ``frozen_at`` on this stage's entries either commits
+                # fully before us (and we see the freeze and refuse)
+                # or commits fully after us (and we have already
+                # inserted). Without this, the _FreezeGateMixin GET/
+                # POST check is TOCTOU: a stage that was unfrozen
+                # when the gate fired can freeze before form_valid
+                # runs, and the new entry lands with frozen_at=NULL
+                # alongside frozen siblings.
+                _lock_stage_for_write(stage)
+                if _stage_has_frozen_entries(stage):
+                    form.add_error(
+                        None,
+                        "This stage was frozen while you were editing. "
+                        "Reload the page; the entry was not created.",
+                    )
+                    return self.form_invalid(form)
                 self.object = form.save()
         except IntegrityError:
-            # Race: form-level validate_unique and the DB unique
-            # constraint both normally catch ``(stage, team)``
-            # duplicates, but two concurrent POSTs can slip past form
-            # validation. Surface as a form-level error, not a 500.
+            # Race: the form-level ``validate_unique`` and the DB
+            # unique constraint normally catch ``(stage, team)``
+            # duplicates, but a concurrent bulk-copy running without
+            # the stage lock (or against an inconsistent SQLite
+            # backend) can slip past both. Surface as a form-level
+            # error rather than a 500.
             form.add_error(None, "This team is already entered in this stage.")
             return self.form_invalid(form)
         return _list_redirect(self)
@@ -183,7 +239,18 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, _FreezeGateMixi
         return ctx
 
     def form_valid(self, form):
+        stage = self.get_stage()
         with transaction.atomic():
+            # Same lock-then-recheck protocol as create — see the
+            # explanation on StageEntryCreateView.form_valid.
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                form.add_error(
+                    None,
+                    "This stage was frozen while you were editing. "
+                    "Reload the page; no changes were saved.",
+                )
+                return self.form_invalid(form)
             self.object = form.save()
         return _list_redirect(self)
 
@@ -222,15 +289,23 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        if _stage_has_frozen_entries(self.get_stage()):
-            ctx = self.get_context_data(object=self.object)
-            ctx["delete_error"] = (
-                "This stage is frozen. Hard delete is unavailable once "
-                "fixtures have been generated — withdraw the team "
-                "instead (their already-played matches stay intact)."
-            )
-            return self.render_to_response(ctx)
-        return super().post(request, *args, **kwargs)
+        stage = self.get_stage()
+        # Lock + re-check freeze inside a single atomic block so a
+        # concurrent fixture-gen that is freezing this stage's entries
+        # right now cannot slip between the freeze check and the
+        # delete. Same protocol as create/update — see
+        # ``_lock_stage_for_write``.
+        with transaction.atomic():
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                ctx = self.get_context_data(object=self.object)
+                ctx["delete_error"] = (
+                    "This stage is frozen. Hard delete is unavailable once "
+                    "fixtures have been generated — withdraw the team "
+                    "instead (their already-played matches stay intact)."
+                )
+                return self.render_to_response(ctx)
+            return super().post(request, *args, **kwargs)
 
     def get_success_url(self):
         return reverse(
@@ -260,31 +335,41 @@ class _StatusFlipView(HostRequiredMixin, _StageScopedMixin, View):
     target_status: str = ""
 
     def post(self, request, *args, **kwargs):
-        entry = get_object_or_404(self.get_stage().entries, pk=kwargs["eid"])
-        pipeline_set = {
-            StageEntry.Status.ADVANCED,
-            StageEntry.Status.ELIMINATED,
-        }
-        if entry.status in pipeline_set:
-            messages.error(
-                request,
-                f"Cannot change status of {entry.team.name}: the "
-                f"fixtures pipeline marked it "
-                f"'{entry.get_status_display().lower()}'. Override "
-                "manually through the admin only if you know the "
-                "invariant is still satisfied.",
-            )
-            return _list_redirect(self)
-        if entry.status == self.target_status:
-            # No-op. Still redirect with a gentle banner so the UX is
-            # deterministic — the host clicked, something happened.
-            messages.info(
-                request,
-                f"{entry.team.name} is already {entry.get_status_display().lower()}.",
-            )
-            return _list_redirect(self)
-        entry.status = self.target_status
-        entry.save(update_fields=["status"])
+        # Scope the lookup to ``self.get_stage().entries`` before
+        # locking so cross-stage URL tampering returns 404 and never
+        # acquires the lock — matches the scoping on every other
+        # mutating view in this module.
+        scoped = self.get_stage().entries.filter(pk=kwargs["eid"])
+        if not scoped.exists():
+            raise Http404
+        with transaction.atomic():
+            # Lock the target row and re-read status inside the
+            # transaction. Without the lock, a pipeline write
+            # advancing the entry from ``active`` to ``advanced`` can
+            # land between the status read and our save, silently
+            # overwriting the pipeline's transition.
+            entry = scoped.select_for_update().select_related("team").get()
+            if entry.status in _PIPELINE_STATUSES:
+                messages.error(
+                    request,
+                    f"Cannot change status of {entry.team.name}: the "
+                    f"fixtures pipeline marked it "
+                    f"'{entry.get_status_display().lower()}'. Override "
+                    "manually through the admin only if you know the "
+                    "invariant is still satisfied.",
+                )
+                return _list_redirect(self)
+            if entry.status == self.target_status:
+                # No-op. Still redirect with a gentle banner so the
+                # UX is deterministic — the host clicked, something
+                # happened.
+                messages.info(
+                    request,
+                    f"{entry.team.name} is already {entry.get_status_display().lower()}.",
+                )
+                return _list_redirect(self)
+            entry.status = self.target_status
+            entry.save(update_fields=["status"])
         return _list_redirect(self)
 
 
@@ -315,24 +400,37 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
-        if _stage_has_frozen_entries(stage):
-            messages.error(
-                request,
-                "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
-            )
-            return _list_redirect(self)
 
         with transaction.atomic():
-            # Lock the stage row so a concurrent manual create cannot
-            # slip past the "already entered" check and cause a unique
-            # collision during bulk_create.
-            Stage.objects.select_for_update().filter(pk=stage.pk).get()
+            # Lock the stage row and re-check freeze inside the same
+            # transaction — the pre-transaction check is a UX
+            # shortcut, not a correctness guarantee. Without the
+            # re-check a fixture-gen freezing this stage could slip
+            # between them.
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                messages.error(
+                    request,
+                    "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
+                )
+                return _list_redirect(self)
+
             existing_team_ids = set(stage.entries.values_list("team_id", flat=True))
             new_entries = [
                 StageEntry(stage=stage, team=team)
                 for team in stage.league.teams.exclude(pk__in=existing_team_ids)
             ]
-            StageEntry.objects.bulk_create(new_entries)
+            # ``ignore_conflicts=True`` hardens against the residual
+            # race where a manual create slipped through on SQLite
+            # (no SELECT FOR UPDATE) or under a backend that downgrades
+            # the lock: the ``(stage, team)`` unique constraint then
+            # silently drops any colliding row rather than raising
+            # IntegrityError. We report ``count`` from the
+            # pre-collision list because bulk_create does not
+            # reliably populate returned PKs with ``ignore_conflicts``.
+            # A small overcount (1-2 rows under an actual race) is
+            # acceptable; re-running is idempotent.
+            StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
 
         count = len(new_entries)
         if count == 0:
@@ -368,12 +466,18 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
         stage = self.get_stage()
         count = 0
         with transaction.atomic():
-            # Lock and re-read so a concurrent fixture-gen writing
-            # frozen_at right now serialises behind us — avoids
-            # clearing a frozen_at that was just set by another
-            # process we should have waited for.
-            Stage.objects.select_for_update().filter(pk=stage.pk).get()
-            for entry in stage.entries.filter(frozen_at__isnull=False):
+            # Same per-stage lock as every other StageEntry writer —
+            # serialises unfreeze against fixture-gen that might be
+            # setting ``frozen_at`` right now, and against two
+            # concurrent unfreeze clicks (each of which emits
+            # auditlog entries; without the lock the log ordering
+            # would interleave).
+            _lock_stage_for_write(stage)
+            # Lock the targeted entry rows too, so an interleaved
+            # status-flip on one of them waits for us to finish
+            # clearing frozen_at and emits its audit entry after.
+            entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))
+            for entry in entries:
                 entry.frozen_at = None
                 entry.save(update_fields=["frozen_at"])
                 count += 1

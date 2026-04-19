@@ -492,6 +492,33 @@ def test_bulk_copy_blocked_on_frozen_stage(client):
     assert stage.entries.count() == before
 
 
+def test_bulk_copy_tolerates_pre_existing_team_without_500(client):
+    """Regression test for the lock-mismatch race: if a manual create
+    lands between bulk-copy's ``existing_team_ids`` read and its
+    ``bulk_create``, the unique constraint MUST NOT bubble up as a
+    500. The ``ignore_conflicts=True`` safety net on bulk_create
+    silently drops the collider.
+
+    We simulate the race by pre-entering one team (as if a manual
+    create had just committed). Bulk copy should skip it and insert
+    the rest without raising.
+    """
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    t1 = TeamFactory(league=league, name="PreEntered")
+    t2 = TeamFactory(league=league, name="New1")
+    t3 = TeamFactory(league=league, name="New2")
+    StageEntryFactory(stage=stage, team=t1)
+    client.force_login(_make_host(t))
+
+    response = client.post(_copy_url(stage))
+    assert response.status_code == 302
+    # All three teams are represented; no duplicate for t1.
+    assert stage.entries.count() == 3
+    assert set(stage.entries.values_list("team_id", flat=True)) == {t1.pk, t2.pk, t3.pk}
+
+
 # ---------------------------------------------------------------------------
 # Freeze gate on mutating views
 # ---------------------------------------------------------------------------
