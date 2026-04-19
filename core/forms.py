@@ -5,7 +5,7 @@ import zoneinfo
 
 from django import forms
 
-from core.models import League, Region, Stage, Team, Tournament
+from core.models import League, Region, Stage, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
 
 # The stage-type choices live in the soccer app because stage types
@@ -16,6 +16,7 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    VenueAvailability,
 )
 
 # Timezone choices computed once at module import; same set for the
@@ -235,3 +236,97 @@ class TeamImportUploadForm(forms.Form):
                 params={"size": f.size},
             )
         return f
+
+
+class VenueForm(forms.ModelForm):
+    """Create or edit a venue.
+
+    The ``leagues`` M2M is hidden from the form; the view pins it to
+    the URL league on create and leaves it untouched on edit. The
+    ``tournament`` FK is set here via ``league.tournament`` at
+    ``__init__`` so ``validate_unique`` runs with ``(tournament,
+    name)`` in scope and collisions surface as form errors rather
+    than IntegrityError at save-time. Mirrors ``TeamForm``.
+    """
+
+    class Meta:
+        model = Venue
+        fields = ["name", "short_name"]
+
+    def __init__(self, *args, league=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._league = league
+        if league is not None:
+            self.instance.tournament = league.tournament
+
+    def validate_unique(self):
+        exclude = self._get_validation_exclusions()
+        exclude.discard("tournament")
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+        # ``validate_constraints`` raises NON_FIELD_ERRORS for the
+        # ``(tournament, name)`` UniqueConstraint, which would bury the
+        # message in ``__all__``. Catch it and re-raise on ``name`` so
+        # the template can surface it next to the field. Mirrors the
+        # pattern in TeamForm.
+        name = self.cleaned_data.get("name") if self.is_bound else None
+        if name and self.instance.tournament_id:
+            qs = Venue.objects.filter(tournament_id=self.instance.tournament_id, name=name)
+            if self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                self._update_errors(
+                    forms.ValidationError(
+                        {"name": "Venue with this name already exists in the tournament."}
+                    )
+                )
+
+
+class VenueAvailabilityForm(forms.ModelForm):
+    """Create or edit one availability window.
+
+    Emits a non-blocking warning (not a ``ValidationError``) when
+    ``date`` falls outside the tournament's
+    ``start_date..end_date``. The view iterates ``form.warnings``
+    after a successful save and pushes each message into Django's
+    messages framework at WARNING level; save still succeeds.
+    """
+
+    class Meta:
+        model = VenueAvailability
+        fields = ["date", "starts_at", "ends_at"]
+        widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
+            "starts_at": forms.TimeInput(attrs={"type": "time"}),
+            "ends_at": forms.TimeInput(attrs={"type": "time"}),
+        }
+
+    def __init__(self, *args, venue=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.warnings: list[str] = []
+        if venue is not None:
+            self.instance.venue = venue
+            self._tournament = venue.tournament
+        else:
+            self._tournament = None
+
+    def clean(self):
+        cleaned = super().clean()
+        starts_at = cleaned.get("starts_at")
+        ends_at = cleaned.get("ends_at")
+        if starts_at and ends_at and ends_at <= starts_at:
+            raise forms.ValidationError({"ends_at": "End time must be after start time."})
+        date = cleaned.get("date")
+        if date and self._tournament is not None:
+            t = self._tournament
+            if date < t.start_date or date > t.end_date:
+                self.warnings.append(
+                    f"Date {date.isoformat()} is outside the "
+                    f"tournament window "
+                    f"({t.start_date.isoformat()} - "
+                    f"{t.end_date.isoformat()}). The window will "
+                    "still be saved."
+                )
+        return cleaned
