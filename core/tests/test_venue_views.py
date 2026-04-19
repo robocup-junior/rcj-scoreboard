@@ -323,3 +323,52 @@ def test_availability_create_editor_forbidden(client):
         },
     )
     assert response.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# AvailabilityUpdateView
+# ---------------------------------------------------------------------------
+
+
+def _avail_edit_url(t, league, venue, window):
+    return reverse(
+        "tournament:availability_edit",
+        kwargs={
+            "slug": t.slug,
+            "abbrev": league.abbrev,
+            "pk": venue.pk,
+            "aid": window.pk,
+        },
+    )
+
+
+def test_availability_update_host_happy_path(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    window = VenueAvailabilityFactory(venue=venue)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_edit_url(t, league, venue, window),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "10:00",
+            "ends_at": "11:30",
+        },
+    )
+    assert response.status_code == 302
+    window.refresh_from_db()
+    assert window.starts_at == datetime.time(10, 0)
+    assert window.ends_at == datetime.time(11, 30)
+
+
+def test_availability_update_cross_venue_tampering_404s(client):
+    """A window belonging to venue B is invisible under venue A's URL."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue_a = _make_pinned_venue(league, name="A")
+    venue_b = _make_pinned_venue(league, name="B")
+    window_b = VenueAvailabilityFactory(venue=venue_b)
+    client.force_login(_host(t))
+    response = client.get(_avail_edit_url(t, league, venue_a, window_b))
+    assert response.status_code == 404

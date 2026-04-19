@@ -275,8 +275,52 @@ class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, CreateView):
         )
 
 
-class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
-    template_name = "venue/availability_form.html"  # overridden in Task 8
+class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
+    """Edit one availability window. Host-only.
+
+    Scoped queryset is ``self.get_venue().availability.all()`` so a
+    cross-venue ``aid`` tampering attempt 404s instead of editing
+    the wrong row. Warning-surfacing mirrors AvailabilityCreateView.
+    """
+
+    form_class = VenueAvailabilityForm
+    template_name = "venue/availability_form.html"
+    pk_url_kwarg = "aid"
+    context_object_name = "window"
+
+    def get_queryset(self):
+        return self.get_venue().availability.all()
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["venue"] = self.get_venue()
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["venue"] = self.get_venue()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"Edit window on {self.object.date}"
+        ctx["submit_label"] = "Save"
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:venue_detail",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+                "pk": self.get_venue().pk,
+            },
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        for warning in form.warnings:
+            messages.warning(self.request, warning)
+        return response
 
 
 class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
