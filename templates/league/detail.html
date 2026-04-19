@@ -45,15 +45,28 @@
           {{ stage.name }}
           <span class="badge bg-secondary ms-2">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
           <span class="badge bg-light text-dark border ms-1">{{ stage.get_status_display }}</span>
+          {% if stage.has_frozen_entries %}
+            <span class="badge bg-warning text-dark ms-1" title="Fixtures have been generated for this stage">frozen</span>
+          {% endif %}
         </span>
-        {% if can_edit %}
-          <span class="btn-group btn-group-sm">
+        <span class="btn-group btn-group-sm">
+          <a class="btn btn-outline-secondary"
+             href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
+          {% if can_edit %}
+            {% if stage.has_frozen_entries %}
+              <form method="post"
+                    action="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+                    class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-warning">Unfreeze</button>
+              </form>
+            {% endif %}
             <a class="btn btn-outline-secondary"
                href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
             <a class="btn btn-outline-danger"
                href="{% url 'tournament:stage_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete</a>
-          </span>
-        {% endif %}
+          {% endif %}
+        </span>
       </li>
     {% endfor %}
   </ul>

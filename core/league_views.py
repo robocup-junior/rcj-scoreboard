@@ -9,7 +9,7 @@ Mutating views use ``HostRequiredMixin``; read views use
 import json
 
 from django.db import IntegrityError, transaction
-from django.db.models import Max, ProtectedError, RestrictedError
+from django.db.models import Exists, Max, OuterRef, ProtectedError, RestrictedError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -19,7 +19,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
-from core.models import League, Stage, Tournament
+from core.models import League, Stage, StageEntry, Tournament
 from core.scopes import can_edit_tournament
 from core.tournament_views import _nav_items
 
@@ -111,7 +111,19 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["stages"] = self.get_league().stages.order_by("order")
+        # ``has_frozen_entries`` is an EXISTS subquery, evaluated once
+        # per stage row — cheaper than N+1 ``entries.filter(...).exists()``
+        # calls the template would otherwise trigger to gate the
+        # per-stage "Unfreeze" button.
+        ctx["stages"] = (
+            self.get_league()
+            .stages.annotate(
+                has_frozen_entries=Exists(
+                    StageEntry.objects.filter(stage=OuterRef("pk"), frozen_at__isnull=False)
+                )
+            )
+            .order_by("order")
+        )
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
