@@ -247,6 +247,96 @@ def test_detail_view_shows_stages_in_order(client):
     assert body.index("Groups") < body.index("Finals")
 
 
+def test_detail_view_renders_manage_entries_link_per_stage(client):
+    """Every stage row surfaces a 'Manage entries' link so any
+    tournament viewer can reach the StageEntry list. Read-gating lives
+    at the target view; this link is always visible."""
+    from core.tests.factories import StageFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league, name="Groups")
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Manage entries" in response.content
+    entries_url = reverse(
+        "tournament:entry_list",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
+    ).encode()
+    assert entries_url in response.content
+
+
+def test_detail_view_hides_unfreeze_when_no_frozen_entries(client):
+    """Hosts see Edit/Delete/Manage, but no Unfreeze button when the
+    stage has no frozen entries (the common case in #14's lifetime)."""
+    import datetime as _dt
+
+    from core.models import TournamentMembership
+    from core.tests.factories import (
+        StageEntryFactory,
+        StageFactory,
+        TournamentMembershipFactory,
+        UserFactory,
+    )
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    StageFactory(league=league, name="Groups")
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Unfreeze" not in response.content
+    # Now freeze an entry and the button appears.
+    s2 = StageFactory(league=league, name="Playoffs")
+    StageEntryFactory(
+        stage=s2,
+        frozen_at=_dt.datetime(2099, 4, 19, tzinfo=_dt.UTC),
+    )
+    response = client.get(url)
+    assert b"Unfreeze" in response.content
+
+
+def test_detail_view_unfreeze_button_hidden_for_editor(client):
+    import datetime as _dt
+
+    from core.models import TournamentMembership
+    from core.tests.factories import (
+        StageEntryFactory,
+        StageFactory,
+        TournamentMembershipFactory,
+        UserFactory,
+    )
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    StageEntryFactory(stage=stage, frozen_at=_dt.datetime(2099, 4, 19, tzinfo=_dt.UTC))
+    editor = UserFactory()
+    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
+    client.force_login(editor)
+
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    # Frozen badge may still appear (read-only info), but the button is
+    # host-only chrome.
+    assert b"Unfreeze" not in response.content
+
+
 # ---------------------------------------------------------------------------
 # LeagueUpdateView
 # ---------------------------------------------------------------------------
