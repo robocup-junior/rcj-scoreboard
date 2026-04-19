@@ -188,11 +188,11 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
                 # ``frozen_at`` on this stage's entries either commits
                 # fully before us (and we see the freeze and refuse)
                 # or commits fully after us (and we have already
-                # inserted). Without this, the _FreezeGateMixin GET/
-                # POST check is TOCTOU: a stage that was unfrozen
-                # when the gate fired can freeze before form_valid
-                # runs, and the new entry lands with frozen_at=NULL
-                # alongside frozen siblings.
+                # inserted). Without this, the GET/POST preflight via
+                # ``_freeze_redirect_or_none`` is TOCTOU: a stage that
+                # was unfrozen at preflight can freeze before
+                # form_valid runs, and the new entry would land with
+                # frozen_at=NULL alongside frozen siblings.
                 _lock_stage_for_write(stage)
                 if _stage_has_frozen_entries(stage):
                     form.add_error(
@@ -275,10 +275,11 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
     """Hard-delete an entry. Host-only. Pre-freeze only.
 
     Post-freeze, the host's only option is Withdraw. The freeze check
-    lives in ``post()`` rather than being composed via
-    ``_FreezeGateMixin`` because the refusal message is tailored to
-    the delete path ("use Withdraw instead"), not the generic freeze
-    banner the mixin emits.
+    lives inline in ``post()`` rather than being preflighted via
+    ``_freeze_redirect_or_none`` because the refusal message is
+    tailored to the delete path ("use Withdraw instead") — it
+    renders the delete template with a specific ``delete_error``
+    rather than redirecting with a generic banner.
 
     HTTP DELETE is stripped for the same reason as other delete views
     in this codebase: ``DeletionMixin.delete()`` bypasses ``post()``,
@@ -327,30 +328,27 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
         return _list_url(self)
 
 
-def _flip_entry_status(view, request, entry_id, target_status):
+def _flip_entry_status(view, target_status):
     """Shared body for Withdraw and Activate.
 
-    Both actions: scope the entry lookup through the view's stage
-    (404 on cross-stage URL tampering), take a row lock inside an
-    atomic block, re-read the status, and refuse overwrites of
-    pipeline-owned states (``advanced`` / ``eliminated``). Emits the
-    appropriate ``messages`` banner and redirects to the entries list.
-
-    Pre- and post-freeze both work — Withdraw is the designed escape
-    hatch once fixtures exist.
+    Reads the entry pk from ``view.kwargs["eid"]`` and the request
+    from ``view.request``; callers pass only the target status.
+    Scopes the entry lookup through ``view.get_stage()`` (404 on
+    cross-stage URL tampering), then inside a single atomic block:
+    locks the stage row, locks the target entry row, re-reads the
+    status, refuses overwrites of pipeline-owned states (``advanced``
+    / ``eliminated``), and saves. Pre- and post-freeze both work —
+    withdraw is the designed escape hatch once fixtures exist.
     """
+    request = view.request
+    entry_id = view.kwargs["eid"]
     stage = view.get_stage()
     if not stage.entries.filter(pk=entry_id).exists():
         raise Http404
     with transaction.atomic():
-        # Lock Stage first, then the target entry row — same order
-        # as StageUnfreezeView. Consistent lock order across every
-        # writer in this module is what keeps the design free of
-        # deadlock cycles (see ``_lock_stage_for_write`` docstring).
-        # Locking Stage also honours the documented contract that
-        # "every mutation takes the per-stage write lock" so future
-        # fixture/pipeline writers serialise against status flips,
-        # not just against create/update/delete.
+        # Lock order Stage → StageEntry is the same order every
+        # writer in this module uses; see ``_lock_stage_for_write``
+        # for the contract.
         _lock_stage_for_write(stage)
         entry = stage.entries.select_for_update().select_related("team").get(pk=entry_id)
         if entry.status in _PIPELINE_STATUSES:
@@ -385,7 +383,7 @@ class StageEntryWithdrawView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        return _flip_entry_status(self, request, kwargs["eid"], StageEntry.Status.WITHDRAWN)
+        return _flip_entry_status(self, StageEntry.Status.WITHDRAWN)
 
 
 class StageEntryActivateView(HostRequiredMixin, _StageScopedMixin, View):
@@ -395,7 +393,7 @@ class StageEntryActivateView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        return _flip_entry_status(self, request, kwargs["eid"], StageEntry.Status.ACTIVE)
+        return _flip_entry_status(self, StageEntry.Status.ACTIVE)
 
 
 class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
