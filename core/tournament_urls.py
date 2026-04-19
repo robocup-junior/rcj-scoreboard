@@ -6,7 +6,7 @@ pages (standings / schedule / matches) under a fresh mounting strategy.
 
 from django.urls import path
 
-from core import league_views, team_import_views, team_views, tournament_views
+from core import league_views, team_import_views, team_views, tournament_views, venue_views
 
 app_name = "tournament"
 
@@ -105,5 +105,47 @@ urlpatterns = [
         "leagues/<str:abbrev>/teams/import/confirm/",
         team_import_views.TeamImportConfirmView.as_view(),
         name="team_import_confirm",
+    ),
+    # --- Venues (per-league) --------------------------------------------
+    path(
+        "leagues/<str:abbrev>/venues/",
+        venue_views.VenueListView.as_view(),
+        name="venue_list",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/new/",
+        venue_views.VenueCreateView.as_view(),
+        name="venue_create",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/",
+        venue_views.VenueDetailView.as_view(),
+        name="venue_detail",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/edit/",
+        venue_views.VenueUpdateView.as_view(),
+        name="venue_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/delete/",
+        venue_views.VenueDeleteView.as_view(),
+        name="venue_delete",
+    ),
+    # --- Availability (per-venue sub-resource) --------------------------
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/availability/new/",
+        venue_views.AvailabilityCreateView.as_view(),
+        name="availability_create",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/availability/<int:aid>/edit/",
+        venue_views.AvailabilityUpdateView.as_view(),
+        name="availability_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/venues/<int:pk>/availability/<int:aid>/delete/",
+        venue_views.AvailabilityDeleteView.as_view(),
+        name="availability_delete",
     ),
 ]

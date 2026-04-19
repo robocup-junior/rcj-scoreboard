@@ -1,0 +1,53 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_actions %}
+  {% if can_edit %}
+    <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}">New venue</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Venues — {{ league.abbrev }}</h2>
+
+{% if venues %}
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Short</th>
+        <th scope="col" class="text-end">Windows</th>
+        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for venue in venues %}
+        <tr>
+          <td>
+            <a href="{% url 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">{{ venue.name }}</a>
+          </td>
+          <td><code>{{ venue.short_name }}</code></td>
+          <td class="text-end">{{ venue.availability.all|length }}</td>
+          {% if can_edit %}
+            <td class="text-end">
+              <span class="btn-group btn-group-sm">
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Edit</a>
+                <a class="btn btn-outline-danger"
+                   href="{% url 'tournament:venue_delete' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Delete</a>
+              </span>
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p class="text-muted">
+    No venues yet.
+    {% if can_edit %}
+      <a href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}">Add one.</a>
+    {% endif %}
+  </p>
+{% endif %}
+{% endblock %}
