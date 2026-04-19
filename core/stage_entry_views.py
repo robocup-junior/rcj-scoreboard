@@ -327,16 +327,20 @@ def _flip_entry_status(view, request, entry_id, target_status):
     Pre- and post-freeze both work — Withdraw is the designed escape
     hatch once fixtures exist.
     """
-    scoped = view.get_stage().entries.filter(pk=entry_id)
-    if not scoped.exists():
+    stage = view.get_stage()
+    if not stage.entries.filter(pk=entry_id).exists():
         raise Http404
     with transaction.atomic():
-        # Lock the target row and re-read status inside the
-        # transaction. Without the lock, a pipeline write advancing
-        # the entry from ``active`` to ``advanced`` can land between
-        # the status read and our save, silently overwriting the
-        # pipeline's transition.
-        entry = scoped.select_for_update().select_related("team").get()
+        # Lock Stage first, then the target entry row — same order
+        # as StageUnfreezeView. Consistent lock order across every
+        # writer in this module is what keeps the design free of
+        # deadlock cycles (see ``_lock_stage_for_write`` docstring).
+        # Locking Stage also honours the documented contract that
+        # "every mutation takes the per-stage write lock" so future
+        # fixture/pipeline writers serialise against status flips,
+        # not just against create/update/delete.
+        _lock_stage_for_write(stage)
+        entry = stage.entries.select_for_update().select_related("team").get(pk=entry_id)
         if entry.status in _PIPELINE_STATUSES:
             messages.error(
                 request,
