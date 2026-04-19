@@ -79,7 +79,8 @@
           {% if can_edit %}
             <td class="text-end">
               {% if entry.status in pipeline_statuses %}
-                <span class="text-muted small">pipeline-set</span>
+                <span class="text-muted small"
+                      title="This status was set by fixture standings; change it through the Django admin if you need to override.">Managed by fixtures</span>
               {% else %}
                 <span class="btn-group btn-group-sm">
                   {% if not is_frozen %}
