@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -157,8 +158,39 @@ class TeamModelAdmin(admin.ModelAdmin):
     )
 
 
+class _VenueAdminForm(forms.ModelForm):
+    """Admin form that enforces Venue.leagues ⊆ tournament.leagues on
+    both add and change. The queryset narrowing in
+    ``VenueModelAdmin.formfield_for_manytomany`` is a UX improvement
+    on the change form; this validation is the load-bearing invariant.
+    """
+
+    class Meta:
+        model = Venue
+        fields = ["tournament", "name", "short_name", "leagues"]
+
+    def clean(self):
+        cleaned = super().clean()
+        tournament = cleaned.get("tournament")
+        leagues = cleaned.get("leagues")
+        if tournament and leagues:
+            wrong = [league for league in leagues if league.tournament_id != tournament.pk]
+            if wrong:
+                names = ", ".join(sorted(league.name for league in wrong))
+                raise forms.ValidationError(
+                    {
+                        "leagues": (
+                            "All selected leagues must belong to the venue's "
+                            f"tournament. Wrong tournament: {names}."
+                        )
+                    }
+                )
+        return cleaned
+
+
 @admin.register(Venue)
 class VenueModelAdmin(admin.ModelAdmin):
+    form = _VenueAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
     list_select_related = ("tournament",)

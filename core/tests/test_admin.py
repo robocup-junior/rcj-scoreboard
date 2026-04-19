@@ -215,6 +215,32 @@ def test_venue_change_form_loads(admin_client):
 
 
 @pytest.mark.django_db
+def test_venue_admin_add_form_rejects_cross_tournament_league(admin_client):
+    """The Venue admin add form must refuse a cross-tournament league
+    in the leagues M2M. Without this guard, the field renders all
+    leagues system-wide because object_id does not exist on add."""
+    from core.tests.factories import LeagueFactory, TournamentFactory
+
+    t_a = TournamentFactory()
+    t_b = TournamentFactory()
+    league_b = LeagueFactory(tournament=t_b)
+    response = admin_client.post(
+        reverse("admin:core_venue_add"),
+        data={
+            "tournament": t_a.pk,
+            "name": "Bad",
+            "short_name": "B",
+            "leagues": [league_b.pk],
+        },
+    )
+    # Re-renders the form with a leagues field error; venue not saved.
+    assert response.status_code == 200
+    from core.models import Venue
+
+    assert not Venue.objects.filter(name="Bad").exists()
+
+
+@pytest.mark.django_db
 def test_venue_admin_leagues_picker_scoped_to_venue_tournament(admin_client):
     """The `leagues` M2M picker on an existing Venue must only offer
     leagues from the venue's own tournament — no cross-tournament
