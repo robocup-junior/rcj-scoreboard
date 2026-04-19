@@ -8,6 +8,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Lower, Upper
+from django.db.models.signals import m2m_changed
+from django.dispatch import receiver
 from django_countries.fields import CountryField
 
 
@@ -412,8 +414,9 @@ class Venue(models.Model):
 
     ``leagues`` is empty when the venue can host any league in the
     tournament. The invariant "linked leagues share the venue's
-    tournament" is validated at the Venue form/serializer layer in
-    #13; it is not DB-enforced here.
+    tournament" is enforced by ``Venue.clean()`` (for callers that
+    run ``full_clean()``) and by the ``m2m_changed`` signal below
+    (for direct manager mutations such as ``venue.leagues.add(...)``).
     """
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
@@ -438,6 +441,37 @@ class Venue(models.Model):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        """Reject leagues that don't belong to this venue's tournament.
+
+        The cross-tournament invariant ``Venue.leagues ⊆ Venue
+        .tournament.leagues`` cannot be expressed as a CheckConstraint
+        because it spans the M2M through table. Enforce it here for
+        any caller that runs ``full_clean()`` (admin form, ModelForm)
+        and complement it with the ``m2m_changed`` signal below for
+        callers that mutate ``venue.leagues`` directly via the manager.
+
+        Skips the M2M check on unsaved instances (``pk is None``) since
+        the M2M through-table cannot reference an unsaved row; the
+        m2m_changed signal covers the post-save manager path.
+        """
+        super().clean()
+        if self.tournament_id is None or self.pk is None:
+            return
+        wrong = [
+            league for league in self.leagues.all() if league.tournament_id != self.tournament_id
+        ]
+        if wrong:
+            names = ", ".join(sorted(league.name for league in wrong))
+            raise ValidationError(
+                {
+                    "leagues": (
+                        "All linked leagues must belong to the venue's "
+                        f"tournament. Wrong tournament: {names}."
+                    )
+                }
+            )
 
 
 class StageEntry(models.Model):
@@ -532,6 +566,26 @@ class StageEntry(models.Model):
             errors["team"] = "Team's league must match the stage's league."
         if errors:
             raise ValidationError(errors)
+
+
+@receiver(m2m_changed, sender=Venue.leagues.through)
+def _validate_venue_leagues_invariant(sender, instance, action, pk_set, **kwargs):
+    """Block cross-tournament Venue.leagues additions at the M2M layer.
+
+    Fires for every mutator of Venue.leagues (admin, ModelForm,
+    ``venue.leagues.add(...)``, ``venue.leagues.set(...)``, fixtures,
+    bulk imports). Pre-actions raise ValueError before the through
+    rows are written so the invariant can never accumulate corrupt
+    data, regardless of caller path.
+    """
+    if action not in {"pre_add", "pre_set"}:
+        return
+    if instance.tournament_id is None or not pk_set:
+        return
+    wrong = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+    if wrong.exists():
+        names = ", ".join(sorted(wrong.values_list("name", flat=True)))
+        raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
 
 
 # Audit-log registration. Kept at module bottom so the import fires

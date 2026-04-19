@@ -432,12 +432,20 @@ def test_availability_delete_editor_forbidden(client):
 def _corrupt_cross_tournament_setup():
     """Build (tournament_a, league_a, tournament_b, venue_b) where
     venue_b.tournament == tournament_b but venue_b.leagues includes
-    league_a (the corrupt invariant). Returns the four objects."""
+    league_a (the corrupt invariant). Returns the four objects.
+
+    Writes the through table directly to bypass the m2m_changed signal
+    that now guards against exactly this invariant violation. This
+    simulates pre-existing corrupt data (e.g. from a data migration
+    that pre-dated the signal guard)."""
+    from core.models import Venue
+
     t_a = TournamentFactory(is_public=True)
     league_a = LeagueFactory(tournament=t_a, abbrev="IR")
     t_b = TournamentFactory(is_public=True)
     venue_b = VenueFactory(tournament=t_b, name="Stolen Field")
-    venue_b.leagues.add(league_a)  # corrupt: cross-tournament M2M
+    # Bypass the m2m_changed signal — simulates corrupt DB state.
+    Venue.leagues.through.objects.create(venue=venue_b, league=league_a)
     return t_a, league_a, t_b, venue_b
 
 
