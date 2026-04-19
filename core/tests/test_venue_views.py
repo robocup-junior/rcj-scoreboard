@@ -241,15 +241,20 @@ def test_venue_delete_editor_forbidden(client):
 
 
 def test_venue_delete_cascades_availability(client):
+    from core.models import Venue
+    from soccer.models import VenueAvailability
+
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     VenueAvailabilityFactory(venue=venue)
     VenueAvailabilityFactory(venue=venue)
+    venue_pk = venue.pk
     client.force_login(_host(t))
     response = client.post(_delete_url(t, league, venue))
     assert response.status_code == 302
-    assert venue.tournament.venues.filter(pk=venue.pk).count() == 0
+    assert not Venue.objects.filter(pk=venue_pk).exists()
+    assert VenueAvailability.objects.filter(venue_id=venue_pk).count() == 0
 
 
 # ---------------------------------------------------------------------------
