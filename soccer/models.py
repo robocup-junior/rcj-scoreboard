@@ -273,3 +273,44 @@ class SoccerStageConfig(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+
+class VenueAvailability(models.Model):
+    """One availability window for a venue on a specific date.
+
+    Multiple windows per (venue, date) are allowed (e.g. a morning/
+    afternoon split around a lunch break). ``starts_at`` and
+    ``ends_at`` are naive times interpreted in
+    ``venue.tournament.timezone`` on the associated ``date`` (parent
+    spec §11). Cross-midnight windows are rejected by
+    ``ends_at > starts_at``; real cross-midnight cases split into two
+    rows on adjacent dates.
+    """
+
+    venue = models.ForeignKey(
+        "core.Venue",
+        on_delete=models.CASCADE,
+        related_name="availability",
+    )
+    date = models.DateField()
+    starts_at = models.TimeField()
+    ends_at = models.TimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["venue", "date", "starts_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="soccer_venueavailability_ends_after_start",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["venue", "date"],
+                name="soccer_venueavail_venue_date_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.venue} {self.date} {self.starts_at}-{self.ends_at}"
