@@ -26,6 +26,7 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
+    VenueFactory,
 )
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -47,37 +48,24 @@ def test_factory_produces_valid_scheduled_match():
     assert m.reported_by_id is None and m.reported_at is None
 
 
-@pytest.mark.django_db
-def test_match_has_spec_fields():
-    """Spec §5.2 field enumeration."""
-    required = {
-        "stage",
-        "group",
-        "code",
-        "sequence",
-        "home_team",
-        "away_team",
-        "home_placeholder",
-        "away_placeholder",
-        "home_goals",
-        "away_goals",
-        "home_points",
-        "away_points",
-        "status",
-        "is_bye",
-        "scheduled_start",
-        "duration",
-        "venue",
-        "comment",
-        "reported_by",
-        "reported_at",
-        "version",
-        "created_at",
-        "updated_at",
-    }
-    field_names = {f.name for f in Match._meta.get_fields()}
-    missing = required - field_names
-    assert not missing, f"Match missing fields per §5.2: {sorted(missing)}"
+# ---------------------------------------------------------------------------
+# DB-schema / enum regression guards
+# ---------------------------------------------------------------------------
+
+
+def test_status_check_constraint_matches_enum():
+    """The status check constraint can't reference ``Status.values``
+    from inside ``Meta`` (Python scope rules), so the list is pinned.
+    Pin this test to the enum so drift is caught at CI time."""
+    from django.db.models import CheckConstraint
+
+    pinned = None
+    for c in Match._meta.constraints:
+        if isinstance(c, CheckConstraint) and c.name == "soccer_match_status_valid":
+            pinned = set(c.condition.children[0][1])
+            break
+    assert pinned is not None, "soccer_match_status_valid constraint missing"
+    assert pinned == set(Match.Status.values)
 
 
 # ---------------------------------------------------------------------------
@@ -86,36 +74,20 @@ def test_match_has_spec_fields():
 
 
 @pytest.mark.django_db
-def test_code_generator_basic():
-    league = LeagueFactory(abbrev="LW")
-    stage = StageFactory(league=league, order=1)
-    m = MatchFactory(stage=stage, sequence=1)
-    assert m.code == "LW#1:01"
-
-
-@pytest.mark.django_db
-def test_code_generator_pads_sequence():
-    league = LeagueFactory(abbrev="IR")
-    stage = StageFactory(league=league, order=2)
-    m = MatchFactory(stage=stage, sequence=7)
-    assert m.code == "IR#2:07"
-
-
-@pytest.mark.django_db
-def test_code_generator_large_sequence_not_truncated():
-    """``{:02d}`` is a floor, not a clamp — 125 must render as 125."""
-    league = LeagueFactory(abbrev="VIS")
-    stage = StageFactory(league=league, order=1)
-    m = MatchFactory(stage=stage, sequence=125)
-    assert m.code == "VIS#1:125"
-
-
-@pytest.mark.django_db
-def test_code_generator_multi_digit_stage_order():
-    league = LeagueFactory(abbrev="E1SK")
-    stage = StageFactory(league=league, order=10)
-    m = MatchFactory(stage=stage, sequence=1)
-    assert m.code == "E1SK#10:01"
+@pytest.mark.parametrize(
+    ("abbrev", "order", "sequence", "expected"),
+    [
+        ("LW", 1, 1, "LW#1:01"),  # canonical
+        ("IR", 2, 7, "IR#2:07"),  # zero-pad sequence
+        ("VIS", 1, 125, "VIS#1:125"),  # :02d is a floor, not a clamp
+        ("E1SK", 10, 1, "E1SK#10:01"),  # multi-digit stage order, longer abbrev
+    ],
+)
+def test_code_generator_format(abbrev, order, sequence, expected):
+    league = LeagueFactory(abbrev=abbrev)
+    stage = StageFactory(league=league, order=order)
+    m = MatchFactory(stage=stage, sequence=sequence)
+    assert m.code == expected
 
 
 @pytest.mark.django_db
@@ -137,9 +109,31 @@ def test_code_generator_bye_suffix():
 
 
 @pytest.mark.django_db
+def test_code_generator_bye_suffix_when_caller_supplies_base_code():
+    """A caller who supplies the non-suffixed form on a bye must still
+    end up with ``:BYE`` persisted — otherwise the uniqueness check
+    passes for ``LW#1:03`` while the DB stores ``LW#1:03:BYE`` and a
+    later non-bye with code ``LW#1:03`` could collide unseen."""
+    league = LeagueFactory(abbrev="LW")
+    stage = StageFactory(league=league, order=1)
+    home = TeamFactory(league=league)
+    m = Match(
+        stage=stage,
+        sequence=3,
+        home_team=home,
+        is_bye=True,
+        reported_by=UserFactory(),
+        reported_at=tz.now(),
+        code="LW#1:03",  # caller forgot :BYE
+    )
+    m.save()
+    assert m.code == "LW#1:03:BYE"
+
+
+@pytest.mark.django_db
 def test_code_unique_within_stage_via_save():
-    """``.save()`` catches duplicate codes via the tournament-wide
-    Python check before the DB constraint has a chance to fire."""
+    """Duplicate sequences inside a stage produce duplicate codes; the
+    Python uniqueness check fires before the DB constraint."""
     stage = StageFactory()
     MatchFactory(stage=stage, sequence=1)
     MatchFactory(stage=stage, sequence=2)
@@ -148,20 +142,23 @@ def test_code_unique_within_stage_via_save():
 
 
 @pytest.mark.django_db
-def test_code_unique_within_stage_db_constraint():
-    """The DB unique constraint on (stage, sequence) is the safety net
-    for callers that bypass ``.save()`` (e.g., raw SQL, bulk paths).
-    Hand-craft a row with the same (stage, sequence) and confirm the
-    DB refuses it."""
+def test_code_unique_within_stage_db_constraint_via_bulk_create():
+    """The DB unique constraint on (stage, sequence) is the backstop
+    for callers that bypass ``.save()`` — ``bulk_create`` issues SQL
+    directly, so the Python uniqueness check is skipped."""
     stage = StageFactory()
-    m1 = MatchFactory(stage=stage, sequence=1)
+    MatchFactory(stage=stage, sequence=1)
     with pytest.raises(IntegrityError):
-        Match.objects.create(
-            stage=stage,
-            sequence=1,
-            code=f"{m1.code}-dup",  # different code avoids the (stage, code) constraint
-            home_team=TeamFactory(league=stage.league),
-            away_team=TeamFactory(league=stage.league),
+        Match.objects.bulk_create(
+            [
+                Match(
+                    stage=stage,
+                    sequence=1,
+                    code="some-other-code",
+                    home_team=TeamFactory(league=stage.league),
+                    away_team=TeamFactory(league=stage.league),
+                )
+            ]
         )
 
 
@@ -385,8 +382,7 @@ def test_invariant_completed_auto_computes_points_loss():
 
 @pytest.mark.django_db
 def test_invariant_completed_preserves_explicit_points():
-    """If caller sets points explicitly (e.g., adjudicated override),
-    auto-compute must not overwrite."""
+    """Explicit-both-set overrides auto-compute (host adjudication)."""
     m = MatchFactory()
     m.home_goals = 3
     m.away_goals = 1
@@ -398,6 +394,66 @@ def test_invariant_completed_preserves_explicit_points():
     m.save()
     m.refresh_from_db()
     assert (m.home_points, m.away_points) == (99, 42)
+
+
+@pytest.mark.django_db
+def test_invariant_completed_rejects_half_set_points():
+    """Exactly one point set and the other null is neither the
+    auto-compute path nor the explicit-override path — reject it."""
+    m = MatchFactory()
+    m.home_goals = 3
+    m.away_goals = 1
+    m.home_points = 3  # away_points left null
+    m.status = Match.Status.COMPLETED
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_invariant_forfeit_rejects_arbitrary_points():
+    """Forfeit points must be (points_win:0) or (0:points_win) — not
+    arbitrary non-null values."""
+    m = MatchFactory()
+    m.status = Match.Status.FORFEITED
+    m.home_points = 99
+    m.away_points = 42
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("orientation", ["home_wins", "away_wins"])
+def test_invariant_forfeit_accepts_canonical_shape(orientation):
+    m = MatchFactory()
+    t = m.stage.league.tournament
+    m.status = Match.Status.FORFEITED
+    if orientation == "home_wins":
+        m.home_points, m.away_points = (t.points_win, 0)
+    else:
+        m.home_points, m.away_points = (0, t.points_win)
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    m.save()
+    m.refresh_from_db()
+    assert m.status == Match.Status.FORFEITED
+
+
+@pytest.mark.django_db
+def test_invariant_withdrawn_forfeit_rejects_arbitrary_points():
+    m = MatchFactory()
+    m.status = Match.Status.WITHDRAWN_FORFEIT
+    m.home_goals = 0
+    m.away_goals = 0
+    m.home_points = 7  # arbitrary
+    m.away_points = 2
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    with pytest.raises(ValidationError):
+        m.save()
 
 
 @pytest.mark.django_db
@@ -526,3 +582,228 @@ def test_duration_nullable():
     m.save()
     m.refresh_from_db()
     assert m.duration == datetime.timedelta(minutes=15)
+
+
+@pytest.mark.django_db
+def test_bye_rejects_non_empty_placeholders():
+    """Stray placeholder strings on a bye would leak into schedule
+    rendering. Require them empty."""
+    league = LeagueFactory()
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=home,
+        home_placeholder="Winner of QF1",
+        is_bye=True,
+        reported_by=UserFactory(),
+        reported_at=tz.now(),
+    )
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+# ---------------------------------------------------------------------------
+# Cross-table FK invariants
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_rejects_home_equal_away():
+    league = LeagueFactory()
+    stage = StageFactory(league=league)
+    team = TeamFactory(league=league)
+    m = Match(stage=stage, sequence=1, home_team=team, away_team=team)
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_rejects_home_team_from_other_league():
+    league_a = LeagueFactory()
+    league_b = LeagueFactory(tournament=league_a.tournament)
+    stage = StageFactory(league=league_a)
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=TeamFactory(league=league_b),
+        away_team=TeamFactory(league=league_a),
+    )
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_rejects_away_team_from_other_league():
+    league_a = LeagueFactory()
+    league_b = LeagueFactory(tournament=league_a.tournament)
+    stage = StageFactory(league=league_a)
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=TeamFactory(league=league_a),
+        away_team=TeamFactory(league=league_b),
+    )
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_rejects_venue_from_other_tournament():
+    stage = StageFactory()
+    other_venue = VenueFactory()  # different tournament
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=TeamFactory(league=stage.league),
+        away_team=TeamFactory(league=stage.league),
+        venue=other_venue,
+    )
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+# ---------------------------------------------------------------------------
+# Newly blocked transitions (round-1 review found the earlier allowlist
+# was too permissive). Spec §5.2 only lists scheduled→* and the amend
+# arrow completed→completed as allowed.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_transition_completed_to_forfeited_blocked():
+    m = MatchFactory()
+    _complete(m, 3, 1)
+    t = m.stage.league.tournament
+    m.status = Match.Status.FORFEITED
+    m.home_points = t.points_win
+    m.away_points = 0
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_transition_completed_to_cancelled_blocked():
+    m = MatchFactory()
+    _complete(m, 3, 1)
+    m.status = Match.Status.CANCELLED
+    m.home_goals = None
+    m.away_goals = None
+    m.home_points = None
+    m.away_points = None
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+@pytest.mark.django_db
+def test_transition_forfeited_to_scheduled_blocked():
+    m = MatchFactory()
+    t = m.stage.league.tournament
+    m.status = Match.Status.FORFEITED
+    m.home_points, m.away_points = (t.points_win, 0)
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    m.save()
+    m.status = Match.Status.SCHEDULED
+    m.home_points = None
+    m.away_points = None
+    m.reported_by = None
+    m.reported_at = None
+    with pytest.raises(ValidationError):
+        m.save()
+
+
+# ---------------------------------------------------------------------------
+# save(update_fields=...) must not drop the auto-bumped columns.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_save_with_update_fields_persists_version_bump():
+    """A caller that uses ``update_fields=['comment']`` on an update
+    must still get its ``version`` persisted — otherwise optimistic
+    locking silently fails."""
+    m = MatchFactory()
+    assert m.version == 0
+    m.comment = "changed"
+    m.save(update_fields=["comment"])
+    m.refresh_from_db()
+    assert m.version == 1
+    assert m.comment == "changed"
+
+
+@pytest.mark.django_db
+def test_save_with_update_fields_persists_auto_filled_points():
+    """Auto-computed points must land in the DB even when the caller
+    restricts ``update_fields`` to the result-entry columns."""
+    m = MatchFactory()
+    user = UserFactory()
+    m.status = Match.Status.COMPLETED
+    m.home_goals = 3
+    m.away_goals = 1
+    m.reported_by = user
+    m.reported_at = tz.now()
+    m.save(update_fields=["status", "home_goals", "away_goals", "reported_by", "reported_at"])
+    m.refresh_from_db()
+    t = m.stage.league.tournament
+    assert (m.home_points, m.away_points) == (t.points_win, t.points_loss)
+
+
+# ---------------------------------------------------------------------------
+# ModelForm / clean() tolerance for partly-unsaved rows.
+# ---------------------------------------------------------------------------
+
+
+def test_clean_on_unsaved_without_stage_does_not_raise_descriptor_error():
+    """A ModelForm validating a row before the ``stage`` FK is filled
+    must get ordinary ValidationError-or-pass behaviour, not a raw
+    descriptor exception."""
+    import contextlib
+
+    m = Match(sequence=1, status=Match.Status.SCHEDULED)
+    # No assertion about the outcome — we only assert it does not
+    # raise Stage.DoesNotExist / AttributeError.
+    with contextlib.suppress(ValidationError):
+        m.clean()
+
+
+# ---------------------------------------------------------------------------
+# DB-level paired-NULL check constraints for bulk paths.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_db_rejects_half_set_goals_via_bulk_create():
+    stage = StageFactory()
+    with pytest.raises(IntegrityError):
+        Match.objects.bulk_create(
+            [
+                Match(
+                    stage=stage,
+                    sequence=1,
+                    code="X#1:01",
+                    home_team=TeamFactory(league=stage.league),
+                    away_team=TeamFactory(league=stage.league),
+                    home_goals=1,  # away_goals left null
+                )
+            ]
+        )
+
+
+@pytest.mark.django_db
+def test_db_rejects_half_set_points_via_bulk_create():
+    stage = StageFactory()
+    with pytest.raises(IntegrityError):
+        Match.objects.bulk_create(
+            [
+                Match(
+                    stage=stage,
+                    sequence=1,
+                    code="X#1:01",
+                    home_team=TeamFactory(league=stage.league),
+                    away_team=TeamFactory(league=stage.league),
+                    home_points=3,  # away_points left null
+                )
+            ]
+        )
