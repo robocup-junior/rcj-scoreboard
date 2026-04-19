@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from soccer.models import SoccerStageConfig, VenueAvailability
+from soccer.models import Match, SoccerStageConfig, VenueAvailability
 
 
 @admin.register(SoccerStageConfig)
@@ -51,3 +51,34 @@ class VenueAvailabilityAdmin(admin.ModelAdmin):
     search_fields = ("venue__name", "venue__short_name")
     autocomplete_fields = ("venue",)
     readonly_fields = ("created_at",)
+
+
+@admin.register(Match)
+class MatchAdmin(admin.ModelAdmin):
+    list_display = (
+        "code",
+        "stage",
+        "sequence",
+        "home_team",
+        "away_team",
+        "status",
+        "home_goals",
+        "away_goals",
+        "scheduled_start",
+        "venue",
+        "version",
+    )
+    list_filter = ("status", "is_bye", "stage__league__tournament", "venue")
+    # Every list_display column that dereferences an FK needs a select_related
+    # hop here; otherwise the changelist is an N+1 trap on larger stages.
+    list_select_related = (
+        "stage",
+        "stage__league",
+        "stage__league__tournament",
+        "home_team",
+        "away_team",
+        "venue",
+    )
+    search_fields = ("code", "home_team__name", "away_team__name")
+    autocomplete_fields = ("stage", "home_team", "away_team", "venue", "reported_by")
+    readonly_fields = ("code", "version", "created_at", "updated_at")

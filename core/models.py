@@ -631,3 +631,6 @@ auditlog.register(League)
 auditlog.register(Stage)
 auditlog.register(Team)
 auditlog.register(StageEntry)
+
+# soccer.Match registration lives next to the model in soccer/models.py
+# so that the auditlog import happens after its declaration.

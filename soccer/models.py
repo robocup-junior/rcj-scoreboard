@@ -1,10 +1,11 @@
 """Per-stage configuration for soccer leagues."""
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
-from core.models import Stage, StageEntry
+from core.models import Stage, StageEntry, Team, Venue
 
 SOCCER_LEAGUE_APP = "soccer"
 
@@ -314,3 +315,425 @@ class VenueAvailability(models.Model):
 
     def __str__(self):
         return f"{self.venue} {self.date} {self.starts_at}-{self.ends_at}"
+
+
+# ---------------------------------------------------------------------------
+# Match — spec §5.2
+# ---------------------------------------------------------------------------
+
+_MATCH_STATUSES = (
+    "scheduled",
+    "completed",
+    "forfeited",
+    "cancelled",
+    "withdrawn_forfeit",
+)
+
+
+class Match(models.Model):
+    """A single fixture within a stage.
+
+    Carries its own result fields (no ``MatchResult`` table) — history
+    lives in ``django-auditlog``. Byes are ``is_bye=True`` rows that
+    share the same pipeline as regular matches; they are special-cased
+    only in rendering and head-to-head tiebreak math.
+
+    State machine (spec §5.2) and per-status invariants are enforced in
+    :meth:`save` via :meth:`_validate`; the same routine also backs
+    :meth:`clean` for ModelForm callers.
+
+    The ``version`` counter is the row's optimistic-lock cookie. It
+    starts at 0 on create and bumps by 1 on every ``.save()`` that
+    targets an existing row. The compare-and-swap path described in
+    spec §10.5 uses ``Match.objects.filter(pk=..., version=N).update(
+    ..., version=F('version')+1)`` and sidesteps ``.save()`` entirely —
+    that's where "atomically" lives in production.
+    """
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        COMPLETED = "completed", "Completed"
+        FORFEITED = "forfeited", "Forfeited"
+        CANCELLED = "cancelled", "Cancelled"
+        WITHDRAWN_FORFEIT = "withdrawn_forfeit", "Withdrawn forfeit"
+
+    stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="matches")
+    group = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Group number for multi-group round-robin stages (1, 2, ...).",
+    )
+    code = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Auto-generated on save from league/stage/sequence if blank.",
+    )
+    sequence = models.PositiveIntegerField(
+        help_text="Ordering within stage. Part of the unique key.",
+    )
+
+    # Home/away teams are nullable during the placeholder phase
+    # (bracket pre-fill, Swiss round-by-round). PROTECT matches spec
+    # §5.1: deleting a team with fixtures is refused; withdrawal is
+    # the operator-level remedy.
+    home_team = models.ForeignKey(
+        Team,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="home_matches",
+    )
+    away_team = models.ForeignKey(
+        Team,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="away_matches",
+    )
+    home_placeholder = models.CharField(max_length=100, blank=True, default="")
+    away_placeholder = models.CharField(max_length=100, blank=True, default="")
+
+    home_goals = models.PositiveIntegerField(null=True, blank=True)
+    away_goals = models.PositiveIntegerField(null=True, blank=True)
+    home_points = models.PositiveIntegerField(null=True, blank=True)
+    away_points = models.PositiveIntegerField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.SCHEDULED,
+    )
+    is_bye = models.BooleanField(default=False)
+
+    scheduled_start = models.DateTimeField(null=True, blank=True)
+    duration = models.DurationField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Explicit duration override. When null, resolvers fall back "
+            "to LeagueScheduleOverrides → ScheduleTemplate (spec §5.2)."
+        ),
+    )
+    venue = models.ForeignKey(
+        Venue,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="matches",
+    )
+
+    comment = models.TextField(blank=True, default="")
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reported_matches",
+    )
+    reported_at = models.DateTimeField(null=True, blank=True)
+
+    version = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["stage", "sequence", "id"]
+        constraints = [
+            # (stage, sequence) uniqueness is the narrow DB guarantee.
+            # Tournament-wide code uniqueness (spec acceptance) is
+            # enforced in ``_validate`` — it would require a joined
+            # field in the constraint, which Django cannot express.
+            models.UniqueConstraint(
+                fields=["stage", "sequence"],
+                name="soccer_match_stage_sequence_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["stage", "code"],
+                name="soccer_match_stage_code_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=list(_MATCH_STATUSES)),
+                name="soccer_match_status_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["stage", "status"],
+                name="soccer_match_stage_status_idx",
+            ),
+            models.Index(
+                fields=["venue", "scheduled_start"],
+                name="soccer_match_venue_start_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return self.code or f"Match #{self.pk or '?'}"
+
+    def save(self, *args, **kwargs):
+        """Enforce state machine, auto-fill bye/points, generate the
+        match code, and bump ``version`` on every update.
+
+        Acceptance criteria (#16) tie several behaviours to save():
+
+        * state-machine + invariants run here so raw ``.save()`` can't
+          bypass them — ``clean()`` reuses the same routine;
+        * ``is_bye=True`` rows are coerced to ``(completed, 10:0,
+          points_win:0)`` to keep a single happy path for callers;
+        * ``home_points``/``away_points`` auto-compute on completion
+          only when both are null — an explicit override stays;
+        * ``code`` is generated (or re-suffixed with ``:BYE``) before
+          the DB write so the ``(stage, code)`` uniqueness constraint
+          sees a stable value;
+        * ``version`` bumps by 1 on update. The compare-and-swap
+          described in spec §10.5 is the service-layer path and uses
+          ``filter(version=N).update()`` — it sidesteps ``save()``.
+        """
+        # is_bye defaults: fill in the canonical bye shape *before*
+        # validation runs so callers can ``Match(is_bye=True, ...)``
+        # without spelling out 10:0 / win:0.
+        if self.is_bye:
+            t = self._tournament()
+            if self.status != self.Status.COMPLETED:
+                self.status = self.Status.COMPLETED
+            if self.home_goals is None:
+                self.home_goals = 10
+            if self.away_goals is None:
+                self.away_goals = 0
+            if self.home_points is None:
+                self.home_points = t.points_win
+            if self.away_points is None:
+                self.away_points = 0
+
+        # Points auto-compute: only when BOTH are null, so an explicit
+        # override (e.g., host adjudication) survives.
+        if (
+            not self.is_bye
+            and self.status == self.Status.COMPLETED
+            and self.home_goals is not None
+            and self.away_goals is not None
+            and self.home_points is None
+            and self.away_points is None
+        ):
+            self.home_points, self.away_points = self._auto_points()
+
+        errors = {}
+        self._validate(errors)
+        if errors:
+            raise ValidationError(errors)
+
+        # Code is generated AFTER validation so a user-supplied code
+        # could in principle bypass the auto-format; that is the intent
+        # for edge cases where a host imports matches from an external
+        # system. We still append ``:BYE`` if missing.
+        if not self.code:
+            self.code = self._generate_code()
+        elif self.is_bye and not self.code.endswith(":BYE"):
+            self.code = f"{self.code}:BYE"
+
+        if self.pk is not None:
+            self.version = (self.version or 0) + 1
+
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        """Run state-machine + invariant checks for ModelForm callers."""
+        super().clean()
+        errors = {}
+        self._validate(errors)
+        if errors:
+            raise ValidationError(errors)
+
+    # ------------------------------------------------------------------ helpers
+
+    def _tournament(self):
+        """Resolve the owning tournament via the FK chain."""
+        return self.stage.league.tournament
+
+    def _auto_points(self):
+        """Compute (home_points, away_points) from goals + points scheme.
+
+        Called only when both goals are set. Ties use ``points_draw``;
+        wins use ``(points_win, points_loss)`` oriented to home/away.
+        """
+        t = self._tournament()
+        if self.home_goals > self.away_goals:
+            return (t.points_win, t.points_loss)
+        if self.home_goals < self.away_goals:
+            return (t.points_loss, t.points_win)
+        return (t.points_draw, t.points_draw)
+
+    def _generate_code(self):
+        """Return ``{abbrev}#{order}:{seq:02d}`` with ``:BYE`` suffix
+        for bye rows."""
+        base = f"{self.stage.league.abbrev}#{self.stage.order}:{self.sequence:02d}"
+        return f"{base}:BYE" if self.is_bye else base
+
+    def _load_previous_status(self):
+        """Return the persisted ``status`` for this row, or None if the
+        row is brand new."""
+        if self.pk is None:
+            return None
+        return type(self)._base_manager.filter(pk=self.pk).values_list("status", flat=True).first()
+
+    # ------------------------------------------------------------------ validation
+
+    def _validate(self, errors):
+        """Populate ``errors`` with state-machine + invariant failures.
+
+        Split from clean()/save() so both entry points share one
+        implementation. Mutates the caller's dict rather than raising;
+        the caller raises ``ValidationError(errors)`` when non-empty.
+        """
+        self._validate_state_machine(errors)
+        self._validate_invariants(errors)
+        self._validate_code_unique_per_tournament(errors)
+
+    def _validate_state_machine(self, errors):
+        """Reject the blocked transitions documented in spec §5.2.
+
+        Create-time (``pk is None``) permits any initial status — hosts
+        sometimes import completed matches from an external system,
+        and the invariant checks are strong enough to keep the row
+        internally consistent.
+        """
+        prev = self._load_previous_status()
+        if prev is None or prev == self.status:
+            return
+        if prev == self.Status.CANCELLED:
+            errors.setdefault(
+                "status",
+                "cancelled is terminal; create a replacement match instead.",
+            )
+            return
+        if prev == self.Status.COMPLETED and self.status == self.Status.SCHEDULED:
+            errors.setdefault(
+                "status",
+                "completed→scheduled is blocked; use the reopen endpoint.",
+            )
+            return
+        if prev == self.Status.FORFEITED and self.status == self.Status.COMPLETED:
+            errors.setdefault(
+                "status",
+                "forfeited→completed is blocked; reopen the match first.",
+            )
+
+    def _validate_invariants(self, errors):
+        """Enforce the per-status field invariants from spec §5.2."""
+        if self.is_bye:
+            self._validate_bye_invariants(errors)
+            return
+
+        st = self.status
+        if st == self.Status.SCHEDULED:
+            if any(
+                v is not None
+                for v in (
+                    self.home_goals,
+                    self.away_goals,
+                    self.home_points,
+                    self.away_points,
+                )
+            ):
+                errors.setdefault(
+                    "status",
+                    "scheduled matches must carry no goals or points.",
+                )
+        elif st == self.Status.COMPLETED:
+            if self.home_goals is None or self.away_goals is None:
+                errors.setdefault(
+                    "home_goals",
+                    "completed requires both home_goals and away_goals.",
+                )
+            if self.reported_by_id is None or self.reported_at is None:
+                errors.setdefault(
+                    "reported_by",
+                    "completed requires reported_by and reported_at.",
+                )
+        elif st == self.Status.FORFEITED:
+            if self.home_points is None or self.away_points is None:
+                errors.setdefault(
+                    "home_points",
+                    "forfeited requires explicit home_points and away_points.",
+                )
+            if self.reported_by_id is None or self.reported_at is None:
+                errors.setdefault(
+                    "reported_by",
+                    "forfeited requires reported_by and reported_at.",
+                )
+        elif st == self.Status.CANCELLED:
+            if any(
+                v is not None
+                for v in (
+                    self.home_goals,
+                    self.away_goals,
+                    self.home_points,
+                    self.away_points,
+                )
+            ):
+                errors.setdefault(
+                    "status",
+                    "cancelled matches must carry no goals or points.",
+                )
+        elif st == self.Status.WITHDRAWN_FORFEIT:
+            if self.home_goals != 0 or self.away_goals != 0:
+                errors.setdefault(
+                    "home_goals",
+                    "withdrawn_forfeit requires goals 0:0.",
+                )
+            if self.home_points is None or self.away_points is None:
+                errors.setdefault(
+                    "home_points",
+                    "withdrawn_forfeit requires explicit points.",
+                )
+            if self.reported_by_id is None or self.reported_at is None:
+                errors.setdefault(
+                    "reported_by",
+                    "withdrawn_forfeit requires reported_by and reported_at.",
+                )
+
+    def _validate_bye_invariants(self, errors):
+        """Byes carry the canonical 10:0 / (points_win : 0) shape."""
+        t = self._tournament()
+        if self.status != self.Status.COMPLETED:
+            errors.setdefault("is_bye", "is_bye=True requires status=completed.")
+        if self.home_team_id is None:
+            errors.setdefault("home_team", "Byes must have home_team set.")
+        if self.away_team_id is not None:
+            errors.setdefault("away_team", "Byes must not have away_team set.")
+        if self.home_goals != 10 or self.away_goals != 0:
+            errors.setdefault("home_goals", "Byes must have goals 10:0.")
+        if self.home_points != t.points_win or self.away_points != 0:
+            errors.setdefault(
+                "home_points",
+                f"Byes must have points {t.points_win}:0.",
+            )
+
+    def _validate_code_unique_per_tournament(self, errors):
+        """Acceptance criterion: match codes are unique within a
+        tournament. The DB constraint only covers (stage, code); a
+        Python check plugs the cross-stage gap for ModelForm callers
+        and direct ``.save()`` paths."""
+        code = self.code or self._generate_code()
+        if not code:
+            return
+        qs = type(self)._base_manager.filter(
+            stage__league__tournament_id=self._tournament().pk,
+            code=code,
+        )
+        if self.pk is not None:
+            qs = qs.exclude(pk=self.pk)
+        if qs.exists():
+            errors.setdefault(
+                "code",
+                f"Match code {code!r} already exists in this tournament.",
+            )
+
+
+# Audit-log registration — placed at module bottom so the import happens
+# after the model class is fully defined. Matches the pattern in
+# core.models (spec §5.2 + issue #38 scope).
+from auditlog.registry import auditlog  # noqa: E402
+
+auditlog.register(Match)

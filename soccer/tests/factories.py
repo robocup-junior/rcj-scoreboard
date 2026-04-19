@@ -4,11 +4,12 @@ import datetime
 
 import factory
 
-from core.tests.factories import StageFactory, VenueFactory
+from core.tests.factories import StageFactory, TeamFactory, VenueFactory
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Match,
 )
 
 
@@ -49,3 +50,28 @@ class VenueAvailabilityFactory(factory.django.DjangoModelFactory):
     date = factory.LazyAttribute(lambda o: o.venue.tournament.start_date)
     starts_at = datetime.time(9, 0)
     ends_at = datetime.time(12, 0)
+
+
+class MatchFactory(factory.django.DjangoModelFactory):
+    """Builds a valid ``scheduled`` Match.
+
+    Defaults:
+    - teams are pinned to the stage's league (matches the stage/team
+      league invariant enforced elsewhere);
+    - ``sequence`` is drawn from a factory-boy sequence shared across
+      factory instances — callers that need an explicit code or to
+      test the (stage, sequence) unique constraint should pass
+      ``sequence=`` explicitly;
+    - leaves result fields null so the row is a valid ``scheduled``
+      match. Tests that need completed/forfeited states should drive
+      the transition explicitly.
+    """
+
+    class Meta:
+        model = "soccer.Match"
+
+    stage = factory.SubFactory(StageFactory)
+    sequence = factory.Sequence(lambda n: n + 1)
+    home_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
+    away_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
+    status = Match.Status.SCHEDULED
