@@ -3,7 +3,84 @@
 **Issue:** [#14 — StageEntry management UI](https://github.com/robocup-junior/rcj-scoreboard/issues/14)
 **Parent spec:** [`2026-04-15-rcj-scoreboard-design.md`](2026-04-15-rcj-scoreboard-design.md) §5.1, §7.4
 **Depends on:** #7 (`core.StageEntry` model), #11 (League + Stage CRUD)
-**Status:** ready for user review
+**Status:** implemented + reviewed; amendments below supersede the
+pre-review sections where they conflict
+
+---
+
+## 0. Implementation amendments (post-review)
+
+Two rounds of codex review drove concrete changes after the spec was
+written. The sections below are the authoritative description of the
+current implementation; the older sections (§6.2, §6.6, §6.7, §7.2)
+remain for historical context but conflict where noted.
+
+### 0.1 Concurrency protocol: lock-then-recheck
+
+Every mutating view (create, update, delete, withdraw, activate,
+bulk-copy, unfreeze) follows the same protocol:
+
+1. Enter ``transaction.atomic()``.
+2. Call ``_lock_stage_for_write(stage)`` — a ``SELECT … FOR UPDATE``
+   on the ``Stage`` row — which serialises every StageEntry writer
+   for this stage. Fixture generation (#20) must follow the same
+   contract when setting ``frozen_at``.
+3. For create/update/delete/bulk-copy: re-check
+   ``_stage_has_frozen_entries(stage)`` and refuse if True. The
+   pre-transaction check is a UX shortcut, not the correctness
+   guarantee.
+4. For withdraw/activate/unfreeze: additionally ``select_for_update``
+   the target ``StageEntry`` row(s) in the same order as the stage
+   lock, re-read the status/``frozen_at``, and save. Always
+   ``Stage → StageEntry`` to keep the lock order graph acyclic.
+
+``bulk_create`` passes ``ignore_conflicts=True`` as a defensive
+second layer against any residual race (SQLite has no real
+``SELECT FOR UPDATE`` so the primary lock is a no-op there). SQLite
+is called out in the ``_lock_stage_for_write`` docstring.
+
+### 0.2 Freeze gate: helper, not mixin
+
+The originally-proposed ``_FreezeGateMixin`` (§7.2) is not
+implemented. Reason: it only composed into 2 of 6 mutating views
+(delete and bulk-copy inline their own checks; withdraw/activate
+and unfreeze deliberately bypass it), so the "shared abstraction"
+wasn't shared enough to pay its cost. It is replaced by
+``_freeze_redirect_or_none(view)`` — a plain helper that create and
+update call explicitly from their ``get`` / ``post`` overrides. The
+authoritative freeze decision is still the in-transaction re-check
+described above.
+
+### 0.3 Status flip: helper + two tiny views
+
+The originally-proposed ``_StatusFlipView`` base class is not
+implemented. Replaced by ``_flip_entry_status(view, target_status)``
+— a free function called from ``StageEntryWithdrawView.post`` and
+``StageEntryActivateView.post``. Same scoping, locking, and
+pipeline-status guard as the original plan; simpler call graph.
+
+### 0.4 Unfreeze: per-row save loop (not ``update()``)
+
+§6.7 originally showed ``QuerySet.update()`` and flagged the audit
+trade-off. The implementation picked the per-row ``save()`` loop
+explicitly to keep django-auditlog capturing one ``LogEntry`` per
+cleared ``frozen_at``. The loop runs inside the stage-row lock plus
+a ``select_for_update`` on the frozen entries, so two concurrent
+unfreezes produce a clean, ordered audit trail.
+
+### 0.5 HTTP method constraints
+
+``StageEntryCreateView`` and ``StageEntryUpdateView`` explicitly set
+``http_method_names = ["get", "post", "head", "options"]`` — Django's
+default ``ProcessFormView.put`` delegates to ``post``, and without
+this constraint an authenticated host with a CSRF token could mutate
+via raw ``PUT`` and bypass the freeze preflight.
+
+### 0.6 UI copy
+
+The "pipeline-set" label originally proposed for the list view was
+replaced with "Managed by fixtures" (plus a tooltip explaining the
+admin is the override path), per review.
 
 ---
 
@@ -740,7 +817,7 @@ single schema-adjacent change is registering the model with
 
 | File | Change |
 |---|---|
-| `core/stage_entry_views.py` | **New** — 7 view classes + `_FreezeGateMixin` |
+| `core/stage_entry_views.py` | **New** — 7 view classes + ``_lock_stage_for_write`` / ``_freeze_redirect_or_none`` / ``_flip_entry_status`` helpers (see §0 for the helper-function refactor) |
 | `core/mixins.py` | Add `_StageScopedMixin` |
 | `core/forms.py` | Add `StageEntryForm` |
 | `core/models.py` | Add `auditlog.register(StageEntry)` |
