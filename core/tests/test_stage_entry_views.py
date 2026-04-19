@@ -477,6 +477,83 @@ def test_withdraw_works_post_freeze(client):
     assert entry.status == StageEntry.Status.WITHDRAWN
 
 
+def test_withdraw_url_tampering_cross_stage_404(client):
+    """POSTing withdraw with a valid stage pk but an ``eid`` that
+    belongs to a different stage must 404 and leave the outside
+    entry untouched — regression guard against a future refactor
+    that switches ``stage.entries.get`` for ``StageEntry.objects.get``.
+    """
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage_a = StageFactory(league=league)
+    stage_b = StageFactory(league=league)
+    outside_entry = StageEntryFactory(stage=stage_b)
+    client.force_login(_make_host(t))
+
+    url = reverse(
+        "tournament:entry_withdraw",
+        kwargs={
+            "slug": t.slug,
+            "abbrev": league.abbrev,
+            "pk": stage_a.pk,  # wrong stage
+            "eid": outside_entry.pk,
+        },
+    )
+    assert client.post(url).status_code == 404
+    outside_entry.refresh_from_db()
+    assert outside_entry.status == StageEntry.Status.ACTIVE  # untouched
+
+
+def test_activate_url_tampering_cross_stage_404(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage_a = StageFactory(league=league)
+    stage_b = StageFactory(league=league)
+    outside_entry = StageEntryFactory(stage=stage_b, status=StageEntry.Status.WITHDRAWN)
+    client.force_login(_make_host(t))
+
+    url = reverse(
+        "tournament:entry_activate",
+        kwargs={
+            "slug": t.slug,
+            "abbrev": league.abbrev,
+            "pk": stage_a.pk,
+            "eid": outside_entry.pk,
+        },
+    )
+    assert client.post(url).status_code == 404
+    outside_entry.refresh_from_db()
+    assert outside_entry.status == StageEntry.Status.WITHDRAWN  # untouched
+
+
+def test_status_flip_takes_the_stage_lock(client, monkeypatch):
+    """The lock protocol (``Stage → StageEntry``) is the load-bearing
+    correctness invariant for this module. If a future refactor
+    accidentally drops ``_lock_stage_for_write`` from
+    ``_flip_entry_status``, this test fails loudly — otherwise the
+    behavioural tests stay green and the silent regression lands.
+    """
+    from core import stage_entry_views
+
+    calls = []
+    original = stage_entry_views._lock_stage_for_write
+
+    def spy(stage):
+        calls.append(stage.pk)
+        return original(stage)
+
+    monkeypatch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    entry = StageEntryFactory(stage=stage)
+    client.force_login(_make_host(t))
+
+    client.post(_withdraw_url(entry))
+    assert calls == [stage.pk], "withdraw did not lock the stage row"
+
+
 # ---------------------------------------------------------------------------
 # Bulk copy from league
 # ---------------------------------------------------------------------------
@@ -572,6 +649,31 @@ def test_bulk_create_ignore_conflicts_swallows_duplicate_team():
     assert stage.entries.count() == 1
 
 
+def test_bulk_copy_view_passes_ignore_conflicts_true(client, monkeypatch):
+    """The view is responsible for enabling the safety net we just
+    unit-tested. A future refactor that drops ``ignore_conflicts=True``
+    from ``StageEntryBulkCopyView`` would regress under a
+    create-vs-bulk race — this test fails fast if that happens.
+    """
+    recorded = {}
+    original = StageEntry.objects.bulk_create
+
+    def spy(entries, **kwargs):
+        recorded["ignore_conflicts"] = kwargs.get("ignore_conflicts")
+        return original(entries, **kwargs)
+
+    monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    TeamFactory(league=league)
+    client.force_login(_make_host(t))
+
+    client.post(_copy_url(stage))
+    assert recorded.get("ignore_conflicts") is True
+
+
 # ---------------------------------------------------------------------------
 # Freeze gate on mutating views
 # ---------------------------------------------------------------------------
@@ -632,9 +734,27 @@ def test_unfreeze_on_unfrozen_stage_is_noop(client):
     StageEntryFactory(stage=stage)  # not frozen
     client.force_login(_make_host(t))
 
-    response = client.post(_unfreeze_url(stage))
-    assert response.status_code == 302
-    # No rows to update; 302 redirect with "Nothing to unfreeze" banner.
+    response = client.post(_unfreeze_url(stage), follow=True)
+    assert response.status_code == 200
+    # Assert the specific banner so the "noop" behaviour is observable;
+    # otherwise a test passing on 302 alone couldn't distinguish
+    # "nothing to unfreeze" from the full-success branch.
+    banners = [m.message for m in response.context["messages"]]
+    assert any("Nothing to unfreeze" in b for b in banners), banners
+
+
+def test_unfreeze_on_empty_stage_is_noop(client):
+    """Edge case: direct URL post on a stage that has no entries at
+    all should still be safe — no exception, no audit noise."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    client.force_login(_make_host(t))
+
+    response = client.post(_unfreeze_url(stage), follow=True)
+    assert response.status_code == 200
+    banners = [m.message for m in response.context["messages"]]
+    assert any("Nothing to unfreeze" in b for b in banners), banners
 
 
 def test_unfreeze_editor_returns_403(client):
