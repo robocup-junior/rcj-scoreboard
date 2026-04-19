@@ -58,7 +58,6 @@ class NavItem(NamedTuple):
 # one helper signature change, not a per-caller rewrite.
 _BASE_NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("Dashboard", "tournament:dashboard", True),
-    NavItem("Venues", None, False, tracking_issue=13),
     NavItem("Leagues", "tournament:league_list", True),
     NavItem("Referees", None, False, tracking_issue=17),
     NavItem("Schedule", None, False, tracking_issue=26),
