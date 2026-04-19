@@ -18,7 +18,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import VenueForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
@@ -86,7 +86,7 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
         return ctx
 
 
-# --- Stub views filled in by Tasks 5-9 ------------------------------------
+# --- Stub views filled in by Tasks 7-9 ------------------------------------
 # These placeholders exist so tournament_urls.py can wire up routes now;
 # later tasks replace each stub with its real implementation.
 
@@ -192,8 +192,46 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
             return self.form_invalid(form)
 
 
-class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
-    template_name = "venue/delete.html"  # overridden in Task 6
+class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
+    """Delete a venue. Host-only. Single-button confirmation.
+
+    Scoped through ``_VenueScopedMixin`` so cross-league URL tampering
+    404s. No typed-name gate (Q3): venue has no PROTECTed children in
+    Phase 1 — ``VenueAvailability`` CASCADEs, and the eventual
+    ``Match.venue`` FK is ``SET_NULL`` per parent spec §5.1.
+
+    HTTP ``DELETE`` is stripped from ``http_method_names`` for the
+    same reason Team / League / Stage delete strip it: Django's
+    ``DeletionMixin.delete()`` is wired to ``View.dispatch`` indepen-
+    dently of ``post()``, so leaving it enabled would let an
+    authenticated host with a CSRF token bypass the confirmation page
+    with a raw ``DELETE /.../venues/<pk>/delete/``.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "venue/delete.html"
+    pk_url_kwarg = "pk"
+    context_object_name = "venue"
+
+    def get_object(self, queryset=None):
+        return self.get_venue()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["availability_count"] = self.object.availability.count()
+        return ctx
+
+    def get_success_url(self):
+        return reverse(
+            "tournament:venue_list",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+            },
+        )
 
 
 class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, TemplateView):

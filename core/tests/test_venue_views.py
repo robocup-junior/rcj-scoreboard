@@ -11,6 +11,7 @@ from core.tests.factories import (
     UserFactory,
     VenueFactory,
 )
+from soccer.tests.factories import VenueAvailabilityFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -201,3 +202,48 @@ def test_venue_update_preserves_admin_set_multi_league(client):
     venue.refresh_from_db()
     assert venue.name == "Shared Renamed"
     assert set(venue.leagues.values_list("pk", flat=True)) == {ir.pk, vis.pk}
+
+
+# ---------------------------------------------------------------------------
+# VenueDeleteView
+# ---------------------------------------------------------------------------
+
+
+def _delete_url(t, league, venue):
+    return reverse(
+        "tournament:venue_delete",
+        kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": venue.pk},
+    )
+
+
+def test_venue_delete_host_happy_path(client):
+    from core.models import Venue
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league, name="To Delete")
+    client.force_login(_host(t))
+    response = client.post(_delete_url(t, league, venue))
+    assert response.status_code == 302
+    assert not Venue.objects.filter(pk=venue.pk).exists()
+
+
+def test_venue_delete_editor_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_editor(t))
+    response = client.post(_delete_url(t, league, venue))
+    assert response.status_code == 403
+
+
+def test_venue_delete_cascades_availability(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    VenueAvailabilityFactory(venue=venue)
+    VenueAvailabilityFactory(venue=venue)
+    client.force_login(_host(t))
+    response = client.post(_delete_url(t, league, venue))
+    assert response.status_code == 302
+    assert venue.tournament.venues.filter(pk=venue.pk).count() == 0
