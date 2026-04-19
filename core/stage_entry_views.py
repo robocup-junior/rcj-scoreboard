@@ -18,8 +18,7 @@ matches.
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView
@@ -257,8 +256,6 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
     def form_valid(self, form):
         stage = self.get_stage()
         with transaction.atomic():
-            # Same lock-then-recheck protocol as create — see the
-            # explanation on StageEntryCreateView.form_valid.
             _lock_stage_for_write(stage)
             if _stage_has_frozen_entries(stage):
                 form.add_error(
@@ -267,7 +264,26 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
                     "Reload the page; no changes were saved.",
                 )
                 return self.form_invalid(form)
-            self.object = form.save()
+            # Re-fetch the target row INSIDE the stage lock. Django's
+            # ``UpdateView.get_object()`` ran during dispatch BEFORE
+            # ``_lock_stage_for_write`` — a concurrent pre-freeze
+            # delete landing in that window would leave us about to
+            # ``form.save()`` a row that no longer exists, and
+            # Django's save-by-pk path can silently INSERT a resurrected
+            # row if the UPDATE affects zero rows. The locked re-fetch
+            # guarantees we're writing to a row we hold a lock on, and
+            # translates the delete-race to a clean 404.
+            locked = get_object_or_404(
+                stage.entries.select_for_update(),
+                pk=self.object.pk,
+            )
+            # Apply the validated fields directly to the locked row
+            # so the write is explicit — no chance of the ORM picking
+            # an INSERT path if the row's pk somehow mismatched.
+            locked.group = form.cleaned_data.get("group")
+            locked.seed = form.cleaned_data.get("seed")
+            locked.save(update_fields=["group", "seed"])
+            self.object = locked
         return _list_redirect(self)
 
 
@@ -305,15 +321,19 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
         stage = self.get_stage()
-        # Lock + re-check freeze inside a single atomic block so a
-        # concurrent fixture-gen that is freezing this stage's entries
-        # right now cannot slip between the freeze check and the
-        # delete. Same protocol as create/update — see
-        # ``_lock_stage_for_write``.
         with transaction.atomic():
+            # Lock the stage, then re-fetch the target entry INSIDE
+            # the lock. The previous implementation loaded
+            # ``self.object`` via ``DeleteView.get_object()`` before
+            # the lock, so a concurrent delete/update would have
+            # operated on a stale snapshot. Now we always work from
+            # a locked row, and a gone row becomes a clean 404.
             _lock_stage_for_write(stage)
+            self.object = get_object_or_404(
+                stage.entries.select_for_update().select_related("team"),
+                pk=kwargs["eid"],
+            )
             if _stage_has_frozen_entries(stage):
                 ctx = self.get_context_data(object=self.object)
                 ctx["delete_error"] = (
@@ -322,9 +342,17 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
                     "instead (their already-played matches stay intact)."
                 )
                 return self.render_to_response(ctx)
-            return super().post(request, *args, **kwargs)
+            # Delete the locked row directly instead of going through
+            # ``DeleteView.delete()``/``form_valid`` — keeps the whole
+            # write path inside this ``atomic()`` block with no
+            # intermediate self.object swap.
+            self.object.delete()
+        return _list_redirect(self)
 
     def get_success_url(self):
+        # Not actually reached from ``post``, which builds its own
+        # redirect, but DeleteView's parent class wires this up and
+        # some harness paths could still land here.
         return _list_url(self)
 
 
@@ -343,14 +371,18 @@ def _flip_entry_status(view, target_status):
     request = view.request
     entry_id = view.kwargs["eid"]
     stage = view.get_stage()
-    if not stage.entries.filter(pk=entry_id).exists():
-        raise Http404
     with transaction.atomic():
         # Lock order Stage → StageEntry is the same order every
         # writer in this module uses; see ``_lock_stage_for_write``
-        # for the contract.
+        # for the contract. The lookup runs INSIDE the lock so a
+        # concurrent delete cannot disappear between a preflight
+        # existence check and the real read — ``get_object_or_404``
+        # translates the resulting DoesNotExist into a clean 404.
         _lock_stage_for_write(stage)
-        entry = stage.entries.select_for_update().select_related("team").get(pk=entry_id)
+        entry = get_object_or_404(
+            stage.entries.select_for_update().select_related("team"),
+            pk=entry_id,
+        )
         if entry.status in _PIPELINE_STATUSES:
             messages.error(
                 request,
