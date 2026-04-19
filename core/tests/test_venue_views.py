@@ -1,6 +1,9 @@
 """Tests for Venue + VenueAvailability CRUD views (#13)."""
 
+import datetime
+
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -247,3 +250,76 @@ def test_venue_delete_cascades_availability(client):
     response = client.post(_delete_url(t, league, venue))
     assert response.status_code == 302
     assert venue.tournament.venues.filter(pk=venue.pk).count() == 0
+
+
+# ---------------------------------------------------------------------------
+# AvailabilityCreateView
+# ---------------------------------------------------------------------------
+
+
+def _avail_create_url(t, league, venue):
+    return reverse(
+        "tournament:availability_create",
+        kwargs={
+            "slug": t.slug,
+            "abbrev": league.abbrev,
+            "pk": venue.pk,
+        },
+    )
+
+
+def test_availability_create_host_inside_range_no_warning(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 302
+    assert venue.availability.count() == 1
+    msgs = list(get_messages(response.wsgi_request))
+    assert all(m.level_tag != "warning" for m in msgs)
+
+
+def test_availability_create_host_outside_range_emits_warning(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    outside = t.end_date + datetime.timedelta(days=3)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": outside.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 302
+    assert venue.availability.count() == 1
+    msgs = list(get_messages(response.wsgi_request))
+    warnings = [m for m in msgs if m.level_tag == "warning"]
+    assert len(warnings) == 1
+    assert "outside the tournament window" in str(warnings[0])
+
+
+def test_availability_create_editor_forbidden(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_editor(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 403

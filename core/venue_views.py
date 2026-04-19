@@ -14,13 +14,14 @@ views additionally compose ``_VenueScopedMixin`` (below) to resolve
 are invisible here — they live in admin.
 """
 
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import VenueForm
+from core.forms import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import Venue
 from core.scopes import can_edit_tournament
@@ -234,8 +235,44 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
         )
 
 
-class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
-    template_name = "venue/availability_form.html"  # overridden in Task 7
+class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, CreateView):
+    """Create one availability window for the scoped venue.
+
+    On successful save, any non-blocking warnings collected by the
+    form are pushed into Django's messages framework at WARNING
+    level. The redirect target (venue detail) renders them via the
+    messages include in ``templates/base.html``. The save still
+    succeeds — warnings are informational, not errors.
+    """
+
+    form_class = VenueAvailabilityForm
+    template_name = "venue/availability_form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["venue"] = self.get_venue()
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        ctx["league"] = self.get_league()
+        ctx["venue"] = self.get_venue()
+        ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["form_title"] = f"New window for {self.get_venue().name}"
+        ctx["submit_label"] = "Create"
+        return ctx
+
+    def form_valid(self, form):
+        self.object = form.save()
+        for warning in form.warnings:
+            messages.warning(self.request, warning)
+        return redirect(
+            "tournament:venue_detail",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+            pk=self.get_venue().pk,
+        )
 
 
 class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, TemplateView):
