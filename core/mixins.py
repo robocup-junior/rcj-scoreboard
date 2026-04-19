@@ -18,7 +18,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from core.models import League, Tournament
+from core.models import League, Stage, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
@@ -88,6 +88,30 @@ class _LeagueScopedMixin(_TournamentScopedMixin):
                 abbrev=abbrev_raw.upper(),
             )
         return self._league_cache
+
+
+class _StageScopedMixin(_LeagueScopedMixin):
+    """Adds ``self.get_stage()`` resolving the stage from a URL kwarg.
+
+    Scopes the lookup by ``league`` so a stage pk tampered into the URL
+    under the wrong league abbrev returns 404, not a silent cross-league
+    edit. Mirrors the queryset-scoping pattern already used in
+    ``StageUpdateView``/``StageDeleteView``.
+
+    Must combine with a visibility or role mixin (PublicOrMemberMixin,
+    HostRequiredMixin, …) that sets ``self.tournament`` first.
+    """
+
+    stage_url_kwarg = "pk"
+
+    def get_stage(self) -> Stage:
+        if not hasattr(self, "_stage_cache"):
+            self._stage_cache = get_object_or_404(
+                Stage,
+                pk=self.kwargs.get(self.stage_url_kwarg),
+                league=self.get_league(),
+            )
+        return self._stage_cache
 
 
 class _RoleGuardedMixin(_TournamentScopedMixin):
