@@ -9,9 +9,15 @@ and cannot manage venues.
 Every view composes ``_LeagueScopedMixin`` (from #11) to resolve
 ``self.get_league()`` from the ``<abbrev>`` URL kwarg. Venue-scoped
 views additionally compose ``_VenueScopedMixin`` (below) to resolve
-``self.get_venue()`` from the ``<pk>`` kwarg, scoped through
-``league.venues`` so universal (empty-M2M) and multi-league venues
-are invisible here — they live in admin.
+``self.get_venue()`` from the ``<pk>`` kwarg.
+
+Per-league URL scoping: ``_VenueScopedMixin`` resolves venues
+through ``self.get_league().venues.filter(tournament_id=
+self.tournament.pk)``. Universal (empty-M2M) venues are invisible
+here — they live in admin. Multi-league venues within the same
+tournament are visible from every league they're linked to.
+Cross-tournament corrupt M2M rows are filtered out by the
+tournament_id check (the M2M alone would let them leak).
 """
 
 from django.contrib import messages
