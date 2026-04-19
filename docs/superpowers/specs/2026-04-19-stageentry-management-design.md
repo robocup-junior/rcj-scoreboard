@@ -455,6 +455,10 @@ captures the save.
 
 ### 6.6 `StageEntryBulkCopyView`
 
+> **Superseded by §0.1.** The snippet below pre-dates the stage-lock
+> protocol and the ``ignore_conflicts=True`` safety net. See §0.1
+> for the current implementation.
+
 ```python
 class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["post", "options"]
@@ -509,6 +513,11 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
   hit the unique constraint.
 
 ### 6.7 `StageUnfreezeView`
+
+> **Superseded by §0.1 and §0.4.** The snippet below still shows the
+> ``QuerySet.update()`` alternative that the implementation rejected,
+> and does not include the R3 confirmation page. See §0.4 for the
+> per-row save loop and §0.1 for the lock protocol.
 
 ```python
 class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
@@ -573,6 +582,12 @@ Private tournaments: List is gated by `PublicOrMemberMixin` which
 `feedback_editor_role_phase1.md`).
 
 ### 7.2 Freeze gate — `_FreezeGateMixin`
+
+> **Superseded by §0.2.** The ``_FreezeGateMixin`` class below is not
+> implemented; the freeze check is a plain helper
+> (``_freeze_redirect_or_none``) called explicitly from the 2 views
+> that need the preflight. The authoritative lock-then-recheck
+> protocol is in §0.1.
 
 Three mutating views need the same check:
 `StageEntryCreateView`, `StageEntryUpdateView`, `StageEntryDeleteView`.
@@ -724,7 +739,10 @@ changes.
 1. `StageEntryForm` with no `stage=` raises `TypeError`.
 2. Team picker narrowed to `stage.league.teams`.
 3. Team picker on create excludes teams already entered in the stage.
-4. Team picker on update includes the current team (not excluded).
+4. Update form drops the `team` field entirely — entry identity is
+   immutable; swapping the team means delete + re-create. (The
+   spec originally called for including the current team in the
+   picker on update; the implementation took the stricter route.)
 5. `form.save()` pins `stage`; missing `team` → validation error.
 6. Duplicate `(stage, team)` at validation surfaces as a form error
    on `__all__` (the unique validator), not a 500.
