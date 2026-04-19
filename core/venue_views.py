@@ -33,8 +33,13 @@ class _VenueScopedMixin(_LeagueScopedMixin):
     """Adds ``self.get_venue()`` resolving the venue from ``<pk>``.
 
     Scopes through ``self.get_league().venues`` (reverse M2M from
-    League) so a venue whose ``leagues`` M2M does not include the URL
-    league 404s — universal and multi-league venues live in admin.
+    League) AND requires ``Venue.tournament_id == self.tournament.pk``.
+    Both checks are required: the M2M alone would let a corrupt
+    cross-tournament M2M row leak a venue from another tournament into
+    this URL tree (the cross-tournament invariant is documented but not
+    DB-enforced). Universal (empty-M2M) venues are not visible here;
+    multi-league venues are visible from every league they're linked to
+    within the same tournament.
 
     Does NOT override dispatch: keeps the mixin safe to drop into any
     order in the bases list, matching ``_LeagueScopedMixin``'s
@@ -146,8 +151,9 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
 
     Scoped through ``_VenueScopedMixin`` so cross-league URL tampering
     404s. ``venue.leagues`` is intentionally NOT re-assigned here —
-    admin-created multi-league or universal venues survive an edit
-    from the per-league UI unchanged.
+    admin-created multi-league venues survive an edit from any of
+    their per-league URLs unchanged. Universal (empty-M2M) venues are
+    not reachable through this URL tree at all (they live in admin).
     """
 
     form_class = VenueForm
