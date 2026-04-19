@@ -241,15 +241,11 @@ class TeamImportUploadForm(forms.Form):
 class VenueForm(forms.ModelForm):
     """Create or edit a venue.
 
-    The ``leagues`` M2M is hidden from the form; the view pins it to
-    the URL league on create and leaves it untouched on edit. The
-    ``tournament`` FK is set here via ``league.tournament`` at
-    ``__init__`` so ``validate_unique`` runs with ``(tournament,
-    name)`` in scope and collisions surface as form errors rather
-    than IntegrityError at save-time. ``__init__`` / FK pinning /
-    hidden M2M mirror ``TeamForm``'s shape; the
-    uniqueness-surfacing mechanism is intentionally different (see
-    ``validate_unique`` below).
+    ``leagues`` is not a form field; the view pins it on create and
+    leaves it untouched on edit. ``tournament`` is pinned from
+    ``league.tournament`` at ``__init__`` so ``validate_unique`` can
+    check the ``(tournament, name)`` constraint and surface collisions
+    as form errors rather than IntegrityError at save-time.
     """
 
     class Meta:
@@ -258,10 +254,9 @@ class VenueForm(forms.ModelForm):
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
-        # Only pin the tournament on create. On edit, the venue already
-        # carries its tournament FK; silently rewriting it would let a
-        # per-league edit (in tournament A) hijack a corrupt cross-tournament
-        # venue out from under tournament B. Codex review #13 round 1.
+        # Only pin the tournament on create. On edit the venue already
+        # carries its tournament FK; rewriting it would silently hijack
+        # a cross-tournament venue into the wrong tournament.
         if league is not None and self.instance.pk is None:
             self.instance.tournament = league.tournament
 

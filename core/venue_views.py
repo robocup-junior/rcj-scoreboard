@@ -1,23 +1,17 @@
 """HTML class-based views for Venue + VenueAvailability CRUD (#13).
 
-Read views use ``PublicOrMemberMixin`` so editors and anonymous
-viewers of public tournaments can see which venues exist. All
-mutating views use ``HostRequiredMixin`` — per Phase 1 policy (see
-memory: feedback_editor_role_phase1.md), editors are scorekeeper-only
-and cannot manage venues.
+Read views use ``PublicOrMemberMixin``; all mutating views use
+``HostRequiredMixin`` (editors are scorekeeper-only).
 
-Every view composes ``_LeagueScopedMixin`` (from #11) to resolve
+Every view composes ``_LeagueScopedMixin`` to resolve
 ``self.get_league()`` from the ``<abbrev>`` URL kwarg. Venue-scoped
-views additionally compose ``_VenueScopedMixin`` (below) to resolve
+views additionally compose ``_VenueScopedMixin`` to resolve
 ``self.get_venue()`` from the ``<pk>`` kwarg.
 
-Per-league URL scoping: ``_VenueScopedMixin`` resolves venues
-through ``self.get_league().venues.filter(tournament_id=
-self.tournament.pk)``. Universal (empty-M2M) venues are invisible
-here — they live in admin. Multi-league venues within the same
-tournament are visible from every league they're linked to.
-Cross-tournament corrupt M2M rows are filtered out by the
-tournament_id check (the M2M alone would let them leak).
+Venues are scoped through both the league's M2M and a
+``tournament_id`` filter: universal (empty-M2M) venues are invisible
+here; multi-league venues appear under every linked league; corrupt
+cross-tournament M2M rows are excluded by the tournament_id check.
 """
 
 from django.contrib import messages
@@ -38,17 +32,14 @@ from core.tournament_views import _nav_items
 class _VenueScopedMixin(_LeagueScopedMixin):
     """Adds ``self.get_venue()`` resolving the venue from ``<pk>``.
 
-    Scopes through ``self.get_league().venues`` (reverse M2M from
-    League) AND requires ``Venue.tournament_id == self.tournament.pk``.
-    Both checks are required: the M2M alone would let a corrupt
-    cross-tournament M2M row leak a venue from another tournament into
-    this URL tree (the cross-tournament invariant is documented but not
-    DB-enforced). Universal (empty-M2M) venues are not visible here;
-    multi-league venues are visible from every league they're linked to
-    within the same tournament.
+    Scopes through ``self.get_league().venues`` AND requires
+    ``Venue.tournament_id == self.tournament.pk``. Both checks are
+    required: the M2M alone would let a corrupt cross-tournament row
+    leak a venue from another tournament; universal (empty-M2M) venues
+    are invisible here; multi-league venues appear under every linked
+    league within the same tournament.
 
-    Does NOT override dispatch: keeps the mixin safe to drop into any
-    order in the bases list, matching ``_LeagueScopedMixin``'s
+    Does NOT override dispatch, matching ``_LeagueScopedMixin``'s
     contract.
     """
 
@@ -106,15 +97,12 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
 class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     """Create a new venue pinned to the URL league.
 
-    Follows TeamCreateView's race-safety pattern: ``validate_unique``
-    catches the common (tournament, name) collision before save;
-    concurrent inserts that both pass validation hit IntegrityError
-    at commit and are converted into a field-level form error.
-
-    After save, ``venue.leagues = [url_league]`` is set inside the
-    same atomic block — this is how the per-league UI pins a new
-    venue to exactly one league (per Q4: universal and multi-league
-    venues are admin-only).
+    ``validate_unique`` catches the common (tournament, name)
+    collision before save; concurrent inserts that both pass
+    validation hit IntegrityError at commit and are converted into
+    a non-field form error. After save, ``venue.leagues`` is set to
+    ``[url_league]`` inside the same atomic block; universal and
+    multi-league venues are admin-only.
     """
 
     form_class = VenueForm
@@ -155,11 +143,9 @@ class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
 class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
     """Edit a venue. Host-only.
 
-    Scoped through ``_VenueScopedMixin`` so cross-league URL tampering
-    404s. ``venue.leagues`` is intentionally NOT re-assigned here —
-    admin-created multi-league venues survive an edit from any of
-    their per-league URLs unchanged. Universal (empty-M2M) venues are
-    not reachable through this URL tree at all (they live in admin).
+    ``venue.leagues`` is intentionally NOT re-assigned here so
+    admin-created multi-league venues survive a per-league edit
+    unchanged.
     """
 
     form_class = VenueForm
@@ -208,17 +194,9 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
 class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
     """Delete a venue. Host-only. Single-button confirmation.
 
-    Scoped through ``_VenueScopedMixin`` so cross-league URL tampering
-    404s. No typed-name gate (Q3): venue has no PROTECTed children in
-    Phase 1 — ``VenueAvailability`` CASCADEs, and the eventual
-    ``Match.venue`` FK is ``SET_NULL`` per parent spec §5.1.
-
-    HTTP ``DELETE`` is stripped from ``http_method_names`` for the
-    same reason Team / League / Stage delete strip it: Django's
-    ``DeletionMixin.delete()`` is wired to ``View.dispatch`` indepen-
-    dently of ``post()``, so leaving it enabled would let an
-    authenticated host with a CSRF token bypass the confirmation page
-    with a raw ``DELETE /.../venues/<pk>/delete/``.
+    ``VenueAvailability`` rows CASCADE. HTTP ``DELETE`` is stripped
+    from ``http_method_names`` so a CSRF-bearing host cannot bypass
+    the confirmation page with a raw DELETE request.
     """
 
     http_method_names = ["get", "post", "head", "options"]
@@ -341,10 +319,8 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
 class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
     """Delete one availability window. Host-only. Single-button.
 
-    Strips HTTP DELETE for the same reason Team/League/Stage/Venue
-    delete strips it: Django's DeletionMixin.delete() dispatches
-    independently of post(), so leaving it enabled would bypass the
-    confirmation page via raw DELETE + CSRF.
+    HTTP DELETE is stripped so a CSRF-bearing host cannot bypass the
+    confirmation page with a raw DELETE request.
     """
 
     http_method_names = ["get", "post", "head", "options"]
