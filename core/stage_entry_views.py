@@ -17,7 +17,7 @@ matches.
 """
 
 from django.contrib import messages
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
@@ -88,7 +88,17 @@ def _lock_stage_for_write(stage):
     Postgres; dev/test SQLite will race under load but cannot drive
     the concurrency exploited by the scenarios above in single-
     process pytest runs.
+
+    **Enforcement:** on Postgres a call outside ``transaction.atomic()``
+    raises ``TransactionManagementError``, but on SQLite the same call
+    is silently a no-op — a broken call site would not fail loudly
+    in local tests. Guard explicitly so misuse is caught everywhere.
     """
+    if not connection.in_atomic_block:
+        raise RuntimeError(
+            "_lock_stage_for_write() must be called inside transaction.atomic(); "
+            "callers depend on the lock serialising with the subsequent write."
+        )
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
