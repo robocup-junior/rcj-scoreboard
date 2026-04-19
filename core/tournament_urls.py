@@ -6,7 +6,14 @@ pages (standings / schedule / matches) under a fresh mounting strategy.
 
 from django.urls import path
 
-from core import league_views, team_import_views, team_views, tournament_views, venue_views
+from core import (
+    league_views,
+    stage_entry_views,
+    team_import_views,
+    team_views,
+    tournament_views,
+    venue_views,
+)
 
 app_name = "tournament"
 
@@ -75,6 +82,47 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/delete/",
         league_views.StageDeleteView.as_view(),
         name="stage_delete",
+    ),
+    # --- StageEntry management (per-stage sub-resource) -----------------
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/",
+        stage_entry_views.StageEntryListView.as_view(),
+        name="entry_list",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/new/",
+        stage_entry_views.StageEntryCreateView.as_view(),
+        name="entry_create",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/copy-from-league/",
+        stage_entry_views.StageEntryBulkCopyView.as_view(),
+        name="entry_copy_from_league",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/edit/",
+        stage_entry_views.StageEntryUpdateView.as_view(),
+        name="entry_edit",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/delete/",
+        stage_entry_views.StageEntryDeleteView.as_view(),
+        name="entry_delete",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/withdraw/",
+        stage_entry_views.StageEntryWithdrawView.as_view(),
+        name="entry_withdraw",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/activate/",
+        stage_entry_views.StageEntryActivateView.as_view(),
+        name="entry_activate",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/unfreeze/",
+        stage_entry_views.StageUnfreezeView.as_view(),
+        name="stage_unfreeze",
     ),
     path(
         "leagues/<str:abbrev>/teams/",

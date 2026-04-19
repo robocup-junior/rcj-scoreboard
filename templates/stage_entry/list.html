@@ -1,0 +1,125 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_actions %}
+  {% if can_edit and not is_frozen %}
+    <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add team</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+    </li>
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">{{ stage.name }}</li>
+  </ol>
+</nav>
+
+<h2 class="h4 mb-3">Entries — {{ stage.name }}</h2>
+
+{% if is_frozen %}
+  <div class="alert alert-warning d-flex justify-content-between align-items-center" role="alert">
+    <span>
+      <strong>Stage is frozen.</strong>
+      Fixtures have been generated. Use <em>Withdraw</em> on individual
+      entries; <em>Add</em> and hard-delete are unavailable until you
+      unfreeze.
+    </span>
+    {% if can_edit %}
+      <form method="post"
+            action="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+            class="mb-0">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-warning btn-sm">Unfreeze</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if can_edit and not is_frozen %}
+  <form method="post"
+        action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+        class="mb-3">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline-secondary btn-sm">
+      Copy all teams from {{ league.abbrev }}
+    </button>
+  </form>
+{% endif %}
+
+{% if entries %}
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Team</th>
+        <th scope="col">Country</th>
+        <th scope="col" class="text-end">Group</th>
+        <th scope="col" class="text-end">Seed</th>
+        <th scope="col">Status</th>
+        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in entries %}
+        <tr>
+          <td>{{ entry.team.name }}</td>
+          <td>
+            <span title="{{ entry.team.country.name }}">{{ entry.team.country.code }}</span>
+          </td>
+          <td class="text-end">{{ entry.group|default:"—" }}</td>
+          <td class="text-end">{{ entry.seed|default:"—" }}</td>
+          <td>
+            <span class="badge bg-light text-dark border">{{ entry.get_status_display }}</span>
+          </td>
+          {% if can_edit %}
+            <td class="text-end">
+              {% if entry.status in pipeline_statuses %}
+                <span class="text-muted small">pipeline-set</span>
+              {% else %}
+                <span class="btn-group btn-group-sm">
+                  {% if not is_frozen %}
+                    <a class="btn btn-outline-secondary"
+                       href="{% url 'tournament:entry_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}">Edit</a>
+                  {% endif %}
+                  {% if entry.status == "active" %}
+                    <form method="post"
+                          action="{% url 'tournament:entry_withdraw' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}"
+                          class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-outline-warning">Withdraw</button>
+                    </form>
+                  {% elif entry.status == "withdrawn" %}
+                    <form method="post"
+                          action="{% url 'tournament:entry_activate' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}"
+                          class="d-inline">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-outline-success">Re-activate</button>
+                    </form>
+                  {% endif %}
+                  {% if not is_frozen %}
+                    <a class="btn btn-outline-danger"
+                       href="{% url 'tournament:entry_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}">Remove</a>
+                  {% endif %}
+                </span>
+              {% endif %}
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p class="text-muted">
+    No entries yet.
+    {% if can_edit and not is_frozen %}
+      <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>
+      or use <em>Copy all teams from {{ league.abbrev }}</em> above.
+    {% endif %}
+  </p>
+{% endif %}
+{% endblock %}
