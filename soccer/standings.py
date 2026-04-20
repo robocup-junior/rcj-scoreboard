@@ -316,9 +316,20 @@ def _any_pair_has_match(tied_ids: set[int], matches_by_pair) -> bool:
 
 
 def _fallback_key(r: Row):
-    """Deterministic-fallback sort key: start_number ASC, seed ASC,
-    id ASC. NULL values sort last via ``float('inf')``; a plain
-    ``None`` in the tuple would raise under Python's typed comparison."""
+    """Deterministic-fallback sort key: ``Team.start_number`` ASC,
+    ``Team.seed`` ASC, ``Team.id`` ASC — per parent spec §8.1's
+    pseudocode. NULL values sort last via ``float('inf')`` sentinels;
+    a plain ``None`` in the tuple would raise under Python's typed
+    comparison rules.
+
+    Note on the seed field choice: the fallback reads the TEAM-level
+    ``Team.seed`` (tournament-wide), NOT the stage-local
+    ``StageEntry.seed``. The stage-local seed is an OUTPUT of
+    auto-seeding (#25) that reflects the prior stage's standings;
+    using it here would circularly feed standings back into itself.
+    Hosts pre-empting a tie adjust ``Team.start_number`` — the first
+    column of this key — which is the parent spec's documented
+    override path."""
     t = r.team
     sn = t.start_number if t.start_number is not None else float("inf")
     sd = t.seed if t.seed is not None else float("inf")
