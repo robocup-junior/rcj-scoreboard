@@ -44,6 +44,24 @@ class TestRoundRobinGuards:
         with pytest.raises(FixtureGenerationError, match="group 1 has no active"):
             generate_round_robin(stage)
 
+    def test_refuses_rr_legs_unset(self):
+        """Round-trip through raw .update() to produce an RR stage whose
+        config row has ``rr_legs=None`` (with ``swiss_rounds=3`` instead,
+        to keep the ``exactly_one_type_field`` CheckConstraint happy).
+        This is the mismatched state that only ``SoccerStageConfig.clean()``
+        normally rejects — the fixture guard is the last line of defence."""
+        stage = StageFactory()
+        config = SoccerStageConfigFactory(stage=stage)
+        type(config).objects.filter(pk=config.pk).update(
+            rr_legs=None,
+            swiss_rounds=3,
+        )
+        # Re-fetch to bust the cached OneToOneField reverse accessor so
+        # _assert_rr_config reads the post-.update() DB state.
+        stage = type(stage).objects.get(pk=stage.pk)
+        with pytest.raises(FixtureGenerationError, match="no rr_legs"):
+            generate_round_robin(stage)
+
     def test_fixture_generation_error_is_validation_error(self):
         # Paper-trail for the subclass invariant — callers can catch
         # ValidationError and cover both admin-form and generator paths.
