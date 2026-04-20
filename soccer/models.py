@@ -1283,8 +1283,9 @@ class MatchReferee(models.Model):
     """
 
     # 25-minute fallback matches ScheduleTemplate.default_match_duration
-    # in spec §5.2. TODO: when LeagueScheduleOverrides / ScheduleTemplate
-    # are implemented, replace this constant with the proper resolver.
+    # in spec §5.2. When ScheduleTemplate (#19) and
+    # LeagueScheduleOverrides (#41) land, replace this constant with a
+    # resolver that walks match.duration → league override → template.
     _DEFAULT_EFFECTIVE_DURATION = datetime.timedelta(minutes=25)
 
     class Role(models.TextChoices):
