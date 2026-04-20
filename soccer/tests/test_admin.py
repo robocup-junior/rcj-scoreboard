@@ -460,3 +460,40 @@ def test_conflict_save_model_preserves_reason_on_change_by_non_host():
     ma.save_model(_make_request(editor), conflict, form=None, change=True)
     conflict.refresh_from_db()
     assert conflict.reason == "load-bearing reason"
+
+
+# ---------------------------------------------------------------------------
+# ScheduleTemplate admin (#19)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_scheduletemplate_changelist_loads(admin_client):
+    # Signal auto-creates templates for these tournaments.
+    TournamentFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_scheduletemplate_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_scheduletemplate_change_form_loads(admin_client):
+    t = TournamentFactory()
+    response = admin_client.get(
+        reverse("admin:soccer_scheduletemplate_change", args=[t.schedule_template.pk])
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_scheduletemplate_tournament_is_readonly_on_change_but_editable_on_add():
+    """Mirror the SoccerStageConfigAdmin pattern: freeze the OneToOne FK
+    once the row exists. The row is owned by the post_save signal; an
+    admin-driven FK swap would either collide with another tournament's
+    template or strand a tournament without one."""
+    from soccer.models import ScheduleTemplate
+
+    ma = admin.site._registry[ScheduleTemplate]
+    t = TournamentFactory()
+    tmpl = t.schedule_template
+    assert "tournament" in ma.get_readonly_fields(RequestFactory().get("/"), obj=tmpl)
+    assert "tournament" not in ma.get_readonly_fields(RequestFactory().get("/"), obj=None)

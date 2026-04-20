@@ -8,6 +8,7 @@ from soccer.models import (
     RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
+    ScheduleTemplate,
     SoccerStageConfig,
     VenueAvailability,
 )
@@ -286,3 +287,31 @@ class MatchRefereeAdmin(admin.ModelAdmin):
     )
     autocomplete_fields = ("match", "referee")
     readonly_fields = ("assigned_at",)
+
+
+@admin.register(ScheduleTemplate)
+class ScheduleTemplateAdmin(admin.ModelAdmin):
+    list_display = (
+        "tournament",
+        "default_match_duration",
+        "break_between_matches",
+        "autoplace_enabled",
+    )
+    list_filter = ("autoplace_enabled",)
+    list_select_related = ("tournament",)
+    search_fields = ("tournament__name",)
+    autocomplete_fields = ("tournament",)
+
+    def get_readonly_fields(self, request, obj=None):
+        """Freeze ``tournament`` once set.
+
+        The row is owned by the ``post_save`` signal on Tournament;
+        mutating the FK from the admin either collides with an existing
+        template (IntegrityError on the OneToOne) or strands the old
+        tournament without one. Mirrors ``SoccerStageConfigAdmin``'s
+        freeze on ``stage``.
+        """
+        base = list(super().get_readonly_fields(request, obj))
+        if obj is not None and "tournament" not in base:
+            base.append("tournament")
+        return tuple(base)
