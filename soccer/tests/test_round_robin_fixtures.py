@@ -1,6 +1,10 @@
 """Tests for the round-robin fixture generator (#20)."""
 
+from unittest import mock
+
 import pytest
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -293,12 +297,6 @@ class TestRoundRobinPersistence:
         m1, m2 = matches
         assert (m1.home_team_id, m1.away_team_id) == (m2.away_team_id, m2.home_team_id)
         assert m1.code != m2.code
-
-
-from unittest import mock  # noqa: E402
-
-from auditlog.models import LogEntry  # noqa: E402
-from django.contrib.contenttypes.models import ContentType  # noqa: E402
 
 
 @pytest.mark.django_db
