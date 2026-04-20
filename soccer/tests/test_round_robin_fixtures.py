@@ -16,6 +16,20 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
+def _rr_stage(*, count, rr_legs=1, group=None):
+    """Build an RR stage with ``count`` active entries seeded 1..count.
+
+    Returns ``(stage, entries)``. ``group`` defaults to ``None``
+    (ungrouped) to match the majority of existing tests. Callers
+    that need to inspect the SoccerStageConfig can re-fetch it via
+    ``stage.soccer_config``.
+    """
+    stage = StageFactory()
+    SoccerStageConfigFactory(stage=stage, rr_legs=rr_legs)
+    entries = [StageEntryFactory(stage=stage, group=group, seed=i + 1) for i in range(count)]
+    return stage, entries
+
+
 @pytest.mark.django_db
 class TestRoundRobinGuards:
     def test_refuses_non_rr_stage(self):
@@ -264,10 +278,7 @@ class TestBergerPairings:
 @pytest.mark.django_db
 class TestRoundRobinPersistence:
     def test_n_eq_4_creates_six_matches(self):
-        stage = StageFactory()
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        for i in range(4):
-            StageEntryFactory(stage=stage, seed=i + 1)
+        stage, _entries = _rr_stage(count=4)
         matches = generate_round_robin(stage)
         assert len(matches) == 6
         assert Match.objects.filter(stage=stage).count() == 6
@@ -278,10 +289,7 @@ class TestRoundRobinPersistence:
         assert len(seen) == 6
 
     def test_returned_matches_are_in_sequence_order(self):
-        stage = StageFactory()
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        for i in range(4):
-            StageEntryFactory(stage=stage, seed=i + 1)
+        stage, _entries = _rr_stage(count=4)
         matches = generate_round_robin(stage)
         sequences = [m.sequence for m in matches]
         assert sequences == sorted(sequences)
@@ -306,10 +314,7 @@ class TestRoundRobinPersistence:
         assert persisted.away_team_id == matches[0].away_team_id
 
     def test_match_codes_are_auto_generated(self):
-        stage = StageFactory()
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        for i in range(4):
-            StageEntryFactory(stage=stage, seed=i + 1)
+        stage, _entries = _rr_stage(count=4)
         matches = generate_round_robin(stage)
         for m in matches:
             assert m.code
@@ -317,10 +322,7 @@ class TestRoundRobinPersistence:
             assert not m.is_bye
 
     def test_status_is_scheduled(self):
-        stage = StageFactory()
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        for i in range(4):
-            StageEntryFactory(stage=stage, seed=i + 1)
+        stage, _entries = _rr_stage(count=4)
         matches = generate_round_robin(stage)
         for m in matches:
             assert m.status == Match.Status.SCHEDULED
