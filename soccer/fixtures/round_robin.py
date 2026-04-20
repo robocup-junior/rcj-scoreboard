@@ -131,10 +131,13 @@ def _berger_pairings_for_group(entries, *, rr_legs):
             b = layout[n - 1 - i]
             if a is _PHANTOM or b is _PHANTOM:
                 continue
-            # Orientation rule.  The fixed-seat pair (i == 0) flips on
+            # Orientation rule. The fixed-seat pair (i == 0) flips on
             # every round so seat 0 does not accumulate all home slots.
-            # Inner pairs (i > 0) alternate by pair-index parity so
-            # each team's home/away total stays within +/-1 for even n.
+            # Inner pairs orient by pair-index parity (i % 2) — NOT by
+            # the textbook (round_index + i) % 2, which regresses to a
+            # 5-home/0-away skew at n=6 because round_index and i are
+            # correlated through the rotation cycle. The i % 2 rule
+            # keeps every team within +/-1 home/away for even n.
             if i == 0:
                 home, away = (a, b) if round_index % 2 == 0 else (b, a)
             else:

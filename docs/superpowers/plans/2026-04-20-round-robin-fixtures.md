@@ -483,10 +483,10 @@ def _berger_pairings_for_group(entries, *, rr_legs):
     odd — pairs touching the phantom are skipped (structural padding,
     NOT a Swiss-style bye).
 
-    Home/away alternation uses the classic Berger rule: within one
-    round, the i-th pair flips orientation based on ``(round_index + i)
-    % 2``. The fixed-seat pair (containing ``seats[0]``) alternates
-    per round so seat 0 doesn't accumulate every home slot.
+    Home/away alternation: the fixed-seat pair (i == 0) flips every
+    round so seat 0 does not accumulate all home slots; inner pairs
+    (i > 0) orient by ``i % 2`` (pair-index parity), which keeps
+    every team's home/away total within +/-1 for even n.
     """
     n_real = len(entries)
     if n_real <= 1:
@@ -511,13 +511,13 @@ def _berger_pairings_for_group(entries, *, rr_legs):
             b = layout[n - 1 - i]
             if a is _PHANTOM or b is _PHANTOM:
                 continue
-            # Orientation rule. For the fixed-seat pair (i == 0) flip
-            # on every round; for later pairs flip based on parity of
-            # (round_index + i).
+            # Orientation rule. The fixed-seat pair (i == 0) flips on
+            # every round so seat 0 does not accumulate all home slots.
+            # Inner pairs orient by pair-index parity (i % 2).
             if i == 0:
                 home, away = (a, b) if round_index % 2 == 0 else (b, a)
             else:
-                home, away = (a, b) if (round_index + i) % 2 == 0 else (b, a)
+                home, away = (a, b) if i % 2 == 0 else (b, a)
             first_leg.append((round_index, home, away))
         # Rotate: move last element of `rotating` to the front.
         rotating = [rotating[-1], *rotating[:-1]]
@@ -554,9 +554,9 @@ are testable in isolation before match materialisation lands.
   (round_index, home, away) tuples
 - Phantom padding for odd n; pairs touching the phantom are skipped
   (NOT is_bye=True)
-- Home/away flips the fixed-seat pair every round and alternates
-  later pairs by (round_index + i) parity, keeping every team
-  within +/-1 home/away balance
+- Home/away flips the fixed-seat pair every round and orients
+  inner pairs by i % 2 parity, keeping every team within +/-1
+  home/away balance for even n
 - rr_legs=2 appends mirror rounds with swapped orientation
 EOF
 ```
@@ -1128,3 +1128,11 @@ EOF
 - **Type consistency:** `generate_round_robin` signature is stable from Task 1 through Task 5. `_berger_pairings_for_group(entries, *, rr_legs)` returns `(round_index, home_entry, away_entry)` tuples in Task 3 and the persistence walker in Task 4 unpacks exactly that shape. `per_group_rounds` is a `dict[group_key, dict[round_index, list[(home_entry, away_entry)]]]` in Task 4 and is the only data structure crossing helpers.
 - **Import consistency:** `StageEntry` is imported from `core.models` in both `round_robin.py` and the tests, matching how the rest of the soccer package imports it.
 - **Transaction shape:** `transaction.atomic()` + `_maybe_set_actor(actor)` wraps BOTH `_build_and_save_matches_inside_tx` and `_freeze_active_entries` — Task 4 Step 3 explicitly corrects the intermediate shape that had the atomic block inside the persistence helper. Task 5's atomicity test proves the correction.
+
+**Orientation-rule correction (post-implementation):** The original
+plan prescribed `(round_index + i) % 2` for inner-pair home/away
+flipping. Verification at n=6 produced a 5-home/0-away skew for one
+team because `round_index` and `i` are correlated through the
+rotation cycle. The shipped implementation uses `i % 2` for inner
+pairs (fixed-seat pair still flips per round). See commit 9b421b6
+and its code-quality review for the trace.

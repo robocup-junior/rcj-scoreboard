@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
+from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.models import STAGE_TYPE_SWISS
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
@@ -72,9 +73,6 @@ class TestRoundRobinGuards:
             generate_round_robin(stage)
 
 
-from soccer.fixtures.round_robin import _berger_pairings_for_group  # noqa: E402
-
-
 @pytest.mark.django_db
 class TestBergerPairings:
     def _entries(self, n):
@@ -134,7 +132,27 @@ class TestBergerPairings:
         for pk, rnds in played_in.items():
             assert len(rnds) == 4, f"Team {pk} plays in {rnds}"
 
+    def test_odd_n_home_away_diff_within_two(self):
+        """For odd n the phantom padding breaks the strict ±1 balance
+        the even-n case enjoys: a team sitting out a round also sits
+        out one scheduled home/away slot, so the total diff can reach
+        ±2. Pin the actual promise so a future refactor doesn't
+        silently regress to a larger skew."""
+        entries = self._entries(5)
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        home = {e.pk: 0 for e in entries}
+        away = {e.pk: 0 for e in entries}
+        for _, h, a in pairs:
+            home[h.pk] += 1
+            away[a.pk] += 1
+        for pk in home:
+            assert abs(home[pk] - away[pk]) <= 2
+
     def test_home_away_balance_within_one(self):
+        """n=6 is the smallest even n where the textbook (round + i) % 2
+        orientation rule yields diff >= 2 for at least one team. Pinning
+        the test at n=6 means a future revert to the textbook rule
+        would fail here, preventing a silent regression."""
         entries = self._entries(6)
         pairs = _berger_pairings_for_group(entries, rr_legs=1)
         home_count = {e.pk: 0 for e in entries}
