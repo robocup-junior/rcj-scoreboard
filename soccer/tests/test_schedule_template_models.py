@@ -103,6 +103,24 @@ class TestScheduleTemplateValidation:
         tmpl.break_between_matches = datetime.timedelta(0)
         tmpl.full_clean()  # must not raise
 
+    def test_db_constraint_blocks_direct_save_of_negative_match_duration(self):
+        """MinValueValidator only guards full_clean; the DB-level
+        CheckConstraint is the true safety net against direct ORM
+        writes that skip validation (``save()`` without full_clean,
+        ``QuerySet.update``, ``bulk_create``)."""
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.default_match_duration = datetime.timedelta(minutes=-5)
+        with pytest.raises(IntegrityError):
+            tmpl.save()
+
+    def test_db_constraint_blocks_queryset_update_with_negative_break(self):
+        t = TournamentFactory()
+        with pytest.raises(IntegrityError):
+            ScheduleTemplate.objects.filter(pk=t.schedule_template.pk).update(
+                break_between_matches=datetime.timedelta(seconds=-1),
+            )
+
 
 @pytest.mark.django_db
 class TestScheduleTemplateAuditlog:

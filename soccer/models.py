@@ -1567,6 +1567,20 @@ class ScheduleTemplate(models.Model):
     class Meta:
         verbose_name = "schedule template"
         verbose_name_plural = "schedule templates"
+        # DB-level defence so direct ORM writes (``save()``,
+        # ``QuerySet.update``, ``bulk_create``) cannot bypass the
+        # MinValueValidator and persist nonsense durations that the
+        # scheduling generator (#26) would then trip over.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),
+                name="soccer_scheduletemplate_match_duration_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(break_between_matches__gte=datetime.timedelta(0)),
+                name="soccer_scheduletemplate_break_non_negative",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"ScheduleTemplate({self.tournament})"
