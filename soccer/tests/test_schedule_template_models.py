@@ -3,6 +3,7 @@
 import datetime
 
 import pytest
+from auditlog.models import LogEntry
 from django.db import IntegrityError
 
 from core.models import Tournament
@@ -66,6 +67,22 @@ class TestScheduleTemplateAutoCreate:
         # Simulate the signal the way Django's fixture deserializer does.
         _ensure_schedule_template(sender=Tournament, instance=t, created=True, raw=True)
         assert not ScheduleTemplate.objects.filter(tournament=t).exists()
+
+
+@pytest.mark.django_db
+class TestScheduleTemplateAuditlog:
+    """auditlog registration keeps a trail of host edits so operators
+    can answer 'why did generated schedules change?' after the fact."""
+
+    def test_updating_template_produces_update_entry(self):
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.autoplace_enabled = False
+        tmpl.save()
+        entries = LogEntry.objects.get_for_object(tmpl)
+        updates = [e for e in entries if e.action == LogEntry.Action.UPDATE]
+        assert len(updates) == 1
+        assert "autoplace_enabled" in updates[0].changes_dict
 
 
 @pytest.mark.django_db

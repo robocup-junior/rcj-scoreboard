@@ -1580,3 +1580,7 @@ def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
 from auditlog.registry import auditlog  # noqa: E402
 
 auditlog.register(Match)
+# ScheduleTemplate holds per-tournament scheduling defaults that directly
+# drive the generated match grid. Host edits must be traceable for the
+# "why did schedules change?" forensic path.
+auditlog.register(ScheduleTemplate)
