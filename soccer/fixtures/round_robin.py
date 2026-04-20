@@ -38,11 +38,11 @@ def _assert_rr_config(stage):
     if config is None:
         raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
     if config.rr_legs is None:
-        # Reachable only via raw .update() / bypassed clean() that leaves
-        # stage_type=round_robin but swiss_rounds or se_bracket_size set
-        # on the config. Last-line-of-defence guard.
         raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {stage.name!r} has no rr_legs value."
+            f"SoccerStageConfig for stage {stage.name!r} has no rr_legs value "
+            f"despite stage_type=round_robin — the row bypassed clean() "
+            f"(check for a stray .update() that set swiss_rounds or "
+            f"se_bracket_size on this row)."
         )
     return config
 

@@ -3,6 +3,7 @@
 import pytest
 from django.core.exceptions import ValidationError
 
+from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.models import STAGE_TYPE_SWISS
@@ -38,7 +39,7 @@ class TestRoundRobinGuards:
         # group=1 has one withdrawn entry (not active); group=2 has
         # one active entry. Guard fires on group=1.
         withdrawn = StageEntryFactory(stage=stage, group=1)
-        withdrawn.status = "withdrawn"
+        withdrawn.status = StageEntry.Status.WITHDRAWN
         withdrawn.save()
         StageEntryFactory(stage=stage, group=2)
         with pytest.raises(FixtureGenerationError, match="group 1 has no active"):
