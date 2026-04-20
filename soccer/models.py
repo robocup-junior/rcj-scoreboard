@@ -1538,15 +1538,31 @@ class ScheduleTemplate(models.Model):
 
     DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
     DEFAULT_BREAK = datetime.timedelta(minutes=5)
+    # ``break_between_matches`` is allowed to be zero (back-to-back
+    # slots), so its minimum differs from ``default_match_duration``.
+    MIN_MATCH_DURATION = datetime.timedelta(seconds=1)
+    MIN_BREAK = datetime.timedelta(0)
 
     tournament = models.OneToOneField(
         Tournament,
         on_delete=models.CASCADE,
         related_name="schedule_template",
     )
-    default_match_duration = models.DurationField(default=DEFAULT_MATCH_DURATION)
-    break_between_matches = models.DurationField(default=DEFAULT_BREAK)
-    autoplace_enabled = models.BooleanField(default=True)
+    default_match_duration = models.DurationField(
+        default=DEFAULT_MATCH_DURATION,
+        validators=[MinValueValidator(MIN_MATCH_DURATION)],
+    )
+    break_between_matches = models.DurationField(
+        default=DEFAULT_BREAK,
+        validators=[MinValueValidator(MIN_BREAK)],
+    )
+    autoplace_enabled = models.BooleanField(
+        default=True,
+        help_text=(
+            "When off, auto-placement (#26) does not run for this "
+            "tournament — hosts assign slots and referees manually."
+        ),
+    )
 
     class Meta:
         verbose_name = "schedule template"

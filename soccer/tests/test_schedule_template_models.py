@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
 from core.models import Tournament
@@ -67,6 +68,40 @@ class TestScheduleTemplateAutoCreate:
         # Simulate the signal the way Django's fixture deserializer does.
         _ensure_schedule_template(sender=Tournament, instance=t, created=True, raw=True)
         assert not ScheduleTemplate.objects.filter(tournament=t).exists()
+
+
+@pytest.mark.django_db
+class TestScheduleTemplateValidation:
+    """Reject nonsense values that would otherwise quietly corrupt
+    the generated schedule grid downstream of #26."""
+
+    def test_rejects_zero_match_duration(self):
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.default_match_duration = datetime.timedelta(0)
+        with pytest.raises(ValidationError):
+            tmpl.full_clean()
+
+    def test_rejects_negative_match_duration(self):
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.default_match_duration = datetime.timedelta(minutes=-5)
+        with pytest.raises(ValidationError):
+            tmpl.full_clean()
+
+    def test_rejects_negative_break(self):
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.break_between_matches = datetime.timedelta(seconds=-1)
+        with pytest.raises(ValidationError):
+            tmpl.full_clean()
+
+    def test_allows_zero_break(self):
+        """Back-to-back matches are a legitimate tournament layout."""
+        t = TournamentFactory()
+        tmpl = t.schedule_template
+        tmpl.break_between_matches = datetime.timedelta(0)
+        tmpl.full_clean()  # must not raise
 
 
 @pytest.mark.django_db
