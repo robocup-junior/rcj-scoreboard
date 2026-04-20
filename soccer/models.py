@@ -7,8 +7,10 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
+from django.db.models.signals import m2m_changed, post_save
+from django.dispatch import receiver
 
-from core.models import Stage, StageEntry, Team, Venue
+from core.models import Stage, StageEntry, Team, Tournament, Venue
 
 SOCCER_LEAGUE_APP = "soccer"
 
@@ -1491,8 +1493,6 @@ class MatchReferee(models.Model):
 # ``QuerySet.update``, raw SQL) still bypass both this signal and
 # ``clean()`` — that remains an operator-owned escape hatch, mirroring
 # ``SoccerStageConfig.save`` and the rest of the referee family.
-from django.db.models.signals import m2m_changed  # noqa: E402
-from django.dispatch import receiver  # noqa: E402
 
 
 @receiver(m2m_changed, sender=MatchReferee)
@@ -1524,40 +1524,28 @@ def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **
             MatchReferee(match=instance, referee=r).clean()
 
 
-# ---------------------------------------------------------------------------
-# ScheduleTemplate (#19) — per-tournament scheduling defaults.
-#
-# One row per Tournament. Auto-created by the post_save receiver below so
-# no caller has to remember to materialise it. Defaults are pinned to
-# module-level timedelta constants so future resolvers (#41 league
-# overrides, #26 auto-placement) share one source of truth with the
-# 25-minute twin in MatchReferee._DEFAULT_EFFECTIVE_DURATION (spec §5.2).
-# ---------------------------------------------------------------------------
-
-_DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
-_DEFAULT_BREAK = datetime.timedelta(minutes=5)
-
-
 class ScheduleTemplate(models.Model):
-    """Per-tournament scheduling defaults.
+    """Per-tournament scheduling defaults, auto-created with Tournament.
 
-    Holds the fallback match duration and break used by the schedule
-    grid when neither the match nor (future) league override specifies
-    one, plus the tournament-wide toggle that gates auto-placement
-    (#26).
-
-    The row is created automatically on ``Tournament`` creation by the
-    ``_ensure_schedule_template`` signal below — callers should treat
-    ``tournament.schedule_template`` as always present.
+    ``tournament.schedule_template`` is expected to always exist —
+    materialised by ``_ensure_schedule_template`` on Tournament creation
+    and by the data-migration back-fill for pre-existing tournaments.
+    The ``DEFAULT_*`` class attributes are the single source of truth
+    shared with future resolvers (#41 league overrides, #26
+    auto-placement) and the twin fallback in
+    ``MatchReferee._DEFAULT_EFFECTIVE_DURATION`` (spec §5.2).
     """
 
+    DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
+    DEFAULT_BREAK = datetime.timedelta(minutes=5)
+
     tournament = models.OneToOneField(
-        "core.Tournament",
+        Tournament,
         on_delete=models.CASCADE,
         related_name="schedule_template",
     )
-    default_match_duration = models.DurationField(default=_DEFAULT_MATCH_DURATION)
-    break_between_matches = models.DurationField(default=_DEFAULT_BREAK)
+    default_match_duration = models.DurationField(default=DEFAULT_MATCH_DURATION)
+    break_between_matches = models.DurationField(default=DEFAULT_BREAK)
     autoplace_enabled = models.BooleanField(default=True)
 
     class Meta:
@@ -1568,29 +1556,18 @@ class ScheduleTemplate(models.Model):
         return f"ScheduleTemplate({self.tournament})"
 
 
-# post_save receiver for Tournament — kept at module bottom to match the
-# deferred-import pattern used by the MatchReferee m2m_changed receiver
-# above. ``receiver`` is already imported above.
-from django.db.models.signals import post_save  # noqa: E402
-
-from core.models import Tournament  # noqa: E402
-
-
 @receiver(
     post_save,
     sender=Tournament,
     dispatch_uid="soccer.create_schedule_template",
 )
 def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
-    """Materialise the Tournament's ``ScheduleTemplate`` on creation.
+    """Auto-create a ``ScheduleTemplate`` for a new Tournament.
 
-    ``raw=True`` is Django's ``loaddata`` flag — skipping it lets a
-    fixture carry an explicit ``ScheduleTemplate`` row for the
-    tournament without the signal inserting a defaults row first and
-    tripping the OneToOne unique constraint (or clobbering fixture
-    values). ``created`` guards against re-saves churning the table.
-    ``get_or_create`` keeps the signal idempotent with the data-migration
-    back-fill. ``dispatch_uid`` prevents double-registration.
+    Skip on ``raw=True`` so ``loaddata`` fixtures can carry their own
+    template row without the defaults insert clobbering values or
+    tripping the OneToOne unique constraint. ``get_or_create`` keeps
+    the signal idempotent against the data-migration back-fill.
     """
     if raw or not created:
         return

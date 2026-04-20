@@ -8,8 +8,6 @@ from django.db import IntegrityError
 from core.models import Tournament
 from core.tests.factories import TournamentFactory
 from soccer.models import (
-    _DEFAULT_BREAK,
-    _DEFAULT_MATCH_DURATION,
     ScheduleTemplate,
     _ensure_schedule_template,
 )
@@ -24,17 +22,25 @@ class TestScheduleTemplateAutoCreate:
         assert tmpl.break_between_matches == datetime.timedelta(minutes=5)
         assert tmpl.autoplace_enabled is True
 
-    def test_defaults_match_module_constants(self):
+    def test_resaving_tournament_preserves_edited_template_settings(self):
+        """The ``created`` guard must skip the insert on Tournament
+        re-saves so edited template values (autoplace toggled off,
+        overridden durations) survive unrelated Tournament updates.
+        Stronger than a count-based test: a naive ``get_or_create`` on
+        every save would pass the count assertion but still clobber
+        edited values via the ``defaults`` branch."""
         t = TournamentFactory()
         tmpl = t.schedule_template
-        assert tmpl.default_match_duration == _DEFAULT_MATCH_DURATION
-        assert tmpl.break_between_matches == _DEFAULT_BREAK
+        tmpl.autoplace_enabled = False
+        tmpl.default_match_duration = datetime.timedelta(minutes=10)
+        tmpl.save()
 
-    def test_resaving_tournament_does_not_create_second_template(self):
-        t = TournamentFactory()
         t.name = f"{t.name} (renamed)"
         t.save()
-        assert ScheduleTemplate.objects.filter(tournament=t).count() == 1
+
+        tmpl.refresh_from_db()
+        assert tmpl.autoplace_enabled is False
+        assert tmpl.default_match_duration == datetime.timedelta(minutes=10)
 
     def test_onetoone_uniqueness(self):
         t = TournamentFactory()

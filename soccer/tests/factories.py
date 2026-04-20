@@ -222,10 +222,7 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
 
 
 class ScheduleTemplateFactory(factory.django.DjangoModelFactory):
-    """Returns the ``ScheduleTemplate`` that ``TournamentFactory``'s
-    ``post_save`` signal already created, instead of tripping the
-    OneToOne unique constraint with a second insert.
-    """
+    """Returns the template the Tournament post_save signal already made."""
 
     class Meta:
         model = ScheduleTemplate
