@@ -259,7 +259,12 @@ def _rank_partition(subset: list[Row], matches_by_pair) -> list[Row]:
     return result
 
 
-def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
+def _resolve_h2h(
+    tied: list[Row],
+    matches_by_pair,
+    *,
+    write_row_stats: bool = True,
+) -> list[Row]:
     """Resolve a (Points, GD)-tied subset via recursive H2H + fallback.
 
     Issue #21 acceptance: "H2H recursion inside the tied subset;
@@ -273,6 +278,14 @@ def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
     below also structurally excludes byes — byes never create a
     ``matches_by_pair`` entry because ``away_team_id`` is None on a
     bye row, so they can't appear in the pair index regardless.
+
+    ``write_row_stats`` controls whether the computed H2H stats are
+    reflected on ``Row.h2h_points`` / ``Row.h2h_goal_diff`` for the
+    UI/API tooltip contract. Only the TOP-level call (from
+    ``_rank_partition``) writes; recursive calls compute locally so
+    that rows resolved at different recursion depths don't end up
+    with incomparable H2H stats on the final Row (codex round 2
+    IMPORTANT #3).
     """
     # Short-circuit: if none of the tied pairs have a direct fixture,
     # H2H cannot distinguish them — skip straight to fallback. This
@@ -282,9 +295,11 @@ def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
     if not _any_pair_has_match(tied_ids, matches_by_pair):
         return _apply_fallback(tied)
 
-    for r in tied:
-        r.h2h_points = 0
-        r.h2h_goal_diff = 0
+    # Compute H2H stats into a local dict rather than mutating Row;
+    # Row.h2h_* is written at the end only when ``write_row_stats``
+    # is True (top-level call).
+    h2h_points: dict[int, int] = dict.fromkeys(tied_ids, 0)
+    h2h_goal_diff: dict[int, int] = dict.fromkeys(tied_ids, 0)
     for r in tied:
         for opp_id in tied_ids:
             if opp_id == r.team.id:
@@ -302,20 +317,33 @@ def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
                         m._eff_home_goals,
                         m._eff_away_points,
                     )
-                r.h2h_points += own_p
-                r.h2h_goal_diff += own_g - opp_g
+                h2h_points[r.team.id] += own_p
+                h2h_goal_diff[r.team.id] += own_g - opp_g
 
-    by_h = sorted(tied, key=lambda r: (-r.h2h_points, -r.h2h_goal_diff))
+    if write_row_stats:
+        for r in tied:
+            r.h2h_points = h2h_points[r.team.id]
+            r.h2h_goal_diff = h2h_goal_diff[r.team.id]
+
+    by_h = sorted(
+        tied,
+        key=lambda r: (-h2h_points[r.team.id], -h2h_goal_diff[r.team.id]),
+    )
     result: list[Row] = []
-    for sg in _group_consecutive(by_h, key=lambda r: (r.h2h_points, r.h2h_goal_diff)):
+    for sg in _group_consecutive(
+        by_h,
+        key=lambda r: (h2h_points[r.team.id], h2h_goal_diff[r.team.id]),
+    ):
         if len(sg) == 1:
             result.extend(sg)
             continue
         # Recurse on the still-tied subgroup if it's strictly smaller
         # than the input; otherwise H2H made no progress and the only
-        # remaining rung is the deterministic fallback.
+        # remaining rung is the deterministic fallback. Recursive
+        # calls don't overwrite Row.h2h_* — the exposed fields stay
+        # pinned to the TOP-level tied-subset computation.
         if len(sg) < len(tied):
-            result.extend(_resolve_h2h(sg, matches_by_pair))
+            result.extend(_resolve_h2h(sg, matches_by_pair, write_row_stats=False))
         else:
             result.extend(_apply_fallback(sg))
     return result

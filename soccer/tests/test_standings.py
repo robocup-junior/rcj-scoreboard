@@ -752,8 +752,20 @@ def test_h2h_recursion_splits_partial_tie():
     assert len({r.goal_diff for r in rows[:3]}) == 1
     # Recursion resolved B > C via the direct B-vs-C fixture; fallback
     # would have ordered C (start_number=4) before B (start_number=5).
+    row_a = next(r for r in rows if r.team == a)
     row_b = next(r for r in rows if r.team == b)
     row_c = next(r for r in rows if r.team == c)
     assert row_b.rank < row_c.rank
     assert row_b.resolved_by_fallback is False
     assert row_c.resolved_by_fallback is False
+    # The TOP-level H2H pass was computed against {A, B, C} so all
+    # three rows carry stats from the same scope (codex round 2 #3).
+    # A split clear on H2H-GD (+2); B and C were tied on the top-level
+    # pass at (h2h_points=pw+pl, h2h_goal_diff=-1) before recursion
+    # re-resolved them via the {B, C} direct fixture.
+    t = stage.league.tournament
+    assert row_a.h2h_points == t.points_win + t.points_loss
+    assert row_a.h2h_goal_diff == 2
+    assert row_b.h2h_points == t.points_win + t.points_loss
+    assert row_c.h2h_points == t.points_win + t.points_loss
+    assert row_b.h2h_goal_diff == row_c.h2h_goal_diff == -1
