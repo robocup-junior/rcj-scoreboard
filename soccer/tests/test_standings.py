@@ -130,3 +130,46 @@ def test_gd_tiebreak_when_points_equal():
     assert [r.goal_diff for r in rows] == [2, 0, -2]
     for r in rows:
         assert r.resolved_by_fallback is False
+
+
+@pytest.mark.django_db
+def test_h2h_points_breaks_tie():
+    """Four teams. A and B finish with equal points and equal GD; A
+    beat B head-to-head 1:0, so the H2H-points rung ranks A above B
+    without touching the deterministic fallback.
+
+    The H2H-points rung can't fire in a 3-team, 3-match round-robin --
+    any such tie on (points, GD) necessarily also ties on H2H points
+    (the tied subset IS the whole stage, and every team's H2H record
+    matches their overall record by definition). The smallest stage
+    where it fires in isolation is 4 teams with distinct results
+    against a non-tied bystander.
+    """
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    c = TeamFactory(league=stage.league, name="C")
+    d = TeamFactory(league=stage.league, name="D")
+    for t in (a, b, c, d):
+        StageEntryFactory(stage=stage, team=t)
+
+    # A: beats B 1:0, beats C 3:0, loses D 0:2
+    #   -> 2W-1L, GF=4, GA=2, GD=+2
+    # B: loses A 0:1, beats C 2:0, beats D 1:0
+    #   -> 2W-1L, GF=3, GA=1, GD=+2
+    # A and B tied on (points, GD). H2H: A beat B 1:0 -> A > B by H2H pts.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=c), 3, 0)
+    _complete(MatchFactory(stage=stage, home_team=d, away_team=a), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=d), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=d), 2, 1)
+
+    rows = compute(stage)
+    top_two = rows[:2]
+    assert [r.team for r in top_two] == [a, b]
+    assert top_two[0].points == top_two[1].points
+    assert top_two[0].goal_diff == top_two[1].goal_diff
+    assert top_two[0].h2h_points > top_two[1].h2h_points
+    assert top_two[0].resolved_by_fallback is False
+    assert top_two[1].resolved_by_fallback is False
