@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import logging
-from contextlib import nullcontext
 
-from auditlog.context import set_actor
 from django.db import transaction
-from django.db.models import Case, IntegerField, Value, When
-from django.utils import timezone
 
-from core.models import StageEntry
+from soccer.fixtures.common import (
+    active_entries_by_group,
+    actor_context,
+    freeze_active_entries,
+    group_sort_key,
+)
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
 
@@ -24,7 +25,7 @@ def generate_round_robin(stage, *, actor=None):
     """
     _assert_stage_type_is_rr(stage)
     config = _assert_rr_config(stage)
-    groups = _active_entries_by_group(stage)
+    groups = active_entries_by_group(stage)
     if not groups:
         raise FixtureGenerationError(
             f"Stage {stage.name!r} has no StageEntry rows; "
@@ -32,14 +33,14 @@ def generate_round_robin(stage, *, actor=None):
         )
     _assert_all_groups_non_empty(stage, groups)
 
-    with transaction.atomic(), _maybe_set_actor(actor):
+    with transaction.atomic(), actor_context(actor):
         # Lock the Stage row so two concurrent generations serialize
         # here instead of racing to insert the same (stage, sequence)
         # pair and crashing on the unique constraint.
         type(stage).objects.select_for_update().get(pk=stage.pk)
         _assert_no_existing_matches(stage)
         matches = _build_and_save_matches_inside_tx(stage, config, groups)
-        _freeze_active_entries(stage)
+        freeze_active_entries(stage)
     return matches
 
 
@@ -75,35 +76,6 @@ def _assert_no_existing_matches(stage):
         raise FixtureGenerationError(
             f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
         )
-
-
-def _active_entries_by_group(stage):
-    """Return ``{group_key: [StageEntry, ...]}`` covering every group
-    that has *any* (active or not) entry in the stage.
-
-    Empty active lists for a declared group stay in the dict so the
-    guard can fire on "group exists but has no active entries"
-    (withdrawn-only groups). Ungrouped stages produce a single
-    ``None`` key.
-    """
-    declared_groups = list(
-        stage.entries.values_list("group", flat=True).distinct().order_by("group")
-    )
-    qs = (
-        stage.entries.filter(status=StageEntry.Status.ACTIVE)
-        .annotate(
-            _seed_null=Case(
-                When(seed__isnull=True, then=Value(1)),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("group", "_seed_null", "seed", "id")
-    )
-    buckets: dict = {g: [] for g in declared_groups}
-    for entry in qs:
-        buckets[entry.group].append(entry)
-    return buckets
 
 
 def _assert_all_groups_non_empty(stage, groups):
@@ -195,8 +167,7 @@ def _build_and_save_matches_inside_tx(stage, config, groups):
     for group_key, entries in groups.items():
         if len(entries) == 1:
             logger.warning(
-                "Stage %s group %s has only 1 active entry; no matches generated.",
-                stage,
+                "Stage group %s has only 1 active entry; no matches generated.",
                 group_key,
             )
             per_group_rounds[group_key] = {}
@@ -215,7 +186,7 @@ def _build_and_save_matches_inside_tx(stage, config, groups):
     # interleaving example in spec §7.
     sorted_group_keys = sorted(
         per_group_rounds,
-        key=lambda g: (0, 0) if g is None else (1, g),
+        key=group_sort_key,
     )
 
     sequence = 0
@@ -235,28 +206,3 @@ def _build_and_save_matches_inside_tx(stage, config, groups):
                 match.save()
                 created.append(match)
     return created
-
-
-def _freeze_active_entries(stage):
-    """Stamp ``frozen_at`` on active entries whose timestamp is null.
-
-    Filter on ``frozen_at IS NULL`` so a re-run (future auto-seed)
-    can't stomp older timestamps. Withdrawn / advanced / eliminated
-    entries are left alone — ``frozen_at`` tracks when fixture-bearing
-    participation was locked in.
-    """
-    stage.entries.filter(
-        status=StageEntry.Status.ACTIVE,
-        frozen_at__isnull=True,
-    ).update(frozen_at=timezone.now())
-
-
-def _maybe_set_actor(actor):
-    """Return a ``set_actor`` context when ``actor`` is not None;
-    otherwise a no-op ``contextlib.nullcontext``.
-
-    Keeps the caller boilerplate flat (one ``with`` stack). Leaves
-    auditlog attribution a no-op for programmatic / test paths."""
-    if actor is None:
-        return nullcontext()
-    return set_actor(actor)
