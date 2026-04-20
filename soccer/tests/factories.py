@@ -131,3 +131,16 @@ class RefereeLeagueEligibilityFactory(factory.django.DjangoModelFactory):
 
     referee = factory.SubFactory(RefereeFactory)
     league = factory.LazyAttribute(lambda o: LeagueFactory(tournament=o.referee.tournament))
+
+
+class RefereeTeamConflictFactory(factory.django.DjangoModelFactory):
+    """Creates a conflict whose team lives in a fresh League in the
+    referee's tournament so the cross-tournament invariant holds."""
+
+    class Meta:
+        model = "soccer.RefereeTeamConflict"
+
+    referee = factory.SubFactory(RefereeFactory)
+    team = factory.LazyAttribute(
+        lambda o: TeamFactory(league=LeagueFactory(tournament=o.referee.tournament))
+    )

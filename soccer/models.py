@@ -1158,6 +1158,55 @@ class RefereeLeagueEligibility(models.Model):
             )
 
 
+class RefereeTeamConflict(models.Model):
+    """Teams this referee must not officiate ("cannot host"). Reason is
+    optional free text — the auto-placement algorithm (#26) reads only
+    (referee, team); the reason exists for host bookkeeping."""
+
+    referee = models.ForeignKey(
+        Referee,
+        on_delete=models.CASCADE,
+        related_name="conflicts",
+    )
+    team = models.ForeignKey(
+        "core.Team",
+        on_delete=models.CASCADE,
+        related_name="referee_conflicts",
+    )
+    reason = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["referee", "team", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["referee", "team"],
+                name="soccer_refereeteamconflict_ref_team_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.referee} x {self.team}"
+
+    def clean(self):
+        """Cross-tournament invariant: team must belong to a league in
+        the referee's tournament."""
+        super().clean()
+        if self.referee_id is None or self.team_id is None:
+            return
+        if self.team.league.tournament_id != self.referee.tournament_id:
+            raise ValidationError(
+                {
+                    "team": (
+                        "Team must belong to a league in the referee's "
+                        f"tournament (referee tournament="
+                        f"{self.referee.tournament_id}, team tournament="
+                        f"{self.team.league.tournament_id})."
+                    )
+                }
+            )
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).

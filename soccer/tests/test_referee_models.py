@@ -4,12 +4,18 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.tests.factories import LeagueFactory, TournamentFactory
-from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
 from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
 )
 
 # ---------------------------------------------------------------------------
@@ -266,3 +272,42 @@ def test_refereeleagueeligibility_league_in_different_tournament_rejected():
         elig.full_clean()
     # Error must attach to `league` for targeted admin highlighting.
     assert "league" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# RefereeTeamConflict
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_create_same_tournament_ok():
+    ref = RefereeFactory()
+    team = TeamFactory(league=LeagueFactory(tournament=ref.tournament))
+    conflict = RefereeTeamConflictFactory(referee=ref, team=team, reason="family member")
+    conflict.full_clean()
+    assert conflict.pk is not None
+    assert conflict.reason == "family member"
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_reason_optional():
+    c = RefereeTeamConflictFactory(reason="")
+    c.full_clean()
+    assert c.reason == ""
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_duplicate_referee_team_rejected():
+    c = RefereeTeamConflictFactory()
+    with pytest.raises(IntegrityError):
+        RefereeTeamConflict.objects.create(referee=c.referee, team=c.team)
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_team_in_different_tournament_rejected():
+    ref = RefereeFactory()
+    other_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
+    conflict = RefereeTeamConflict(referee=ref, team=other_team)
+    with pytest.raises(ValidationError) as exc:
+        conflict.full_clean()
+    assert "team" in exc.value.error_dict
