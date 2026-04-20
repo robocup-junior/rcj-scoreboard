@@ -565,7 +565,11 @@ class Match(models.Model):
 
     # Fields that save() may auto-fill and therefore must join any
     # caller-supplied ``update_fields`` list so the writes are not
-    # silently dropped.
+    # silently dropped. ``updated_at`` is included because Django's
+    # ``auto_now`` only advances the timestamp when the field
+    # participates in the save — without this, a restricted
+    # ``save(update_fields=['comment'])`` would persist the version
+    # bump but leave ``updated_at`` stale.
     _AUTOFILL_FIELDS = frozenset(
         {
             "code",
@@ -575,6 +579,7 @@ class Match(models.Model):
             "home_points",
             "away_points",
             "version",
+            "updated_at",
         }
     )
 

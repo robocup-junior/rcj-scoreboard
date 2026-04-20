@@ -866,3 +866,38 @@ def test_clean_normalizes_code_before_validation():
     )
     m.clean()
     assert m.code == "LW#1:07:BYE"
+
+
+# ---------------------------------------------------------------------------
+# Idempotency of clean() + save() (round-3 review)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_clean_then_save_does_not_double_bump_version():
+    """A ModelForm's full_clean() runs clean() before save(). Neither
+    _apply_auto_fills nor _normalize_code is supposed to touch
+    ``version``; only save() bumps. Calling both must bump once."""
+    m = MatchFactory()
+    m.clean()  # would be invoked by full_clean()
+    m.clean()  # idempotent — a form re-validation mustn't bump either
+    m.comment = "edited"
+    m.save()
+    m.refresh_from_db()
+    assert m.version == 1
+
+
+@pytest.mark.django_db
+def test_save_with_update_fields_advances_updated_at():
+    """`updated_at` uses auto_now=True, which only refreshes when the
+    field participates in the save. Our update_fields expansion adds
+    it so restricted saves still advance the timestamp."""
+    import time as _time
+
+    m = MatchFactory()
+    initial = m.updated_at
+    _time.sleep(0.01)  # clock granularity on some CI runners
+    m.comment = "edited"
+    m.save(update_fields=["comment"])
+    m.refresh_from_db()
+    assert m.updated_at > initial
