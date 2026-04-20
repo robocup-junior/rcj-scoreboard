@@ -1322,6 +1322,17 @@ class MatchReferee(models.Model):
                 fields=["match", "referee"],
                 name="soccer_matchreferee_match_ref_uniq",
             ),
+            # DB-level guard against raw-API role corruption. Django's
+            # TextChoices are enforced by form validators, but ``save()``
+            # calls ``clean()`` (not ``full_clean()``) so a programmatic
+            # caller passing ``role="umpire"`` would persist. Matches the
+            # ``Match.status`` check constraint posture: the enumerated
+            # set is pinned here, and a regression test in
+            # ``test_matchreferee_models`` pins it to ``Role.values``.
+            models.CheckConstraint(
+                condition=models.Q(role__in=["main", "assistant", "reserve"]),
+                name="soccer_matchreferee_role_valid",
+            ),
         ]
 
     def __str__(self):

@@ -111,6 +111,31 @@ def test_matchreferee_role_choices():
     ]
 
 
+def test_matchreferee_role_check_constraint_matches_enum():
+    """The Meta CheckConstraint hard-codes the role set (Python scope
+    rules prevent referencing ``Role.values`` from inside Meta). Pin
+    this test to the enum so drift is caught at CI time — same pattern
+    used for ``Match.status``."""
+    from django.db.models import CheckConstraint
+
+    pinned = None
+    for c in MatchReferee._meta.constraints:
+        if isinstance(c, CheckConstraint) and c.name == "soccer_matchreferee_role_valid":
+            pinned = set(c.condition.children[0][1])
+            break
+    assert pinned is not None, "soccer_matchreferee_role_valid constraint missing"
+    assert pinned == set(MatchReferee.Role.values)
+
+
+@pytest.mark.django_db
+def test_matchreferee_role_check_constraint_rejects_bad_value():
+    """Raw ``.update()`` bypasses ``clean()``; the DB check constraint
+    is the backstop that keeps corruption out even under that path."""
+    mr = MatchRefereeFactory()
+    with pytest.raises(IntegrityError):
+        MatchReferee.objects.filter(pk=mr.pk).update(role="umpire")
+
+
 @pytest.mark.django_db
 def test_matchreferee_assigned_at_set_on_insert():
     before = tz.now()
