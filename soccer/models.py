@@ -428,6 +428,13 @@ class Match(models.Model):
     )
     reported_at = models.DateTimeField(null=True, blank=True)
 
+    referees = models.ManyToManyField(
+        "Referee",
+        through="MatchReferee",
+        related_name="matches",
+        blank=True,
+    )
+
     version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1223,6 +1230,163 @@ class RefereeTeamConflict(models.Model):
                     )
                 }
             )
+
+
+class MatchReferee(models.Model):
+    """Through-model binding a :class:`Referee` to a :class:`Match` with
+    a role (main / assistant / reserve).
+
+    The acceptance check pinned by issue #18 runs in :meth:`clean` and
+    is re-invoked from :meth:`save` so admin forms, factory-built rows,
+    and the auto-placement bulk path (#26) all see the same validation.
+    Seven branches are enforced — the four in the spec plus three that
+    follow from the surrounding referee family:
+
+    1. Match must have ``scheduled_start`` set (no coherent availability
+       check without a time-in-hand).
+    2. Match must not be a bye (byes are auto-completed 10:0 with no
+       on-field play, so officials are nonsensical).
+    3. Referee and match must belong to the same tournament (mirrors
+       the cross-tournament guards on :class:`RefereeLeagueEligibility`
+       and :class:`RefereeTeamConflict`).
+    4. Referee must have a :class:`RefereeAvailability` window covering
+       ``[scheduled_start, scheduled_start + effective_duration)``.
+    5. Referee must have a :class:`RefereeLeagueEligibility` row for
+       ``match.stage.league``.
+    6. Neither team may appear in :class:`RefereeTeamConflict` for this
+       referee.
+
+    ``effective_duration`` is ``match.duration`` when set, otherwise
+    the 25-minute ``ScheduleTemplate.default_match_duration`` default
+    from spec §5.2. The full fallback chain (match → league override →
+    template) will be wired once those models land.
+    """
+
+    # 25-minute fallback matches ScheduleTemplate.default_match_duration
+    # in spec §5.2. TODO: when LeagueScheduleOverrides / ScheduleTemplate
+    # are implemented, replace this constant with the proper resolver.
+    _DEFAULT_EFFECTIVE_DURATION = datetime.timedelta(minutes=25)
+
+    class Role(models.TextChoices):
+        MAIN = "main", "Main"
+        ASSISTANT = "assistant", "Assistant"
+        RESERVE = "reserve", "Reserve"
+
+    match = models.ForeignKey(
+        Match,
+        on_delete=models.CASCADE,
+        related_name="match_referees",
+    )
+    referee = models.ForeignKey(
+        Referee,
+        on_delete=models.PROTECT,
+        related_name="match_assignments",
+    )
+    role = models.CharField(
+        max_length=16,
+        choices=Role.choices,
+        default=Role.MAIN,
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["match", "role", "referee_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["match", "referee"],
+                name="soccer_matchreferee_match_ref_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.referee} @ {self.match} ({self.role})"
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if self.match_id is None or self.referee_id is None:
+            return
+
+        match = self.match
+        referee = self.referee
+
+        # Branch 1: match must be scheduled.
+        if match.scheduled_start is None:
+            raise ValidationError(
+                {
+                    "match": (
+                        "Match must be scheduled (scheduled_start set) "
+                        "before a referee can be assigned."
+                    )
+                }
+            )
+
+        # Branch 2: bye matches do not get officials.
+        if match.is_bye:
+            raise ValidationError({"match": "Cannot assign a referee to a bye match."})
+
+        # Branch 3: cross-tournament invariant. Resolve via stage→league→
+        # tournament rather than trusting an unbound related object.
+        match_tournament_id = match.stage.league.tournament_id
+        if match_tournament_id != referee.tournament_id:
+            raise ValidationError(
+                {
+                    "referee": (
+                        "Referee and match must belong to the same tournament "
+                        f"(referee tournament={referee.tournament_id}, "
+                        f"match tournament={match_tournament_id})."
+                    )
+                }
+            )
+
+        # Branch 4: availability window covers the match span.
+        effective_duration = match.duration or self._DEFAULT_EFFECTIVE_DURATION
+        match_end = match.scheduled_start + effective_duration
+        covering = RefereeAvailability.objects.filter(
+            referee=referee,
+            starts_at__lte=match.scheduled_start,
+            ends_at__gte=match_end,
+        ).exists()
+        if not covering:
+            raise ValidationError(
+                {
+                    "referee": (
+                        "Referee has no availability window covering this match "
+                        f"[{match.scheduled_start} .. {match_end}]."
+                    )
+                }
+            )
+
+        # Branch 5: league eligibility.
+        eligible = RefereeLeagueEligibility.objects.filter(
+            referee=referee,
+            league_id=match.stage.league_id,
+        ).exists()
+        if not eligible:
+            raise ValidationError(
+                {
+                    "referee": (
+                        f"Referee is not eligible to officiate this league ({match.stage.league})."
+                    )
+                }
+            )
+
+        # Branches 6 & 7: team conflicts (home + away).
+        team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
+        if team_ids:
+            conflicted_team_id = (
+                RefereeTeamConflict.objects.filter(referee=referee, team_id__in=team_ids)
+                .values_list("team_id", flat=True)
+                .first()
+            )
+            if conflicted_team_id is not None:
+                side = "home" if conflicted_team_id == match.home_team_id else "away"
+                raise ValidationError(
+                    {"referee": (f"Referee has a conflict with the {side} team.")}
+                )
 
 
 # Audit-log registration — placed at module bottom so the import happens
