@@ -1028,6 +1028,75 @@ class Referee(models.Model):
         return f"{self.last_name}, {self.first_name}"
 
 
+class RefereeAvailability(models.Model):
+    """One availability window for a referee (timezone-aware datetimes).
+
+    Unlike ``VenueAvailability`` (date + naive times), referee windows
+    are stored as aware datetimes because the auto-placement algorithm
+    (#26) operates on absolute instants, not local wall-clock times.
+    ``clean()`` rejects windows that fall fully outside the owning
+    tournament's date range (interpreted in ``tournament.timezone``) —
+    partial overlaps are allowed.
+    """
+
+    referee = models.ForeignKey(
+        Referee,
+        on_delete=models.CASCADE,
+        related_name="availability",
+    )
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["referee", "starts_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="soccer_refereeavail_ends_after_start",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["referee", "starts_at"],
+                name="soccer_refereeavail_ref_start_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.referee} {self.starts_at:%Y-%m-%d %H:%M}-{self.ends_at:%H:%M}"
+
+    def clean(self):
+        """Reject windows fully outside the tournament's date range.
+
+        ``[start_date 00:00 local, end_date+1 00:00 local)`` is the
+        allowed envelope — partial overlaps are fine so hosts can store
+        a "night-before arrival" window that starts 22:00 the day before.
+        """
+        super().clean()
+        if self.referee_id is None or self.starts_at is None or self.ends_at is None:
+            return
+        import datetime
+        import zoneinfo
+
+        t = self.referee.tournament
+        tz = zoneinfo.ZoneInfo(t.timezone)
+        window_start_local = datetime.datetime.combine(t.start_date, datetime.time(0, 0), tzinfo=tz)
+        window_end_local = datetime.datetime.combine(
+            t.end_date + datetime.timedelta(days=1), datetime.time(0, 0), tzinfo=tz
+        )
+        if self.ends_at <= window_start_local or self.starts_at >= window_end_local:
+            raise ValidationError(
+                {
+                    "__all__": (
+                        "Availability window is fully outside the tournament's "
+                        f"date range [{t.start_date} .. {t.end_date}] "
+                        f"({t.timezone})."
+                    )
+                }
+            )
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).

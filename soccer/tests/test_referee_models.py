@@ -2,10 +2,11 @@
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 
 from core.tests.factories import TournamentFactory
-from soccer.models import Referee
-from soccer.tests.factories import RefereeFactory
+from soccer.models import Referee, RefereeAvailability
+from soccer.tests.factories import RefereeAvailabilityFactory, RefereeFactory
 
 # ---------------------------------------------------------------------------
 # Referee
@@ -66,3 +67,118 @@ def test_referee_default_ordering_position_nulls_last():
     ordered = list(Referee.objects.filter(tournament=t))
     # position=1 first, then position=2, then NULLs ordered by last_name
     assert ordered == [b, d, c, a]
+
+
+# ---------------------------------------------------------------------------
+# RefereeAvailability
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_refereeavailability_create_inside_tournament_ok():
+    av = RefereeAvailabilityFactory()
+    av.full_clean()
+    av.save()
+    assert av.pk is not None
+
+
+@pytest.mark.django_db
+def test_refereeavailability_ends_before_start_rejected_by_full_clean():
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
+    )
+    av = RefereeAvailabilityFactory.build(
+        referee=ref, starts_at=start, ends_at=start - datetime.timedelta(minutes=1)
+    )
+    with pytest.raises(ValidationError):
+        av.full_clean()
+
+
+@pytest.mark.django_db
+def test_refereeavailability_ends_equal_start_rejected_by_db():
+    """The CheckConstraint is the DB-level backstop against bulk paths
+    that bypass full_clean()."""
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
+    )
+    with pytest.raises(IntegrityError):
+        RefereeAvailability.objects.create(referee=ref, starts_at=start, ends_at=start)
+
+
+@pytest.mark.django_db
+def test_refereeavailability_window_fully_before_tournament_rejected():
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(
+            ref.tournament.start_date - datetime.timedelta(days=3),
+            datetime.time(9, 0),
+        )
+    )
+    av = RefereeAvailabilityFactory.build(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
+    )
+    with pytest.raises(ValidationError) as exc:
+        av.full_clean()
+    assert "__all__" in exc.value.error_dict or "starts_at" in exc.value.error_dict
+
+
+@pytest.mark.django_db
+def test_refereeavailability_window_fully_after_tournament_rejected():
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(
+            ref.tournament.end_date + datetime.timedelta(days=3),
+            datetime.time(9, 0),
+        )
+    )
+    av = RefereeAvailabilityFactory.build(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
+    )
+    with pytest.raises(ValidationError):
+        av.full_clean()
+
+
+@pytest.mark.django_db
+def test_refereeavailability_partially_overlapping_tournament_ok():
+    """A window that straddles the tournament's start boundary is fine."""
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(
+            ref.tournament.start_date - datetime.timedelta(hours=2),
+            datetime.time(22, 0),
+        )
+    )
+    av = RefereeAvailabilityFactory.build(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=12)
+    )
+    av.full_clean()  # must not raise
+
+
+@pytest.mark.django_db
+def test_refereeavailability_multiple_windows_per_referee_allowed():
+    ref = RefereeFactory()
+    RefereeAvailabilityFactory(referee=ref)
+    RefereeAvailabilityFactory(referee=ref)
+    assert ref.availability.count() == 2

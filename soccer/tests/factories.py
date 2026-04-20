@@ -87,3 +87,29 @@ class RefereeFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
     first_name = factory.Sequence(lambda n: f"Ref{n}")
     last_name = factory.Sequence(lambda n: f"Surname{n}")
+
+
+class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
+    """Builds a window inside the referee's tournament so factory-built
+    rows don't trip the outside-range soft reject. Default window:
+    09:00-12:00 in the tournament's timezone on ``start_date``.
+    Callers that test the outside-range path should pass
+    ``starts_at=`` and ``ends_at=`` explicitly."""
+
+    class Meta:
+        model = "soccer.RefereeAvailability"
+
+    referee = factory.SubFactory(RefereeFactory)
+
+    @factory.lazy_attribute
+    def starts_at(self):
+        import zoneinfo
+
+        tz = zoneinfo.ZoneInfo(self.referee.tournament.timezone)
+        return datetime.datetime.combine(
+            self.referee.tournament.start_date, datetime.time(9, 0), tzinfo=tz
+        )
+
+    @factory.lazy_attribute
+    def ends_at(self):
+        return self.starts_at + datetime.timedelta(hours=3)
