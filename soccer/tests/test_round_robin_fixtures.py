@@ -512,6 +512,30 @@ class TestRoundRobinAtomicity:
         assert len(matches) == 6
         assert Match.objects.filter(stage=stage).count() == 6
 
+    def test_stale_stage_type_is_caught_under_lock(self):
+        """A caller might hold a Stage instance that was RR at
+        creation but has since been changed to Swiss/SE in the DB.
+        The stage_type check must run against the locked row, not
+        the caller's stale in-memory value — otherwise the
+        generator would happily write RR fixtures onto what is now
+        a Swiss stage."""
+        from soccer.models import STAGE_TYPE_SWISS
+
+        stage = StageFactory()  # stage_type defaults to round_robin
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(2):
+            StageEntryFactory(stage=stage, seed=i + 1)
+
+        # Someone else flipped the type to Swiss; our in-memory
+        # stage.stage_type still reads 'round_robin'.
+        type(stage).objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+        assert stage.stage_type == "round_robin"  # stale cache
+
+        with pytest.raises(FixtureGenerationError, match="not a round-robin"):
+            generate_round_robin(stage)
+
+        assert Match.objects.filter(stage=stage).count() == 0
+
 
 @pytest.mark.django_db
 class TestRoundRobinSeedOrdering:

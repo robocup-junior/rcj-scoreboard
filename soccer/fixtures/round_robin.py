@@ -129,8 +129,6 @@ def generate_round_robin(stage, *, actor=None):
     here, and any concurrent roster edit either wins the lock and
     commits before us (we see its state) or waits for us to finish.
     """
-    _assert_stage_type_is_rr(stage)
-
     with transaction.atomic(), actor_context(actor):
         # Lock the stage and fetch the freshly-joined config in one
         # query. All subsequent reads run against committed state
@@ -138,6 +136,7 @@ def generate_round_robin(stage, *, actor=None):
         locked_stage = (
             type(stage).objects.select_for_update().select_related("soccer_config").get(pk=stage.pk)
         )
+        _assert_stage_type_is_rr(locked_stage)
         config = _assert_rr_config(locked_stage)
         _assert_no_existing_matches(locked_stage)
 
