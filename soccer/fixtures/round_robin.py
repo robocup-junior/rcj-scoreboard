@@ -122,24 +122,36 @@ def generate_round_robin(stage, *, actor=None):
     """Generate round-robin fixtures for ``stage``.
 
     See ``docs/superpowers/specs/2026-04-20-round-robin-fixtures-design.md``.
+
+    All reads of participants, config, and existing matches happen inside
+    a single ``transaction.atomic()`` block that begins with a row-level
+    lock on the ``Stage``. This means two concurrent generators serialise
+    here, and any concurrent roster edit either wins the lock and
+    commits before us (we see its state) or waits for us to finish.
     """
     _assert_stage_type_is_rr(stage)
-    config = _assert_rr_config(stage)
-    groups = _active_entries_by_group(stage)
-    if not groups:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r} has no StageEntry rows; "
-            f"add participants before generating fixtures."
-        )
-    _assert_all_groups_non_empty(stage, groups)
-
-    pairings = _ordered_pairings(stage, groups, config.rr_legs)
 
     with transaction.atomic(), actor_context(actor):
-        type(stage).objects.select_for_update().get(pk=stage.pk)
-        _assert_no_existing_matches(stage)
-        matches = _create_matches(stage, pairings)
-        freeze_active_entries(stage)
+        # Lock the stage and fetch the freshly-joined config in one
+        # query. All subsequent reads run against committed state
+        # that cannot change until we release the lock.
+        locked_stage = (
+            type(stage).objects.select_for_update().select_related("soccer_config").get(pk=stage.pk)
+        )
+        config = _assert_rr_config(locked_stage)
+        _assert_no_existing_matches(locked_stage)
+
+        groups = _active_entries_by_group(locked_stage)
+        if not groups:
+            raise FixtureGenerationError(
+                f"Stage {locked_stage.name!r} has no StageEntry rows; "
+                f"add participants before generating fixtures."
+            )
+        _assert_all_groups_non_empty(locked_stage, groups)
+
+        pairings = _ordered_pairings(locked_stage, groups, config.rr_legs)
+        matches = _create_matches(locked_stage, pairings)
+        freeze_active_entries(locked_stage)
     return matches
 
 
