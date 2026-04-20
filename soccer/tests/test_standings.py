@@ -1,9 +1,12 @@
 """Tests for soccer.standings.compute (#21)."""
 
 import pytest
+from django.utils import timezone
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from soccer.models import Match
 from soccer.standings import Row, compute
+from soccer.tests.factories import MatchFactory
 
 
 def test_row_defaults():
@@ -55,3 +58,49 @@ def test_compute_single_entry_zero_matches():
     assert rows[0].played == 0
     assert rows[0].points == 0
     assert rows[0].qualifies is False  # no soccer_config -> no qualifiers
+
+
+def _complete(match, home_goals, away_goals, *, reporter=None):
+    """Transition a scheduled match to completed with the given score.
+
+    MatchFactory produces a scheduled row; completed matches require
+    reported_by + reported_at + goals (enforced in Match._validate).
+    Auto-points kicks in because both home_points / away_points are
+    null — this matches the normal result-entry path.
+    """
+    if reporter is None:
+        from core.tests.factories import UserFactory
+
+        reporter = UserFactory()
+    match.status = Match.Status.COMPLETED
+    match.home_goals = home_goals
+    match.away_goals = away_goals
+    match.reported_by = reporter
+    match.reported_at = timezone.now()
+    match.save()
+    match.refresh_from_db()
+    return match
+
+
+@pytest.mark.django_db
+def test_points_only_ranking():
+    """Two teams, team A wins the only match; A ranks 1, B ranks 2."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    StageEntryFactory(stage=stage, team=a)
+    StageEntryFactory(stage=stage, team=b)
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 3, 1)
+
+    rows = compute(stage)
+    assert [r.team for r in rows] == [a, b]
+    assert rows[0].rank == 1
+    assert rows[0].won == 1 and rows[0].drawn == 0 and rows[0].lost == 0
+    assert rows[0].points == stage.league.tournament.points_win
+    assert rows[0].goals_for == 3 and rows[0].goals_against == 1
+    assert rows[0].goal_diff == 2
+    assert rows[1].rank == 2
+    assert rows[1].points == stage.league.tournament.points_loss
+    assert rows[1].goal_diff == -2
+    for r in rows:
+        assert r.resolved_by_fallback is False
