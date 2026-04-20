@@ -5,41 +5,87 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
+_BACKFILL_CHUNK = 500
+
+
 def _backfill_schedule_templates(apps, schema_editor):
     """Create a ScheduleTemplate for every pre-existing Tournament.
 
-    Without this, tournaments that were created before this migration
-    applied would have no ``schedule_template`` — the post_save signal
-    only fires on *new* Tournament rows. ``get_or_create`` keeps the
-    operation idempotent in case a fixture or replay already seeded
-    some rows.
+    The post_save signal only fires on *new* Tournament rows, so
+    tournaments that existed before this migration would have no
+    ``schedule_template`` without this back-fill. We stream tournament
+    PKs via ``.iterator()`` and insert with ``bulk_create(
+    ignore_conflicts=True)`` so we never materialise the full
+    tournament table in memory and stay idempotent if a fixture or
+    replay already seeded some rows.
+
+    Caveats for the deploy window:
+    - ``bulk_create(ignore_conflicts=True)`` does not fire the
+      ``post_save`` signal on the new rows, which is fine here because
+      ``ScheduleTemplate`` has no cascading side effects.
+    - Tournaments inserted by pre-deploy code *after* the iterator
+      snapshot but before the new signal-bearing code is serving can
+      commit without a template. Re-run this migration or a dedicated
+      repair command if that window matters for the rollout.
     """
     Tournament = apps.get_model("core", "Tournament")
     ScheduleTemplate = apps.get_model("soccer", "ScheduleTemplate")
-    for t in Tournament.objects.all():
-        ScheduleTemplate.objects.get_or_create(tournament=t)
+
+    existing_ids = set(ScheduleTemplate.objects.values_list("tournament_id", flat=True))
+    pk_stream = (
+        Tournament.objects.exclude(pk__in=existing_ids)
+        .values_list("pk", flat=True)
+        .order_by("pk")
+        .iterator(chunk_size=_BACKFILL_CHUNK)
+    )
+
+    batch: list = []
+    for pk in pk_stream:
+        batch.append(ScheduleTemplate(tournament_id=pk))
+        if len(batch) >= _BACKFILL_CHUNK:
+            ScheduleTemplate.objects.bulk_create(batch, ignore_conflicts=True)
+            batch.clear()
+    if batch:
+        ScheduleTemplate.objects.bulk_create(batch, ignore_conflicts=True)
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('core', '0009_team_venue_stageentry'),
-        ('soccer', '0012_matchreferee_role_check'),
+        ("core", "0009_team_venue_stageentry"),
+        ("soccer", "0012_matchreferee_role_check"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='ScheduleTemplate',
+            name="ScheduleTemplate",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('default_match_duration', models.DurationField(default=datetime.timedelta(seconds=1500))),
-                ('break_between_matches', models.DurationField(default=datetime.timedelta(seconds=300))),
-                ('autoplace_enabled', models.BooleanField(default=True)),
-                ('tournament', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='schedule_template', to='core.tournament')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                (
+                    "default_match_duration",
+                    models.DurationField(default=datetime.timedelta(seconds=1500)),
+                ),
+                (
+                    "break_between_matches",
+                    models.DurationField(default=datetime.timedelta(seconds=300)),
+                ),
+                ("autoplace_enabled", models.BooleanField(default=True)),
+                (
+                    "tournament",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="schedule_template",
+                        to="core.tournament",
+                    ),
+                ),
             ],
             options={
-                'verbose_name': 'schedule template',
-                'verbose_name_plural': 'schedule templates',
+                "verbose_name": "schedule template",
+                "verbose_name_plural": "schedule templates",
             },
         ),
         migrations.RunPython(
