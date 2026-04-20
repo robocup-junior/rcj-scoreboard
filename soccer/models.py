@@ -987,6 +987,14 @@ class Referee(models.Model):
     operational free-text with a 1000-char ceiling and a PII warning
     in the help text — never exposed to editors, public views, or
     API responses (spec §14).
+
+    The 1000-char ceiling is advisory: Django's ``TextField`` maps to
+    ``TEXT`` on PostgreSQL (no column length limit), and the
+    ``MaxLengthValidator`` on ``notes.validators`` only fires through
+    ``full_clean()`` — admin forms, the API serializer, and anything
+    else that funnels writes through full_clean(). Bulk paths such as
+    ``.objects.update()`` or raw SQL bypass it, the same escape-hatch
+    posture ``SoccerStageConfig.save`` documents for ``.update()``.
     """
 
     tournament = models.ForeignKey(
