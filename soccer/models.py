@@ -1524,6 +1524,77 @@ def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **
             MatchReferee(match=instance, referee=r).clean()
 
 
+# ---------------------------------------------------------------------------
+# ScheduleTemplate (#19) — per-tournament scheduling defaults.
+#
+# One row per Tournament. Auto-created by the post_save receiver below so
+# no caller has to remember to materialise it. Defaults are pinned to
+# module-level timedelta constants so future resolvers (#41 league
+# overrides, #26 auto-placement) share one source of truth with the
+# 25-minute twin in MatchReferee._DEFAULT_EFFECTIVE_DURATION (spec §5.2).
+# ---------------------------------------------------------------------------
+
+_DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
+_DEFAULT_BREAK = datetime.timedelta(minutes=5)
+
+
+class ScheduleTemplate(models.Model):
+    """Per-tournament scheduling defaults.
+
+    Holds the fallback match duration and break used by the schedule
+    grid when neither the match nor (future) league override specifies
+    one, plus the tournament-wide toggle that gates auto-placement
+    (#26).
+
+    The row is created automatically on ``Tournament`` creation by the
+    ``_ensure_schedule_template`` signal below — callers should treat
+    ``tournament.schedule_template`` as always present.
+    """
+
+    tournament = models.OneToOneField(
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        related_name="schedule_template",
+    )
+    default_match_duration = models.DurationField(default=_DEFAULT_MATCH_DURATION)
+    break_between_matches = models.DurationField(default=_DEFAULT_BREAK)
+    autoplace_enabled = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "schedule template"
+        verbose_name_plural = "schedule templates"
+
+    def __str__(self) -> str:
+        return f"ScheduleTemplate({self.tournament})"
+
+
+# post_save receiver for Tournament — kept at module bottom to match the
+# deferred-import pattern used by the MatchReferee m2m_changed receiver
+# above. ``receiver`` is already imported above.
+from django.db.models.signals import post_save  # noqa: E402
+
+from core.models import Tournament  # noqa: E402
+
+
+@receiver(
+    post_save,
+    sender=Tournament,
+    dispatch_uid="soccer.create_schedule_template",
+)
+def _ensure_schedule_template(sender, instance, created, **kwargs):
+    """Materialise the Tournament's ``ScheduleTemplate`` on creation.
+
+    ``created`` guards against re-saves churning the table.
+    ``get_or_create`` keeps the signal idempotent when a fixture or the
+    back-fill data migration has already created the row, so the
+    OneToOne unique constraint never trips on first save.
+    ``dispatch_uid`` prevents double-registration if the module is
+    re-imported.
+    """
+    if created:
+        ScheduleTemplate.objects.get_or_create(tournament=instance)
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).
