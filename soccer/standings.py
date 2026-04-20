@@ -135,7 +135,23 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
         if m.home_points is not None and m.away_points is not None:
             m._eff_home_points = m.home_points
             m._eff_away_points = m.away_points
-        elif m.home_goals is None or m.away_goals is None:
+            continue
+
+        # Null points on a scored row only makes sense to auto-derive
+        # for regular completed matches — goal comparison then matches
+        # ``Match._auto_points``. Forfeit shapes cannot be derived from
+        # goals: WITHDRAWN_FORFEIT is pinned to 0:0 goals (which would
+        # collapse to a draw derivation) but carries (points_win, 0);
+        # FORFEITED may carry partial-match goals (e.g. 3:1) that do
+        # not indicate who forfeited. Treat null points on those
+        # statuses as corrupt data and contribute zeros rather than
+        # fabricate a winner.
+        if m.status != Match.Status.COMPLETED:
+            m._eff_home_points = 0
+            m._eff_away_points = 0
+            continue
+
+        if m.home_goals is None or m.away_goals is None:
             m._eff_home_points = 0
             m._eff_away_points = 0
         elif m.home_goals > m.away_goals:

@@ -597,6 +597,55 @@ def test_h2h_pair_index_aggregates_both_legs():
 
 
 @pytest.mark.django_db
+def test_bulk_update_null_points_on_forfeit_does_not_fabricate_winner():
+    """A WITHDRAWN_FORFEIT row is pinned to 0:0 goals by the model
+    CheckConstraint. If a bulk path nulls its points, compute() must
+    NOT derive a draw from the 0:0 goals — doing so would silently
+    turn a real forfeit loss into a draw for the withdrawn side and
+    erase the points_win that the non-withdrawing side earned.
+    Malformed data contributes zeros; the row's played counter still
+    bumps because the match is in _STAT_STATUSES, but no points or
+    sporting W/D/L are fabricated from the pinned goals."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    reporter = UserFactory()
+    t = stage.league.tournament
+    m = Match.objects.create(
+        stage=stage,
+        sequence=9000,
+        home_team=a,
+        away_team=b,
+        home_goals=0,
+        away_goals=0,
+        home_points=t.points_win,
+        away_points=0,
+        status=Match.Status.WITHDRAWN_FORFEIT,
+        reported_by=reporter,
+        reported_at=timezone.now(),
+    )
+    # Bulk-null the points, bypassing Match.save()'s canonicalisation.
+    Match.objects.filter(pk=m.pk).update(home_points=None, away_points=None)
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    # No points fabricated. No sporting W/D/L either — the status
+    # makes the match ineligible for goal-based derivation. played
+    # still increments (the row is in _STAT_STATUSES).
+    assert row_a.points == 0 and row_b.points == 0
+    assert row_a.won == 0 and row_b.won == 0
+    assert row_a.lost == 0 and row_b.lost == 0
+    # played bumps because the match matched _STAT_STATUSES, but the
+    # goal/point totals are all zero — the malformed row contributes
+    # nothing meaningful.
+    assert row_a.played == 1 and row_b.played == 1
+
+
+@pytest.mark.django_db
 def test_bulk_update_null_points_does_not_crash():
     """A bulk ``QuerySet.update`` that bypasses ``Match.save()`` can
     leave a completed row with persisted goals but null points (the DB
