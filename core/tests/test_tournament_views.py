@@ -2,6 +2,7 @@
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from core.models import Tournament, TournamentMembership
@@ -197,8 +198,11 @@ class TestTournamentCreateView:
         client.post("/tournaments/new/", self._post_payload(region))
 
         t = Tournament.objects.get(slug="my-tournament")
-        create_entries = LogEntry.objects.filter(
-            object_pk=str(t.pk),
+        # Filter by get_for_object (ContentType-aware) so the unrelated
+        # ScheduleTemplate auto-create entry, which shares the pk
+        # namespace but lives under a different ContentType, is not
+        # counted.
+        create_entries = LogEntry.objects.get_for_object(t).filter(
             action=LogEntry.Action.CREATE,
         )
         assert create_entries.count() == 1
@@ -416,8 +420,7 @@ class TestTournamentUpdateView:
 
         client.post(f"/t/{t.slug}/edit/", self._payload(t, name="After"))
 
-        update_entries = LogEntry.objects.filter(
-            object_pk=str(t.pk),
+        update_entries = LogEntry.objects.get_for_object(t).filter(
             action=LogEntry.Action.UPDATE,
         )
         assert update_entries.count() == 1
@@ -510,7 +513,13 @@ class TestTournamentDeleteView:
 
         client.post(f"/t/{t.slug}/delete/", {"confirm_slug": t.slug})
 
+        # Tournament row is gone after delete, so get_for_object is not
+        # applicable; filter by ContentType explicitly instead. The pk
+        # namespace is shared with ScheduleTemplate and other child rows
+        # so object_pk alone is not unique.
+        tournament_ct = ContentType.objects.get_for_model(Tournament)
         delete_entries = LogEntry.objects.filter(
+            content_type=tournament_ct,
             object_pk=str(pk),
             action=LogEntry.Action.DELETE,
         )
