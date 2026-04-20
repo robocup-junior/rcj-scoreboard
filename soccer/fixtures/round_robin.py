@@ -24,11 +24,15 @@ def generate_round_robin(stage, *, actor=None):
     """
     _assert_stage_type_is_rr(stage)
     config = _assert_rr_config(stage)
-    _assert_no_existing_matches(stage)
     groups = _active_entries_by_group(stage)
     _assert_all_groups_non_empty(stage, groups)
 
     with transaction.atomic(), _maybe_set_actor(actor):
+        # Lock the Stage row so two concurrent generations serialize
+        # here instead of racing to insert the same (stage, sequence)
+        # pair and crashing on the unique constraint.
+        type(stage).objects.select_for_update().get(pk=stage.pk)
+        _assert_no_existing_matches(stage)
         matches = _build_and_save_matches_inside_tx(stage, config, groups)
         _freeze_active_entries(stage)
     return matches

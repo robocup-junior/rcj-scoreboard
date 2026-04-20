@@ -457,6 +457,23 @@ class TestRoundRobinAtomicity:
         for e in stage.entries.all():
             assert e.frozen_at is None
 
+    def test_rerun_sees_matches_from_a_prior_call(self):
+        """If generate_round_robin is called twice in sequence, the
+        second call must hit the under-lock guard and raise, not
+        silently append more matches."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+
+        first = generate_round_robin(stage)
+        assert len(first) == 1
+
+        with pytest.raises(FixtureGenerationError, match="already has"):
+            generate_round_robin(stage)
+
+        assert Match.objects.filter(stage=stage).count() == 1
+
 
 @pytest.mark.django_db
 class TestRoundRobinSeedOrdering:
