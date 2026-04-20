@@ -552,3 +552,56 @@ def test_explicit_points_override_respected():
     # points_loss=1 value, because the match carried explicit
     # home_points/away_points at save time and compute() reads those.
     assert row_b.points == 0
+
+
+@pytest.mark.django_db
+def test_h2h_recursion_splits_partial_tie():
+    """Per issue #21 acceptance, H2H recursion fires when the first
+    pass produces a still-tied subgroup strictly smaller than the
+    original tied set. Construction: three teams A, B, C all tied on
+    (points, GD); H2H-GD within {A, B, C} puts A clearly first and
+    leaves {B, C} tied on H2H stats. Recursion on {B, C} re-computes
+    H2H against only their own direct match (B beat C 2:0) and
+    resolves the subgroup without touching the fallback.
+
+    Start numbers are arranged so that WITHOUT recursion the fallback
+    would order C before B (C has the lower start_number); WITH
+    recursion the H2H rung correctly orders B before C. The test
+    asserts the H2H-driven ordering plus resolved_by_fallback=False
+    to distinguish the two paths.
+    """
+    stage = StageFactory()
+    # start_number set so fallback would pick C over B if recursion
+    # weren't happening — the assertion pins recursion via ordering AND
+    # via resolved_by_fallback=False.
+    a = TeamFactory(league=stage.league, name="A", start_number=10)
+    b = TeamFactory(league=stage.league, name="B", start_number=5)
+    c = TeamFactory(league=stage.league, name="C", start_number=4)
+    d = TeamFactory(league=stage.league, name="D", start_number=20)  # not tied
+    for team in (a, b, c, d):
+        StageEntryFactory(stage=stage, team=team)
+
+    # A, B, C play a 3-way subset so that after H2H-GD they split into
+    # {A} (clear) and {B, C} (tied on H2H points AND H2H GD vs A+C and
+    # A+B respectively).
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 3, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=a), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 2, 0)
+    # Matches vs D tuned so A, B, C all end overall at 2W-1L, GD=+4.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=d), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=d), 5, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=d), 5, 0)
+
+    rows = compute(stage)
+    # Top 3 are the tied set; D is last.
+    assert [r.team for r in rows] == [a, b, c, d]
+    # A, B, C identical on overall (points, GD).
+    assert len({r.points for r in rows[:3]}) == 1
+    assert len({r.goal_diff for r in rows[:3]}) == 1
+    # Recursion resolved B > C via the direct B-vs-C fixture; fallback
+    # would have ordered C (start_number=4) before B (start_number=5).
+    row_b = next(r for r in rows if r.team == b)
+    row_c = next(r for r in rows if r.team == c)
+    assert row_b.rank < row_c.rank
+    assert row_b.resolved_by_fallback is False
+    assert row_c.resolved_by_fallback is False

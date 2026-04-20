@@ -158,10 +158,8 @@ def _index_h2h(matches: list[Match]) -> dict[frozenset, list[Match]]:
 
 
 def _rank_partition(subset: list[Row], matches_by_pair) -> list[Row]:
-    """Sort ``subset`` per the full tiebreaker chain. Recursive only
-    insofar as each (Points, GD)-tied group drops into H2H; there is
-    no unbounded recursion — after H2H we fall straight to the
-    deterministic fallback."""
+    """Sort ``subset`` per the full tiebreaker chain: Points → GD →
+    H2H (recursive inside the tied subset) → deterministic fallback."""
     if len(subset) <= 1:
         return list(subset)
 
@@ -176,22 +174,36 @@ def _rank_partition(subset: list[Row], matches_by_pair) -> list[Row]:
 
 
 def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
-    """Compute H2H points + GD among the tied subset, sort, then apply
-    deterministic fallback to any still-tied subgroup.
+    """Resolve a (Points, GD)-tied subset via recursive H2H + fallback.
 
-    Clears ``h2h_points`` / ``h2h_goal_diff`` before recomputing so a
-    row involved in multiple tie brackets (only possible if rows mutate
-    between calls — we don't) would not accumulate stale values.
+    Issue #21 acceptance: "H2H recursion inside the tied subset;
+    recursion terminates via the fallback." Each pass recomputes H2H
+    against the CURRENT subset's own matches (so stats against teams
+    no longer in the subset stop counting), splits into subgroups by
+    ``(h2h_points, h2h_goal_diff)``, and recurses into each still-tied
+    subgroup. When a recursion step makes no progress (the subgroup
+    didn't shrink), that means the subset ties on H2H too and we fall
+    through to the deterministic fallback. The ``tied_ids`` guard
+    below also structurally excludes byes — byes never create a
+    ``matches_by_pair`` entry because ``away_team_id`` is None on a
+    bye row, so they can't appear in the pair index regardless.
     """
+    # Short-circuit: if none of the tied pairs have a direct fixture,
+    # H2H cannot distinguish them — skip straight to fallback. This
+    # avoids O(n²) pair iteration on large all-zero stages (e.g. a
+    # brand-new stage with every entry still on 0 played).
+    tied_ids = {r.team.id for r in tied}
+    if not _any_pair_has_match(tied_ids, matches_by_pair):
+        return _apply_fallback(tied)
+
     for r in tied:
         r.h2h_points = 0
         r.h2h_goal_diff = 0
     for r in tied:
-        for opp in tied:
-            if opp.team.id == r.team.id:
+        for opp_id in tied_ids:
+            if opp_id == r.team.id:
                 continue
-            key = frozenset({r.team.id, opp.team.id})
-            for m in matches_by_pair.get(key, ()):
+            for m in matches_by_pair.get(frozenset({r.team.id, opp_id}), ()):
                 if m.home_team_id == r.team.id:
                     own_g, opp_g, own_p = m.home_goals, m.away_goals, m.home_points
                 else:
@@ -205,13 +217,32 @@ def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
         if len(sg) == 1:
             result.extend(sg)
             continue
-        ordered = sorted(sg, key=_fallback_key)
-        # Parent spec §8.1: mark rows that were pushed DOWN by the
-        # fallback. Top row of each tied subgroup is not marked.
-        for row in ordered[1:]:
-            row.resolved_by_fallback = True
-        result.extend(ordered)
+        # Recurse on the still-tied subgroup if it's strictly smaller
+        # than the input; otherwise H2H made no progress and the only
+        # remaining rung is the deterministic fallback.
+        if len(sg) < len(tied):
+            result.extend(_resolve_h2h(sg, matches_by_pair))
+        else:
+            result.extend(_apply_fallback(sg))
     return result
+
+
+def _apply_fallback(tied: list[Row]) -> list[Row]:
+    """Order ``tied`` by the deterministic fallback and mark every row
+    except the head as ``resolved_by_fallback=True``. Parent spec §8.1
+    anchors the marking on ``i > 0`` so the "winner" of the fallback
+    is not flagged."""
+    ordered = sorted(tied, key=_fallback_key)
+    for row in ordered[1:]:
+        row.resolved_by_fallback = True
+    return ordered
+
+
+def _any_pair_has_match(tied_ids: set[int], matches_by_pair) -> bool:
+    """True iff at least one pair drawn from ``tied_ids`` appears in
+    ``matches_by_pair``. Iterates the (typically sparse) index rather
+    than enumerating O(n²) pairs across the tied set."""
+    return any(key.issubset(tied_ids) for key in matches_by_pair)
 
 
 def _fallback_key(r: Row):
