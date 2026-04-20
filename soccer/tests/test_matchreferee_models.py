@@ -18,7 +18,7 @@ import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.utils import timezone as tz
 
@@ -584,6 +584,71 @@ def test_match_referees_m2m_round_trip():
     assert match in list(ref.matches.all())
     through_row = MatchReferee.objects.get(match=match, referee=ref)
     assert through_row.role == MatchReferee.Role.ASSISTANT
+
+
+@pytest.mark.django_db
+def test_match_referees_m2m_add_runs_clean_forward():
+    """Django's ``manager.add`` persists via through.bulk_create, which
+    bypasses ``MatchReferee.save`` → ``clean``. The m2m_changed pre_add
+    signal is what enforces the seven validation branches on the
+    advertised M2M API path — without it, ``match.referees.add(ref)``
+    would silently persist invalid rows."""
+    t = TournamentFactory()
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league)
+    # Unscheduled match → would trip branch 1 of MatchReferee.clean.
+    m = MatchFactory(stage=stage, scheduled_start=None)
+    ref = RefereeFactory(tournament=t)
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+
+    # Wrap in an explicit savepoint: Django's M2M manager runs .add()
+    # inside its own atomic block, and raising from the pre_add signal
+    # marks the outer pytest transaction as broken. The savepoint isolates
+    # the rollback so post-assertion queries can still run.
+    with pytest.raises(ValidationError), transaction.atomic():
+        m.referees.add(ref)
+    assert not MatchReferee.objects.filter(match=m, referee=ref).exists()
+
+
+@pytest.mark.django_db
+def test_match_referees_m2m_add_runs_clean_reverse():
+    """Same guard on the reverse accessor: ``referee.matches.add(match)``
+    must hit the signal too."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t, active=False)  # would trip branch 3
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    with pytest.raises(ValidationError), transaction.atomic():
+        ref.matches.add(m)
+    assert not MatchReferee.objects.filter(match=m, referee=ref).exists()
+
+
+@pytest.mark.django_db
+def test_match_referees_m2m_set_runs_clean():
+    """``.set()`` emits pre_remove + pre_add; the pre_add pass must
+    validate the new candidates."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    # First referee passes; second fails branch 5 (eligibility missing).
+    good = RefereeFactory(tournament=t)
+    _wire_passing_deps(good, m)
+    bad = RefereeFactory(tournament=t)
+    RefereeAvailabilityFactory(
+        referee=bad,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+
+    with pytest.raises(ValidationError), transaction.atomic():
+        m.referees.set([good, bad])
+    # Atomicity: neither row should land if one candidate fails.
+    assert not MatchReferee.objects.filter(match=m, referee=bad).exists()
 
 
 @pytest.mark.django_db

@@ -1462,6 +1462,56 @@ class MatchReferee(models.Model):
                 )
 
 
+# ---------------------------------------------------------------------------
+# MatchReferee M2M manager-path guard
+# ---------------------------------------------------------------------------
+#
+# Django's forward/reverse M2M managers (``match.referees.add(...)``,
+# ``referee.matches.add(...)``, and their ``.set`` / ``.create`` cousins)
+# persist through rows via ``through._default_manager.bulk_create`` — a
+# path that sidesteps both ``MatchReferee.save`` and ``MatchReferee.clean``.
+# Without this signal a caller could silently write an assignment for an
+# unscheduled match, a bye, an inactive or ineligible referee, or a
+# conflicted team. The ``m2m_changed`` ``pre_add`` hook fires BEFORE the
+# bulk_create, so raising here aborts the write.
+#
+# Raw through-table writes (``MatchReferee.objects.bulk_create``,
+# ``QuerySet.update``, raw SQL) still bypass both this signal and
+# ``clean()`` — that remains an operator-owned escape hatch, mirroring
+# ``SoccerStageConfig.save`` and the rest of the referee family.
+from django.db.models.signals import m2m_changed  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver(m2m_changed, sender=MatchReferee)
+def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
+    """Run :meth:`MatchReferee.clean` on every proposed through-row on
+    the forward/reverse manager path.
+
+    Forward: ``match.referees.add(ref, ...)`` — instance is a Match,
+    pk_set contains Referee pks, ``reverse`` is False.
+
+    Reverse: ``referee.matches.add(match, ...)`` — instance is a
+    Referee, pk_set contains Match pks, ``reverse`` is True.
+
+    ``.set()`` cousins fire both ``pre_remove`` and ``pre_add``; only
+    the ``pre_add`` pass can introduce invalid rows, so the other
+    actions are passthroughs.
+    """
+    if action != "pre_add" or not pk_set:
+        return
+    if reverse:
+        # instance is Referee; pk_set is Match pks.
+        matches = Match.objects.filter(pk__in=pk_set).select_related("stage__league")
+        for m in matches:
+            MatchReferee(match=m, referee=instance).clean()
+    else:
+        # instance is Match; pk_set is Referee pks.
+        referees = Referee.objects.filter(pk__in=pk_set)
+        for r in referees:
+            MatchReferee(match=instance, referee=r).clean()
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).
