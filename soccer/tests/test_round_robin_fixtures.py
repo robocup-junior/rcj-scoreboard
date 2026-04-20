@@ -70,3 +70,88 @@ class TestRoundRobinGuards:
         SoccerStageConfigFactory(stage=stage)
         with pytest.raises(ValidationError):
             generate_round_robin(stage)
+
+
+from soccer.fixtures.round_robin import _berger_pairings_for_group  # noqa: E402
+
+
+@pytest.mark.django_db
+class TestBergerPairings:
+    def _entries(self, n):
+        """Return n active StageEntry rows with seeds 1..n."""
+        stage = StageFactory()
+        return [StageEntryFactory(stage=stage, seed=i + 1) for i in range(n)]
+
+    def test_n_eq_1_returns_empty(self):
+        entries = self._entries(1)
+        assert _berger_pairings_for_group(entries, rr_legs=1) == []
+        assert _berger_pairings_for_group(entries, rr_legs=2) == []
+
+    def test_n_eq_2_legs_1_single_match(self):
+        entries = self._entries(2)
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        assert len(pairs) == 1
+        rnd, home, away = pairs[0]
+        assert rnd == 0
+        assert {home.pk, away.pk} == {entries[0].pk, entries[1].pk}
+
+    def test_n_eq_2_legs_2_mirror_swaps_home_away(self):
+        entries = self._entries(2)
+        pairs = _berger_pairings_for_group(entries, rr_legs=2)
+        assert len(pairs) == 2
+        (r0, h0, a0), (r1, h1, a1) = pairs
+        assert (r0, r1) == (0, 1)
+        assert (h0.pk, a0.pk) == (a1.pk, h1.pk)  # mirror
+
+    def test_even_n_every_pair_plays_once(self):
+        entries = self._entries(4)
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        # 4 teams x (4-1) rounds x 4/2 matches = 6
+        assert len(pairs) == 6
+        # Round count
+        rounds = {rnd for rnd, *_ in pairs}
+        assert rounds == {0, 1, 2}
+        # Every unordered pair exactly once
+        seen = {frozenset({h.pk, a.pk}) for _, h, a in pairs}
+        assert len(seen) == 6
+        expected = {
+            frozenset({entries[i].pk, entries[j].pk}) for i in range(4) for j in range(i + 1, 4)
+        }
+        assert seen == expected
+
+    def test_odd_n_phantom_each_team_sits_once(self):
+        entries = self._entries(5)
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        # 5 rounds x 2 real matches per round = 10
+        assert len(pairs) == 10
+        rounds = {rnd for rnd, *_ in pairs}
+        assert rounds == {0, 1, 2, 3, 4}
+        # Each team plays in exactly 4 rounds (sits 1 round)
+        played_in = {e.pk: set() for e in entries}
+        for rnd, home, away in pairs:
+            played_in[home.pk].add(rnd)
+            played_in[away.pk].add(rnd)
+        for pk, rnds in played_in.items():
+            assert len(rnds) == 4, f"Team {pk} plays in {rnds}"
+
+    def test_home_away_balance_within_one(self):
+        entries = self._entries(6)
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        home_count = {e.pk: 0 for e in entries}
+        away_count = {e.pk: 0 for e in entries}
+        for _, home, away in pairs:
+            home_count[home.pk] += 1
+            away_count[away.pk] += 1
+        for pk in home_count:
+            assert abs(home_count[pk] - away_count[pk]) <= 1
+
+    def test_legs_2_doubles_every_first_leg_pair(self):
+        entries = self._entries(4)
+        legs1 = _berger_pairings_for_group(entries, rr_legs=1)
+        legs2 = _berger_pairings_for_group(entries, rr_legs=2)
+        assert len(legs2) == 2 * len(legs1)
+        # Every first-leg (home, away) has a mirror (away, home) in the
+        # second half with round >= n-1.
+        first_half = {(h.pk, a.pk) for _, h, a in legs1}
+        second_half = {(h.pk, a.pk) for rnd, h, a in legs2 if rnd >= 3}
+        assert first_half == {(a, h) for (h, a) in second_half}

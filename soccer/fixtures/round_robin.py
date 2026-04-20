@@ -90,3 +90,63 @@ def _assert_all_groups_non_empty(stage, groups):
             raise FixtureGenerationError(
                 f"Stage {stage.name!r} group {group} has no active StageEntry."
             )
+
+
+_PHANTOM = object()  # sentinel — never pushed into Match rows
+
+
+def _berger_pairings_for_group(entries, *, rr_legs):
+    """Return ``[(round_index, home_entry, away_entry), ...]`` for one group.
+
+    ``entries`` is the group's ordered active StageEntry list. The
+    algorithm pads with a single ``_PHANTOM`` when ``len(entries)`` is
+    odd — pairs touching the phantom are skipped (structural padding,
+    NOT a Swiss-style bye).
+
+    Home/away alternation: the fixed-seat pair (i == 0) flips every
+    round so seat 0 does not accumulate all home slots; inner pairs
+    (i > 0) orient by ``i % 2``, which keeps every team's home/away
+    total within +/-1 for even n.
+    """
+    n_real = len(entries)
+    if n_real <= 1:
+        return []
+
+    # Pad to even.
+    seats = list(entries)
+    if n_real % 2 == 1:
+        seats.append(_PHANTOM)
+    n = len(seats)
+
+    # Build rotating layout. Seat 0 fixed; rotating = seats[1:].
+    fixed = seats[0]
+    rotating = seats[1:]
+
+    first_leg = []
+    for round_index in range(n - 1):
+        layout = [fixed, *rotating]
+        # Pair up: (layout[0], layout[-1]), (layout[1], layout[-2]), ...
+        for i in range(n // 2):
+            a = layout[i]
+            b = layout[n - 1 - i]
+            if a is _PHANTOM or b is _PHANTOM:
+                continue
+            # Orientation rule.  The fixed-seat pair (i == 0) flips on
+            # every round so seat 0 does not accumulate all home slots.
+            # Inner pairs (i > 0) alternate by pair-index parity so
+            # each team's home/away total stays within +/-1 for even n.
+            if i == 0:
+                home, away = (a, b) if round_index % 2 == 0 else (b, a)
+            else:
+                home, away = (a, b) if i % 2 == 0 else (b, a)
+            first_leg.append((round_index, home, away))
+        # Rotate: move last element of `rotating` to the front.
+        rotating = [rotating[-1], *rotating[:-1]]
+
+    if rr_legs == 1:
+        return first_leg
+
+    # Mirror leg: append the same rounds with home/away swapped.
+    rounds_in_leg = n - 1
+    mirror = [(rnd + rounds_in_leg, away, home) for (rnd, home, away) in first_leg]
+    return first_leg + mirror
