@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, NamedTuple
-
-if TYPE_CHECKING:
-    from core.models import StageEntry
+from typing import NamedTuple
 
 from django.db import transaction
+from django.db.models import Case, IntegerField, Value, When
 
+from core.models import StageEntry
 from soccer.fixtures.common import (
-    active_entries_by_group,
     actor_context,
     freeze_active_entries,
     group_sort_key,
@@ -85,6 +83,41 @@ def _create_matches(stage, pairings):
     return created
 
 
+def _active_entries_by_group(stage):
+    """Return ``{group_key: [StageEntry, ...]}`` covering every group
+    that has *any* (active or not) entry in the stage.
+
+    Active entries are ordered by ``(seed IS NULL, seed, id)``. Empty
+    active lists for a declared group stay in the dict so the guard
+    can fire on "group exists but has no active entries"
+    (withdrawn-only groups). Ungrouped stages produce a single
+    ``None`` key.
+
+    The ordering is RR-specific (Berger seats consume the initial
+    seed order). Swiss (#22) will read the same stage.entries but
+    order by standings, not initial seed; keep this helper private
+    to RR.
+    """
+    declared_groups = list(
+        stage.entries.values_list("group", flat=True).distinct().order_by("group")
+    )
+    qs = (
+        stage.entries.filter(status=StageEntry.Status.ACTIVE)
+        .annotate(
+            _seed_null=Case(
+                When(seed__isnull=True, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        )
+        .order_by("group", "_seed_null", "seed", "id")
+    )
+    buckets: dict = {g: [] for g in declared_groups}
+    for entry in qs:
+        buckets[entry.group].append(entry)
+    return buckets
+
+
 def generate_round_robin(stage, *, actor=None):
     """Generate round-robin fixtures for ``stage``.
 
@@ -92,7 +125,7 @@ def generate_round_robin(stage, *, actor=None):
     """
     _assert_stage_type_is_rr(stage)
     config = _assert_rr_config(stage)
-    groups = active_entries_by_group(stage)
+    groups = _active_entries_by_group(stage)
     if not groups:
         raise FixtureGenerationError(
             f"Stage {stage.name!r} has no StageEntry rows; "

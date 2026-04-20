@@ -9,7 +9,6 @@ format modules stay focused on pairing logic.
 from contextlib import nullcontext
 
 from auditlog.context import set_actor
-from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
 from core.models import StageEntry
@@ -48,33 +47,3 @@ def group_sort_key(group):
     Matches the round-first interleaving example in spec §7.
     """
     return (0, 0) if group is None else (1, group)
-
-
-def active_entries_by_group(stage):
-    """Return ``{group_key: [StageEntry, ...]}`` covering every group
-    that has *any* (active or not) entry in the stage.
-
-    Empty active lists for a declared group stay in the dict so the
-    guard can fire on "group exists but has no active entries"
-    (withdrawn-only groups). Ungrouped stages produce a single
-    ``None`` key. Entries within a group are ordered by
-    ``(seed IS NULL, seed, id)``.
-    """
-    declared_groups = list(
-        stage.entries.values_list("group", flat=True).distinct().order_by("group")
-    )
-    qs = (
-        stage.entries.filter(status=StageEntry.Status.ACTIVE)
-        .annotate(
-            _seed_null=Case(
-                When(seed__isnull=True, then=Value(1)),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("group", "_seed_null", "seed", "id")
-    )
-    buckets: dict = {g: [] for g in declared_groups}
-    for entry in qs:
-        buckets[entry.group].append(entry)
-    return buckets
