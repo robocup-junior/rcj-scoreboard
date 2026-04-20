@@ -18,6 +18,7 @@ from soccer.models import (
     Match,
     RefereeAvailability,
     RefereeLeagueEligibility,
+    ScheduleTemplate,
 )
 
 
@@ -218,3 +219,16 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
             ).exists():
                 RefereeLeagueEligibilityFactory(referee=referee, league=match.stage.league)
         return super()._create(model_class, *args, **kwargs)
+
+
+class ScheduleTemplateFactory(factory.django.DjangoModelFactory):
+    """Returns the ``ScheduleTemplate`` that ``TournamentFactory``'s
+    ``post_save`` signal already created, instead of tripping the
+    OneToOne unique constraint with a second insert.
+    """
+
+    class Meta:
+        model = ScheduleTemplate
+        django_get_or_create = ("tournament",)
+
+    tournament = factory.SubFactory(TournamentFactory)
