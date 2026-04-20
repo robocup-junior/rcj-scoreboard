@@ -213,3 +213,59 @@ def test_h2h_goal_diff_breaks_tie_when_h2h_points_equal():
     assert [r.h2h_goal_diff for r in top_three] == [1, 0, -1]
     for r in top_three:
         assert r.resolved_by_fallback is False
+
+
+@pytest.mark.django_db
+def test_three_cycle_resolves_via_fallback():
+    """Classic 3-team cycle (A>B>C>A, 1:0 each) with distinct
+    start_numbers. All three finish on (1W-1L, GD=0, equal points,
+    equal H2H points, equal H2H GD). Fallback orders by start_number
+    ASC; rows 2 and 3 are marked resolved_by_fallback. Row 1 (the
+    fallback "winner") is NOT marked, per spec §8.1."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A", start_number=1)
+    b = TeamFactory(league=stage.league, name="B", start_number=2)
+    c = TeamFactory(league=stage.league, name="C", start_number=3)
+    for t in (a, b, c):
+        StageEntryFactory(stage=stage, team=t)
+
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=a), 1, 0)
+
+    rows = compute(stage)
+    assert [r.team for r in rows] == [a, b, c]
+    # All three share every sporting criterion.
+    assert len({r.points for r in rows}) == 1
+    assert len({r.goal_diff for r in rows}) == 1
+    assert len({r.h2h_points for r in rows}) == 1
+    assert len({r.h2h_goal_diff for r in rows}) == 1
+    # Fallback marking: top row unflagged, rows 2 and 3 flagged.
+    assert rows[0].resolved_by_fallback is False
+    assert rows[1].resolved_by_fallback is True
+    assert rows[2].resolved_by_fallback is True
+
+
+@pytest.mark.django_db
+def test_fallback_respects_null_start_number_and_seed():
+    """When start_number is NULL, the row sorts AFTER teams with any
+    numeric start_number. Same for seed. Id is the ultimate tiebreak."""
+    stage = StageFactory()
+    # Three teams, all sporting stats will tie. Start numbers:
+    # A: 5, B: None, C: None. Seeds: A: None, B: 1, C: None.
+    # Expected fallback order: A (start=5) < B (start=None, seed=1) <
+    # C (start=None, seed=None -> ordered by id).
+    a = TeamFactory(league=stage.league, name="A", start_number=5, seed=None)
+    b = TeamFactory(league=stage.league, name="B", start_number=None, seed=1)
+    c = TeamFactory(league=stage.league, name="C", start_number=None, seed=None)
+    for t in (a, b, c):
+        StageEntryFactory(stage=stage, team=t)
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=a), 1, 0)
+
+    rows = compute(stage)
+    assert [r.team for r in rows] == [a, b, c]
+    assert rows[0].resolved_by_fallback is False
+    assert rows[1].resolved_by_fallback is True
+    assert rows[2].resolved_by_fallback is True
