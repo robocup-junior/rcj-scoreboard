@@ -182,3 +182,31 @@ def test_refereeavailability_multiple_windows_per_referee_allowed():
     RefereeAvailabilityFactory(referee=ref)
     RefereeAvailabilityFactory(referee=ref)
     assert ref.availability.count() == 2
+
+
+@pytest.mark.django_db
+def test_refereeavailability_unknown_tournament_timezone_raises_validation_error():
+    """Bogus timezone strings can reach `clean()` if imports or fixtures
+    bypass Tournament's own validators; surface a ValidationError with a
+    `__all__` key rather than leaking ZoneInfoNotFoundError."""
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    # Bypass Tournament.full_clean() by writing via queryset update so the
+    # timezone validator doesn't run.
+    ref.tournament.__class__.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
+    ref.tournament.refresh_from_db()
+    # Build the availability with explicit datetimes — the factory's
+    # lazy_attribute would itself call ZoneInfo(tournament.timezone) and
+    # blow up before `full_clean()` gets a chance to handle it.
+    start = timezone.make_aware(
+        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
+    )
+    av = RefereeAvailability(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
+    )
+    with pytest.raises(ValidationError) as exc:
+        av.full_clean()
+    assert "__all__" in exc.value.error_dict

@@ -1,5 +1,8 @@
 """Per-stage configuration for soccer leagues."""
 
+import datetime
+import zoneinfo
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
@@ -1076,11 +1079,23 @@ class RefereeAvailability(models.Model):
         super().clean()
         if self.referee_id is None or self.starts_at is None or self.ends_at is None:
             return
-        import datetime
-        import zoneinfo
 
         t = self.referee.tournament
-        tz = zoneinfo.ZoneInfo(t.timezone)
+        try:
+            tz = zoneinfo.ZoneInfo(t.timezone)
+        except zoneinfo.ZoneInfoNotFoundError as exc:
+            # Surface a data-layer error as a user-friendly ValidationError
+            # rather than leaking an opaque stdlib exception out of clean().
+            # Tournament.timezone is validated on input, but tzdata updates
+            # can drop zones or imports/fixtures can bypass full_clean().
+            raise ValidationError(
+                {
+                    "__all__": (
+                        f"Tournament timezone {t.timezone!r} is not a valid "
+                        f"IANA zone; cannot evaluate availability window."
+                    )
+                }
+            ) from exc
         window_start_local = datetime.datetime.combine(t.start_date, datetime.time(0, 0), tzinfo=tz)
         window_end_local = datetime.datetime.combine(
             t.end_date + datetime.timedelta(days=1), datetime.time(0, 0), tzinfo=tz
@@ -1088,7 +1103,7 @@ class RefereeAvailability(models.Model):
         if self.ends_at <= window_start_local or self.starts_at >= window_end_local:
             raise ValidationError(
                 {
-                    "__all__": (
+                    "starts_at": (
                         "Availability window is fully outside the tournament's "
                         f"date range [{t.start_date} .. {t.end_date}] "
                         f"({t.timezone})."
