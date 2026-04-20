@@ -1310,7 +1310,13 @@ class MatchReferee(models.Model):
     assigned_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["match", "role", "referee_id"]
+        # ``role`` deliberately absent from the ordering: sorting the
+        # CharField alphabetically gives (assistant, main, reserve),
+        # which is actively misleading (main is the primary official,
+        # not the second one). Admin/view callers that care about role
+        # order should sort explicitly — usually via a Case/When in the
+        # rendering layer.
+        ordering = ["match", "referee_id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["match", "referee"],
