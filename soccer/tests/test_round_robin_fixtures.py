@@ -261,6 +261,24 @@ class TestRoundRobinPersistence:
         assert sequences == sorted(sequences)
         assert sequences == list(range(1, 7))
 
+    def test_returned_matches_are_persisted_instances(self):
+        """A broken implementation could return freshly constructed
+        Match rows that were never committed. Assert identity: the
+        returned objects have pks and round-trip to the DB."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+
+        matches = generate_round_robin(stage)
+        assert len(matches) == 1
+        assert matches[0].pk is not None
+
+        persisted = Match.objects.get(pk=matches[0].pk)
+        assert persisted.sequence == matches[0].sequence
+        assert persisted.home_team_id == matches[0].home_team_id
+        assert persisted.away_team_id == matches[0].away_team_id
+
     def test_match_codes_are_auto_generated(self):
         stage = StageFactory()
         SoccerStageConfigFactory(stage=stage, rr_legs=1)
@@ -333,6 +351,25 @@ class TestRoundRobinPersistence:
         entry.refresh_from_db()
         assert entry.frozen_at is not None
         assert any("only 1 active entry" in rec.message for rec in caplog.records)
+
+    def test_n_eq_1_warning_call_does_not_depend_on_log_propagation(self):
+        """caplog works only when the logger propagates to pytest.
+        If a future logging config disables propagation for
+        soccer.fixtures.round_robin the caplog-based sibling test
+        will silently pass. Mock the logger directly to guarantee
+        we assert the warning was called, not that it was captured."""
+        from soccer.fixtures import round_robin as rr
+
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, seed=1)
+
+        with mock.patch.object(rr.logger, "warning") as warning:
+            matches = generate_round_robin(stage)
+
+        assert matches == []
+        warning.assert_called_once()
+        assert "only 1 active entry" in warning.call_args.args[0]
 
     def test_n_eq_2_legs_1_one_match(self):
         stage = StageFactory()
@@ -490,3 +527,33 @@ class TestRoundRobinActor:
         assert log_entries.count() == 6
         for entry in log_entries:
             assert entry.actor_id is None
+
+    def test_auditlog_create_entries_include_fixture_fields(self):
+        """The actor tests above prove attribution. This one proves
+        the LogEntry change payload captures the fields a human
+        auditor would need: stage, sequence, home_team, away_team,
+        status, is_bye."""
+        from core.tests.factories import UserFactory
+
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+        user = UserFactory()
+
+        [match] = generate_round_robin(stage, actor=user)
+
+        match_ct = ContentType.objects.get_for_model(Match)
+        entry = LogEntry.objects.get(
+            content_type=match_ct,
+            object_pk=str(match.pk),
+            action=LogEntry.Action.CREATE,
+        )
+        changes = entry.changes_dict
+
+        assert changes["stage"][1] == str(stage.pk)
+        assert changes["sequence"][1] == str(match.sequence)
+        assert changes["home_team"][1] == str(match.home_team_id)
+        assert changes["away_team"][1] == str(match.away_team_id)
+        assert changes["status"][1] == Match.Status.SCHEDULED
+        assert changes["is_bye"][1] == "False"
