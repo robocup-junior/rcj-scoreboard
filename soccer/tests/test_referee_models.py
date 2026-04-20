@@ -177,6 +177,26 @@ def test_refereeavailability_partially_overlapping_tournament_ok():
 
 
 @pytest.mark.django_db
+def test_refereeavailability_partially_overlapping_tournament_end_ok():
+    """Symmetric to the start-boundary case: a window starting on the
+    tournament's final day and ending after `end_date+1 00:00 local`
+    must pass. This pins the `>=` inclusivity on `window_end_local` in
+    `clean()`."""
+    import datetime
+
+    from django.utils import timezone
+
+    ref = RefereeFactory()
+    start = timezone.make_aware(
+        datetime.datetime.combine(ref.tournament.end_date, datetime.time(22, 0))
+    )
+    av = RefereeAvailabilityFactory.build(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=6)
+    )
+    av.full_clean()  # must not raise
+
+
+@pytest.mark.django_db
 def test_refereeavailability_multiple_windows_per_referee_allowed():
     ref = RefereeFactory()
     RefereeAvailabilityFactory(referee=ref)
