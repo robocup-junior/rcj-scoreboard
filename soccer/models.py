@@ -853,12 +853,28 @@ class Match(models.Model):
         """Byes carry the canonical (completed, 10:0, points_win:0)
         shape with ``home_team`` set and ``away_team`` unset. Empty
         placeholder strings matter too — a stray 'Winner of QF1'
-        leaks into schedule/standings rendering."""
+        leaks into schedule/standings rendering.
+
+        Flipping an existing match TO ``is_bye=True`` while referee
+        assignments are attached is refused too. ``MatchReferee.clean``
+        rejects insertion on byes (#18 branch 2); without this symmetric
+        guard, a host could assign referees, then flip is_bye=True and
+        leave orphaned, semantically-invalid assignments on a bye row.
+        """
         if not self._has_stage():
             return
         t = self._tournament()
         if self.status != self.Status.COMPLETED:
             self._add_error(errors, "is_bye", "is_bye=True requires status=completed.")
+        if self.pk is not None and self.match_referees.exists():
+            self._add_error(
+                errors,
+                "is_bye",
+                (
+                    "Cannot flip is_bye=True while referee assignments "
+                    "exist; remove the MatchReferee rows first."
+                ),
+            )
         if self.home_team_id is None:
             self._add_error(errors, "home_team", "Byes must have home_team set.")
         if self.away_team_id is not None:

@@ -570,6 +570,38 @@ def test_match_referees_m2m_through_model_class():
 
 
 # ---------------------------------------------------------------------------
+# Symmetric is_bye guard: flipping to bye while referees attached is blocked
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_match_cannot_flip_to_bye_while_referees_assigned():
+    """`MatchReferee.clean` (#18 branch 2) refuses insertion on byes.
+    Without the symmetric guard on `Match._record_bye_errors`, a host
+    could save a non-bye match, assign a referee, then flip is_bye=True
+    and orphan a semantically-invalid assignment on a bye."""
+    from core.models import Tournament
+
+    mr = MatchRefereeFactory()
+    m = mr.match
+    t = Tournament.objects.get(pk=m.stage.league.tournament_id)
+    # Flip to the full bye shape so the guard is what fires, not the
+    # shape-invariant errors (status/goals/points/away_team).
+    m.is_bye = True
+    m.status = Match.Status.COMPLETED
+    m.away_team = None
+    m.home_goals = 10
+    m.away_goals = 0
+    m.home_points = t.points_win
+    m.away_points = 0
+
+    with pytest.raises(ValidationError) as exc:
+        m.save()
+    assert "is_bye" in exc.value.error_dict
+    assert "assignments exist" in str(exc.value.error_dict["is_bye"][0])
+
+
+# ---------------------------------------------------------------------------
 # Delete posture (CASCADE / PROTECT)
 # ---------------------------------------------------------------------------
 
