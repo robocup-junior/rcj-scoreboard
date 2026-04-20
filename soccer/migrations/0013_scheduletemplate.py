@@ -13,11 +13,13 @@ def _backfill_schedule_templates(apps, schema_editor):
 
     The post_save signal only fires on *new* Tournament rows, so
     tournaments that existed before this migration would have no
-    ``schedule_template`` without this back-fill. We stream tournament
-    PKs via ``.iterator()`` and insert with ``bulk_create(
-    ignore_conflicts=True)`` so we never materialise the full
-    tournament table in memory and stay idempotent if a fixture or
-    replay already seeded some rows.
+    ``schedule_template`` without this back-fill. Stream tournament PKs
+    via ``.iterator()`` and insert with ``bulk_create(
+    ignore_conflicts=True)`` so the full tournament table never
+    materialises in memory. Idempotency — including partial re-runs
+    after interruption — comes from ``ignore_conflicts=True`` against
+    the OneToOne unique constraint on ``tournament_id``; no pre-scan
+    of the template table is needed.
 
     Caveats for the deploy window:
     - ``bulk_create(ignore_conflicts=True)`` does not fire the
@@ -31,10 +33,8 @@ def _backfill_schedule_templates(apps, schema_editor):
     Tournament = apps.get_model("core", "Tournament")
     ScheduleTemplate = apps.get_model("soccer", "ScheduleTemplate")
 
-    existing_ids = set(ScheduleTemplate.objects.values_list("tournament_id", flat=True))
     pk_stream = (
-        Tournament.objects.exclude(pk__in=existing_ids)
-        .values_list("pk", flat=True)
+        Tournament.objects.values_list("pk", flat=True)
         .order_by("pk")
         .iterator(chunk_size=_BACKFILL_CHUNK)
     )
