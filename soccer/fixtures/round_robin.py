@@ -208,6 +208,13 @@ def _berger_pairings_for_group(entries, *, rr_legs):
     round so seat 0 does not accumulate all home slots; inner pairs
     (i > 0) orient by ``i % 2``, which keeps every team's home/away
     total within +/-1 for even n.
+
+    Known limitation: for odd ``n`` single round-robin each team plays
+    ``n-1`` (even) matches, so perfect home/away balance is
+    mathematically achievable — but the current rule yields up to
+    ``±2`` skew for some teams (e.g. n=3 gives one team 2H/0A).
+    Tighter balancing for odd n is tracked as future work; the
+    tests pin ``|H-A| <= 2`` for odd n as the documented bound.
     """
     n_real = len(entries)
     if n_real <= 1:

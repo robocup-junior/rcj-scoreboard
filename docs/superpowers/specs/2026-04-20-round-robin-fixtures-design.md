@@ -166,6 +166,13 @@ The exact flip rule will be pinned by a unit test counting home
 appearances per team (`abs(home_count - away_count) ≤ 1` for every
 team in a single round-robin).
 
+**Known odd-n limitation.** For odd `n`, each team plays `n - 1`
+matches (even), so a `|H - A| = 0` balance is theoretically
+reachable. The current rule yields up to `|H - A| = 2` for some
+teams (e.g. `n = 3` gives one team 2 home / 0 away). Tighter
+balancing for odd `n` is tracked as a future improvement; tests
+assert `|H - A| <= 2` for odd `n` as the documented bound.
+
 ### `rr_legs=2` (mirror)
 
 Generate the `n-1` rounds once as the "first leg," then append

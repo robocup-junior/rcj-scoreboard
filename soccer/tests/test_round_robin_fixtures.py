@@ -163,11 +163,13 @@ class TestBergerPairings:
             assert len(rnds) == 4, f"Team {pk} plays in {rnds}"
 
     def test_odd_n_home_away_diff_within_two(self):
-        """For odd n the phantom padding breaks the strict ±1 balance
-        the even-n case enjoys: a team sitting out a round also sits
-        out one scheduled home/away slot, so the total diff can reach
-        ±2. Pin the actual promise so a future refactor doesn't
-        silently regress to a larger skew."""
+        """For odd ``n`` the current orientation rule yields up to ``±2``
+        skew. Perfect ``0`` balance is theoretically achievable (each
+        team plays ``n-1`` matches, which is even for odd ``n``) but
+        the phantom's rotating position combined with the ``i % 2``
+        inner-pair rule leaves the skew at ``±2``. Tighter balancing
+        is future work; pin ``<= 2`` so a regression to a larger skew
+        is still caught."""
         entries = self._entries(5)
         pairs = _berger_pairings_for_group(entries, rr_legs=1)
         home = {e.pk: 0 for e in entries}
