@@ -91,6 +91,33 @@ def test_matchreferee_factory_passes_full_clean():
 
 
 @pytest.mark.django_db
+def test_matchreferee_factory_symmetric_under_referee_override():
+    """Regression test for the round-2 factory asymmetry: overriding
+    ``referee=`` used to skip the dep-wiring lazy_attribute, so the
+    "factory produces a valid row" guarantee held for ``match=`` but
+    not ``referee=``. After the _create refactor, both paths wire deps
+    idempotently."""
+    t = TournamentFactory()
+    # Explicit referee in the same tournament; factory should still
+    # produce a passing row because _create wires availability +
+    # eligibility based on the resolved match.
+    ref = RefereeFactory(tournament=t)
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league)
+    tzinfo = zoneinfo.ZoneInfo(t.timezone)
+    start = datetime.datetime.combine(t.start_date, datetime.time(9, 0), tzinfo=tzinfo)
+    match = MatchFactory(
+        stage=stage,
+        scheduled_start=start,
+        duration=datetime.timedelta(minutes=25),
+    )
+
+    mr = MatchRefereeFactory(match=match, referee=ref)
+    mr.full_clean()
+    assert mr.match_id == match.pk and mr.referee_id == ref.pk
+
+
+@pytest.mark.django_db
 def test_matchreferee_role_default_is_main():
     t = TournamentFactory()
     m = _make_scheduled_match(t)

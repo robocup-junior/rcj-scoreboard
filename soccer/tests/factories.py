@@ -16,6 +16,8 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
 )
 
 
@@ -149,20 +151,20 @@ class RefereeTeamConflictFactory(factory.django.DjangoModelFactory):
 class MatchRefereeFactory(factory.django.DjangoModelFactory):
     """Builds a ``MatchReferee`` that passes ``clean()`` by default.
 
-    Wires the full dependency graph needed for the seven validation
-    branches in :meth:`soccer.models.MatchReferee.clean` to succeed:
+    Resolves to a valid row regardless of whether the caller overrode
+    ``match=``, ``referee=``, neither, or both. The dependency graph
+    (availability window + league eligibility) is wired in
+    :meth:`_create` AFTER the declarative attributes resolve, so the
+    happy path is symmetric: overriding ``match=`` doesn't break
+    the wiring, and neither does overriding ``referee=`` — closes the
+    asymmetry that codex flagged across two review rounds.
 
-    1. A tournament → league → stage → scheduled, non-bye match with an
-       explicit ``duration`` (25 minutes, the spec default).
-    2. A referee pinned to that tournament.
-    3. A :class:`RefereeAvailability` window straddling the match
-       (``scheduled_start - 1h`` to ``scheduled_end + 1h``).
-    4. A :class:`RefereeLeagueEligibility` row for the match's league.
-
-    Callers that want to exercise a specific failure branch should
-    override ``match=``, ``referee=``, or both — the
-    dependency-creation side effects live inside the ``referee``
-    lazy_attribute, so passing an explicit referee skips them.
+    Tests exercising failure branches should either construct
+    ``MatchReferee(match=..., referee=...)`` directly or pass an
+    explicit pair whose deps violate the branch under test before the
+    factory sees them (the ``_create`` hook is idempotent — it only
+    creates the rows when a covering window or eligibility row does
+    NOT already exist).
     """
 
     class Meta:
@@ -185,18 +187,34 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
 
     @factory.lazy_attribute
     def referee(self):
-        m = self.match
-        ref = RefereeFactory(tournament=m.stage.league.tournament)
-        # Use ``is not None`` rather than truthiness — ``timedelta(0)``
-        # is falsy, and silently promoting it to the 25-minute default
-        # would produce a misleading availability window for zero-duration
-        # match fixtures. Mirrors the fix in ``MatchReferee.clean``
-        # (commit 7474713).
-        eff_duration = m.duration if m.duration is not None else datetime.timedelta(minutes=25)
-        RefereeAvailabilityFactory(
-            referee=ref,
-            starts_at=m.scheduled_start - datetime.timedelta(hours=1),
-            ends_at=m.scheduled_start + eff_duration + datetime.timedelta(hours=1),
-        )
-        RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
-        return ref
+        return RefereeFactory(tournament=self.match.stage.league.tournament)
+
+    @classmethod
+    def _create(cls, model_class, *args, **kwargs):
+        match = kwargs.get("match")
+        referee = kwargs.get("referee")
+        if match is not None and referee is not None and match.scheduled_start is not None:
+            # ``is not None`` rather than truthiness — ``timedelta(0)``
+            # is falsy; mirrors the clean() fix (commit 7474713).
+            eff_duration = (
+                match.duration if match.duration is not None else datetime.timedelta(minutes=25)
+            )
+            match_end = match.scheduled_start + eff_duration
+            # Idempotent: only create the dep rows when no covering
+            # window / eligibility exists, so callers pre-seeding a
+            # specific branch-failure shape aren't overwritten.
+            if not RefereeAvailability.objects.filter(
+                referee=referee,
+                starts_at__lte=match.scheduled_start,
+                ends_at__gte=match_end,
+            ).exists():
+                RefereeAvailabilityFactory(
+                    referee=referee,
+                    starts_at=match.scheduled_start - datetime.timedelta(hours=1),
+                    ends_at=match_end + datetime.timedelta(hours=1),
+                )
+            if not RefereeLeagueEligibility.objects.filter(
+                referee=referee, league_id=match.stage.league_id
+            ).exists():
+                RefereeLeagueEligibilityFactory(referee=referee, league=match.stage.league)
+        return super()._create(model_class, *args, **kwargs)
