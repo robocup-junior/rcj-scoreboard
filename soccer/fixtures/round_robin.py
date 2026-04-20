@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 
 from auditlog.context import set_actor
 from django.db import transaction
@@ -236,19 +237,12 @@ def _freeze_active_entries(stage):
     ).update(frozen_at=timezone.now())
 
 
-class _NullContext:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def _maybe_set_actor(actor):
-    """Return a ``set_actor`` context when ``actor`` is truthy.
+    """Return a ``set_actor`` context when ``actor`` is not None;
+    otherwise a no-op ``contextlib.nullcontext``.
 
     Keeps the caller boilerplate flat (one ``with`` stack). Leaves
     auditlog attribution a no-op for programmatic / test paths."""
     if actor is None:
-        return _NullContext()
+        return nullcontext()
     return set_actor(actor)
