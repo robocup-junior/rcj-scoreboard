@@ -143,6 +143,23 @@ class RefereeAdmin(admin.ModelAdmin):
             fields = [f for f in fields if f != "notes"]
         return fields
 
+    def save_model(self, request, obj, form, change):
+        """Defense in depth against the add-form tournament-gate gap.
+
+        ``_user_can_see_notes`` on the add form (``obj is None``)
+        accepts any host membership, because we don't yet know which
+        tournament the referee will belong to. A host of tournament A
+        could therefore select tournament B from the autocomplete and
+        submit a ``notes`` value for a referee in a tournament they do
+        not host. Re-check the host gate with the now-resolved
+        ``obj.tournament`` and blank ``notes`` before the row is
+        persisted. ``get_fields`` already guards the change-form path;
+        this hook closes the add-form hole without touching shipped UI.
+        """
+        if not self._user_can_see_notes(request, obj):
+            obj.notes = ""
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(RefereeAvailability)
 class RefereeAvailabilityAdmin(admin.ModelAdmin):
@@ -166,7 +183,12 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
 
 @admin.register(RefereeTeamConflict)
 class RefereeTeamConflictAdmin(admin.ModelAdmin):
-    list_display = ("referee", "team", "reason")
+    # `reason` is free text that can carry relationship/PII details
+    # ("cousin of player X", etc.). Keeping it out of list_display,
+    # list_filter, and search_fields limits exposure to the change form
+    # where it is at least scoped to one row at a time. The field is
+    # still fully editable there.
+    list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team", "team__league", "team__league__tournament")
     search_fields = ("referee__last_name", "referee__first_name", "team__name")

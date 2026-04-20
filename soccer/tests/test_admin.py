@@ -296,3 +296,64 @@ def test_notes_hidden_on_add_form_to_staff_user_without_any_membership():
     ref = RefereeFactory()
     change_fields = ma.get_fields(_make_request(orphan_staff), ref)
     assert "notes" not in change_fields
+
+
+@pytest.mark.django_db
+def test_save_model_blanks_notes_when_user_not_host_of_resolved_tournament():
+    """Defense in depth: the add-form get_fields gate accepts ANY host
+    membership (because obj.tournament is not yet bound), so a host of
+    tournament A could submit `notes` for a referee they're creating in
+    tournament B. save_model must re-check the gate against the
+    now-resolved tournament and strip `notes` before persisting."""
+    host_of_a = UserFactory(is_staff=True)
+    tournament_a = TournamentFactory()
+    tournament_b = TournamentFactory()
+    TournamentMembershipFactory(
+        user=host_of_a, tournament=tournament_a, role=TournamentMembership.Role.HOST
+    )
+
+    ma = admin.site._registry[Referee]
+    # Simulate an add-form POST where the host of A submitted a referee
+    # bound to B with notes included.
+    ref = Referee(
+        tournament=tournament_b,
+        first_name="Ada",
+        last_name="Lovelace",
+        notes="should be stripped before save",
+    )
+    ma.save_model(_make_request(host_of_a), ref, form=None, change=False)
+    ref.refresh_from_db()
+    assert ref.notes == ""
+
+
+@pytest.mark.django_db
+def test_save_model_preserves_notes_when_user_is_host_of_resolved_tournament():
+    """Counter to the previous test: when the submitting user IS a host
+    of the resolved tournament, notes must survive save_model."""
+    host = UserFactory(is_staff=True)
+    tournament = TournamentFactory()
+    TournamentMembershipFactory(
+        user=host, tournament=tournament, role=TournamentMembership.Role.HOST
+    )
+
+    ma = admin.site._registry[Referee]
+    ref = Referee(
+        tournament=tournament,
+        first_name="Ada",
+        last_name="Lovelace",
+        notes="legitimate host note",
+    )
+    ma.save_model(_make_request(host), ref, form=None, change=False)
+    ref.refresh_from_db()
+    assert ref.notes == "legitimate host note"
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_changelist_does_not_expose_reason(admin_client):
+    """`reason` is free text that can carry relationship PII ('cousin
+    of player X', etc.). Pin its absence from the changelist surface so
+    future edits to list_display don't re-introduce the leak."""
+    RefereeTeamConflictFactory(reason="player X's parent - long sensitive note")
+    response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
+    assert response.status_code == 200
+    assert b"long sensitive note" not in response.content
