@@ -4,7 +4,7 @@ import datetime
 
 import factory
 
-from core.tests.factories import StageFactory, TeamFactory, VenueFactory
+from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, VenueFactory
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -75,3 +75,15 @@ class MatchFactory(factory.django.DjangoModelFactory):
     home_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     away_team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
     status = Match.Status.SCHEDULED
+
+
+class RefereeFactory(factory.django.DjangoModelFactory):
+    """Builds a ``Referee`` scoped to a freshly-created tournament. Override
+    ``tournament=`` to pin multiple referees to the same tournament."""
+
+    class Meta:
+        model = "soccer.Referee"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    first_name = factory.Sequence(lambda n: f"Ref{n}")
+    last_name = factory.Sequence(lambda n: f"Surname{n}")

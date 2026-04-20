@@ -2,7 +2,7 @@
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
 
 from core.models import Stage, StageEntry, Team, Venue
@@ -969,6 +969,63 @@ class Match(models.Model):
                 "code",
                 f"Match code {code!r} already exists in this tournament.",
             )
+
+
+# ---------------------------------------------------------------------------
+# Referee family — spec §5.2
+# ---------------------------------------------------------------------------
+
+
+class Referee(models.Model):
+    """A referee registered for a tournament.
+
+    Referees are scoped to a single tournament; cross-tournament
+    assignments are prohibited by design. ``notes`` is host-only
+    operational free-text with a 1000-char ceiling and a PII warning
+    in the help text — never exposed to editors, public views, or
+    API responses (spec §14).
+    """
+
+    tournament = models.ForeignKey(
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        related_name="referees",
+    )
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    active = models.BooleanField(default=True)
+    position = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text="Seniority ranking for display ordering (ties allowed).",
+    )
+    notes = models.TextField(
+        blank=True,
+        default="",
+        max_length=1000,
+        validators=[MaxLengthValidator(1000)],
+        help_text=(
+            "Operational notes only. Do NOT store passport numbers, "
+            "emergency contacts, or other sensitive personal data."
+        ),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        # NULLs-last ordering is pinned via F().asc(nulls_last=True) so
+        # SQLite (default NULLs-first) and PostgreSQL (default NULLs-last)
+        # render the changelist identically. Tie-breaks fall through to
+        # last_name, first_name, id so display is deterministic.
+        ordering = [
+            models.F("position").asc(nulls_last=True),
+            "last_name",
+            "first_name",
+            "id",
+        ]
+
+    def __str__(self):
+        return f"{self.last_name}, {self.first_name}"
 
 
 # Audit-log registration — placed at module bottom so the import happens
