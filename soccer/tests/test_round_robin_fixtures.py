@@ -293,3 +293,147 @@ class TestRoundRobinPersistence:
         m1, m2 = matches
         assert (m1.home_team_id, m1.away_team_id) == (m2.away_team_id, m2.home_team_id)
         assert m1.code != m2.code
+
+
+from unittest import mock  # noqa: E402
+
+from auditlog.models import LogEntry  # noqa: E402
+from django.contrib.contenttypes.models import ContentType  # noqa: E402
+
+
+@pytest.mark.django_db
+class TestRoundRobinMultiGroup:
+    def test_sequence_is_round_first_across_groups(self):
+        """Stage with groups 1 (n=4 → 3 rounds) and 2 (n=6 → 5 rounds),
+        rr_legs=1. Spec §7 interleaving table: group-1 round 0, then
+        group-2 round 0, then group-1 round 1, ... When group 1 is
+        exhausted, remaining rounds carry only group-2 matches."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, group=1, seed=i + 1)
+        for i in range(6):
+            StageEntryFactory(stage=stage, group=2, seed=i + 1)
+
+        matches = generate_round_robin(stage)
+        # 3 x 2 = 6 group-1 matches + 5 x 3 = 15 group-2 matches = 21
+        assert len(matches) == 21
+        # First two sequences belong to group 1 (round 0), next three
+        # to group 2 (round 0), then group 1 round 1 again, etc.
+        expected_groups = [
+            *[1, 1, 2, 2, 2],  # round 0: group 1 (2) + group 2 (3)
+            *[1, 1, 2, 2, 2],  # round 1
+            *[1, 1, 2, 2, 2],  # round 2 — last for group 1
+            *[2, 2, 2],  # round 3 — only group 2 remains
+            *[2, 2, 2],  # round 4
+        ]
+        assert [m.group for m in matches] == expected_groups
+
+    def test_ungrouped_stage_treated_as_single_group(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, group=None, seed=i + 1)
+        matches = generate_round_robin(stage)
+        assert len(matches) == 6
+        for m in matches:
+            assert m.group is None
+
+
+@pytest.mark.django_db
+class TestRoundRobinAtomicity:
+    def test_mid_save_failure_rolls_back_everything(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+
+        real_save = Match.save
+        call_counter = {"n": 0}
+
+        def flaky_save(self, *args, **kwargs):
+            call_counter["n"] += 1
+            if call_counter["n"] == 3:
+                raise RuntimeError("simulated mid-save failure")
+            return real_save(self, *args, **kwargs)
+
+        with (
+            mock.patch.object(Match, "save", flaky_save),
+            pytest.raises(RuntimeError, match="simulated"),
+        ):
+            generate_round_robin(stage)
+
+        assert Match.objects.filter(stage=stage).count() == 0
+        for e in stage.entries.all():
+            assert e.frozen_at is None
+
+
+@pytest.mark.django_db
+class TestRoundRobinSeedOrdering:
+    def test_round_zero_pairs_top_seed_vs_bottom_seed(self):
+        """Berger round 0 pairs seats[0] with seats[-1] (fixed vs
+        last). With seeds 1..4 the top-seed entry (seed=1) plays the
+        bottom-seed entry (seed=4) in round 0 — independent of the
+        insertion-order id — proving the seed-first ordering."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        # Insert seeds in reverse order so id order != seed order.
+        e4 = StageEntryFactory(stage=stage, seed=4)
+        StageEntryFactory(stage=stage, seed=3)
+        StageEntryFactory(stage=stage, seed=2)
+        e1 = StageEntryFactory(stage=stage, seed=1)
+
+        generate_round_robin(stage)
+        # Round 0 yields two matches (sequences 1 and 2) — one of them
+        # must be seed=1 vs seed=4.
+        first_two = list(Match.objects.filter(stage=stage).order_by("sequence")[:2])
+        top_bottom = frozenset({e1.team_id, e4.team_id})
+        pairings = {frozenset({m.home_team_id, m.away_team_id}) for m in first_two}
+        assert top_bottom in pairings
+
+
+@pytest.mark.django_db
+class TestRoundRobinActor:
+    def test_actor_is_recorded_on_created_matches(self):
+        """Threading a user through actor= should show up as the
+        LogEntry.actor on the create LogEntries written by auditlog.
+        When actor=None, actor is unattributed (null)."""
+        from core.tests.factories import UserFactory
+
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        user = UserFactory()
+
+        matches = generate_round_robin(stage, actor=user)
+        assert len(matches) == 6
+
+        match_ct = ContentType.objects.get_for_model(Match)
+        log_entries = LogEntry.objects.filter(
+            content_type=match_ct,
+            object_pk__in=[str(m.pk) for m in matches],
+            action=LogEntry.Action.CREATE,
+        )
+        # Every created match should have a CREATE LogEntry attributed
+        # to ``user`` — the actor= kwarg is the whole point.
+        assert log_entries.count() == 6
+        for entry in log_entries:
+            assert entry.actor_id == user.pk
+
+    def test_actor_none_leaves_entries_unattributed(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+
+        matches = generate_round_robin(stage)  # actor=None default
+        match_ct = ContentType.objects.get_for_model(Match)
+        log_entries = LogEntry.objects.filter(
+            content_type=match_ct,
+            object_pk__in=[str(m.pk) for m in matches],
+            action=LogEntry.Action.CREATE,
+        )
+        assert log_entries.count() == 6
+        for entry in log_entries:
+            assert entry.actor_id is None
