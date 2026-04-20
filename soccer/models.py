@@ -1186,7 +1186,7 @@ class RefereeTeamConflict(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.referee} x {self.team}"
+        return f"{self.referee} cannot host {self.team}"
 
     def clean(self):
         """Cross-tournament invariant: team must belong to a league in
