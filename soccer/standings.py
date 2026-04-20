@@ -93,7 +93,22 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
 
 def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
     """Mutate rows in place with match-level stats (played, W/D/L,
-    goals, points). Byes contribute to the home side only."""
+    goals, points). Byes contribute to the home side only.
+
+    W/D/L is derived from POINTS comparison, not goal comparison. This
+    handles every match-status shape uniformly:
+
+    - Regular completed match: points follow goals, so points- and
+      goal-based W/D/L agree.
+    - ``withdrawn_forfeit`` is pinned to 0:0 goals by the model's
+      CheckConstraint but carries ``(points_win, 0)`` — the sporting
+      winner is the points winner, not a "draw" as goals would imply.
+    - ``forfeited`` may carry partial-match goals (e.g. 3:1 when the
+      forfeit happened mid-play) but its W/D/L outcome is still driven
+      by the points column per spec §5.2's forfeit shape.
+    - Explicit host overrides (technical 3:0 → ``(points_win, 0)``)
+      flow through the same path.
+    """
     for m in matches:
         if m.is_bye:
             row = rows.get(m.home_team_id)
@@ -107,9 +122,9 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
 
         home = rows.get(m.home_team_id)
         away = rows.get(m.away_team_id)
-        for row, own_g, opp_g, own_p in (
-            (home, m.home_goals, m.away_goals, m.home_points),
-            (away, m.away_goals, m.home_goals, m.away_points),
+        for row, own_g, opp_g, own_p, opp_p in (
+            (home, m.home_goals, m.away_goals, m.home_points, m.away_points),
+            (away, m.away_goals, m.home_goals, m.away_points, m.home_points),
         ):
             if row is None:
                 continue
@@ -117,9 +132,9 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
             row.goals_for += own_g
             row.goals_against += opp_g
             row.points += own_p
-            if own_g > opp_g:
+            if own_p > opp_p:
                 row.won += 1
-            elif own_g < opp_g:
+            elif own_p < opp_p:
                 row.lost += 1
             else:
                 row.drawn += 1

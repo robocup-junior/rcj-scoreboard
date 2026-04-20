@@ -389,20 +389,20 @@ def test_withdrawn_team_stays_in_standings_with_real_stats():
     rows = compute(stage)
     teams = {r.team: r for r in rows}
     assert set(teams) == {a, b}
-    # A: 3:0 real win + 0:0 withdrawn_forfeit. Per spec §5.2 the W/D/L
-    # counters track goals, not points -- so the canonical 0:0 forfeit
-    # shape shows as a draw in W/D/L while still awarding points_win to
-    # the non-withdrawing side via the explicit home_points override.
+    # A: 3:0 real win + withdrawn_forfeit (0:0 goals, points_win:0).
+    # W/D/L is driven by POINTS, so both contribute as wins for A — the
+    # forfeit's pinned 0:0 goal shape does not collapse into a draw.
     assert teams[a].played == 2
-    assert teams[a].won == 1
-    assert teams[a].drawn == 1
+    assert teams[a].won == 2
+    assert teams[a].drawn == 0
     assert teams[a].goals_for == 3 and teams[a].goals_against == 0
     assert teams[a].points == 2 * t.points_win
-    # B: 0:3 loss + 0:0 forfeit. Same goal-based W/D/L reasoning: a
-    # draw, not a loss. Points: points_loss (real loss) + 0 (forfeit).
+    # B: 0:3 loss + withdrawn_forfeit (0:0 goals, 0:points_win). Both
+    # fold as losses via the points-driven W/D/L path. Points: loss +
+    # 0 (the forfeit's away side gets the 0 in the (points_win, 0) pair).
     assert teams[b].played == 2
-    assert teams[b].lost == 1
-    assert teams[b].drawn == 1
+    assert teams[b].lost == 2
+    assert teams[b].drawn == 0
     assert teams[b].goals_for == 0 and teams[b].goals_against == 3
     assert teams[b].points == t.points_loss
 
