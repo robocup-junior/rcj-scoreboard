@@ -2,7 +2,8 @@
 
 import pytest
 
-from soccer.standings import Row
+from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from soccer.standings import Row, compute
 
 
 def test_row_defaults():
@@ -31,3 +32,26 @@ def test_row_has_slots():
     r = Row(team=object())
     with pytest.raises(AttributeError):
         r.nonexistent_attr = 42
+
+
+@pytest.mark.django_db
+def test_compute_empty_stage_returns_empty_list():
+    """A stage with zero entries returns an empty list."""
+    stage = StageFactory()
+    assert compute(stage) == []
+
+
+@pytest.mark.django_db
+def test_compute_single_entry_zero_matches():
+    """A stage with one entry and no matches returns a single row,
+    rank=1, played=0."""
+    stage = StageFactory()
+    team = TeamFactory(league=stage.league)
+    StageEntryFactory(stage=stage, team=team)
+    rows = compute(stage)
+    assert len(rows) == 1
+    assert rows[0].team == team
+    assert rows[0].rank == 1
+    assert rows[0].played == 0
+    assert rows[0].points == 0
+    assert rows[0].qualifies is False  # no soccer_config -> no qualifiers

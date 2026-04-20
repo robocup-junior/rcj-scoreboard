@@ -9,8 +9,11 @@ No views. No caching. HTML (#30) and API (#34) callers live elsewhere.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.models import StageEntry
+from soccer.models import Match, SoccerStageConfig
+
 if TYPE_CHECKING:
-    from core.models import Team
+    from core.models import Stage, Team
 
 
 @dataclass(slots=True)
@@ -37,3 +40,202 @@ class Row:
     rank: int = 0
     qualifies: bool = False
     resolved_by_fallback: bool = False
+
+
+_STAT_STATUSES = frozenset(
+    {
+        Match.Status.COMPLETED,
+        Match.Status.FORFEITED,
+        Match.Status.WITHDRAWN_FORFEIT,
+    }
+)
+
+
+def compute(stage: Stage, group: int | None = None) -> list[Row]:
+    """Compute standings for ``stage`` (optionally filtered to ``group``).
+
+    Returns rows ordered by rank ascending. Always yields a total order;
+    ties on all sporting criteria are broken by the deterministic
+    fallback (``start_number`` ASC, ``seed`` ASC, ``id`` ASC), and
+    those rows (except the top of each tied subgroup) are marked
+    ``resolved_by_fallback=True``.
+
+    ``group=None`` means "no group filter". For multi-group round-robin
+    stages the caller iterates groups and calls this once per group.
+    """
+    entries_qs = stage.entries.filter(
+        status__in={StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN}
+    ).select_related("team")
+    if group is not None:
+        entries_qs = entries_qs.filter(group=group)
+
+    rows: dict[int, Row] = {e.team_id: Row(team=e.team) for e in entries_qs}
+
+    matches_qs = stage.matches.filter(status__in=_STAT_STATUSES).select_related(
+        "home_team", "away_team"
+    )
+    if group is not None:
+        matches_qs = matches_qs.filter(group=group)
+    matches = list(matches_qs)
+
+    _fold_match_stats(rows, matches)
+
+    all_rows = list(rows.values())
+    matches_by_pair = _index_h2h(matches)
+    ranked = _rank_partition(all_rows, matches_by_pair)
+
+    num_q = _num_qualifiers(stage)
+    for i, row in enumerate(ranked, start=1):
+        row.rank = i
+        row.qualifies = num_q is not None and i <= num_q
+    return ranked
+
+
+def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
+    """Mutate rows in place with match-level stats (played, W/D/L,
+    goals, points). Byes contribute to the home side only."""
+    for m in matches:
+        if m.is_bye:
+            row = rows.get(m.home_team_id)
+            if row is None:
+                continue
+            row.played += 1
+            row.won += 1
+            row.goals_for += m.home_goals
+            row.points += m.home_points
+            continue
+
+        home = rows.get(m.home_team_id)
+        away = rows.get(m.away_team_id)
+        for row, own_g, opp_g, own_p in (
+            (home, m.home_goals, m.away_goals, m.home_points),
+            (away, m.away_goals, m.home_goals, m.away_points),
+        ):
+            if row is None:
+                continue
+            row.played += 1
+            row.goals_for += own_g
+            row.goals_against += opp_g
+            row.points += own_p
+            if own_g > opp_g:
+                row.won += 1
+            elif own_g < opp_g:
+                row.lost += 1
+            else:
+                row.drawn += 1
+    for row in rows.values():
+        row.goal_diff = row.goals_for - row.goals_against
+
+
+def _index_h2h(matches: list[Match]) -> dict[frozenset, list[Match]]:
+    """Index non-bye matches by ``frozenset({home_id, away_id})``.
+
+    Byes never create a pair entry (their ``away_team_id`` is None), so
+    H2H computations naturally exclude them per spec §8.3.
+    """
+    idx: dict[frozenset, list[Match]] = {}
+    for m in matches:
+        if m.is_bye or m.home_team_id is None or m.away_team_id is None:
+            continue
+        key = frozenset({m.home_team_id, m.away_team_id})
+        idx.setdefault(key, []).append(m)
+    return idx
+
+
+def _rank_partition(subset: list[Row], matches_by_pair) -> list[Row]:
+    """Sort ``subset`` per the full tiebreaker chain. Recursive only
+    insofar as each (Points, GD)-tied group drops into H2H; there is
+    no unbounded recursion — after H2H we fall straight to the
+    deterministic fallback."""
+    if len(subset) <= 1:
+        return list(subset)
+
+    by_pg = sorted(subset, key=lambda r: (-r.points, -r.goal_diff))
+    result: list[Row] = []
+    for g in _group_consecutive(by_pg, key=lambda r: (r.points, r.goal_diff)):
+        if len(g) == 1:
+            result.extend(g)
+            continue
+        result.extend(_resolve_h2h(g, matches_by_pair))
+    return result
+
+
+def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
+    """Compute H2H points + GD among the tied subset, sort, then apply
+    deterministic fallback to any still-tied subgroup.
+
+    Clears ``h2h_points`` / ``h2h_goal_diff`` before recomputing so a
+    row involved in multiple tie brackets (only possible if rows mutate
+    between calls — we don't) would not accumulate stale values.
+    """
+    for r in tied:
+        r.h2h_points = 0
+        r.h2h_goal_diff = 0
+    for r in tied:
+        for opp in tied:
+            if opp.team.id == r.team.id:
+                continue
+            key = frozenset({r.team.id, opp.team.id})
+            for m in matches_by_pair.get(key, ()):
+                if m.home_team_id == r.team.id:
+                    own_g, opp_g, own_p = m.home_goals, m.away_goals, m.home_points
+                else:
+                    own_g, opp_g, own_p = m.away_goals, m.home_goals, m.away_points
+                r.h2h_points += own_p
+                r.h2h_goal_diff += own_g - opp_g
+
+    by_h = sorted(tied, key=lambda r: (-r.h2h_points, -r.h2h_goal_diff))
+    result: list[Row] = []
+    for sg in _group_consecutive(by_h, key=lambda r: (r.h2h_points, r.h2h_goal_diff)):
+        if len(sg) == 1:
+            result.extend(sg)
+            continue
+        ordered = sorted(sg, key=_fallback_key)
+        # Parent spec §8.1: mark rows that were pushed DOWN by the
+        # fallback. Top row of each tied subgroup is not marked.
+        for row in ordered[1:]:
+            row.resolved_by_fallback = True
+        result.extend(ordered)
+    return result
+
+
+def _fallback_key(r: Row):
+    """Deterministic-fallback sort key: start_number ASC, seed ASC,
+    id ASC. NULL values sort last via ``float('inf')``; a plain
+    ``None`` in the tuple would raise under Python's typed comparison."""
+    t = r.team
+    sn = t.start_number if t.start_number is not None else float("inf")
+    sd = t.seed if t.seed is not None else float("inf")
+    return (sn, sd, t.id)
+
+
+def _group_consecutive(rows, key):
+    """Yield consecutive runs of ``rows`` that share ``key(row)``.
+
+    Equivalent to ``itertools.groupby`` materialised as lists; spelt
+    out to make the tiebreaker flow readable end-to-end.
+    """
+    group: list[Row] = []
+    current_key = object()  # sentinel distinct from any real key
+    for row in rows:
+        k = key(row)
+        if k != current_key:
+            if group:
+                yield group
+            group = [row]
+            current_key = k
+        else:
+            group.append(row)
+    if group:
+        yield group
+
+
+def _num_qualifiers(stage) -> int | None:
+    """Return ``num_qualifiers`` from the stage's SoccerStageConfig, or
+    None if no config exists. A missing config is not an error here —
+    ``compute`` is called on freshly-built stages in tests and by
+    callers that simply don't care about qualification status."""
+    try:
+        return stage.soccer_config.num_qualifiers
+    except SoccerStageConfig.DoesNotExist:
+        return None
