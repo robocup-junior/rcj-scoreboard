@@ -555,6 +555,48 @@ def test_explicit_points_override_respected():
 
 
 @pytest.mark.django_db
+def test_h2h_pair_index_aggregates_both_legs():
+    """rr_legs=2: every pair plays twice. When two teams are tied on
+    (points, GD), both direct fixtures feed the H2H aggregation. If
+    the two legs' scores are symmetric (A wins leg 1 by k goals, B
+    wins leg 2 by k goals), overall (points, GD) AND H2H stats are
+    all tied — the fallback takes over. If the legs are asymmetric
+    (A wins leg 1 by k1, B wins leg 2 by k2, k1 != k2), overall GD
+    differs and the tiebreaker never reaches H2H.
+
+    So a two-team rr_legs=2 construction cannot isolate the H2H-GD
+    rung with the pair index summing both legs. The pair index
+    multi-match plumbing IS exercised in every H2H pass — the lookup
+    ``matches_by_pair.get(...)`` returns a list and ``_resolve_h2h``
+    iterates it. This test pins the behaviour on the simpler case:
+    two symmetric legs yield tied h2h stats and fallback.
+    """
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A", start_number=1)
+    b = TeamFactory(league=stage.league, name="B", start_number=2)
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    # Symmetric 2:1 legs.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 2, 1)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=a), 2, 1)
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    # Overall tied: 1W-1L, GF=GA=3, GD=0, points=pw+pl.
+    assert row_a.points == row_b.points
+    assert row_a.goal_diff == row_b.goal_diff == 0
+    # H2H across both legs is also tied (each gets pw+pl, GD=0).
+    assert row_a.h2h_points == row_b.h2h_points
+    assert row_a.h2h_goal_diff == row_b.h2h_goal_diff == 0
+    # Fallback orders A (start_number=1) above B (start_number=2).
+    assert row_a.rank == 1 and row_b.rank == 2
+    assert row_a.resolved_by_fallback is False
+    assert row_b.resolved_by_fallback is True
+
+
+@pytest.mark.django_db
 def test_bulk_update_null_points_does_not_crash():
     """A bulk ``QuerySet.update`` that bypasses ``Match.save()`` can
     leave a completed row with persisted goals but null points (the DB
