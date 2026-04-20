@@ -3,7 +3,8 @@
 import pytest
 from django.utils import timezone
 
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from core.models import StageEntry
+from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
 from soccer.models import Match
 from soccer.standings import Row, compute
 from soccer.tests.factories import MatchFactory
@@ -69,8 +70,6 @@ def _complete(match, home_goals, away_goals, *, reporter=None):
     null — this matches the normal result-entry path.
     """
     if reporter is None:
-        from core.tests.factories import UserFactory
-
         reporter = UserFactory()
     match.status = Match.Status.COMPLETED
     match.home_goals = home_goals
@@ -345,3 +344,64 @@ def test_bye_excluded_from_h2h():
     # Fallback marking: A wins the fallback (not flagged); B loses it.
     assert a_row.resolved_by_fallback is False
     assert b_row.resolved_by_fallback is True
+
+
+@pytest.mark.django_db
+def test_withdrawn_team_stays_in_standings_with_real_stats():
+    """A team whose StageEntry.status='withdrawn' still appears in
+    standings. Their pre-withdrawal results and any post-withdrawal
+    forfeits contribute normally.
+
+    Withdrawal conversion itself (scheduled -> withdrawn_forfeit) is
+    out of scope for this module -- we set up the end state directly
+    and verify compute() folds both kinds of results.
+    """
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for t in (a, b):
+        StageEntryFactory(stage=stage, team=t)
+    # B withdraws after playing (and losing) one real match.
+    b_entry = StageEntry.objects.get(stage=stage, team=b)
+    b_entry.status = StageEntry.Status.WITHDRAWN
+    b_entry.save()
+
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 3, 0)
+    # A later scheduled match converts to a withdrawn_forfeit 0:0 with
+    # (points_win, 0) against B, awarded to A. Build it directly to
+    # avoid depending on the withdrawal pipeline here.
+    reporter = UserFactory()
+    t = stage.league.tournament
+    Match.objects.create(
+        stage=stage,
+        sequence=9000,
+        home_team=a,
+        away_team=b,
+        home_goals=0,
+        away_goals=0,
+        home_points=t.points_win,
+        away_points=0,
+        status=Match.Status.WITHDRAWN_FORFEIT,
+        reported_by=reporter,
+        reported_at=timezone.now(),
+    )
+
+    rows = compute(stage)
+    teams = {r.team: r for r in rows}
+    assert set(teams) == {a, b}
+    # A: 3:0 real win + 0:0 withdrawn_forfeit. Per spec §5.2 the W/D/L
+    # counters track goals, not points -- so the canonical 0:0 forfeit
+    # shape shows as a draw in W/D/L while still awarding points_win to
+    # the non-withdrawing side via the explicit home_points override.
+    assert teams[a].played == 2
+    assert teams[a].won == 1
+    assert teams[a].drawn == 1
+    assert teams[a].goals_for == 3 and teams[a].goals_against == 0
+    assert teams[a].points == 2 * t.points_win
+    # B: 0:3 loss + 0:0 forfeit. Same goal-based W/D/L reasoning: a
+    # draw, not a loss. Points: points_loss (real loss) + 0 (forfeit).
+    assert teams[b].played == 2
+    assert teams[b].lost == 1
+    assert teams[b].drawn == 1
+    assert teams[b].goals_for == 0 and teams[b].goals_against == 3
+    assert teams[b].points == t.points_loss
