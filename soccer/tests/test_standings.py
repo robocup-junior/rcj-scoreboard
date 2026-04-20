@@ -405,3 +405,81 @@ def test_withdrawn_team_stays_in_standings_with_real_stats():
     assert teams[b].drawn == 1
     assert teams[b].goals_for == 0 and teams[b].goals_against == 3
     assert teams[b].points == t.points_loss
+
+
+@pytest.mark.django_db
+def test_group_filter_isolates_groups():
+    """compute(stage, group=1) ignores group 2 matches and entries."""
+    stage = StageFactory()
+    # Group 1: A (winner), B (loser). Group 2: C, D.
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    c = TeamFactory(league=stage.league, name="C")
+    d = TeamFactory(league=stage.league, name="D")
+    StageEntryFactory(stage=stage, team=a, group=1)
+    StageEntryFactory(stage=stage, team=b, group=1)
+    StageEntryFactory(stage=stage, team=c, group=2)
+    StageEntryFactory(stage=stage, team=d, group=2)
+
+    _complete(MatchFactory(stage=stage, group=1, home_team=a, away_team=b), 2, 0)
+    _complete(MatchFactory(stage=stage, group=2, home_team=c, away_team=d), 5, 0)
+
+    rows_g1 = compute(stage, group=1)
+    assert {r.team for r in rows_g1} == {a, b}
+    assert rows_g1[0].team == a
+
+    rows_g2 = compute(stage, group=2)
+    assert {r.team for r in rows_g2} == {c, d}
+    assert rows_g2[0].team == c
+    # Crosscheck: group 2's big win doesn't leak into group 1's GD.
+    assert next(r for r in rows_g1 if r.team == a).goals_for == 2
+
+
+@pytest.mark.django_db
+def test_forfeit_contributes_to_standings():
+    """A forfeited match carries points_win:0 and counts as a real
+    win/loss in standings."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    reporter = UserFactory()
+    t = stage.league.tournament
+    m = MatchFactory(stage=stage, home_team=a, away_team=b)
+    m.status = Match.Status.FORFEITED
+    m.home_goals = 0
+    m.away_goals = 0
+    m.home_points = t.points_win
+    m.away_points = 0
+    m.reported_by = reporter
+    m.reported_at = timezone.now()
+    m.save()
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    assert row_a.played == 1
+    assert row_a.points == t.points_win
+    assert row_b.played == 1
+    assert row_b.points == 0
+
+
+@pytest.mark.django_db
+def test_cancelled_match_excluded():
+    """Cancelled matches carry no score and must not touch standings."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    m = MatchFactory(stage=stage, home_team=a, away_team=b)
+    m.status = Match.Status.CANCELLED
+    m.save()
+
+    rows = compute(stage)
+    for r in rows:
+        assert r.played == 0
+        assert r.points == 0
