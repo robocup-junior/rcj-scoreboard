@@ -5,11 +5,13 @@ import datetime
 import pytest
 from django.db import IntegrityError
 
+from core.models import Tournament
 from core.tests.factories import TournamentFactory
 from soccer.models import (
     _DEFAULT_BREAK,
     _DEFAULT_MATCH_DURATION,
     ScheduleTemplate,
+    _ensure_schedule_template,
 )
 
 
@@ -44,6 +46,20 @@ class TestScheduleTemplateAutoCreate:
         tmpl_pk = t.schedule_template.pk
         t.delete()
         assert not ScheduleTemplate.objects.filter(pk=tmpl_pk).exists()
+
+    def test_raw_signal_does_not_create_template(self):
+        """``loaddata`` fires ``post_save`` with ``raw=True``; the
+        receiver must skip so a fixture can carry its own
+        ``ScheduleTemplate`` without tripping the OneToOne constraint
+        and without being clobbered by default values.
+        """
+        t = TournamentFactory()
+        t.schedule_template.delete()
+        assert not ScheduleTemplate.objects.filter(tournament=t).exists()
+
+        # Simulate the signal the way Django's fixture deserializer does.
+        _ensure_schedule_template(sender=Tournament, instance=t, created=True, raw=True)
+        assert not ScheduleTemplate.objects.filter(tournament=t).exists()
 
 
 @pytest.mark.django_db

@@ -1581,18 +1581,20 @@ from core.models import Tournament  # noqa: E402
     sender=Tournament,
     dispatch_uid="soccer.create_schedule_template",
 )
-def _ensure_schedule_template(sender, instance, created, **kwargs):
+def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
     """Materialise the Tournament's ``ScheduleTemplate`` on creation.
 
-    ``created`` guards against re-saves churning the table.
-    ``get_or_create`` keeps the signal idempotent when a fixture or the
-    back-fill data migration has already created the row, so the
-    OneToOne unique constraint never trips on first save.
-    ``dispatch_uid`` prevents double-registration if the module is
-    re-imported.
+    ``raw=True`` is Django's ``loaddata`` flag — skipping it lets a
+    fixture carry an explicit ``ScheduleTemplate`` row for the
+    tournament without the signal inserting a defaults row first and
+    tripping the OneToOne unique constraint (or clobbering fixture
+    values). ``created`` guards against re-saves churning the table.
+    ``get_or_create`` keeps the signal idempotent with the data-migration
+    back-fill. ``dispatch_uid`` prevents double-registration.
     """
-    if created:
-        ScheduleTemplate.objects.get_or_create(tournament=instance)
+    if raw or not created:
+        return
+    ScheduleTemplate.objects.get_or_create(tournament=instance)
 
 
 # Audit-log registration — placed at module bottom so the import happens
