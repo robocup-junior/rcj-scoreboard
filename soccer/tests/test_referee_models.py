@@ -311,3 +311,31 @@ def test_refereeteamconflict_team_in_different_tournament_rejected():
     with pytest.raises(ValidationError) as exc:
         conflict.full_clean()
     assert "team" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# Cascade-delete safety-net across the Referee family
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_tournament_delete_cascades_through_referee_graph():
+    """Deleting a Tournament must sweep its Referee rows AND every child
+    row (availability, league eligibility, team conflict) via the
+    transitively-CASCADING FKs. Guards against a future `PROTECT` /
+    `RESTRICT` regression that would strand the tournament and make
+    end-of-event cleanup impossible."""
+    ref = RefereeFactory()
+    RefereeAvailabilityFactory(referee=ref)
+    RefereeLeagueEligibilityFactory(referee=ref)
+    RefereeTeamConflictFactory(referee=ref)
+
+    tournament_id = ref.tournament_id
+    ref.tournament.delete()
+
+    assert not Referee.objects.filter(tournament_id=tournament_id).exists()
+    assert not RefereeAvailability.objects.filter(referee__tournament_id=tournament_id).exists()
+    assert not RefereeLeagueEligibility.objects.filter(
+        referee__tournament_id=tournament_id
+    ).exists()
+    assert not RefereeTeamConflict.objects.filter(referee__tournament_id=tournament_id).exists()

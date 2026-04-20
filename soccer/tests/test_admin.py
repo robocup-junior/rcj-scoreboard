@@ -282,3 +282,17 @@ def test_notes_hidden_on_add_form_to_user_with_only_editor_membership():
     ma = admin.site._registry[Referee]
     fields = ma.get_fields(_make_request(editor), obj=None)
     assert "notes" not in fields
+
+
+@pytest.mark.django_db
+def test_notes_hidden_on_add_form_to_staff_user_without_any_membership():
+    """Real config state: a staff user promoted before their tournament
+    membership is granted. They must not see `notes` on either form."""
+    orphan_staff = UserFactory(is_staff=True)
+    ma = admin.site._registry[Referee]
+    add_fields = ma.get_fields(_make_request(orphan_staff), obj=None)
+    assert "notes" not in add_fields
+    # Also pin the change-form path for the same user.
+    ref = RefereeFactory()
+    change_fields = ma.get_fields(_make_request(orphan_staff), ref)
+    assert "notes" not in change_fields
