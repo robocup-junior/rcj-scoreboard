@@ -1,0 +1,481 @@
+"""Tests for :class:`soccer.models.MatchReferee` — the through-model
+that binds referees to matches with a role, and the seven validation
+branches enforced in its ``clean()``.
+
+Acceptance criteria trace (issue #18):
+
+- Fields + ``unique(match, referee)`` — ``test_matchreferee_*_fields``,
+  ``test_matchreferee_unique_per_match``.
+- Validation branches — ``test_matchreferee_rejects_*`` (one per
+  branch) + ``test_matchreferee_factory_passes_full_clean`` (the
+  happy path).
+- Match.referees M2M wiring — ``test_match_referees_m2m_*``.
+- CASCADE / PROTECT deletion posture — ``test_matchreferee_delete_*``.
+"""
+
+import datetime
+import zoneinfo
+
+import pytest
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.db.models.deletion import ProtectedError
+from django.utils import timezone as tz
+
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
+from soccer.models import Match, MatchReferee
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _make_scheduled_match(tournament=None, **kwargs):
+    """Build a scheduled, non-bye match inside ``tournament`` (created
+    if None). Default: 09:00 local on tournament.start_date, 25min."""
+    if tournament is None:
+        tournament = TournamentFactory()
+    league = kwargs.pop("league", None) or LeagueFactory(tournament=tournament)
+    stage = StageFactory(league=league)
+    start = kwargs.pop(
+        "scheduled_start",
+        datetime.datetime.combine(
+            tournament.start_date,
+            datetime.time(9, 0),
+            tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
+        ),
+    )
+    duration = kwargs.pop("duration", datetime.timedelta(minutes=25))
+    return MatchFactory(stage=stage, scheduled_start=start, duration=duration, **kwargs)
+
+
+def _wire_passing_deps(ref, match):
+    """Create an availability window + league eligibility sufficient to
+    make a ``MatchReferee(ref, match)`` pass clean()."""
+    eff = match.duration or datetime.timedelta(minutes=25)
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=match.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=match.scheduled_start + eff + datetime.timedelta(hours=1),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=match.stage.league)
+
+
+# ---------------------------------------------------------------------------
+# Field / metadata
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_factory_passes_full_clean():
+    mr = MatchRefereeFactory()
+    mr.full_clean()
+    assert mr.pk is not None
+    assert mr.role == MatchReferee.Role.MAIN
+    assert mr.assigned_at is not None
+
+
+@pytest.mark.django_db
+def test_matchreferee_role_default_is_main():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+    mr = MatchReferee(match=m, referee=ref)
+    mr.full_clean()
+    mr.save()
+    assert mr.role == MatchReferee.Role.MAIN
+
+
+@pytest.mark.django_db
+def test_matchreferee_role_choices():
+    assert [c[0] for c in MatchReferee.Role.choices] == [
+        "main",
+        "assistant",
+        "reserve",
+    ]
+
+
+@pytest.mark.django_db
+def test_matchreferee_assigned_at_set_on_insert():
+    before = tz.now()
+    mr = MatchRefereeFactory()
+    assert before <= mr.assigned_at <= tz.now()
+
+
+# ---------------------------------------------------------------------------
+# Uniqueness (unique(match, referee))
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_unique_per_match():
+    mr = MatchRefereeFactory()
+    with pytest.raises(IntegrityError):
+        MatchReferee.objects.create(match=mr.match, referee=mr.referee)
+
+
+@pytest.mark.django_db
+def test_matchreferee_same_referee_different_match_ok():
+    t = TournamentFactory()
+    league = LeagueFactory(tournament=t)
+    m1 = _make_scheduled_match(t, league=league)
+    m2 = _make_scheduled_match(
+        t,
+        league=league,
+        scheduled_start=m1.scheduled_start + datetime.timedelta(hours=1),
+    )
+    ref = RefereeFactory(tournament=t)
+    # One availability window that covers both matches + one eligibility.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m1.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m2.scheduled_start + datetime.timedelta(hours=2),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+
+    MatchReferee.objects.create(match=m1, referee=ref)
+    MatchReferee.objects.create(match=m2, referee=ref)
+    assert MatchReferee.objects.filter(referee=ref).count() == 2
+
+
+# ---------------------------------------------------------------------------
+# Branch 1: scheduled_start required
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_unscheduled_match():
+    t = TournamentFactory()
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league)
+    m = MatchFactory(stage=stage, scheduled_start=None)
+    ref = RefereeFactory(tournament=t)
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "match" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# Branch 2: bye matches rejected
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_bye_match():
+    t = TournamentFactory()
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    # Byes auto-complete; status will flip to COMPLETED inside save().
+    m = MatchFactory(
+        stage=stage,
+        sequence=99,
+        is_bye=True,
+        home_team=home,
+        away_team=None,
+        scheduled_start=datetime.datetime.combine(
+            t.start_date,
+            datetime.time(9, 0),
+            tzinfo=zoneinfo.ZoneInfo(t.timezone),
+        ),
+        duration=datetime.timedelta(minutes=25),
+    )
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "match" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# Branch 3: cross-tournament invariant
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_cross_tournament():
+    t1 = TournamentFactory()
+    t2 = TournamentFactory()
+    m = _make_scheduled_match(t1)
+    ref = RefereeFactory(tournament=t2)
+    _wire_passing_deps(ref, m)  # still wires availability, but across tournaments
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# Branch 4: availability window must cover the match
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_when_no_availability():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    # Only wire eligibility, skip availability.
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_when_availability_ends_before_match_end():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    # Window covers match start but ends 10 minutes in — match runs 25 min.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(minutes=10),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_when_availability_starts_after_match_start():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    # Window starts 1 minute after match start.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start + datetime.timedelta(minutes=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+
+
+@pytest.mark.django_db
+def test_matchreferee_availability_end_equals_match_end_is_covering():
+    """Half-open check: window ending *exactly* at match end is OK."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t, duration=datetime.timedelta(minutes=30))
+    ref = RefereeFactory(tournament=t)
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start,
+        ends_at=m.scheduled_start + datetime.timedelta(minutes=30),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    mr.full_clean()  # must not raise
+
+
+@pytest.mark.django_db
+def test_matchreferee_uses_default_25min_when_duration_null():
+    """``match.duration`` null → fallback 25min for the coverage check.
+    A 25-min window aligned to match start covers; 24-min does not."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t, duration=None)
+    ref = RefereeFactory(tournament=t)
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    # 24 minutes is NOT enough.
+    av24 = RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start,
+        ends_at=m.scheduled_start + datetime.timedelta(minutes=24),
+    )
+    with pytest.raises(ValidationError):
+        MatchReferee(match=m, referee=ref).full_clean()
+    av24.delete()
+
+    # 25 minutes IS enough.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start,
+        ends_at=m.scheduled_start + datetime.timedelta(minutes=25),
+    )
+    MatchReferee(match=m, referee=ref).full_clean()
+
+
+# ---------------------------------------------------------------------------
+# Branch 5: league eligibility
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_when_league_not_eligible():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    # Only wire availability, skip eligibility for m's league.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_when_eligibility_for_different_league():
+    """Eligibility row exists but for a DIFFERENT league in the same
+    tournament — still a miss for this match."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    other_league = LeagueFactory(tournament=t)
+    ref = RefereeFactory(tournament=t)
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=other_league)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError):
+        mr.full_clean()
+
+
+# ---------------------------------------------------------------------------
+# Branches 6 & 7: team conflicts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_conflict_with_home_team():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+    RefereeTeamConflictFactory(referee=ref, team=m.home_team)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+    assert "home" in str(exc.value.error_dict["referee"][0])
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_conflict_with_away_team():
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+    RefereeTeamConflictFactory(referee=ref, team=m.away_team)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "away" in str(exc.value.error_dict["referee"][0])
+
+
+@pytest.mark.django_db
+def test_matchreferee_conflict_with_unrelated_team_allowed():
+    """A conflict with some OTHER team in the tournament must not
+    bleed into matches that don't involve that team."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+    other_team = TeamFactory(league=m.stage.league)
+    RefereeTeamConflictFactory(referee=ref, team=other_team)
+
+    mr = MatchReferee(match=m, referee=ref)
+    mr.full_clean()  # must not raise
+
+
+# ---------------------------------------------------------------------------
+# save() runs the same validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_save_runs_clean():
+    """``save()`` must re-run ``clean()`` so bulk-pass / admin / API
+    callers that skip ``full_clean()`` still hit the gate."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    # Eligibility missing.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+        ends_at=m.scheduled_start + datetime.timedelta(hours=2),
+    )
+
+    with pytest.raises(ValidationError):
+        MatchReferee(match=m, referee=ref).save()
+
+
+# ---------------------------------------------------------------------------
+# Match.referees M2M wiring
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_match_referees_m2m_via_add():
+    mr = MatchRefereeFactory()
+    assert list(mr.match.referees.all()) == [mr.referee]
+    assert list(mr.referee.matches.all()) == [mr.match]
+
+
+@pytest.mark.django_db
+def test_match_referees_m2m_through_model_class():
+    """Match.referees must be a M2M-through with our model class."""
+    through = Match.referees.through
+    assert through is MatchReferee
+
+
+# ---------------------------------------------------------------------------
+# Delete posture (CASCADE / PROTECT)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_deleted_when_match_deleted():
+    mr = MatchRefereeFactory()
+    mr_pk = mr.pk
+    mr.match.delete()
+    assert not MatchReferee.objects.filter(pk=mr_pk).exists()
+
+
+@pytest.mark.django_db
+def test_referee_delete_refused_when_assignments_exist():
+    mr = MatchRefereeFactory()
+    with pytest.raises(ProtectedError):
+        mr.referee.delete()

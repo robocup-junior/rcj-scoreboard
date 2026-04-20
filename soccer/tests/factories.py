@@ -144,3 +144,54 @@ class RefereeTeamConflictFactory(factory.django.DjangoModelFactory):
     team = factory.LazyAttribute(
         lambda o: TeamFactory(league=LeagueFactory(tournament=o.referee.tournament))
     )
+
+
+class MatchRefereeFactory(factory.django.DjangoModelFactory):
+    """Builds a ``MatchReferee`` that passes ``clean()`` by default.
+
+    Wires the full dependency graph needed for the seven validation
+    branches in :meth:`soccer.models.MatchReferee.clean` to succeed:
+
+    1. A tournament → league → stage → scheduled, non-bye match with an
+       explicit ``duration`` (25 minutes, the spec default).
+    2. A referee pinned to that tournament.
+    3. A :class:`RefereeAvailability` window straddling the match
+       (``scheduled_start - 1h`` to ``scheduled_end + 1h``).
+    4. A :class:`RefereeLeagueEligibility` row for the match's league.
+
+    Callers that want to exercise a specific failure branch should
+    override ``match=``, ``referee=``, or both — the
+    dependency-creation side effects live inside the ``referee``
+    lazy_attribute, so passing an explicit referee skips them.
+    """
+
+    class Meta:
+        model = "soccer.MatchReferee"
+
+    @factory.lazy_attribute
+    def match(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        return MatchFactory(
+            stage=stage,
+            scheduled_start=start,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+    @factory.lazy_attribute
+    def referee(self):
+        m = self.match
+        ref = RefereeFactory(tournament=m.stage.league.tournament)
+        eff_duration = m.duration or datetime.timedelta(minutes=25)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=m.scheduled_start - datetime.timedelta(hours=1),
+            ends_at=m.scheduled_start + eff_duration + datetime.timedelta(hours=1),
+        )
+        RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+        return ref
