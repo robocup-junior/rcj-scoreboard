@@ -77,6 +77,8 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
     if group is not None:
         matches_qs = matches_qs.filter(group=group)
     matches = list(matches_qs)
+    tournament = stage.league.tournament
+    _annotate_effective_points(matches, tournament)
 
     _fold_match_stats(rows, matches)
 
@@ -89,6 +91,62 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
         row.rank = i
         row.qualifies = num_q is not None and i <= num_q
     return ranked
+
+
+def _annotate_effective_points(matches: list[Match], tournament) -> None:
+    """Attach ``_eff_home_points``, ``_eff_away_points``, ``_eff_home_goals``,
+    ``_eff_away_goals`` to each match instance so downstream folders
+    never hit ``None`` arithmetic.
+
+    Normally this is a straight read of the persisted columns — they're
+    canonicalised by ``Match.save()``. When a bulk path (``QuerySet
+    .update``, raw SQL) bypasses ``save()`` and leaves points or goals
+    null on a scored row, we derive them:
+
+    - Byes: goals default to 10:0, points to ``(points_win, 0)`` —
+      the canonical bye shape from spec §8.3 and ``_record_bye_errors``.
+    - Non-byes with persisted points: use them as-is (explicit host
+      overrides survive).
+    - Non-byes with null points but persisted goals: derive via goal
+      comparison + ``tournament.points_{win,draw,loss}`` — same formula
+      as ``Match._auto_points``.
+    - Non-byes with null goals AND null points: the match is
+      malformed; contribute zeros rather than raise from deep inside
+      the fold loop.
+
+    Mutating transient model instances is safe — these objects are
+    loaded by ``compute``'s queryset and discarded when the function
+    returns; no ``.save()`` call can persist the scratch attributes.
+    """
+    pw = tournament.points_win
+    pl = tournament.points_loss
+    pd = tournament.points_draw
+    for m in matches:
+        if m.is_bye:
+            m._eff_home_goals = m.home_goals if m.home_goals is not None else 10
+            m._eff_away_goals = 0
+            m._eff_home_points = m.home_points if m.home_points is not None else pw
+            m._eff_away_points = 0
+            continue
+
+        m._eff_home_goals = m.home_goals if m.home_goals is not None else 0
+        m._eff_away_goals = m.away_goals if m.away_goals is not None else 0
+
+        if m.home_points is not None and m.away_points is not None:
+            m._eff_home_points = m.home_points
+            m._eff_away_points = m.away_points
+        elif m.home_goals is None or m.away_goals is None:
+            m._eff_home_points = 0
+            m._eff_away_points = 0
+        elif m.home_goals > m.away_goals:
+            m._eff_home_points = pw
+            m._eff_away_points = pl
+        elif m.home_goals < m.away_goals:
+            m._eff_home_points = pl
+            m._eff_away_points = pw
+        else:
+            m._eff_home_points = pd
+            m._eff_away_points = pd
 
 
 def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
@@ -108,6 +166,10 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
       by the points column per spec §5.2's forfeit shape.
     - Explicit host overrides (technical 3:0 → ``(points_win, 0)``)
       flow through the same path.
+
+    Reads the ``_eff_*`` attributes set by ``_annotate_effective_points``
+    so null-column edge cases (bulk updates bypassing ``Match.save()``)
+    never raise from arithmetic.
     """
     for m in matches:
         if m.is_bye:
@@ -116,15 +178,15 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
                 continue
             row.played += 1
             row.won += 1
-            row.goals_for += m.home_goals
-            row.points += m.home_points
+            row.goals_for += m._eff_home_goals
+            row.points += m._eff_home_points
             continue
 
         home = rows.get(m.home_team_id)
         away = rows.get(m.away_team_id)
         for row, own_g, opp_g, own_p, opp_p in (
-            (home, m.home_goals, m.away_goals, m.home_points, m.away_points),
-            (away, m.away_goals, m.home_goals, m.away_points, m.home_points),
+            (home, m._eff_home_goals, m._eff_away_goals, m._eff_home_points, m._eff_away_points),
+            (away, m._eff_away_goals, m._eff_home_goals, m._eff_away_points, m._eff_home_points),
         ):
             if row is None:
                 continue
@@ -205,9 +267,17 @@ def _resolve_h2h(tied: list[Row], matches_by_pair) -> list[Row]:
                 continue
             for m in matches_by_pair.get(frozenset({r.team.id, opp_id}), ()):
                 if m.home_team_id == r.team.id:
-                    own_g, opp_g, own_p = m.home_goals, m.away_goals, m.home_points
+                    own_g, opp_g, own_p = (
+                        m._eff_home_goals,
+                        m._eff_away_goals,
+                        m._eff_home_points,
+                    )
                 else:
-                    own_g, opp_g, own_p = m.away_goals, m.home_goals, m.away_points
+                    own_g, opp_g, own_p = (
+                        m._eff_away_goals,
+                        m._eff_home_goals,
+                        m._eff_away_points,
+                    )
                 r.h2h_points += own_p
                 r.h2h_goal_diff += own_g - opp_g
 

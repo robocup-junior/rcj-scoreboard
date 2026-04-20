@@ -555,6 +555,35 @@ def test_explicit_points_override_respected():
 
 
 @pytest.mark.django_db
+def test_bulk_update_null_points_does_not_crash():
+    """A bulk ``QuerySet.update`` that bypasses ``Match.save()`` can
+    leave a completed row with persisted goals but null points (the DB
+    ``points_paired`` constraint only requires both columns null or
+    both set, not non-null on completed rows). ``compute`` must fall
+    back to deriving points from the tournament's scheme + goals so
+    standings never raise TypeError on arithmetic."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    # Build a completed match the normal way, then bulk-null its points.
+    m = _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 2, 1)
+    Match.objects.filter(pk=m.pk).update(home_points=None, away_points=None)
+
+    rows = compute(stage)
+    t = stage.league.tournament
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    # Points are derived from tournament scheme + goal comparison —
+    # identical to what Match._auto_points would have produced.
+    assert row_a.points == t.points_win
+    assert row_b.points == t.points_loss
+    assert row_a.won == 1 and row_b.lost == 1
+
+
+@pytest.mark.django_db
 def test_h2h_recursion_splits_partial_tie():
     """Per issue #21 acceptance, H2H recursion fires when the first
     pass produces a still-tied subgroup strictly smaller than the
