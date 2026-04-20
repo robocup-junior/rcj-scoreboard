@@ -173,6 +173,32 @@ def test_matchreferee_rejects_unscheduled_match():
 
 
 # ---------------------------------------------------------------------------
+# Branch 1b: naive scheduled_start rejected (belt-and-suspenders)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_naive_scheduled_start():
+    """USE_TZ=True keeps the admin form path aware, but imports /
+    fixtures / future API endpoints can leak naive datetimes. Guard
+    matches the one on RefereeAvailability.clean."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)  # saved with aware scheduled_start
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+
+    # Mutate to naive in-memory to simulate an import/fixture leak; we
+    # can't persist a naive datetime under USE_TZ=True without a warning.
+    m.scheduled_start = datetime.datetime.combine(t.start_date, datetime.time(9, 0))
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "match" in exc.value.error_dict
+    assert "timezone-aware" in str(exc.value.error_dict["match"][0])
+
+
+# ---------------------------------------------------------------------------
 # Branch 2: bye matches rejected
 # ---------------------------------------------------------------------------
 
@@ -207,7 +233,29 @@ def test_matchreferee_rejects_bye_match():
 
 
 # ---------------------------------------------------------------------------
-# Branch 3: cross-tournament invariant
+# Branch 3: inactive referees rejected
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_matchreferee_rejects_inactive_referee():
+    """`Referee.active=False` is the host-controlled "withdrawn for
+    the rest of this tournament" flag. Ignoring it would turn it into
+    a decorative column."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t, active=False)
+    _wire_passing_deps(ref, m)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    assert "referee" in exc.value.error_dict
+    assert "not active" in str(exc.value.error_dict["referee"][0])
+
+
+# ---------------------------------------------------------------------------
+# Branch 4: cross-tournament invariant
 # ---------------------------------------------------------------------------
 
 
@@ -327,6 +375,27 @@ def test_matchreferee_uses_default_25min_when_duration_null():
     MatchReferee(match=m, referee=ref).full_clean()
 
 
+@pytest.mark.django_db
+def test_matchreferee_zero_duration_does_not_silently_promote_to_default():
+    """``match.duration=timedelta(0)`` is falsy; guard against the
+    ``duration or default`` footgun that would silently use 25min.
+    Zero duration means zero coverage — a point-in-time window suffices."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t, duration=datetime.timedelta(0))
+    ref = RefereeFactory(tournament=t)
+    RefereeLeagueEligibilityFactory(referee=ref, league=m.stage.league)
+
+    # A window that ONLY covers the instant [start, start] is enough when
+    # duration is zero. If the code silently promoted to 25min, this
+    # window would be rejected.
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=m.scheduled_start,
+        ends_at=m.scheduled_start + datetime.timedelta(seconds=1),
+    )
+    MatchReferee(match=m, referee=ref).full_clean()  # must not raise
+
+
 # ---------------------------------------------------------------------------
 # Branch 5: league eligibility
 # ---------------------------------------------------------------------------
@@ -419,6 +488,26 @@ def test_matchreferee_conflict_with_unrelated_team_allowed():
     mr.full_clean()  # must not raise
 
 
+@pytest.mark.django_db
+def test_matchreferee_reports_both_sides_when_conflicted_on_both():
+    """When the referee is conflicted on BOTH home AND away, the
+    error must name both sides — silent single-side reporting would
+    force the host to fix one, resubmit, and discover the second."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+    ref = RefereeFactory(tournament=t)
+    _wire_passing_deps(ref, m)
+    RefereeTeamConflictFactory(referee=ref, team=m.home_team)
+    RefereeTeamConflictFactory(referee=ref, team=m.away_team)
+
+    mr = MatchReferee(match=m, referee=ref)
+    with pytest.raises(ValidationError) as exc:
+        mr.full_clean()
+    msg = str(exc.value.error_dict["referee"][0])
+    assert "home" in msg and "away" in msg
+    assert "teams" in msg  # plural
+
+
 # ---------------------------------------------------------------------------
 # save() runs the same validation
 # ---------------------------------------------------------------------------
@@ -440,6 +529,25 @@ def test_matchreferee_save_runs_clean():
 
     with pytest.raises(ValidationError):
         MatchReferee(match=m, referee=ref).save()
+
+
+@pytest.mark.django_db
+def test_matchreferee_save_requires_both_fks():
+    """``clean()`` short-circuits with only one FK set (defensive for
+    ModelForm edit flows); ``save()`` is the persistence boundary and
+    must raise ValidationError, not let the row fall through to an
+    opaque IntegrityError."""
+    t = TournamentFactory()
+    m = _make_scheduled_match(t)
+
+    with pytest.raises(ValidationError) as exc:
+        MatchReferee(match=m).save()
+    assert "referee" in exc.value.error_dict
+
+    ref = RefereeFactory(tournament=t)
+    with pytest.raises(ValidationError) as exc:
+        MatchReferee(referee=ref).save()
+    assert "match" in exc.value.error_dict
 
 
 # ---------------------------------------------------------------------------

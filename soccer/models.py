@@ -1242,19 +1242,23 @@ class MatchReferee(models.Model):
     Seven branches are enforced — the four in the spec plus three that
     follow from the surrounding referee family:
 
-    1. Match must have ``scheduled_start`` set (no coherent availability
-       check without a time-in-hand).
+    1. Match must have a timezone-aware ``scheduled_start`` (no coherent
+       availability check without a time-in-hand; naive datetimes are
+       rejected to match the guard on :class:`RefereeAvailability`).
     2. Match must not be a bye (byes are auto-completed 10:0 with no
        on-field play, so officials are nonsensical).
-    3. Referee and match must belong to the same tournament (mirrors
+    3. Referee must be ``active`` (honours the on-Referee flag that
+       hosts toggle when a referee withdraws mid-tournament).
+    4. Referee and match must belong to the same tournament (mirrors
        the cross-tournament guards on :class:`RefereeLeagueEligibility`
        and :class:`RefereeTeamConflict`).
-    4. Referee must have a :class:`RefereeAvailability` window covering
+    5. Referee must have a :class:`RefereeAvailability` window covering
        ``[scheduled_start, scheduled_start + effective_duration)``.
-    5. Referee must have a :class:`RefereeLeagueEligibility` row for
+    6. Referee must have a :class:`RefereeLeagueEligibility` row for
        ``match.stage.league``.
-    6. Neither team may appear in :class:`RefereeTeamConflict` for this
-       referee.
+    7. Neither team may appear in :class:`RefereeTeamConflict` for this
+       referee; both conflicted sides are reported together when the
+       referee clashes with home AND away.
 
     ``effective_duration`` is ``match.duration`` when set, otherwise
     the 25-minute ``ScheduleTemplate.default_match_duration`` default
@@ -1302,6 +1306,17 @@ class MatchReferee(models.Model):
         return f"{self.referee} @ {self.match} ({self.role})"
 
     def save(self, *args, **kwargs):
+        # clean() is defensive against unsaved ModelForm instances with
+        # partial FKs, but save() is the persistence boundary — at that
+        # point both FKs must be bound or we would silently skip every
+        # branch and let the DB raise an opaque IntegrityError.
+        missing = {}
+        if self.match_id is None:
+            missing["match"] = "This field is required."
+        if self.referee_id is None:
+            missing["referee"] = "This field is required."
+        if missing:
+            raise ValidationError(missing)
         self.clean()
         super().save(*args, **kwargs)
 
@@ -1324,11 +1339,34 @@ class MatchReferee(models.Model):
                 }
             )
 
+        # Belt-and-suspenders against naive datetimes leaking in via
+        # imports/fixtures/future API paths. Django's USE_TZ=True keeps
+        # the admin-form path aware, but mirror the explicit guard we
+        # added to RefereeAvailability.clean (commit 0c75914).
+        from django.utils import timezone as dj_timezone
+
+        if dj_timezone.is_naive(match.scheduled_start):
+            raise ValidationError(
+                {
+                    "match": (
+                        "Match scheduled_start must be a timezone-aware "
+                        "datetime before a referee can be assigned."
+                    )
+                }
+            )
+
         # Branch 2: bye matches do not get officials.
         if match.is_bye:
             raise ValidationError({"match": "Cannot assign a referee to a bye match."})
 
-        # Branch 3: cross-tournament invariant. Resolve via stage→league→
+        # Branch 3: referee must be active. The `active` flag is the
+        # documented "retired / unavailable for the rest of this
+        # tournament" switch — honouring it here is what makes it more
+        # than a decorative column.
+        if not referee.active:
+            raise ValidationError({"referee": "Referee is not active and cannot be assigned."})
+
+        # Branch 4: cross-tournament invariant. Resolve via stage→league→
         # tournament rather than trusting an unbound related object.
         match_tournament_id = match.stage.league.tournament_id
         if match_tournament_id != referee.tournament_id:
@@ -1342,8 +1380,13 @@ class MatchReferee(models.Model):
                 }
             )
 
-        # Branch 4: availability window covers the match span.
-        effective_duration = match.duration or self._DEFAULT_EFFECTIVE_DURATION
+        # Branch 5: availability window covers the match span. Use
+        # ``is None`` rather than truthiness — ``timedelta(0)`` is
+        # falsy and would otherwise silently promote a zero-duration
+        # match to the 25-minute default, masking the bad data.
+        effective_duration = (
+            match.duration if match.duration is not None else self._DEFAULT_EFFECTIVE_DURATION
+        )
         match_end = match.scheduled_start + effective_duration
         covering = RefereeAvailability.objects.filter(
             referee=referee,
@@ -1360,7 +1403,7 @@ class MatchReferee(models.Model):
                 }
             )
 
-        # Branch 5: league eligibility.
+        # Branch 6: league eligibility.
         eligible = RefereeLeagueEligibility.objects.filter(
             referee=referee,
             league_id=match.stage.league_id,
@@ -1374,18 +1417,26 @@ class MatchReferee(models.Model):
                 }
             )
 
-        # Branches 6 & 7: team conflicts (home + away).
+        # Branch 7: team conflicts. Report both sides when the referee
+        # is conflicted on home AND away — silent single-side reporting
+        # would force a second round-trip through the form.
         team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
         if team_ids:
-            conflicted_team_id = (
-                RefereeTeamConflict.objects.filter(referee=referee, team_id__in=team_ids)
-                .values_list("team_id", flat=True)
-                .first()
+            conflicted_team_ids = set(
+                RefereeTeamConflict.objects.filter(
+                    referee=referee, team_id__in=team_ids
+                ).values_list("team_id", flat=True)
             )
-            if conflicted_team_id is not None:
-                side = "home" if conflicted_team_id == match.home_team_id else "away"
+            if conflicted_team_ids:
+                sides = []
+                if match.home_team_id in conflicted_team_ids:
+                    sides.append("home")
+                if match.away_team_id in conflicted_team_ids:
+                    sides.append("away")
+                sides_text = " and ".join(sides)
+                suffix = "s" if len(sides) > 1 else ""
                 raise ValidationError(
-                    {"referee": (f"Referee has a conflict with the {side} team.")}
+                    {"referee": (f"Referee has a conflict with the {sides_text} team{suffix}.")}
                 )
 
 
