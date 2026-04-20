@@ -173,3 +173,43 @@ def test_h2h_points_breaks_tie():
     assert top_two[0].h2h_points > top_two[1].h2h_points
     assert top_two[0].resolved_by_fallback is False
     assert top_two[1].resolved_by_fallback is False
+
+
+@pytest.mark.django_db
+def test_h2h_goal_diff_breaks_tie_when_h2h_points_equal():
+    """Three teams tied on (points, GD); within the tied subset, H2H
+    points draws two of them level but H2H goal difference splits them.
+
+    Construction: four teams, where A, B, C all end on the same
+    (points, GD). In H2H among {A, B, C}: A beats B 2:0, B beats C 2:0,
+    C beats A 1:0. H2H points: A=1pw, B=1pw, C=1pw -- tied. H2H GD:
+    A=+1, B=0, C=-1 -> A > B > C. No fallback.
+    """
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    c = TeamFactory(league=stage.league, name="C")
+    d = TeamFactory(league=stage.league, name="D")
+    for t in (a, b, c, d):
+        StageEntryFactory(stage=stage, team=t)
+
+    # Intra-tied-subset cycle with asymmetric GDs.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=a), 1, 0)
+    # After cycle GDs: A=+1, B=0, C=-1. Beat D by 1, 2, 3 respectively so
+    # overall GD is +2 for each.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=d), 1, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=d), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=d), 3, 0)
+
+    rows = compute(stage)
+    top_three = rows[:3]
+    assert [r.team for r in top_three] == [a, b, c]
+    # All three share (points, GD); H2H points equal; H2H GD splits them.
+    assert len({r.points for r in top_three}) == 1
+    assert len({r.goal_diff for r in top_three}) == 1
+    assert len({r.h2h_points for r in top_three}) == 1
+    assert [r.h2h_goal_diff for r in top_three] == [1, 0, -1]
+    for r in top_three:
+        assert r.resolved_by_fallback is False
