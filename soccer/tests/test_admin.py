@@ -203,26 +203,27 @@ def test_refereeteamconflict_changelist_loads(admin_client):
 
 
 def _make_request(user):
-    """Build a bare-minimum request object good enough for get_fields."""
     rf = RequestFactory()
     request = rf.get("/admin/")
     request.user = user
     return request
 
 
+def _visible_fields(user, obj=None):
+    """Return RefereeAdmin.get_fields(request, obj) for ``user``."""
+    ma = admin.site._registry[Referee]
+    return ma.get_fields(_make_request(user), obj)
+
+
 @pytest.mark.django_db
 def test_notes_visible_to_superuser_on_change_form(admin_user):
     ref = RefereeFactory()
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(admin_user), ref)
-    assert "notes" in fields
+    assert "notes" in _visible_fields(admin_user, ref)
 
 
 @pytest.mark.django_db
 def test_notes_visible_to_superuser_on_add_form(admin_user):
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(admin_user), obj=None)
-    assert "notes" in fields
+    assert "notes" in _visible_fields(admin_user)
 
 
 @pytest.mark.django_db
@@ -232,9 +233,7 @@ def test_notes_hidden_from_editor_on_change_form():
     TournamentMembershipFactory(
         user=editor, tournament=ref.tournament, role=TournamentMembership.Role.EDITOR
     )
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(editor), ref)
-    assert "notes" not in fields
+    assert "notes" not in _visible_fields(editor, ref)
 
 
 @pytest.mark.django_db
@@ -244,9 +243,7 @@ def test_notes_visible_to_host_of_same_tournament_on_change_form():
     TournamentMembershipFactory(
         user=host, tournament=ref.tournament, role=TournamentMembership.Role.HOST
     )
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(host), ref)
-    assert "notes" in fields
+    assert "notes" in _visible_fields(host, ref)
 
 
 @pytest.mark.django_db
@@ -254,14 +251,11 @@ def test_notes_hidden_from_host_of_other_tournament_on_change_form():
     """A host of tournament A viewing a referee from tournament B does
     NOT see notes — host privilege is per-tournament."""
     ref = RefereeFactory()
-    other_tournament = TournamentFactory()
     host = UserFactory(is_staff=True)
     TournamentMembershipFactory(
-        user=host, tournament=other_tournament, role=TournamentMembership.Role.HOST
+        user=host, tournament=TournamentFactory(), role=TournamentMembership.Role.HOST
     )
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(host), ref)
-    assert "notes" not in fields
+    assert "notes" not in _visible_fields(host, ref)
 
 
 @pytest.mark.django_db
@@ -270,18 +264,14 @@ def test_notes_visible_on_add_form_to_user_with_any_host_membership():
     status against, so any existing host membership qualifies."""
     host = UserFactory(is_staff=True)
     TournamentMembershipFactory(user=host, role=TournamentMembership.Role.HOST)
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(host), obj=None)
-    assert "notes" in fields
+    assert "notes" in _visible_fields(host)
 
 
 @pytest.mark.django_db
 def test_notes_hidden_on_add_form_to_user_with_only_editor_membership():
     editor = UserFactory(is_staff=True)
     TournamentMembershipFactory(user=editor, role=TournamentMembership.Role.EDITOR)
-    ma = admin.site._registry[Referee]
-    fields = ma.get_fields(_make_request(editor), obj=None)
-    assert "notes" not in fields
+    assert "notes" not in _visible_fields(editor)
 
 
 @pytest.mark.django_db
@@ -289,13 +279,8 @@ def test_notes_hidden_on_add_form_to_staff_user_without_any_membership():
     """Real config state: a staff user promoted before their tournament
     membership is granted. They must not see `notes` on either form."""
     orphan_staff = UserFactory(is_staff=True)
-    ma = admin.site._registry[Referee]
-    add_fields = ma.get_fields(_make_request(orphan_staff), obj=None)
-    assert "notes" not in add_fields
-    # Also pin the change-form path for the same user.
-    ref = RefereeFactory()
-    change_fields = ma.get_fields(_make_request(orphan_staff), ref)
-    assert "notes" not in change_fields
+    assert "notes" not in _visible_fields(orphan_staff)
+    assert "notes" not in _visible_fields(orphan_staff, RefereeFactory())
 
 
 @pytest.mark.django_db

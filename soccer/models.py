@@ -980,21 +980,15 @@ class Match(models.Model):
 
 
 class Referee(models.Model):
-    """A referee registered for a tournament.
+    """Tournament-scoped referee. ``notes`` is host-only PII-adjacent
+    free-text (spec §14) — excluded from ``list_display`` and
+    ``search_fields`` and gated from non-hosts by
+    ``RefereeAdmin.get_fields``.
 
-    Referees are scoped to a single tournament; cross-tournament
-    assignments are prohibited by design. ``notes`` is host-only
-    operational free-text with a 1000-char ceiling and a PII warning
-    in the help text — never exposed to editors, public views, or
-    API responses (spec §14).
-
-    The 1000-char ceiling is advisory: Django's ``TextField`` maps to
-    ``TEXT`` on PostgreSQL (no column length limit), and the
-    ``MaxLengthValidator`` on ``notes.validators`` only fires through
-    ``full_clean()`` — admin forms, the API serializer, and anything
-    else that funnels writes through full_clean(). Bulk paths such as
-    ``.objects.update()`` or raw SQL bypass it, the same escape-hatch
-    posture ``SoccerStageConfig.save`` documents for ``.update()``.
+    The 1000-char ``notes`` ceiling is advisory: ``TextField`` has no
+    DB length limit and ``MaxLengthValidator`` fires only through
+    ``full_clean()``. Bulk paths (`.update()`, raw SQL) bypass it —
+    same escape-hatch posture as ``SoccerStageConfig.save``.
     """
 
     tournament = models.ForeignKey(
@@ -1078,11 +1072,10 @@ class RefereeAvailability(models.Model):
         return f"{self.referee} {self.starts_at:%Y-%m-%d %H:%M}-{self.ends_at:%H:%M}"
 
     def clean(self):
-        """Reject windows fully outside the tournament's date range.
-
-        ``[start_date 00:00 local, end_date+1 00:00 local)`` is the
-        allowed envelope — partial overlaps are fine so hosts can store
-        a "night-before arrival" window that starts 22:00 the day before.
+        """Envelope: ``[start_date 00:00 local, end_date+1 00:00 local)``.
+        Partial overlaps pass (so a 22:00 "night-before arrival" window
+        straddling the start boundary is valid); fully-outside windows
+        are rejected.
         """
         super().clean()
         if self.referee_id is None or self.starts_at is None or self.ends_at is None:
