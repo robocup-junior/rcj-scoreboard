@@ -170,6 +170,7 @@ def test_matchreferee_rejects_unscheduled_match():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "match" in exc.value.error_dict
+    assert "must be scheduled" in str(exc.value.error_dict["match"][0])
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +231,7 @@ def test_matchreferee_rejects_bye_match():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "match" in exc.value.error_dict
+    assert "bye match" in str(exc.value.error_dict["match"][0])
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +273,7 @@ def test_matchreferee_rejects_cross_tournament():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "referee" in exc.value.error_dict
+    assert "same tournament" in str(exc.value.error_dict["referee"][0])
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +293,7 @@ def test_matchreferee_rejects_when_no_availability():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "referee" in exc.value.error_dict
+    assert "availability window covering" in str(exc.value.error_dict["referee"][0])
 
 
 @pytest.mark.django_db
@@ -309,6 +313,7 @@ def test_matchreferee_rejects_when_availability_ends_before_match_end():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "referee" in exc.value.error_dict
+    assert "availability window covering" in str(exc.value.error_dict["referee"][0])
 
 
 @pytest.mark.django_db
@@ -328,6 +333,7 @@ def test_matchreferee_rejects_when_availability_starts_after_match_start():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "referee" in exc.value.error_dict
+    assert "availability window covering" in str(exc.value.error_dict["referee"][0])
 
 
 @pytest.mark.django_db
@@ -417,6 +423,7 @@ def test_matchreferee_rejects_when_league_not_eligible():
     with pytest.raises(ValidationError) as exc:
         mr.full_clean()
     assert "referee" in exc.value.error_dict
+    assert "not eligible to officiate this league" in str(exc.value.error_dict["referee"][0])
 
 
 @pytest.mark.django_db
@@ -543,11 +550,13 @@ def test_matchreferee_save_requires_both_fks():
     with pytest.raises(ValidationError) as exc:
         MatchReferee(match=m).save()
     assert "referee" in exc.value.error_dict
+    assert "required" in str(exc.value.error_dict["referee"][0])
 
     ref = RefereeFactory(tournament=t)
     with pytest.raises(ValidationError) as exc:
         MatchReferee(referee=ref).save()
     assert "match" in exc.value.error_dict
+    assert "required" in str(exc.value.error_dict["match"][0])
 
 
 # ---------------------------------------------------------------------------
@@ -556,10 +565,23 @@ def test_matchreferee_save_requires_both_fks():
 
 
 @pytest.mark.django_db
-def test_match_referees_m2m_via_add():
-    mr = MatchRefereeFactory()
-    assert list(mr.match.referees.all()) == [mr.referee]
-    assert list(mr.referee.matches.all()) == [mr.match]
+def test_match_referees_m2m_round_trip():
+    """The factory-built path creates the through row via MatchReferee.save
+    directly; exercise the advertised Django M2M API (``match.referees.add``
+    with ``through_defaults``) separately so regressions in the through
+    wiring are caught."""
+    base = MatchRefereeFactory()  # wires one assistant referee for base.match
+    match = base.match
+    # Second referee in the same tournament, with deps, assigned via .add().
+    ref = RefereeFactory(tournament=match.stage.league.tournament)
+    _wire_passing_deps(ref, match)
+
+    match.referees.add(ref, through_defaults={"role": MatchReferee.Role.ASSISTANT})
+
+    assert set(match.referees.all()) == {base.referee, ref}
+    assert match in list(ref.matches.all())
+    through_row = MatchReferee.objects.get(match=match, referee=ref)
+    assert through_row.role == MatchReferee.Role.ASSISTANT
 
 
 @pytest.mark.django_db
