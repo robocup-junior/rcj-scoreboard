@@ -269,3 +269,79 @@ def test_fallback_respects_null_start_number_and_seed():
     assert rows[0].resolved_by_fallback is False
     assert rows[1].resolved_by_fallback is True
     assert rows[2].resolved_by_fallback is True
+
+
+@pytest.mark.django_db
+def test_bye_contribution():
+    """A bye row contributes +1 played, +1 won, +10 GF, +points_win
+    points, and 0 GA."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")  # bystander
+    for t in (a, b):
+        StageEntryFactory(stage=stage, team=t)
+
+    # Create a bye row directly -- MatchFactory doesn't default to byes.
+    # The Match model canonicalises everything (10:0, points_win:0,
+    # status=completed) in _apply_auto_fills.
+    Match.objects.create(
+        stage=stage,
+        sequence=9000,
+        home_team=a,
+        away_team=None,
+        is_bye=True,
+    )
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    assert row_a.played == 1
+    assert row_a.won == 1
+    assert row_a.drawn == 0
+    assert row_a.lost == 0
+    assert row_a.goals_for == 10
+    assert row_a.goals_against == 0
+    assert row_a.goal_diff == 10
+    assert row_a.points == stage.league.tournament.points_win
+
+
+@pytest.mark.django_db
+def test_bye_excluded_from_h2h():
+    """When two tied teams are separated only by byes, the byes do NOT
+    count as H2H (different opponents); they fall to the fallback.
+
+    Setup: A and B each play one real match (a 0:0 draw vs a shared
+    opponent C) and each hold one bye. Overall they are tied on
+    (points, GD), have no direct fixture between them, so H2H points
+    and H2H GD are both 0 -> fallback breaks the tie.
+    """
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A", start_number=1)
+    b = TeamFactory(league=stage.league, name="B", start_number=2)
+    c = TeamFactory(league=stage.league, name="C", start_number=3)  # opponent
+    for t in (a, b, c):
+        StageEntryFactory(stage=stage, team=t)
+
+    # A draws C 0:0; B draws C 0:0.
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=c), 0, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 0, 0)
+    # A and B each receive a bye.
+    # High sequence numbers avoid colliding with MatchFactory's global
+    # factory.Sequence counter across the test module.
+    Match.objects.create(stage=stage, sequence=9000, home_team=a, away_team=None, is_bye=True)
+    Match.objects.create(stage=stage, sequence=9001, home_team=b, away_team=None, is_bye=True)
+
+    rows = compute(stage)
+    # A and B are tied on (points, GD) and have no H2H fixture ->
+    # fallback orders by start_number ASC (A=1, B=2).
+    a_row = next(r for r in rows if r.team == a)
+    b_row = next(r for r in rows if r.team == b)
+    assert a_row.rank < b_row.rank
+    assert a_row.points == b_row.points
+    assert a_row.goal_diff == b_row.goal_diff
+    # H2H scores zero on both -- bye excluded, no direct match between
+    # A and B.
+    assert a_row.h2h_points == 0
+    assert b_row.h2h_points == 0
+    # Fallback marking: A wins the fallback (not flagged); B loses it.
+    assert a_row.resolved_by_fallback is False
+    assert b_row.resolved_by_fallback is True
