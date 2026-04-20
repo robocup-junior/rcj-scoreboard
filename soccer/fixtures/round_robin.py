@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from core.models import StageEntry
 
 from django.db import transaction
 
@@ -30,23 +33,25 @@ class _Pairing(NamedTuple):
     round_index: int
     group: int | None
     ordinal: int
-    home: object  # StageEntry — avoiding the import dependency cycle
-    away: object
+    home: StageEntry
+    away: StageEntry
 
 
-def _ordered_pairings(groups, rr_legs):
+def _ordered_pairings(stage, groups, rr_legs):
     """Flatten per-group Berger pairings to one stage-wide list,
     sorted round-first with ``None``-group ahead of numeric groups.
 
     Returns ``list[_Pairing]``. Groups of size 1 emit nothing and
-    log a warning — the stage-level freeze still fires because the
-    caller iterates the same ``groups`` dict for ``frozen_at``.
+    log a warning; the stage-level ``freeze_active_entries(stage)``
+    call still fires for them because it queries the DB directly
+    rather than this dict.
     """
     pairings: list[_Pairing] = []
     for group_key, entries in groups.items():
         if len(entries) == 1:
             logger.warning(
-                "Stage group %s has only 1 active entry; no matches generated.",
+                "Stage %s group %s has only 1 active entry; no matches generated.",
+                stage,
                 group_key,
             )
             continue
@@ -95,7 +100,7 @@ def generate_round_robin(stage, *, actor=None):
         )
     _assert_all_groups_non_empty(stage, groups)
 
-    pairings = _ordered_pairings(groups, config.rr_legs)
+    pairings = _ordered_pairings(stage, groups, config.rr_legs)
 
     with transaction.atomic(), actor_context(actor):
         type(stage).objects.select_for_update().get(pk=stage.pk)
