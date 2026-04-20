@@ -1056,12 +1056,12 @@ class RefereeAvailability(models.Model):
                 name="soccer_refereeavail_ends_after_start",
             ),
         ]
-        indexes = [
-            models.Index(
-                fields=["referee", "starts_at"],
-                name="soccer_refereeavail_ref_start_idx",
-            ),
-        ]
+        # No speculative indexes here. The auto-placement query in #26 is
+        # ``WHERE referee=? AND starts_at<=T AND ends_at>T`` — a
+        # ``(referee, starts_at)`` index wouldn't cover the ``ends_at``
+        # range predicate, and the right shape won't be clear until we
+        # have the query plan in hand. Django's auto-created FK index on
+        # ``referee_id`` already covers the point-lookup path used today.
 
     def __str__(self):
         return f"{self.referee} {self.starts_at:%Y-%m-%d %H:%M}-{self.ends_at:%H:%M}"

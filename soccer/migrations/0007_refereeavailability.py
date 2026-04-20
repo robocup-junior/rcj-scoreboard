@@ -22,7 +22,6 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['referee', 'starts_at', 'id'],
-                'indexes': [models.Index(fields=['referee', 'starts_at'], name='soccer_refereeavail_ref_start_idx')],
                 'constraints': [models.CheckConstraint(condition=models.Q(('ends_at__gt', models.F('starts_at'))), name='soccer_refereeavail_ends_after_start')],
             },
         ),
