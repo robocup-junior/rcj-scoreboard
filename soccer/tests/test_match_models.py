@@ -807,3 +807,62 @@ def test_db_rejects_half_set_points_via_bulk_create():
                 )
             ]
         )
+
+
+# ---------------------------------------------------------------------------
+# Multi-error accumulation (round-2 review)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_bye_accumulates_goal_and_point_errors_separately():
+    """When a bye has BOTH wrong goals AND wrong points, the user sees
+    both problems. The earlier implementation collapsed them into one
+    ``__all__`` message because each check overwrote the previous."""
+    league = LeagueFactory()
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=home,
+        is_bye=True,
+        reported_by=UserFactory(),
+        reported_at=tz.now(),
+        # Override save()'s auto-fill by forcing bad values after
+        # instantiation — set via .save_base()/direct assignment.
+        status=Match.Status.COMPLETED,
+        home_goals=5,  # wrong: should be 10
+        away_goals=3,  # wrong: should be 0
+        home_points=0,  # wrong: should be points_win
+        away_points=0,  # correct
+    )
+    # Skip auto-fills to test raw invariant accumulation.
+    errors = m._validation_errors()
+    assert "home_goals" in errors
+    assert "away_goals" in errors
+    # At least one of home_points/away_points must flag — auto-fill
+    # would normally mask this.
+    assert "home_points" in errors or "away_points" in errors
+
+
+@pytest.mark.django_db
+def test_clean_normalizes_code_before_validation():
+    """A bye supplied with a non-suffixed code must have ``:BYE``
+    appended by clean() — otherwise clean() and save() validate
+    different shapes and the tournament-wide uniqueness check would
+    fire against the wrong string."""
+    league = LeagueFactory(abbrev="LW")
+    stage = StageFactory(league=league, order=1)
+    home = TeamFactory(league=league)
+    m = Match(
+        stage=stage,
+        sequence=7,
+        home_team=home,
+        is_bye=True,
+        reported_by=UserFactory(),
+        reported_at=tz.now(),
+        code="LW#1:07",  # caller forgot :BYE
+    )
+    m.clean()
+    assert m.code == "LW#1:07:BYE"

@@ -524,15 +524,17 @@ class Match(models.Model):
         super().save(*args, **kwargs)
 
     def clean(self):
-        """Run the same auto-fill + validation chain as save().
+        """Run the same auto-fill + code normalization + validation
+        chain as save().
 
-        Apply auto-fills first so that ModelForm / admin callers see
-        the same canonical shape save() persists — otherwise a
-        host-supplied ``is_bye=True`` + scheduled input would fail
-        clean() but succeed on save(), which would be confusing.
+        save() and clean() must validate the same canonical object
+        shape: otherwise a bye row supplied with ``code="LW#1:03"``
+        would fail clean() against that base string while save()
+        appends ``:BYE`` and succeeds (or vice versa).
         """
         super().clean()
         self._apply_auto_fills()
+        self._normalize_code()
         errors = self._validation_errors()
         if errors:
             raise ValidationError(errors)
@@ -690,18 +692,25 @@ class Match(models.Model):
     # ------------------------------------------------------------------ validation
 
     def _validation_errors(self):
-        """Return a ``{field: message}`` dict of validation errors.
+        """Return a ``{field: [message, ...]}`` dict of validation errors.
 
-        Returning (instead of mutating) keeps the helpers side-effect-
-        free and avoids the ``setdefault`` subtlety where a generic
-        earlier error hides a later, more specific one.
+        Values are lists so multiple problems on the same field (e.g.
+        two ``__all__`` checks in one validation pass) accumulate
+        instead of silently overwriting each other. Django's
+        ``ValidationError(dict)`` accepts lists natively.
         """
-        errors: dict[str, str] = {}
+        errors: dict[str, list[str]] = {}
         self._record_state_machine_errors(errors)
         self._record_invariant_errors(errors)
         self._record_fk_invariants(errors)
         self._record_code_uniqueness(errors)
         return errors
+
+    @staticmethod
+    def _add_error(errors, field, message):
+        """Append ``message`` under ``field`` so multiple problems on
+        the same key accumulate instead of overwriting."""
+        errors.setdefault(field, []).append(message)
 
     def _record_state_machine_errors(self, errors):
         """Reject transitions that are not on the §5.2 allowlist."""
@@ -711,12 +720,14 @@ class Match(models.Model):
         allowed = self._ALLOWED_NEXT_STATUS.get(prev, frozenset())
         if self.status in allowed:
             return
-        # Error stays on `status` because that's the field the caller
-        # set; a conflicting transition is genuinely about status.
-        errors["status"] = (
-            f"Transition {prev}→{self.status} is not allowed. "
-            f"Use the reopen endpoint for completed/forfeited rows; "
-            f"cancelled is terminal."
+        self._add_error(
+            errors,
+            "status",
+            (
+                f"Transition {prev}→{self.status} is not allowed. "
+                f"Use the reopen endpoint for completed/forfeited rows; "
+                f"cancelled is terminal."
+            ),
         )
 
     def _record_invariant_errors(self, errors):
@@ -728,14 +739,22 @@ class Match(models.Model):
         st = self.status
         if st == self.Status.SCHEDULED:
             if self._has_any_result_field():
-                errors["__all__"] = "scheduled matches must carry no goals or points."
+                self._add_error(
+                    errors,
+                    "__all__",
+                    "scheduled matches must carry no goals or points.",
+                )
         elif st == self.Status.COMPLETED:
             self._record_completed_errors(errors)
         elif st == self.Status.FORFEITED:
             self._record_forfeit_errors(errors)
         elif st == self.Status.CANCELLED:
             if self._has_any_result_field():
-                errors["__all__"] = "cancelled matches must carry no goals or points."
+                self._add_error(
+                    errors,
+                    "__all__",
+                    "cancelled matches must carry no goals or points.",
+                )
         elif st == self.Status.WITHDRAWN_FORFEIT:
             self._record_withdrawn_forfeit_errors(errors)
 
@@ -752,57 +771,68 @@ class Match(models.Model):
 
     def _record_completed_errors(self, errors):
         if self.home_goals is None:
-            errors["home_goals"] = "completed requires home_goals."
+            self._add_error(errors, "home_goals", "completed requires home_goals.")
         if self.away_goals is None:
-            errors["away_goals"] = "completed requires away_goals."
+            self._add_error(errors, "away_goals", "completed requires away_goals.")
         # Partial points are neither the auto-compute path (both null)
         # nor the explicit-override path (both set). Reject them
         # before we persist a half-set result.
         if (self.home_points is None) != (self.away_points is None):
-            errors["__all__"] = (
-                "home_points and away_points must be set together (or both null for auto-compute)."
+            self._add_error(
+                errors,
+                "__all__",
+                "home_points and away_points must be set together (or both null for auto-compute).",
             )
         if self.reported_by_id is None:
-            errors["reported_by"] = "completed requires reported_by."
+            self._add_error(errors, "reported_by", "completed requires reported_by.")
         if self.reported_at is None:
-            errors["reported_at"] = "completed requires reported_at."
+            self._add_error(errors, "reported_at", "completed requires reported_at.")
 
     def _record_forfeit_errors(self, errors):
-        if not self._has_stage():
-            return
-        t = self._tournament()
-        # Spec §5.2: forfeit points are (points_win:0) on the winning
-        # side, (0:points_win) on the losing side. Arbitrary numbers
-        # would corrupt standings.
-        allowed_pairs = {(t.points_win, 0), (0, t.points_win)}
-        if (self.home_points, self.away_points) not in allowed_pairs:
-            errors["__all__"] = (
-                f"forfeited requires points {t.points_win}:0 or "
-                f"0:{t.points_win}; got "
-                f"{self.home_points}:{self.away_points}."
-            )
-        if self.reported_by_id is None:
-            errors["reported_by"] = "forfeited requires reported_by."
-        if self.reported_at is None:
-            errors["reported_at"] = "forfeited requires reported_at."
+        self._record_forfeit_shape_errors(errors, "forfeited")
 
     def _record_withdrawn_forfeit_errors(self, errors):
+        # Goals must be 0:0 — attach directly to the goal fields so
+        # admin/API consumers highlight the correct inputs.
+        if self.home_goals != 0:
+            self._add_error(
+                errors,
+                "home_goals",
+                "withdrawn_forfeit requires home_goals=0.",
+            )
+        if self.away_goals != 0:
+            self._add_error(
+                errors,
+                "away_goals",
+                "withdrawn_forfeit requires away_goals=0.",
+            )
+        self._record_forfeit_shape_errors(errors, "withdrawn_forfeit")
+
+    def _record_forfeit_shape_errors(self, errors, label):
+        """Shared by forfeited and withdrawn_forfeit: validate the
+        (points_win:0) / (0:points_win) pair + reporter fields.
+
+        ``label`` is the caller's status name and drives the error
+        messages, so a host sees 'forfeited requires...' not
+        'withdrawn_forfeit requires...' when they're editing a
+        forfeit.
+        """
         if not self._has_stage():
             return
         t = self._tournament()
-        if self.home_goals != 0 or self.away_goals != 0:
-            errors["__all__"] = "withdrawn_forfeit requires goals 0:0."
         allowed_pairs = {(t.points_win, 0), (0, t.points_win)}
         if (self.home_points, self.away_points) not in allowed_pairs:
-            errors["__all__"] = (
-                f"withdrawn_forfeit requires points {t.points_win}:0 "
-                f"or 0:{t.points_win}; got "
-                f"{self.home_points}:{self.away_points}."
+            self._add_error(
+                errors,
+                "__all__",
+                f"{label} requires points {t.points_win}:0 or "
+                f"0:{t.points_win}; got "
+                f"{self.home_points}:{self.away_points}.",
             )
         if self.reported_by_id is None:
-            errors["reported_by"] = "withdrawn_forfeit requires reported_by."
+            self._add_error(errors, "reported_by", f"{label} requires reported_by.")
         if self.reported_at is None:
-            errors["reported_at"] = "withdrawn_forfeit requires reported_at."
+            self._add_error(errors, "reported_at", f"{label} requires reported_at.")
 
     def _record_bye_errors(self, errors):
         """Byes carry the canonical (completed, 10:0, points_win:0)
@@ -813,19 +843,38 @@ class Match(models.Model):
             return
         t = self._tournament()
         if self.status != self.Status.COMPLETED:
-            errors["is_bye"] = "is_bye=True requires status=completed."
+            self._add_error(errors, "is_bye", "is_bye=True requires status=completed.")
         if self.home_team_id is None:
-            errors["home_team"] = "Byes must have home_team set."
+            self._add_error(errors, "home_team", "Byes must have home_team set.")
         if self.away_team_id is not None:
-            errors["away_team"] = "Byes must not have away_team set."
+            self._add_error(errors, "away_team", "Byes must not have away_team set.")
         if self.home_placeholder:
-            errors["home_placeholder"] = "Byes must have empty home_placeholder."
+            self._add_error(
+                errors,
+                "home_placeholder",
+                "Byes must have empty home_placeholder.",
+            )
         if self.away_placeholder:
-            errors["away_placeholder"] = "Byes must have empty away_placeholder."
-        if self.home_goals != 10 or self.away_goals != 0:
-            errors["__all__"] = "Byes must have goals 10:0."
-        if self.home_points != t.points_win or self.away_points != 0:
-            errors["__all__"] = f"Byes must have points {t.points_win}:0."
+            self._add_error(
+                errors,
+                "away_placeholder",
+                "Byes must have empty away_placeholder.",
+            )
+        # Attach goal-shape errors directly to the goal fields so a
+        # concurrent points-shape error doesn't collapse the two into
+        # one ``__all__`` message.
+        if self.home_goals != 10:
+            self._add_error(errors, "home_goals", "Byes must have home_goals=10.")
+        if self.away_goals != 0:
+            self._add_error(errors, "away_goals", "Byes must have away_goals=0.")
+        if self.home_points != t.points_win:
+            self._add_error(
+                errors,
+                "home_points",
+                f"Byes must have home_points={t.points_win}.",
+            )
+        if self.away_points != 0:
+            self._add_error(errors, "away_points", "Byes must have away_points=0.")
 
     def _record_fk_invariants(self, errors):
         """Enforce cross-table FK invariants:
@@ -849,7 +898,11 @@ class Match(models.Model):
             and self.away_team_id is not None
             and self.home_team_id == self.away_team_id
         ):
-            errors["__all__"] = "home_team and away_team must be different teams."
+            self._add_error(
+                errors,
+                "__all__",
+                "home_team and away_team must be different teams.",
+            )
 
         for side, team_id, team_attr in (
             ("home_team", self.home_team_id, "home_team"),
@@ -862,7 +915,11 @@ class Match(models.Model):
             except Team.DoesNotExist:
                 continue
             if team.league_id != stage_league_id:
-                errors[side] = f"{side} must belong to the stage's league."
+                self._add_error(
+                    errors,
+                    side,
+                    f"{side} must belong to the stage's league.",
+                )
 
         if self.venue_id is not None:
             try:
@@ -870,18 +927,26 @@ class Match(models.Model):
             except Venue.DoesNotExist:
                 venue = None
             if venue is not None and venue.tournament_id != stage_tournament_id:
-                errors["venue"] = "venue must belong to the stage's tournament."
+                self._add_error(
+                    errors,
+                    "venue",
+                    "venue must belong to the stage's tournament.",
+                )
 
     def _record_code_uniqueness(self, errors):
         """Acceptance criterion: match codes are unique within a
         tournament. The DB constraints only cover (stage, code) and
         (stage, sequence); a Python check plugs the cross-stage gap
-        for ModelForm callers and direct ``.save()`` paths. Races
-        between two concurrent creates are unavoidable here — the
-        spec treats the CAS path as service-layer and expects the
-        DB unique on (stage, code) + the deterministic code shape
-        (league abbrev + stage order are unique per tournament by
-        existing constraints) to keep real collisions impossible."""
+        for ModelForm callers and direct ``.save()`` paths.
+
+        Races between two concurrent creates are unavoidable here —
+        the spec treats the CAS path as service-layer. For generated
+        codes this is not reachable in practice because league abbrev
+        is unique per tournament and stage order is unique per league,
+        so the code string is deterministic. For host-supplied /
+        imported codes the narrow window (two concurrent inserts
+        across two stages inside the same tournament with the same
+        override code) is the documented v1 limitation."""
         if not self._has_stage():
             return
         code = self.code or self._generate_code()
@@ -894,7 +959,11 @@ class Match(models.Model):
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
-            errors["code"] = f"Match code {code!r} already exists in this tournament."
+            self._add_error(
+                errors,
+                "code",
+                f"Match code {code!r} already exists in this tournament.",
+            )
 
 
 # Audit-log registration — placed at module bottom so the import happens
