@@ -174,9 +174,12 @@ def test_refereeavailability_partially_overlapping_tournament_ok():
     from django.utils import timezone
 
     ref = RefereeFactory()
+    # `date - timedelta(hours=2)` is a no-op (date arithmetic ignores
+    # sub-day components), so the window must explicitly land on the
+    # day BEFORE start_date to genuinely straddle the start boundary.
     start = timezone.make_aware(
         datetime.datetime.combine(
-            ref.tournament.start_date - datetime.timedelta(hours=2),
+            ref.tournament.start_date - datetime.timedelta(days=1),
             datetime.time(22, 0),
         )
     )

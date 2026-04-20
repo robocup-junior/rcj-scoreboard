@@ -1084,12 +1084,16 @@ class RefereeAvailability(models.Model):
         # Naive datetimes will raise TypeError below when compared with the
         # aware window boundaries, leaking an opaque stdlib exception. Under
         # USE_TZ=True admin forms always hand us aware datetimes, but imports,
-        # fixtures, or a future API endpoint might not. Reject explicitly so
-        # the caller sees a field-scoped ValidationError instead.
+        # fixtures, or a future API endpoint might not. Use
+        # `django.utils.timezone.is_naive` which is the canonical check —
+        # handles `tzinfo is None` AND the edge case of a custom `tzinfo`
+        # whose `utcoffset()` returns None.
+        from django.utils import timezone as dj_timezone
+
         naive_fields = {}
-        if self.starts_at.tzinfo is None:
+        if dj_timezone.is_naive(self.starts_at):
             naive_fields["starts_at"] = "starts_at must be a timezone-aware datetime."
-        if self.ends_at.tzinfo is None:
+        if dj_timezone.is_naive(self.ends_at):
             naive_fields["ends_at"] = "ends_at must be a timezone-aware datetime."
         if naive_fields:
             raise ValidationError(naive_fields)

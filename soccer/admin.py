@@ -134,7 +134,13 @@ class RefereeAdmin(admin.ModelAdmin):
 
         qs = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
         if obj is not None:
-            qs = qs.filter(tournament=obj.tournament)
+            # Use `obj.tournament_id` (not `obj.tournament`) so we don't
+            # trigger a RelatedObjectDoesNotExist when the FK is unbound —
+            # treat "no resolved tournament" as "not authorised" rather
+            # than exploding out of the gate.
+            if obj.tournament_id is None:
+                return False
+            qs = qs.filter(tournament_id=obj.tournament_id)
         return qs.exists()
 
     def get_fields(self, request, obj=None):
