@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import NamedTuple
 
 from django.db import transaction
 
@@ -16,6 +17,67 @@ from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
 
 logger = logging.getLogger(__name__)
+
+
+class _Pairing(NamedTuple):
+    """One round-robin fixture before persistence.
+
+    ``ordinal`` is the pair-index inside a (group, round) bucket —
+    stable so multi-match rounds retain their Berger-table order
+    after the cross-group interleave.
+    """
+
+    round_index: int
+    group: int | None
+    ordinal: int
+    home: object  # StageEntry — avoiding the import dependency cycle
+    away: object
+
+
+def _ordered_pairings(groups, rr_legs):
+    """Flatten per-group Berger pairings to one stage-wide list,
+    sorted round-first with ``None``-group ahead of numeric groups.
+
+    Returns ``list[_Pairing]``. Groups of size 1 emit nothing and
+    log a warning — the stage-level freeze still fires because the
+    caller iterates the same ``groups`` dict for ``frozen_at``.
+    """
+    pairings: list[_Pairing] = []
+    for group_key, entries in groups.items():
+        if len(entries) == 1:
+            logger.warning(
+                "Stage group %s has only 1 active entry; no matches generated.",
+                group_key,
+            )
+            continue
+        berger = _berger_pairings_for_group(entries, rr_legs=rr_legs)
+        for ordinal, (rnd, home, away) in enumerate(berger):
+            pairings.append(_Pairing(rnd, group_key, ordinal, home, away))
+    pairings.sort(key=lambda p: (p.round_index, group_sort_key(p.group), p.ordinal))
+    return pairings
+
+
+def _create_matches(stage, pairings):
+    """Persist one Match per pairing, in the order given.
+
+    Uses ``Match.save()`` (not ``bulk_create``) so the
+    ``_generate_code()`` / ``_validate()`` hooks fire. The caller
+    owns the surrounding transaction.
+    """
+    created: list[Match] = []
+    for sequence, p in enumerate(pairings, start=1):
+        match = Match(
+            stage=stage,
+            group=p.group,
+            sequence=sequence,
+            home_team=p.home.team,
+            away_team=p.away.team,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
+        )
+        match.save()
+        created.append(match)
+    return created
 
 
 def generate_round_robin(stage, *, actor=None):
@@ -33,13 +95,12 @@ def generate_round_robin(stage, *, actor=None):
         )
     _assert_all_groups_non_empty(stage, groups)
 
+    pairings = _ordered_pairings(groups, config.rr_legs)
+
     with transaction.atomic(), actor_context(actor):
-        # Lock the Stage row so two concurrent generations serialize
-        # here instead of racing to insert the same (stage, sequence)
-        # pair and crashing on the unique constraint.
         type(stage).objects.select_for_update().get(pk=stage.pk)
         _assert_no_existing_matches(stage)
-        matches = _build_and_save_matches_inside_tx(stage, config, groups)
+        matches = _create_matches(stage, pairings)
         freeze_active_entries(stage)
     return matches
 
@@ -147,62 +208,3 @@ def _berger_pairings_for_group(entries, *, rr_legs):
     rounds_in_leg = n - 1
     mirror = [(rnd + rounds_in_leg, away, home) for (rnd, home, away) in first_leg]
     return first_leg + mirror
-
-
-def _build_and_save_matches_inside_tx(stage, config, groups):
-    """Return the list of freshly-saved Match rows, in sequence order.
-
-    Called inside an outer ``transaction.atomic()`` — NEVER starts its
-    own atomic block (that would change rollback semantics if the
-    caller's block escalates a failure outside this helper).
-
-    Per-group pairings from ``_berger_pairings_for_group`` are bucketed
-    by round, then the outer loop interleaves groups round-first so
-    that ``Match.sequence`` is a single stage-wide counter with the
-    shape scheduling (#26) consumes.
-    """
-    rr_legs = config.rr_legs
-    created: list[Match] = []
-    per_group_rounds: dict = {}
-    for group_key, entries in groups.items():
-        if len(entries) == 1:
-            logger.warning(
-                "Stage group %s has only 1 active entry; no matches generated.",
-                group_key,
-            )
-            per_group_rounds[group_key] = {}
-            continue
-        pairings = _berger_pairings_for_group(entries, rr_legs=rr_legs)
-        rounds: dict = {}
-        for rnd, home, away in pairings:
-            rounds.setdefault(rnd, []).append((home, away))
-        per_group_rounds[group_key] = rounds
-
-    max_rounds = max(
-        (max(rounds.keys(), default=-1) + 1 for rounds in per_group_rounds.values()),
-        default=0,
-    )
-    # ``None`` sorts first; numeric groups after it. Matches the
-    # interleaving example in spec §7.
-    sorted_group_keys = sorted(
-        per_group_rounds,
-        key=group_sort_key,
-    )
-
-    sequence = 0
-    for rnd in range(max_rounds):
-        for group_key in sorted_group_keys:
-            for home_entry, away_entry in per_group_rounds[group_key].get(rnd, []):
-                sequence += 1
-                match = Match(
-                    stage=stage,
-                    group=group_key,
-                    sequence=sequence,
-                    home_team=home_entry.team,
-                    away_team=away_entry.team,
-                    status=Match.Status.SCHEDULED,
-                    is_bye=False,
-                )
-                match.save()
-                created.append(match)
-    return created
