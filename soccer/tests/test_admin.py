@@ -497,3 +497,30 @@ def test_scheduletemplate_tournament_is_readonly_on_change_but_editable_on_add()
     tmpl = t.schedule_template
     assert "tournament" in ma.get_readonly_fields(RequestFactory().get("/"), obj=tmpl)
     assert "tournament" not in ma.get_readonly_fields(RequestFactory().get("/"), obj=None)
+
+
+@pytest.mark.django_db
+def test_scheduletemplate_change_form_post_cannot_swap_tournament(admin_client):
+    """POST-layer belt-and-braces: a crafted change-form submission
+    cannot mutate the OneToOne target even if a browser tool bypasses
+    the read-only widget. Mirrors the analogous test for
+    SoccerStageConfigAdmin's stage freeze."""
+    t = TournamentFactory()
+    tmpl = t.schedule_template
+    original_tournament_id = tmpl.tournament_id
+
+    other = TournamentFactory()  # also triggers its own template via signal
+    url = reverse("admin:soccer_scheduletemplate_change", args=[tmpl.pk])
+    response = admin_client.post(
+        url,
+        data={
+            "tournament": other.pk,
+            "default_match_duration": "00:25:00",
+            "break_between_matches": "00:05:00",
+            "autoplace_enabled": "on",
+            "_save": "Save",
+        },
+    )
+    assert response.status_code == 302  # successful no-op save
+    tmpl.refresh_from_db()
+    assert tmpl.tournament_id == original_tournament_id
