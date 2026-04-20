@@ -3,6 +3,7 @@ from django.db import models
 
 from soccer.models import (
     Match,
+    MatchReferee,
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
@@ -10,6 +11,19 @@ from soccer.models import (
     SoccerStageConfig,
     VenueAvailability,
 )
+
+
+class MatchRefereeInline(admin.TabularInline):
+    """Inline on :class:`MatchAdmin` for ergonomic host assignment of
+    referees while editing a match. ``MatchReferee.clean()`` runs on
+    save, so the inline enforces the same seven validation branches
+    as the standalone changelist."""
+
+    model = MatchReferee
+    extra = 0
+    autocomplete_fields = ("referee",)
+    fields = ("referee", "role", "assigned_at")
+    readonly_fields = ("assigned_at",)
 
 
 @admin.register(SoccerStageConfig)
@@ -91,6 +105,7 @@ class MatchAdmin(admin.ModelAdmin):
     search_fields = ("code", "home_team__name", "away_team__name")
     autocomplete_fields = ("stage", "home_team", "away_team", "venue", "reported_by")
     readonly_fields = ("code", "version", "created_at", "updated_at")
+    inlines = (MatchRefereeInline,)
 
 
 @admin.register(Referee)
@@ -251,3 +266,23 @@ class RefereeTeamConflictAdmin(admin.ModelAdmin):
         if not change and not self._user_can_see_reason(request, obj):
             obj.reason = ""
         super().save_model(request, obj, form, change)
+
+
+@admin.register(MatchReferee)
+class MatchRefereeAdmin(admin.ModelAdmin):
+    list_display = ("match", "referee", "role", "assigned_at")
+    list_filter = ("role", "match__stage__league__tournament", "match__stage")
+    list_select_related = (
+        "match",
+        "match__stage",
+        "match__stage__league",
+        "match__stage__league__tournament",
+        "referee",
+    )
+    search_fields = (
+        "match__code",
+        "referee__last_name",
+        "referee__first_name",
+    )
+    autocomplete_fields = ("match", "referee")
+    readonly_fields = ("assigned_at",)
