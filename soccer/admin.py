@@ -196,13 +196,58 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
 @admin.register(RefereeTeamConflict)
 class RefereeTeamConflictAdmin(admin.ModelAdmin):
     # `reason` is free text that can carry relationship/PII details
-    # ("cousin of player X", etc.). Keeping it out of list_display,
-    # list_filter, and search_fields limits exposure to the change form
-    # where it is at least scoped to one row at a time. The field is
-    # still fully editable there.
+    # ("cousin of player X", etc.). Keep it out of list_display,
+    # list_filter, and search_fields; hide it from non-host change
+    # forms via `get_fields`; and blank it on add if the submitter is
+    # not a host of the resolved tournament — same defense-in-depth
+    # posture as `RefereeAdmin.notes`.
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team", "team__league", "team__league__tournament")
     search_fields = ("referee__last_name", "referee__first_name", "team__name")
     autocomplete_fields = ("referee", "team")
     readonly_fields = ("created_at",)
+
+    def _resolved_tournament_id(self, obj):
+        """Walk `obj -> team -> league -> tournament_id`, returning
+        None if any hop is unbound. Used to gate `reason` visibility on
+        the owning tournament."""
+        if obj is None or obj.team_id is None:
+            return None
+        try:
+            return obj.team.league.tournament_id
+        except RefereeTeamConflict.team.RelatedObjectDoesNotExist, AttributeError:
+            return None
+
+    def _user_can_see_reason(self, request, obj):
+        """Mirrors `RefereeAdmin._user_can_see_notes` for `reason`.
+        Superuser always; hosts of the resolved tournament on change
+        form; any host on add form (with save_model re-check)."""
+        user = request.user
+        if user.is_superuser:
+            return True
+        from core.models import TournamentMembership
+
+        qs = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
+        if obj is not None:
+            resolved = self._resolved_tournament_id(obj)
+            if resolved is None:
+                return False
+            qs = qs.filter(tournament_id=resolved)
+        return qs.exists()
+
+    def get_fields(self, request, obj=None):
+        fields = list(super().get_fields(request, obj))
+        if not self._user_can_see_reason(request, obj):
+            fields = [f for f in fields if f != "reason"]
+        return fields
+
+    def save_model(self, request, obj, form, change):
+        """On add: blank `reason` if the submitter is not a host of the
+        conflict's resolved tournament. Skip on change — see the
+        analogous reasoning in `RefereeAdmin.save_model`: `get_fields`
+        keeps `reason` out of the form for non-hosts, so `obj.reason`
+        is already the DB-loaded value that must pass through."""
+        if not change and not self._user_can_see_reason(request, obj):
+            obj.reason = ""
+        super().save_model(request, obj, form, change)

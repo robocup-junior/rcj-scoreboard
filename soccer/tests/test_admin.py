@@ -367,3 +367,96 @@ def test_refereeteamconflict_changelist_does_not_expose_reason(admin_client):
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert response.status_code == 200
     assert b"long sensitive note" not in response.content
+
+
+# ---------------------------------------------------------------------------
+# RefereeTeamConflict.reason host-gate (codex review R3)
+# ---------------------------------------------------------------------------
+
+
+from soccer.models import RefereeTeamConflict  # noqa: E402 — grouped with gate tests
+
+
+def _conflict_visible_fields(user, obj=None):
+    ma = admin.site._registry[RefereeTeamConflict]
+    return ma.get_fields(_make_request(user), obj)
+
+
+@pytest.mark.django_db
+def test_conflict_reason_visible_to_superuser(admin_user):
+    conflict = RefereeTeamConflictFactory()
+    assert "reason" in _conflict_visible_fields(admin_user, conflict)
+    assert "reason" in _conflict_visible_fields(admin_user)
+
+
+@pytest.mark.django_db
+def test_conflict_reason_hidden_from_editor_on_change_form():
+    conflict = RefereeTeamConflictFactory()
+    editor = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=conflict.team.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    assert "reason" not in _conflict_visible_fields(editor, conflict)
+
+
+@pytest.mark.django_db
+def test_conflict_reason_visible_to_host_of_resolved_tournament():
+    conflict = RefereeTeamConflictFactory()
+    host = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=host,
+        tournament=conflict.team.league.tournament,
+        role=TournamentMembership.Role.HOST,
+    )
+    assert "reason" in _conflict_visible_fields(host, conflict)
+
+
+@pytest.mark.django_db
+def test_conflict_reason_hidden_from_host_of_other_tournament():
+    conflict = RefereeTeamConflictFactory()
+    host = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=host, tournament=TournamentFactory(), role=TournamentMembership.Role.HOST
+    )
+    assert "reason" not in _conflict_visible_fields(host, conflict)
+
+
+@pytest.mark.django_db
+def test_conflict_save_model_blanks_reason_on_unauthorized_add():
+    """A host of tournament A POSTing an add form for a conflict whose
+    team resolves to tournament B must not persist `reason`."""
+    host_of_a = UserFactory(is_staff=True)
+    tournament_a = TournamentFactory()
+    TournamentMembershipFactory(
+        user=host_of_a, tournament=tournament_a, role=TournamentMembership.Role.HOST
+    )
+    other_conflict = RefereeTeamConflictFactory(reason="should be stripped")
+    # Reuse its FKs; simulate add_form POST by the foreign host.
+    ma = admin.site._registry[RefereeTeamConflict]
+    new_conflict = RefereeTeamConflict(
+        referee=RefereeFactory(tournament=other_conflict.team.league.tournament),
+        team=other_conflict.team,
+        reason="relationship note that should not persist",
+    )
+    ma.save_model(_make_request(host_of_a), new_conflict, form=None, change=False)
+    new_conflict.refresh_from_db()
+    assert new_conflict.reason == ""
+
+
+@pytest.mark.django_db
+def test_conflict_save_model_preserves_reason_on_change_by_non_host():
+    """Regression guard mirroring the notes-on-edit fix: non-host
+    change-form saves must NOT destroy the DB-persisted `reason`."""
+    conflict = RefereeTeamConflictFactory(reason="load-bearing reason")
+    editor = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=conflict.team.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    ma = admin.site._registry[RefereeTeamConflict]
+    ma.save_model(_make_request(editor), conflict, form=None, change=True)
+    conflict.refresh_from_db()
+    assert conflict.reason == "load-bearing reason"
