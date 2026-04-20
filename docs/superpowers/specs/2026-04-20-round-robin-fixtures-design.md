@@ -32,6 +32,8 @@ separately; out of scope here).
 soccer/fixtures/
 ├── __init__.py         # re-exports generate_round_robin, FixtureGenerationError
 ├── errors.py           # FixtureGenerationError (shared with future Swiss/SE)
+├── common.py           # actor_context, freeze_active_entries, group_sort_key
+│                       # — shared with future Swiss (#22) and SE (#23)
 └── round_robin.py      # Berger algorithm + public entry point
 ```
 
@@ -153,10 +155,12 @@ Net effect: `n` rounds × `(n-1)/2` real matches per round for odd `n`.
 Use the standard Berger rule so each team plays roughly half its
 matches at home:
 
-- In each round, for the i-th pair (0-indexed) of the `n/2` pairs,
-  flip home/away based on `(round_index + i) % 2`.
-- The first pair (containing seat 0) alternates each round so seat 0
-  doesn't play every match at home.
+- Inner pairs (`i > 0`) orient by **pair-index parity (`i % 2`)** —
+  NOT the textbook `(round_index + i) % 2`, which regresses to a
+  5-home/0-away skew at n=6 because `round_index` and `i` are
+  correlated through the rotation cycle. The fixed-seat pair
+  (`i == 0`) alternates by round parity so seat 0 doesn't accumulate
+  every home slot.
 
 The exact flip rule will be pinned by a unit test counting home
 appearances per team (`abs(home_count - away_count) ≤ 1` for every
