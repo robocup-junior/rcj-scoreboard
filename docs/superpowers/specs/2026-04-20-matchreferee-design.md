@@ -2,7 +2,7 @@
 
 **Issue:** [#18](../../../../issues/18)
 **Date:** 2026-04-20
-**Status:** implemented; hardened across two codex-exec review rounds
+**Status:** implemented; hardened across three codex-exec review rounds
 
 ## Summary
 
@@ -122,9 +122,11 @@ class MatchReferee(models.Model):
     assigned_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["match", "role", "referee_id"]
+        ordering = ["match", "referee_id"]
         constraints = [
             models.UniqueConstraint(fields=["match", "referee"], name="soccer_matchreferee_match_ref_uniq"),
+            models.CheckConstraint(condition=Q(role__in=["main", "assistant", "reserve"]),
+                                   name="soccer_matchreferee_role_valid"),
         ]
 ```
 
@@ -133,22 +135,41 @@ class MatchReferee(models.Model):
 - `match.on_delete=CASCADE`: deleting a match drops its assignments.
 - `referee.on_delete=PROTECT`: deleting a referee with live
   assignments is refused — matches `Match.home_team`/`away_team` posture.
+- `role` is backed by a DB-level `CheckConstraint` so raw `.update()` /
+  `bulk_create` / SQL can't corrupt the bounded set.
 
-## Validation branches (all in `clean()`)
+## Validation branches (code order, all in `clean()`)
 
 | # | Branch | Error field | Message (abridged) |
 |---|---|---|---|
-| 1 | Match `scheduled_start` is null | `match` | "Match must be scheduled..." |
+| 1 | Match `scheduled_start` is null OR naive | `match` | "Match must be scheduled..." / "must be a timezone-aware datetime" |
 | 2 | Match `is_bye=True` | `match` | "Cannot assign a referee to a bye match." |
-| 3 | Referee tournament ≠ match tournament | `referee` | "Referee and match must belong to the same tournament." |
-| 4 | No `RefereeAvailability` covering `[start, start+eff_dur)` | `referee` | "Referee has no availability window covering this match." |
-| 5 | No `RefereeLeagueEligibility` for `match.stage.league` | `referee` | "Referee is not eligible to officiate this league." |
-| 6 | `RefereeTeamConflict(referee, home_team)` exists | `referee` | "Referee has a conflict with the home team." |
-| 7 | `RefereeTeamConflict(referee, away_team)` exists | `referee` | "Referee has a conflict with the away team." |
+| 3 | `Referee.active=False` | `referee` | "Referee is not active and cannot be assigned." |
+| 4 | Referee tournament ≠ match tournament | `referee` | "Referee and match must belong to the same tournament." |
+| 5 | No `RefereeAvailability` covering `[start, start+eff_dur)` | `referee` | "Referee has no availability window covering this match." |
+| 6 | No `RefereeLeagueEligibility` for `match.stage.league` | `referee` | "Referee is not eligible to officiate this league." |
+| 7 | `RefereeTeamConflict` on home, away, or both | `referee` | "Referee has a conflict with the home/away/home and away team(s)." |
 
-`save()` calls the same validation path (matches `Match` / the
-referee-family pattern). Uniqueness on `(match, referee)` is
-DB-enforced.
+`save()` re-runs `clean()` AND adds a partial-FK guard so that
+instances missing `match` or `referee` raise `ValidationError` at the
+persistence boundary instead of falling through to `IntegrityError`.
+Uniqueness on `(match, referee)` is DB-enforced; so is the bounded
+`role` set.
+
+A symmetric guard on `Match._record_bye_errors` refuses to flip
+`is_bye=True` while `match_referees.exists()` so the bye-rejection
+logic above cannot be circumvented by assigning first then flipping.
+
+### Manager-path guard
+
+Django's `manager.add()` / `.set()` write through-rows via
+`through._default_manager.bulk_create` — a path that sidesteps
+`MatchReferee.save` and therefore `clean`. A `m2m_changed(pre_add)`
+receiver on `MatchReferee` re-materialises each proposed `(match,
+referee)` pair and calls `clean()` on it, closing the silent-failure
+mode where `match.referees.add(ref)` would persist an invalid
+assignment. Raw through-table writes (`MatchReferee.objects.bulk_create`,
+`QuerySet.update`, raw SQL) remain an operator-owned escape hatch.
 
 ## Test matrix
 
@@ -176,10 +197,19 @@ is documentation of expected shape, not a hand-edited migration.
 
 Migration `0011_matchreferee_ordering` follows as a post-review fix —
 drops `role` from `Meta.ordering` (alphabetical was misleading).
+Migration `0012_matchreferee_role_check` adds the DB `CheckConstraint`
+on `role` (round 3 hardening; raw-API backstop).
 
-## Post-implementation hardening (codex-exec rounds 1 + 2)
+**Rollback posture.** 0012 and 0011 are non-destructive — they only
+toggle constraint/meta. 0010 is destructive in reverse: rolling back
+to 0009 drops the `MatchReferee` through table AND the `Match.referees`
+M2M definition, losing every persisted assignment. Operators reverting
+this migration on a live DB must export or accept loss of referee
+assignments first.
 
-Two rounds of independent codex-exec review surfaced the following
+## Post-implementation hardening (codex-exec rounds 1 + 2 + 3)
+
+Three rounds of independent codex-exec review surfaced the following
 gaps, each closed in a logically separated commit:
 
 **Round 1 — correctness** (`7474713`, `0bd6dfb`):
@@ -210,3 +240,19 @@ gaps, each closed in a logically separated commit:
   got the same `duration is None` treatment as `clean()`.
 - `MatchReferee.Meta.ordering` drops `role` (alphabetical was actively
   misleading; rendering layer handles role order when needed).
+
+**Round 3 — production safety** (`7aa1837`, `3f4cc2b`):
+
+- `m2m_changed(pre_add)` receiver on `MatchReferee` closes the HIGH
+  silent-failure mode where `match.referees.add(ref)` / `ref.matches.add(m)`
+  /`.set(...)` used the manager's `bulk_create` path and bypassed both
+  `save()` and `clean()`. Each proposed `(match, referee)` pair is
+  now re-materialised and validated before the bulk_create fires.
+- `MatchReferee.role` gained a DB `CheckConstraint` so raw `.update()`,
+  `bulk_create`, or SQL can't corrupt the bounded set. Regression
+  test pins the constraint children to `Role.values` so drift is
+  caught at CI.
+- Design doc re-synced with code: validation-branch table now lists
+  all 7 branches in code order (the `active` branch was missing);
+  `Meta.ordering` snippet matches the shipped shape; rollback posture
+  documented for 0010 → 0009 destructive path.
