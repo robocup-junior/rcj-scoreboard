@@ -483,3 +483,72 @@ def test_cancelled_match_excluded():
     for r in rows:
         assert r.played == 0
         assert r.points == 0
+
+
+@pytest.mark.django_db
+def test_qualifies_flag_from_soccer_config():
+    """qualifies=True for ranks <= soccer_config.num_qualifiers; False
+    otherwise. With no config, no row qualifies."""
+    from soccer.tests.factories import SoccerStageConfigFactory
+
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    c = TeamFactory(league=stage.league, name="C")
+    for t in (a, b, c):
+        StageEntryFactory(stage=stage, team=t)
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=c), 2, 0)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 2, 0)
+
+    # No soccer_config yet -> no qualifiers.
+    rows = compute(stage)
+    assert [r.qualifies for r in rows] == [False, False, False]
+
+    # With num_qualifiers=2, top two qualify.
+    SoccerStageConfigFactory(stage=stage, num_qualifiers=2)
+    rows = compute(stage)
+    assert [r.qualifies for r in rows] == [True, True, False]
+
+
+@pytest.mark.django_db
+def test_explicit_points_override_respected():
+    """Host-supplied explicit (home_points, away_points) win out over
+    auto-points from goal comparison. Spec §8.1 apply_match comment."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    reporter = UserFactory()
+    t = stage.league.tournament
+    # Normally 3:0 -> auto points would be (points_win, points_loss).
+    # Override to a technical (points_win, 0) -- e.g., host awards a
+    # clean 3:0 loss.
+    m = MatchFactory(stage=stage, home_team=a, away_team=b)
+    m.status = Match.Status.COMPLETED
+    m.home_goals = 3
+    m.away_goals = 0
+    m.home_points = t.points_win
+    m.away_points = 0
+    m.reported_by = reporter
+    m.reported_at = timezone.now()
+    m.save()
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    assert row_a.points == t.points_win
+    assert row_b.points == 0
+    # With default points_loss=0, the auto path would also yield 0 for
+    # B. Flip Tournament.points_loss to a non-zero value to make the
+    # override observable.
+    t.points_loss = 1
+    t.save()
+    rows = compute(stage)
+    row_b = next(r for r in rows if r.team == b)
+    # Override persists: B is still on 0 points, not the new
+    # points_loss=1 value, because the match carried explicit
+    # home_points/away_points at save time and compute() reads those.
+    assert row_b.points == 0
