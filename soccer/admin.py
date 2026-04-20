@@ -117,6 +117,32 @@ class RefereeAdmin(admin.ModelAdmin):
         "id",
     )
 
+    def _user_can_see_notes(self, request, obj):
+        """Host-only visibility gate for ``notes`` (spec §14 + design Q2).
+
+        - Superusers always see the field.
+        - On the change form (obj is set), require a host membership in
+          THAT referee's tournament.
+        - On the add form (obj is None), accept any host membership —
+          we have no specific tournament to gate against yet.
+        """
+        user = request.user
+        if user.is_superuser:
+            return True
+        # Local import: avoid a core→soccer import cycle at module load.
+        from core.models import TournamentMembership
+
+        qs = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
+        if obj is not None:
+            qs = qs.filter(tournament=obj.tournament)
+        return qs.exists()
+
+    def get_fields(self, request, obj=None):
+        fields = list(super().get_fields(request, obj))
+        if not self._user_can_see_notes(request, obj):
+            fields = [f for f in fields if f != "notes"]
+        return fields
+
 
 @admin.register(RefereeAvailability)
 class RefereeAvailabilityAdmin(admin.ModelAdmin):

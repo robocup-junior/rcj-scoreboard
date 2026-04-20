@@ -2,10 +2,18 @@
 
 import pytest
 from django.contrib import admin
+from django.contrib import admin as django_admin
+from django.test import RequestFactory
 from django.urls import reverse
 
-from core.tests.factories import StageFactory
-from soccer.models import SoccerStageConfig
+from core.models import TournamentMembership
+from core.tests.factories import (
+    StageFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+from soccer.models import Referee, SoccerStageConfig
 from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
@@ -188,3 +196,90 @@ def test_refereeteamconflict_changelist_loads(admin_client):
     RefereeTeamConflictFactory.create_batch(3)
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Referee.notes visibility gate (Q2 from design doc)
+# ---------------------------------------------------------------------------
+
+
+def _make_request(user):
+    """Build a bare-minimum request object good enough for get_fields."""
+    rf = RequestFactory()
+    request = rf.get("/admin/")
+    request.user = user
+    return request
+
+
+@pytest.mark.django_db
+def test_notes_visible_to_superuser_on_change_form(admin_user):
+    ref = RefereeFactory()
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(admin_user), ref)
+    assert "notes" in fields
+
+
+@pytest.mark.django_db
+def test_notes_visible_to_superuser_on_add_form(admin_user):
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(admin_user), obj=None)
+    assert "notes" in fields
+
+
+@pytest.mark.django_db
+def test_notes_hidden_from_editor_on_change_form():
+    ref = RefereeFactory()
+    editor = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=editor, tournament=ref.tournament, role=TournamentMembership.Role.EDITOR
+    )
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(editor), ref)
+    assert "notes" not in fields
+
+
+@pytest.mark.django_db
+def test_notes_visible_to_host_of_same_tournament_on_change_form():
+    ref = RefereeFactory()
+    host = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=host, tournament=ref.tournament, role=TournamentMembership.Role.HOST
+    )
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(host), ref)
+    assert "notes" in fields
+
+
+@pytest.mark.django_db
+def test_notes_hidden_from_host_of_other_tournament_on_change_form():
+    """A host of tournament A viewing a referee from tournament B does
+    NOT see notes — host privilege is per-tournament."""
+    ref = RefereeFactory()
+    other_tournament = TournamentFactory()
+    host = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=host, tournament=other_tournament, role=TournamentMembership.Role.HOST
+    )
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(host), ref)
+    assert "notes" not in fields
+
+
+@pytest.mark.django_db
+def test_notes_visible_on_add_form_to_user_with_any_host_membership():
+    """On the add form we have no obj to check per-tournament host
+    status against, so any existing host membership qualifies."""
+    host = UserFactory(is_staff=True)
+    TournamentMembershipFactory(user=host, role=TournamentMembership.Role.HOST)
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(host), obj=None)
+    assert "notes" in fields
+
+
+@pytest.mark.django_db
+def test_notes_hidden_on_add_form_to_user_with_only_editor_membership():
+    editor = UserFactory(is_staff=True)
+    TournamentMembershipFactory(user=editor, role=TournamentMembership.Role.EDITOR)
+    ma = django_admin.site._registry[Referee]
+    fields = ma.get_fields(_make_request(editor), obj=None)
+    assert "notes" not in fields
