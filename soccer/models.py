@@ -1088,6 +1088,19 @@ class RefereeAvailability(models.Model):
         if self.referee_id is None or self.starts_at is None or self.ends_at is None:
             return
 
+        # Naive datetimes will raise TypeError below when compared with the
+        # aware window boundaries, leaking an opaque stdlib exception. Under
+        # USE_TZ=True admin forms always hand us aware datetimes, but imports,
+        # fixtures, or a future API endpoint might not. Reject explicitly so
+        # the caller sees a field-scoped ValidationError instead.
+        naive_fields = {}
+        if self.starts_at.tzinfo is None:
+            naive_fields["starts_at"] = "starts_at must be a timezone-aware datetime."
+        if self.ends_at.tzinfo is None:
+            naive_fields["ends_at"] = "ends_at must be a timezone-aware datetime."
+        if naive_fields:
+            raise ValidationError(naive_fields)
+
         t = self.referee.tournament
         try:
             tz = zoneinfo.ZoneInfo(t.timezone)

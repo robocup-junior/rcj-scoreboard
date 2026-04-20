@@ -215,6 +215,28 @@ def test_refereeavailability_multiple_windows_per_referee_allowed():
 
 
 @pytest.mark.django_db
+def test_refereeavailability_naive_datetimes_rejected_with_field_error():
+    """Admin under USE_TZ=True always hands us aware datetimes, but
+    imports/fixtures or a future API endpoint might not. A naive
+    datetime would produce a TypeError when compared with the aware
+    window boundaries; reject it explicitly with a field error so the
+    caller sees a proper ValidationError."""
+    import datetime
+
+    ref = RefereeFactory()
+    naive_start = datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
+    av = RefereeAvailability(
+        referee=ref,
+        starts_at=naive_start,
+        ends_at=naive_start + datetime.timedelta(hours=1),
+    )
+    with pytest.raises(ValidationError) as exc:
+        av.full_clean()
+    assert "starts_at" in exc.value.error_dict
+    assert "ends_at" in exc.value.error_dict
+
+
+@pytest.mark.django_db
 def test_refereeavailability_unknown_tournament_timezone_raises_validation_error():
     """Bogus timezone strings can reach `clean()` if imports or fixtures
     bypass Tournament's own validators; surface a ValidationError with a
