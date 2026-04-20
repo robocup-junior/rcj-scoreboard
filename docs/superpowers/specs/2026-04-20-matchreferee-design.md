@@ -2,7 +2,7 @@
 
 **Issue:** [#18](../../../../issues/18)
 **Date:** 2026-04-20
-**Status:** design approved; implementation pending
+**Status:** implemented; hardened across two codex-exec review rounds
 
 ## Summary
 
@@ -173,3 +173,40 @@ Single migration `0010_matchreferee`:
 
 `makemigrations` generates the correct ordering automatically; this
 is documentation of expected shape, not a hand-edited migration.
+
+Migration `0011_matchreferee_ordering` follows as a post-review fix —
+drops `role` from `Meta.ordering` (alphabetical was misleading).
+
+## Post-implementation hardening (codex-exec rounds 1 + 2)
+
+Two rounds of independent codex-exec review surfaced the following
+gaps, each closed in a logically separated commit:
+
+**Round 1 — correctness** (`7474713`, `0bd6dfb`):
+
+- `MatchReferee.clean` now rejects naive `match.scheduled_start`
+  (mirrors the guard on `RefereeAvailability.clean`).
+- `Referee.active=False` is now honoured as an assignment-level reject
+  — the flag is no longer decorative.
+- Effective-duration fallback uses `match.duration is None` instead of
+  truthiness; `timedelta(0)` no longer silently promotes to 25 minutes.
+- Team-conflict reporting names both sides (home AND away) when the
+  referee clashes with both, avoiding a second form round-trip.
+- `MatchReferee.save` raises `ValidationError` for partial FKs instead
+  of falling through to an opaque `IntegrityError`.
+- `Match._record_bye_errors` blocks flipping `is_bye=True` while
+  `match_referees` exist — closes the asymmetric gap where
+  `MatchReferee.clean` refuses insertion on byes but nothing prevented
+  orphaning existing rows by flipping the match later.
+
+**Round 2 — maintainability** (`9383406`, `eb240a7`, `c6cc297`):
+
+- Failure tests now assert the expected message fragment (not just the
+  `error_dict` key) so drift or the wrong branch firing is caught.
+- `test_match_referees_m2m_round_trip` exercises the real Django API
+  path (`match.referees.add(ref, through_defaults=...)`) rather than
+  factory-driven through-row creation.
+- `MatchRefereeFactory.referee` and the `_wire_passing_deps` helper
+  got the same `duration is None` treatment as `clean()`.
+- `MatchReferee.Meta.ordering` drops `role` (alphabetical was actively
+  misleading; rendering layer handles role order when needed).
