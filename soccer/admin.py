@@ -151,12 +151,18 @@ class RefereeAdmin(admin.ModelAdmin):
         tournament the referee will belong to. A host of tournament A
         could therefore select tournament B from the autocomplete and
         submit a ``notes`` value for a referee in a tournament they do
-        not host. Re-check the host gate with the now-resolved
-        ``obj.tournament`` and blank ``notes`` before the row is
-        persisted. ``get_fields`` already guards the change-form path;
-        this hook closes the add-form hole without touching shipped UI.
+        not host. On add (``change is False``) we re-check the host
+        gate with the now-resolved ``obj.tournament`` and blank
+        ``notes`` before the row is persisted.
+
+        We intentionally do NOT apply this on change (``change is
+        True``): ``get_fields`` has already stripped ``notes`` from the
+        form, so Django's ModelForm leaves ``obj.notes`` bound to the
+        DB-loaded value. Blanking it here would silently destroy
+        existing host-authored notes whenever a non-host editor
+        touched any OTHER field on the change form.
         """
-        if not self._user_can_see_notes(request, obj):
+        if not change and not self._user_can_see_notes(request, obj):
             obj.notes = ""
         super().save_model(request, obj, form, change)
 

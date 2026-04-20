@@ -312,6 +312,31 @@ def test_save_model_blanks_notes_when_user_not_host_of_resolved_tournament():
 
 
 @pytest.mark.django_db
+def test_save_model_preserves_existing_notes_on_change_by_non_host():
+    """Regression guard: blanking notes for non-hosts must ONLY fire on
+    add (`change=False`). On a change-form edit the notes column is
+    absent from the submitted form (stripped by `get_fields`), so
+    Django's ModelForm keeps the DB-loaded value on `obj.notes`.
+    Blanking it here would destroy existing host-authored notes
+    whenever a non-host editor flipped `active` or updated `position`
+    on an unrelated row — a silent PII-destruction bug."""
+    ref = RefereeFactory(notes="authoritative host note")
+    editor = UserFactory(is_staff=True)
+    TournamentMembershipFactory(
+        user=editor, tournament=ref.tournament, role=TournamentMembership.Role.EDITOR
+    )
+
+    ma = admin.site._registry[Referee]
+    # Simulate a change-form save by this editor. ``change=True``
+    # mirrors the Django admin flag for edit-of-existing.
+    ref.active = False  # editor flips some other field
+    ma.save_model(_make_request(editor), ref, form=None, change=True)
+    ref.refresh_from_db()
+    assert ref.notes == "authoritative host note"
+    assert ref.active is False
+
+
+@pytest.mark.django_db
 def test_save_model_preserves_notes_when_user_is_host_of_resolved_tournament():
     """Counter to the previous test: when the submitting user IS a host
     of the resolved tournament, notes must survive save_model."""
