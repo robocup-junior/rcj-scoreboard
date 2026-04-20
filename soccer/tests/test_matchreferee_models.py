@@ -65,7 +65,9 @@ def _make_scheduled_match(tournament=None, **kwargs):
 def _wire_passing_deps(ref, match):
     """Create an availability window + league eligibility sufficient to
     make a ``MatchReferee(ref, match)`` pass clean()."""
-    eff = match.duration or datetime.timedelta(minutes=25)
+    # ``match.duration is None`` rather than truthiness — ``timedelta(0)``
+    # is falsy; mirrors the fix in ``MatchReferee.clean`` (commit 7474713).
+    eff = match.duration if match.duration is not None else datetime.timedelta(minutes=25)
     RefereeAvailabilityFactory(
         referee=ref,
         starts_at=match.scheduled_start - datetime.timedelta(hours=1),

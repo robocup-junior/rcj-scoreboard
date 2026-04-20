@@ -187,7 +187,12 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
     def referee(self):
         m = self.match
         ref = RefereeFactory(tournament=m.stage.league.tournament)
-        eff_duration = m.duration or datetime.timedelta(minutes=25)
+        # Use ``is not None`` rather than truthiness — ``timedelta(0)``
+        # is falsy, and silently promoting it to the 25-minute default
+        # would produce a misleading availability window for zero-duration
+        # match fixtures. Mirrors the fix in ``MatchReferee.clean``
+        # (commit 7474713).
+        eff_duration = m.duration if m.duration is not None else datetime.timedelta(minutes=25)
         RefereeAvailabilityFactory(
             referee=ref,
             starts_at=m.scheduled_start - datetime.timedelta(hours=1),
