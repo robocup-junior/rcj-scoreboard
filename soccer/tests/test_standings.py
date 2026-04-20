@@ -104,3 +104,29 @@ def test_points_only_ranking():
     assert rows[1].goal_diff == -2
     for r in rows:
         assert r.resolved_by_fallback is False
+
+
+@pytest.mark.django_db
+def test_gd_tiebreak_when_points_equal():
+    """Three teams each 1W-1L; GD breaks: A (+2) > C (0) > B (-2)."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    c = TeamFactory(league=stage.league, name="C")
+    for t in (a, b, c):
+        StageEntryFactory(stage=stage, team=t)
+
+    # A beats B 5:1, B beats C 3:1, C beats A 2:0 -> all 3 have 1W/1L.
+    # Goal diffs: A = (5-1) + (0-2) = +2
+    #             B = (1-5) + (3-1) = -2
+    #             C = (1-3) + (2-0) =  0
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 5, 1)
+    _complete(MatchFactory(stage=stage, home_team=b, away_team=c), 3, 1)
+    _complete(MatchFactory(stage=stage, home_team=c, away_team=a), 2, 0)
+
+    rows = compute(stage)
+    # Ranked by GD: A(+2), C(0), B(-2).
+    assert [r.team for r in rows] == [a, c, b]
+    assert [r.goal_diff for r in rows] == [2, 0, -2]
+    for r in rows:
+        assert r.resolved_by_fallback is False
