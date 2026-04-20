@@ -487,6 +487,31 @@ class TestRoundRobinAtomicity:
 
         assert Match.objects.filter(stage=stage).count() == 1
 
+    def test_reads_happen_under_lock_ignoring_stale_cached_state(self):
+        """A long-lived ``Stage`` instance might carry cached
+        ``soccer_config`` and ``entries`` querysets in memory. The
+        generator refetches under ``SELECT FOR UPDATE``, so stale
+        in-memory mutations are ignored: what lands in the DB
+        always reflects the committed state at lock time, not the
+        caller's stale snapshot."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+
+        # Warm the ``soccer_config`` descriptor cache, then mutate
+        # it in memory with a value the DB will never hold.
+        _ = stage.soccer_config
+        stage.soccer_config.rr_legs = 99  # nonsense; ignored under lock
+
+        matches = generate_round_robin(stage)
+
+        # 4 teams, rr_legs=1 → 6 matches. If the stale in-memory
+        # rr_legs=99 were honoured the pairings would look nothing
+        # like this.
+        assert len(matches) == 6
+        assert Match.objects.filter(stage=stage).count() == 6
+
 
 @pytest.mark.django_db
 class TestRoundRobinSeedOrdering:
