@@ -1,6 +1,15 @@
 from django.contrib import admin
+from django.db import models
 
-from soccer.models import Match, SoccerStageConfig, VenueAvailability
+from soccer.models import (
+    Match,
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+    SoccerStageConfig,
+    VenueAvailability,
+)
 
 
 @admin.register(SoccerStageConfig)
@@ -82,3 +91,58 @@ class MatchAdmin(admin.ModelAdmin):
     search_fields = ("code", "home_team__name", "away_team__name")
     autocomplete_fields = ("stage", "home_team", "away_team", "venue", "reported_by")
     readonly_fields = ("code", "version", "created_at", "updated_at")
+
+
+@admin.register(Referee)
+class RefereeAdmin(admin.ModelAdmin):
+    list_display = (
+        "last_name",
+        "first_name",
+        "tournament",
+        "position",
+        "active",
+    )
+    list_filter = ("tournament", "active")
+    list_select_related = ("tournament",)
+    # `notes` intentionally excluded from search_fields — it is host-only
+    # and must not be indexed into the admin search surface that editors
+    # can observe via URL guessing or shared screens.
+    search_fields = ("last_name", "first_name")
+    autocomplete_fields = ("tournament",)
+    readonly_fields = ("created_at",)
+    ordering = (
+        models.F("position").asc(nulls_last=True),
+        "last_name",
+        "first_name",
+        "id",
+    )
+
+
+@admin.register(RefereeAvailability)
+class RefereeAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ("referee", "starts_at", "ends_at")
+    list_filter = ("referee__tournament",)
+    list_select_related = ("referee", "referee__tournament")
+    search_fields = ("referee__last_name", "referee__first_name")
+    autocomplete_fields = ("referee",)
+    readonly_fields = ("created_at",)
+
+
+@admin.register(RefereeLeagueEligibility)
+class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
+    list_display = ("referee", "league")
+    list_filter = ("league__tournament", "league")
+    list_select_related = ("referee", "league", "league__tournament")
+    search_fields = ("referee__last_name", "referee__first_name", "league__name")
+    autocomplete_fields = ("referee", "league")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(RefereeTeamConflict)
+class RefereeTeamConflictAdmin(admin.ModelAdmin):
+    list_display = ("referee", "team", "reason")
+    list_filter = ("team__league__tournament",)
+    list_select_related = ("referee", "team", "team__league", "team__league__tournament")
+    search_fields = ("referee__last_name", "referee__first_name", "team__name")
+    autocomplete_fields = ("referee", "team")
+    readonly_fields = ("created_at",)

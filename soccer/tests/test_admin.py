@@ -6,7 +6,14 @@ from django.urls import reverse
 
 from core.tests.factories import StageFactory
 from soccer.models import SoccerStageConfig
-from soccer.tests.factories import SoccerStageConfigFactory, VenueAvailabilityFactory
+from soccer.tests.factories import (
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
+    SoccerStageConfigFactory,
+    VenueAvailabilityFactory,
+)
 
 # admin_user and admin_client fixtures come from root conftest.py
 
@@ -134,4 +141,50 @@ def test_venueavailability_add_form_loads(admin_client):
 def test_venueavailability_change_form_loads(admin_client):
     va = VenueAvailabilityFactory()
     response = admin_client.get(reverse("admin:soccer_venueavailability_change", args=[va.pk]))
+    assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Referee family admin smoke tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_referee_changelist_loads(admin_client):
+    RefereeFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_referee_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_referee_add_form_loads(admin_client):
+    response = admin_client.get(reverse("admin:soccer_referee_add"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_referee_change_form_loads(admin_client):
+    ref = RefereeFactory()
+    response = admin_client.get(reverse("admin:soccer_referee_change", args=[ref.pk]))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_refereeavailability_changelist_loads(admin_client):
+    RefereeAvailabilityFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_refereeavailability_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_refereeleagueeligibility_changelist_loads(admin_client):
+    RefereeLeagueEligibilityFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_refereeleagueeligibility_changelist"))
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_refereeteamconflict_changelist_loads(admin_client):
+    RefereeTeamConflictFactory.create_batch(3)
+    response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert response.status_code == 200
