@@ -8,7 +8,7 @@ from typing import NamedTuple
 from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
 
-from core.models import StageEntry
+from core.models import Stage, StageEntry
 from soccer.fixtures.common import (
     actor_context,
     freeze_active_entries,
@@ -134,7 +134,9 @@ def generate_round_robin(stage, *, actor=None):
         # query. All subsequent reads run against committed state
         # that cannot change until we release the lock.
         locked_stage = (
-            type(stage).objects.select_for_update().select_related("soccer_config").get(pk=stage.pk)
+            Stage.objects.select_for_update()
+            .select_related("soccer_config", "league")
+            .get(pk=stage.pk)
         )
         _assert_stage_type_is_rr(locked_stage)
         config = _assert_rr_config(locked_stage)

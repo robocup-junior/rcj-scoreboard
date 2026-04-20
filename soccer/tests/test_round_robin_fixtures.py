@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from core.models import StageEntry
+from core.models import Stage, StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.fixtures.round_robin import _berger_pairings_for_group
@@ -528,7 +528,7 @@ class TestRoundRobinAtomicity:
 
         # Someone else flipped the type to Swiss; our in-memory
         # stage.stage_type still reads 'round_robin'.
-        type(stage).objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+        Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
         assert stage.stage_type == "round_robin"  # stale cache
 
         with pytest.raises(FixtureGenerationError, match="not a round-robin"):
