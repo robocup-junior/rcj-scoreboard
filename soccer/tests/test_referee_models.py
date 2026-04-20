@@ -4,9 +4,13 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.tests.factories import TournamentFactory
-from soccer.models import Referee, RefereeAvailability
-from soccer.tests.factories import RefereeAvailabilityFactory, RefereeFactory
+from core.tests.factories import LeagueFactory, TournamentFactory
+from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
+from soccer.tests.factories import (
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+)
 
 # ---------------------------------------------------------------------------
 # Referee
@@ -230,3 +234,35 @@ def test_refereeavailability_unknown_tournament_timezone_raises_validation_error
     with pytest.raises(ValidationError) as exc:
         av.full_clean()
     assert "__all__" in exc.value.error_dict
+
+
+# ---------------------------------------------------------------------------
+# RefereeLeagueEligibility
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_refereeleagueeligibility_create_same_tournament_ok():
+    ref = RefereeFactory()
+    league = LeagueFactory(tournament=ref.tournament)
+    elig = RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    elig.full_clean()
+    assert elig.pk is not None
+
+
+@pytest.mark.django_db
+def test_refereeleagueeligibility_duplicate_referee_league_rejected():
+    e = RefereeLeagueEligibilityFactory()
+    with pytest.raises(IntegrityError):
+        RefereeLeagueEligibility.objects.create(referee=e.referee, league=e.league)
+
+
+@pytest.mark.django_db
+def test_refereeleagueeligibility_league_in_different_tournament_rejected():
+    ref = RefereeFactory()
+    other_league = LeagueFactory(tournament=TournamentFactory())
+    elig = RefereeLeagueEligibility(referee=ref, league=other_league)
+    with pytest.raises(ValidationError) as exc:
+        elig.full_clean()
+    # Error must attach to `league` for targeted admin highlighting.
+    assert "league" in exc.value.error_dict

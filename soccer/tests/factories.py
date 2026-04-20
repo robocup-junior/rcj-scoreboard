@@ -4,7 +4,13 @@ import datetime
 
 import factory
 
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, VenueFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    VenueFactory,
+)
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -113,3 +119,15 @@ class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
     @factory.lazy_attribute
     def ends_at(self):
         return self.starts_at + datetime.timedelta(hours=3)
+
+
+class RefereeLeagueEligibilityFactory(factory.django.DjangoModelFactory):
+    """Creates an eligibility pointing at a fresh League that's pinned
+    to the referee's tournament so the cross-tournament invariant in
+    clean() passes by default."""
+
+    class Meta:
+        model = "soccer.RefereeLeagueEligibility"
+
+    referee = factory.SubFactory(RefereeFactory)
+    league = factory.LazyAttribute(lambda o: LeagueFactory(tournament=o.referee.tournament))

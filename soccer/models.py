@@ -1112,6 +1112,52 @@ class RefereeAvailability(models.Model):
             )
 
 
+class RefereeLeagueEligibility(models.Model):
+    """Which leagues within the referee's tournament this referee may
+    officiate. Enforcement at assignment time lives in #18."""
+
+    referee = models.ForeignKey(
+        Referee,
+        on_delete=models.CASCADE,
+        related_name="league_eligibilities",
+    )
+    league = models.ForeignKey(
+        "core.League",
+        on_delete=models.CASCADE,
+        related_name="referee_eligibilities",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["referee", "league", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["referee", "league"],
+                name="soccer_refereeleagueelig_ref_league_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.referee} <-> {self.league}"
+
+    def clean(self):
+        """Cross-tournament invariant: league must belong to referee's
+        tournament. Python-only per spec design doc Q1."""
+        super().clean()
+        if self.referee_id is None or self.league_id is None:
+            return
+        if self.league.tournament_id != self.referee.tournament_id:
+            raise ValidationError(
+                {
+                    "league": (
+                        "League must belong to the referee's tournament "
+                        f"(referee tournament={self.referee.tournament_id}, "
+                        f"league tournament={self.league.tournament_id})."
+                    )
+                }
+            )
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).
