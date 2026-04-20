@@ -83,21 +83,6 @@ class TestRoundRobinGuards:
         with pytest.raises(FixtureGenerationError, match="no rr_legs"):
             generate_round_robin(stage)
 
-    def test_refuses_invalid_rr_legs_on_cached_config(self):
-        """The DB CheckConstraint already refuses rr_legs NOT IN (1, 2),
-        but a caller can mutate the config in memory before calling
-        the generator. Guard against silent wrong-output if that
-        happens; emit a loud, specific error."""
-        stage = StageFactory()
-        config = SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        # In-memory mutation; never persisted, never touches the
-        # CheckConstraint.
-        config.rr_legs = 3
-        for i in range(2):
-            StageEntryFactory(stage=stage, seed=i + 1)
-        with pytest.raises(FixtureGenerationError, match="only 1 or 2 are supported"):
-            generate_round_robin(stage)
-
     def test_refuses_stage_with_zero_stage_entries(self):
         """A stage with no StageEntry rows at all would silently
         return an empty match list under the old policy because

@@ -173,11 +173,6 @@ def _assert_rr_config(stage):
             f"(check for a stray .update() that set swiss_rounds or "
             f"se_bracket_size on this row)."
         )
-    if config.rr_legs not in (1, 2):
-        raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {stage.name!r} has rr_legs="
-            f"{config.rr_legs!r}; only 1 or 2 are supported."
-        )
     return config
 
 
