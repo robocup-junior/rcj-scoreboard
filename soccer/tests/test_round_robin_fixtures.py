@@ -2,12 +2,13 @@
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.fixtures.round_robin import _berger_pairings_for_group
-from soccer.models import STAGE_TYPE_SWISS
+from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
@@ -173,3 +174,122 @@ class TestBergerPairings:
         first_half = {(h.pk, a.pk) for _, h, a in legs1}
         second_half = {(h.pk, a.pk) for rnd, h, a in legs2 if rnd >= 3}
         assert first_half == {(a, h) for (h, a) in second_half}
+
+
+@pytest.mark.django_db
+class TestRoundRobinPersistence:
+    def test_n_eq_4_creates_six_matches(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        matches = generate_round_robin(stage)
+        assert len(matches) == 6
+        assert Match.objects.filter(stage=stage).count() == 6
+        # Every pair plays exactly once.
+        seen = {
+            frozenset({m.home_team_id, m.away_team_id}) for m in Match.objects.filter(stage=stage)
+        }
+        assert len(seen) == 6
+
+    def test_returned_matches_are_in_sequence_order(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        matches = generate_round_robin(stage)
+        sequences = [m.sequence for m in matches]
+        assert sequences == sorted(sequences)
+        assert sequences == list(range(1, 7))
+
+    def test_match_codes_are_auto_generated(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        matches = generate_round_robin(stage)
+        for m in matches:
+            assert m.code
+            assert m.code.startswith(f"{stage.league.abbrev}#{stage.order}:")
+            assert not m.is_bye
+
+    def test_status_is_scheduled(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        matches = generate_round_robin(stage)
+        for m in matches:
+            assert m.status == Match.Status.SCHEDULED
+
+    def test_group_is_copied_from_entry(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, group=7, seed=i + 1)
+        matches = generate_round_robin(stage)
+        for m in matches:
+            assert m.group == 7
+
+    def test_frozen_at_set_on_active_entries_only(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        # Add a withdrawn entry — must NOT be frozen.
+        withdrawn = StageEntryFactory(stage=stage, seed=5)
+        withdrawn.status = StageEntry.Status.WITHDRAWN
+        withdrawn.save()
+        before = timezone.now()
+        generate_round_robin(stage)
+        active = stage.entries.filter(status=StageEntry.Status.ACTIVE)
+        for e in active:
+            assert e.frozen_at is not None
+            assert e.frozen_at >= before
+        withdrawn.refresh_from_db()
+        assert withdrawn.frozen_at is None
+
+    def test_frozen_at_preserves_existing_timestamp(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        entries = [StageEntryFactory(stage=stage, seed=i + 1) for i in range(4)]
+        # Pre-stamp one entry so the generator's filter skips it.
+        # frozen_at must satisfy the CHECK constraint frozen_at >= entered_at,
+        # so use the entry's own entered_at as the pinned reference time.
+        entries[0].refresh_from_db()
+        pinned_time = entries[0].entered_at
+        StageEntry.objects.filter(pk=entries[0].pk).update(frozen_at=pinned_time)
+        generate_round_robin(stage)
+        entries[0].refresh_from_db()
+        assert entries[0].frozen_at == pinned_time
+
+    def test_n_eq_1_no_matches_but_stage_still_frozen(self, caplog):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        entry = StageEntryFactory(stage=stage, seed=1)
+        with caplog.at_level("WARNING", logger="soccer.fixtures.round_robin"):
+            matches = generate_round_robin(stage)
+        assert matches == []
+        assert Match.objects.filter(stage=stage).count() == 0
+        entry.refresh_from_db()
+        assert entry.frozen_at is not None
+        assert any("only 1 active entry" in rec.message for rec in caplog.records)
+
+    def test_n_eq_2_legs_1_one_match(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+        matches = generate_round_robin(stage)
+        assert len(matches) == 1
+
+    def test_n_eq_2_legs_2_two_matches_swapped(self):
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=2)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+        matches = generate_round_robin(stage)
+        assert len(matches) == 2
+        m1, m2 = matches
+        assert (m1.home_team_id, m1.away_team_id) == (m2.away_team_id, m2.home_team_id)
+        assert m1.code != m2.code

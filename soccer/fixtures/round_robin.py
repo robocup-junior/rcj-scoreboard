@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 
+from auditlog.context import set_actor
+from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
+from django.utils import timezone
 
 from core.models import StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
@@ -19,11 +22,15 @@ def generate_round_robin(stage, *, actor=None):
     See ``docs/superpowers/specs/2026-04-20-round-robin-fixtures-design.md``.
     """
     _assert_stage_type_is_rr(stage)
-    _config = _assert_rr_config(stage)
+    config = _assert_rr_config(stage)
     _assert_no_existing_matches(stage)
     groups = _active_entries_by_group(stage)
     _assert_all_groups_non_empty(stage, groups)
-    raise NotImplementedError  # pairing + persistence land in later tasks
+
+    with transaction.atomic(), _maybe_set_actor(actor):
+        matches = _build_and_save_matches_inside_tx(stage, config, groups)
+        _freeze_active_entries(stage)
+    return matches
 
 
 def _assert_stage_type_is_rr(stage):
@@ -153,3 +160,95 @@ def _berger_pairings_for_group(entries, *, rr_legs):
     rounds_in_leg = n - 1
     mirror = [(rnd + rounds_in_leg, away, home) for (rnd, home, away) in first_leg]
     return first_leg + mirror
+
+
+def _build_and_save_matches_inside_tx(stage, config, groups):
+    """Return the list of freshly-saved Match rows, in sequence order.
+
+    Called inside an outer ``transaction.atomic()`` — NEVER starts its
+    own atomic block (that would change rollback semantics if the
+    caller's block escalates a failure outside this helper).
+
+    Per-group pairings from ``_berger_pairings_for_group`` are bucketed
+    by round, then the outer loop interleaves groups round-first so
+    that ``Match.sequence`` is a single stage-wide counter with the
+    shape scheduling (#26) consumes.
+    """
+    rr_legs = config.rr_legs
+    created: list[Match] = []
+    per_group_rounds: dict = {}
+    for group_key, entries in groups.items():
+        if len(entries) == 1:
+            logger.warning(
+                "Stage %s group %s has only 1 active entry; no matches generated.",
+                stage,
+                group_key,
+            )
+            per_group_rounds[group_key] = {}
+            continue
+        pairings = _berger_pairings_for_group(entries, rr_legs=rr_legs)
+        rounds: dict = {}
+        for rnd, home, away in pairings:
+            rounds.setdefault(rnd, []).append((home, away))
+        per_group_rounds[group_key] = rounds
+
+    max_rounds = max(
+        (max(rounds.keys(), default=-1) + 1 for rounds in per_group_rounds.values()),
+        default=0,
+    )
+    # ``None`` sorts first; numeric groups after it. Matches the
+    # interleaving example in spec §7.
+    sorted_group_keys = sorted(
+        per_group_rounds,
+        key=lambda g: (0, 0) if g is None else (1, g),
+    )
+
+    sequence = 0
+    for rnd in range(max_rounds):
+        for group_key in sorted_group_keys:
+            for home_entry, away_entry in per_group_rounds[group_key].get(rnd, []):
+                sequence += 1
+                match = Match(
+                    stage=stage,
+                    group=group_key,
+                    sequence=sequence,
+                    home_team=home_entry.team,
+                    away_team=away_entry.team,
+                    status=Match.Status.SCHEDULED,
+                    is_bye=False,
+                )
+                match.save()
+                created.append(match)
+    return created
+
+
+def _freeze_active_entries(stage):
+    """Stamp ``frozen_at`` on active entries whose timestamp is null.
+
+    Filter on ``frozen_at IS NULL`` so a re-run (future auto-seed)
+    can't stomp older timestamps. Withdrawn / advanced / eliminated
+    entries are left alone — ``frozen_at`` tracks when fixture-bearing
+    participation was locked in.
+    """
+    stage.entries.filter(
+        status=StageEntry.Status.ACTIVE,
+        frozen_at__isnull=True,
+    ).update(frozen_at=timezone.now())
+
+
+class _NullContext:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _maybe_set_actor(actor):
+    """Return a ``set_actor`` context when ``actor`` is truthy.
+
+    Keeps the caller boilerplate flat (one ``with`` stack). Leaves
+    auditlog attribution a no-op for programmatic / test paths."""
+    if actor is None:
+        return _NullContext()
+    return set_actor(actor)
