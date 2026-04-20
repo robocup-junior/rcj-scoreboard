@@ -25,6 +25,11 @@ def generate_round_robin(stage, *, actor=None):
     _assert_stage_type_is_rr(stage)
     config = _assert_rr_config(stage)
     groups = _active_entries_by_group(stage)
+    if not groups:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r} has no StageEntry rows; "
+            f"add participants before generating fixtures."
+        )
     _assert_all_groups_non_empty(stage, groups)
 
     with transaction.atomic(), _maybe_set_actor(actor):

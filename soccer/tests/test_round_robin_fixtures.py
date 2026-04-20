@@ -84,6 +84,17 @@ class TestRoundRobinGuards:
         with pytest.raises(FixtureGenerationError, match="only 1 or 2 are supported"):
             generate_round_robin(stage)
 
+    def test_refuses_stage_with_zero_stage_entries(self):
+        """A stage with no StageEntry rows at all would silently
+        return an empty match list under the old policy because
+        _active_entries_by_group produces an empty dict and the
+        per-group-empty guard never fires. Spec §7.1 wants an
+        explicit error."""
+        stage = StageFactory()
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        with pytest.raises(FixtureGenerationError, match="no StageEntry rows"):
+            generate_round_robin(stage)
+
     def test_fixture_generation_error_is_validation_error(self):
         # Paper-trail for the subclass invariant — callers can catch
         # ValidationError and cover both admin-form and generator paths.
