@@ -179,6 +179,61 @@ class TestBergerPairings:
         second_half = {(h.pk, a.pk) for rnd, h, a in legs2 if rnd >= 3}
         assert first_half == {(a, h) for (h, a) in second_half}
 
+    def test_n_eq_4_exact_pairings_oracle(self):
+        """Pin the full (round, home_seed, away_seed) oracle for n=4.
+
+        The invariant tests above ("every pair plays once",
+        "home/away balance within +/-1") pass under multiple distinct
+        orientation rules — including the buggy (round + i) % 2 one
+        that the shipped code corrects. This oracle locks down the
+        actual shipped output so a silent swap to a different
+        orientation rule is caught even when the invariants are
+        still satisfied.
+        """
+        entries = self._entries(4)
+        seed_of = {e.pk: e.seed for e in entries}
+        pairs = _berger_pairings_for_group(entries, rr_legs=1)
+        actual = [(rnd, seed_of[h.pk], seed_of[a.pk]) for rnd, h, a in pairs]
+        expected = [
+            (0, 1, 4),
+            (0, 3, 2),
+            (1, 3, 1),
+            (1, 2, 4),
+            (2, 1, 2),
+            (2, 4, 3),
+        ]
+        assert actual == expected
+
+    @pytest.mark.parametrize("n", [2, 3, 4, 5, 6, 7, 8])
+    @pytest.mark.parametrize("rr_legs", [1, 2])
+    def test_berger_invariants_for_small_group_sizes(self, n, rr_legs):
+        """Every unordered pair appears exactly ``rr_legs`` times;
+        for ``rr_legs=2`` every ordered pair has its swap partner."""
+        entries = self._entries(n)
+        pairs = _berger_pairings_for_group(entries, rr_legs=rr_legs)
+
+        expected_first_leg_pairs = n * (n - 1) // 2
+        assert len(pairs) == expected_first_leg_pairs * rr_legs
+
+        for _, home, away in pairs:
+            assert home.pk != away.pk
+
+        unordered = {}
+        ordered = set()
+        for _, home, away in pairs:
+            key = frozenset({home.pk, away.pk})
+            unordered[key] = unordered.get(key, 0) + 1
+            ordered.add((home.pk, away.pk))
+        expected_unordered = {
+            frozenset({entries[i].pk, entries[j].pk}) for i in range(n) for j in range(i + 1, n)
+        }
+        assert set(unordered) == expected_unordered
+        assert set(unordered.values()) == {rr_legs}
+
+        if rr_legs == 2:
+            for home, away in ordered:
+                assert (away, home) in ordered
+
 
 @pytest.mark.django_db
 class TestRoundRobinPersistence:
