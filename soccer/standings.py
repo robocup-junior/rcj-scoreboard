@@ -169,19 +169,23 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
     """Mutate rows in place with match-level stats (played, W/D/L,
     goals, points). Byes contribute to the home side only.
 
-    W/D/L is derived from POINTS comparison, not goal comparison. This
-    handles every match-status shape uniformly:
+    W/D/L uses GOALS first; POINTS break the tie. This handles every
+    match-status shape and every points scheme:
 
-    - Regular completed match: points follow goals, so points- and
-      goal-based W/D/L agree.
-    - ``withdrawn_forfeit`` is pinned to 0:0 goals by the model's
-      CheckConstraint but carries ``(points_win, 0)`` — the sporting
-      winner is the points winner, not a "draw" as goals would imply.
-    - ``forfeited`` may carry partial-match goals (e.g. 3:1 when the
-      forfeit happened mid-play) but its W/D/L outcome is still driven
-      by the points column per spec §5.2's forfeit shape.
-    - Explicit host overrides (technical 3:0 → ``(points_win, 0)``)
-      flow through the same path.
+    - Regular completed match (1:0, 2:1, 3:3, 0:0 true draw): goals
+      differ or match → standard W/D/L.
+    - ``withdrawn_forfeit`` is pinned to 0:0 goals but carries
+      ``(points_win, 0)`` — goals tied, points differ → points break
+      the tie and the points-winner gets W, points-loser gets L.
+    - ``forfeited`` with partial-match goals (3:1 say) is driven by
+      goals. The points column carries ``(points_win, 0)`` too, so
+      goal-based and point-based W/D/L agree here anyway.
+    - Host technical override (3:0 → ``(points_win, 0)``): goals
+      differ → W/L via goals. Matches sporting outcome.
+    - Tournament points scheme with ``points_win=0`` (or any scheme
+      that doesn't distinguish outcomes): a regular 1:0 match still
+      folds as W/L because the goal comparison fires first. A
+      points-only classifier would collapse it to a draw.
 
     Reads the ``_eff_*`` attributes set by ``_annotate_effective_points``
     so null-column edge cases (bulk updates bypassing ``Match.save()``)
@@ -210,7 +214,11 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
             row.goals_for += own_g
             row.goals_against += opp_g
             row.points += own_p
-            if own_p > opp_p:
+            if own_g > opp_g:
+                row.won += 1
+            elif own_g < opp_g:
+                row.lost += 1
+            elif own_p > opp_p:
                 row.won += 1
             elif own_p < opp_p:
                 row.lost += 1

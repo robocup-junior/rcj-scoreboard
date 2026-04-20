@@ -597,6 +597,38 @@ def test_h2h_pair_index_aggregates_both_legs():
 
 
 @pytest.mark.django_db
+def test_wdl_uses_goals_when_points_scheme_does_not_distinguish():
+    """If Tournament.points_win is 0 (or any scheme where win/loss
+    points collapse), a regular 1:0 completed match still folds as
+    W/L because W/D/L uses GOALS first and POINTS only as a tiebreak.
+    A points-only classifier would call it a draw — that's wrong."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    # Degenerate scheme: every result awards zero points. The model
+    # allows it (PositiveSmallIntegerField + default 3/1/0).
+    t = stage.league.tournament
+    t.points_win = 0
+    t.points_draw = 0
+    t.points_loss = 0
+    t.save()
+
+    _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    # Goals decide W/L even though points are identical (both zero).
+    assert row_a.won == 1 and row_a.lost == 0 and row_a.drawn == 0
+    assert row_b.won == 0 and row_b.lost == 1 and row_b.drawn == 0
+    # Points are both zero — the scheme awarded nothing.
+    assert row_a.points == 0 and row_b.points == 0
+
+
+@pytest.mark.django_db
 def test_bulk_update_null_points_on_forfeit_does_not_fabricate_winner():
     """A WITHDRAWN_FORFEIT row is pinned to 0:0 goals by the model
     CheckConstraint. If a bulk path nulls its points, compute() must
