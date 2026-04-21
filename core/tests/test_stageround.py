@@ -29,8 +29,8 @@ class TestStageRound:
 
     def test_cascade_delete_from_stage(self):
         """Deleting the Stage cascades to StageRound (no referenced
-        matches yet — the PROTECT on Match.stage_round is a separate
-        concern, tested elsewhere)."""
+        matches yet — the RESTRICT on Match.stage_round is a separate
+        concern, tested in soccer/tests/test_swiss_fixtures.py)."""
         stage = StageFactory()
         StageRound.objects.create(stage=stage, index=1)
         stage.delete()

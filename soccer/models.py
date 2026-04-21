@@ -441,7 +441,17 @@ class Match(models.Model):
         "core.StageRound",
         null=True,
         blank=True,
-        on_delete=models.PROTECT,
+        # RESTRICT (not PROTECT): rounds are durable audit objects —
+        # a DIRECT StageRound.delete() must fail while matches still
+        # reference it. But when a common ancestor (Stage, and hence
+        # the whole Tournament via League→Stage) is deleted, the
+        # cascading Match.stage sweep and the cascading StageRound.stage
+        # sweep happen in the SAME collector pass. RESTRICT honours
+        # that: if the same delete removes every referring row, the
+        # delete succeeds. PROTECT would block the common-ancestor
+        # delete outright, making Stage/Tournament deletion impossible
+        # once a Swiss round existed.
+        on_delete=models.RESTRICT,
         related_name="matches",
         help_text=(
             "Swiss-only (v1): which round this match belongs to. "

@@ -696,3 +696,34 @@ class TestSwissConsistencyGuards:
         # _played_pairs should IGNORE that contaminated row.
         pairs = _played_pairs(stage)
         assert frozenset({m.home_team_id, m.away_team_id}) not in pairs
+
+
+@pytest.mark.django_db
+class TestSwissDeletionSemantics:
+    """Confirms PROTECT on ``Match.stage_round`` does not block the
+    common-ancestor delete path: ``Stage.delete()`` cascades to both
+    Match (via ``Match.stage``) and StageRound (via
+    ``StageRound.stage``). Django's collector evaluates CASCADE on
+    the same delete run, so PROTECT on the sibling edge is satisfied
+    by the cascading Match deletes. Without this test a future
+    reshape of the FK topology could silently break Stage deletion."""
+
+    def test_stage_delete_cascades_through_swiss_rounds_and_matches(self):
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        generate_swiss_round(stage)
+        assert StageRound.objects.filter(stage=stage).count() == 1
+        assert Match.objects.filter(stage=stage).count() == 2
+        stage.delete()
+        assert StageRound.objects.count() == 0
+        assert Match.objects.count() == 0
+
+    def test_deleting_stage_round_while_matches_exist_is_restricted(self):
+        """Direct StageRound deletion must be blocked while matches
+        reference it — this is the RESTRICT semantics on
+        ``Match.stage_round``."""
+        from django.db.models.deletion import RestrictedError
+
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        with pytest.raises(RestrictedError):
+            round_.delete()
