@@ -107,12 +107,13 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
       derive via goal comparison + ``tournament.points_{win,draw,loss}``
       — same formula as ``Match._auto_points``.
     - Non-byes with null points, FORFEITED or WITHDRAWN_FORFEIT status:
-      contribute zeros. Goals do not indicate who forfeited (the
-      points column is the sporting SSOT), so goal-based derivation
-      would fabricate the wrong winner — see the inline block below.
-    - Non-byes with null goals AND null points: the match is
-      malformed; contribute zeros rather than raise from deep inside
-      the fold loop.
+      malformed. Mark ``_eff_skip=True`` and skip in both fold and
+      H2H — goals do not indicate who forfeited (the points column
+      is the sporting SSOT), so any derived result would fabricate
+      the wrong winner.
+    - Non-byes with null points AND either goal column null: also
+      malformed. ``_eff_skip=True``; skip entirely rather than raise
+      from deep inside the fold loop.
 
     Mutating transient model instances is safe — these objects are
     loaded by ``compute``'s queryset and discarded when the function
@@ -159,8 +160,10 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
             continue
 
         if m.home_goals is None or m.away_goals is None:
-            # COMPLETED with null goals AND null points is fully
-            # malformed — same handling as the forfeit branch above.
+            # COMPLETED with null points AND at least one null goal
+            # column is malformed — can't derive a winner, can't
+            # auto-compute points. Same handling as the forfeit
+            # branch above: skip the row in both fold and H2H.
             m._eff_home_points = 0
             m._eff_away_points = 0
             m._eff_skip = True
