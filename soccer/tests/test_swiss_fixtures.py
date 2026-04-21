@@ -6,6 +6,7 @@ Mirrors the structure of ``test_round_robin_fixtures.py``.
 import pytest
 from django.core.exceptions import ValidationError
 
+from core.models import StageRound
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_swiss_round
 from soccer.models import (
@@ -480,3 +481,77 @@ class TestSwissNoRematchProperty:
         assert len(rounds) == 1
         assert Match.objects.filter(stage=stage).count() == 1
         assert Match.objects.filter(stage=stage, is_bye=True).count() == 0
+
+
+@pytest.mark.django_db
+class TestSwissFailureModes:
+    def test_no_rematch_free_solution_fails_and_rolls_back(self):
+        """Force a state where the only pairing for round K is a
+        rematch. Generator must raise and leave no StageRound /
+        Match rows."""
+        from django.utils import timezone
+
+        from core.tests.factories import UserFactory
+
+        # Pre-seed a N=4 stage at swiss_rounds=4 (one past max_rounds_for(4)=3).
+        # The factory bypasses clean() — this simulates a host override /
+        # data-migration bypass so we can drive the generator into the
+        # impossible-pairing state round 4 forces.
+        stage, _entries = _swiss_stage(n=4, swiss_rounds=4)
+        user = UserFactory()
+
+        # Use the generator for the first 3 rounds (they are feasible).
+        prev_pairs = set()
+        for _ in range(3):
+            r = generate_swiss_round(stage)
+            for m in r.matches.all():
+                if m.is_bye:
+                    continue
+                prev_pairs.add(frozenset({m.home_team_id, m.away_team_id}))
+                low = min(m.home_team_id, m.away_team_id)
+                m.home_goals = 2 if m.home_team_id == low else 1
+                m.away_goals = 1 if m.home_team_id == low else 2
+                m.status = Match.Status.COMPLETED
+                m.reported_by = user
+                m.reported_at = timezone.now()
+                m.save()
+
+        # After 3 rounds, every pair among 4 teams has played exactly
+        # once. Round 4 must rematch → generator must fail cleanly.
+        rounds_before = StageRound.objects.filter(stage=stage).count()
+        matches_before = Match.objects.filter(stage=stage).count()
+        with pytest.raises(FixtureGenerationError, match="cannot be paired without rematches"):
+            generate_swiss_round(stage)
+        # Transaction rollback — no new StageRound or Match rows.
+        assert StageRound.objects.filter(stage=stage).count() == rounds_before
+        assert Match.objects.filter(stage=stage).count() == matches_before
+
+    def test_all_teams_had_bye_fails_cleanly(self):
+        """N=3, every team has already had a bye → round 4 (if somehow
+        allowed) fails at the bye-selection gate."""
+        from django.utils import timezone
+
+        from core.tests.factories import UserFactory
+
+        stage, _entries = _swiss_stage(n=3, swiss_rounds=4)
+        user = UserFactory()
+        # Play out the three feasible rounds — all teams get a bye.
+        for _ in range(3):
+            r = generate_swiss_round(stage)
+            for m in r.matches.all():
+                if m.is_bye:
+                    continue
+                low = min(m.home_team_id, m.away_team_id)
+                m.home_goals = 2 if m.home_team_id == low else 1
+                m.away_goals = 1 if m.home_team_id == low else 2
+                m.status = Match.Status.COMPLETED
+                m.reported_by = user
+                m.reported_at = timezone.now()
+                m.save()
+
+        rounds_before = StageRound.objects.filter(stage=stage).count()
+        matches_before = Match.objects.filter(stage=stage).count()
+        with pytest.raises(FixtureGenerationError, match="already received a bye"):
+            generate_swiss_round(stage)
+        assert StageRound.objects.filter(stage=stage).count() == rounds_before
+        assert Match.objects.filter(stage=stage).count() == matches_before
