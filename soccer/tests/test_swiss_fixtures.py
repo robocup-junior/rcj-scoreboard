@@ -593,3 +593,61 @@ class TestSwissWithdrawal:
         for m in r2.matches.all():
             assert m.home_team_id != victim.team_id
             assert m.away_team_id != victim.team_id
+
+
+@pytest.mark.django_db
+class TestSwissActor:
+    def test_actor_attributed_on_matches_and_round(self):
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        from core.tests.factories import UserFactory
+
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        user = UserFactory()
+
+        round_ = generate_swiss_round(stage, actor=user)
+        matches = list(round_.matches.all())
+
+        match_ct = ContentType.objects.get_for_model(Match)
+        match_entries = LogEntry.objects.filter(
+            content_type=match_ct,
+            object_pk__in=[str(m.pk) for m in matches],
+            action=LogEntry.Action.CREATE,
+        )
+        assert match_entries.count() == len(matches)
+        for entry in match_entries:
+            assert entry.actor_id == user.pk
+
+        round_ct = ContentType.objects.get_for_model(StageRound)
+        [round_entry] = LogEntry.objects.filter(
+            content_type=round_ct,
+            object_pk=str(round_.pk),
+            action=LogEntry.Action.CREATE,
+        )
+        assert round_entry.actor_id == user.pk
+
+    def test_actor_none_leaves_entries_unattributed(self):
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)  # actor=None default
+
+        match_ct = ContentType.objects.get_for_model(Match)
+        match_entries = LogEntry.objects.filter(
+            content_type=match_ct,
+            object_pk__in=[str(m.pk) for m in round_.matches.all()],
+            action=LogEntry.Action.CREATE,
+        )
+        for entry in match_entries:
+            assert entry.actor_id is None
+
+        round_ct = ContentType.objects.get_for_model(StageRound)
+        round_entries = LogEntry.objects.filter(
+            content_type=round_ct,
+            object_pk=str(round_.pk),
+            action=LogEntry.Action.CREATE,
+        )
+        for entry in round_entries:
+            assert entry.actor_id is None
