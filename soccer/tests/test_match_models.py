@@ -23,12 +23,18 @@ from django.utils import timezone as tz
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
+    StageRoundFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
     VenueFactory,
 )
-from soccer.models import Match
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
 from soccer.tests.factories import MatchFactory
 
 # ---------------------------------------------------------------------------
@@ -1006,3 +1012,45 @@ class TestMatchStageRoundInvariants:
         m.save()
         m.refresh_from_db()
         assert m.stage_round_id == round_.pk
+
+
+@pytest.mark.django_db
+class TestSEDrawValidation:
+    """Completed single-elim matches must have a winner (§3.1)."""
+
+    _REPORTED_AT = datetime.datetime(2026, 4, 21, 10, 0, tzinfo=datetime.UTC)
+
+    def _apply_completed_result(self, match, reporter, home_goals, away_goals):
+        match.home_goals = home_goals
+        match.away_goals = away_goals
+        match.status = Match.Status.COMPLETED
+        match.reported_by = reporter
+        match.reported_at = self._REPORTED_AT
+
+    def test_se_draw_rejected(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        user = UserFactory()
+        match = MatchFactory(stage=stage)
+        self._apply_completed_result(match, user, 2, 2)
+        with pytest.raises(ValidationError) as excinfo:
+            match.save()
+        assert "must have a winner" in str(excinfo.value)
+
+    def test_rr_draw_allowed(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+        user = UserFactory()
+        match = MatchFactory(stage=stage)
+        self._apply_completed_result(match, user, 2, 2)
+        match.save()  # no raise
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+
+    def test_swiss_draw_allowed(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        rnd = StageRoundFactory(stage=stage, index=1)
+        user = UserFactory()
+        match = MatchFactory(stage=stage, stage_round=rnd)
+        self._apply_completed_result(match, user, 2, 2)
+        match.save()
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED

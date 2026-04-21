@@ -827,6 +827,20 @@ class Match(models.Model):
             self._add_error(errors, "reported_by", "completed requires reported_by.")
         if self.reported_at is None:
             self._add_error(errors, "reported_at", "completed requires reported_at.")
+        if (
+            self._has_stage()
+            and self.stage.stage_type == STAGE_TYPE_SINGLE_ELIM
+            and self.home_goals is not None
+            and self.away_goals is not None
+            and self.home_goals == self.away_goals
+        ):
+            self._add_error(
+                errors,
+                "__all__",
+                "Single-elim matches must have a winner; a tied score "
+                "is not allowed. Record the tiebreak goals or use a "
+                "forfeit/withdrawn_forfeit status.",
+            )
 
     def _record_forfeit_errors(self, errors):
         self._record_forfeit_shape_errors(errors, "forfeited")
