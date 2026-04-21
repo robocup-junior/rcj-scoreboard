@@ -377,3 +377,40 @@ class TestReopenClearsScheduledDep:
 
         assert written == 2  # F.home + 3RD.home cleared
         assert final.home_team is None
+
+
+@pytest.mark.django_db
+class TestResolve8TeamSE:
+    """Spec §9.3.2: multi-round propagation."""
+
+    def test_qf_completions_fill_sfs_not_final(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=8, team_count=8)
+        qf1, qf2, qf3, qf4 = m["QF1"], m["QF2"], m["QF3"], m["QF4"]
+        sf1, sf2, final = m["SF1"], m["SF2"], m["F"]
+
+        # Generator seed walk [1,8,4,5,2,7,3,6]: QF1/QF2 feed SF1,
+        # QF3/QF4 feed SF2. Assertions below check only relative
+        # consistency via FK equality, not specific seeds.
+        _complete(qf1, 2, 0, user)
+        resolve_downstream_placeholders(qf1)
+        sf1.refresh_from_db()
+        assert sf1.home_team_id == qf1.home_team_id
+        assert sf1.away_team is None
+        final.refresh_from_db()
+        assert final.home_team is None
+
+        _complete(qf2, 1, 2, user)
+        resolve_downstream_placeholders(qf2)
+        sf1.refresh_from_db()
+        assert sf1.away_team_id == qf2.away_team_id  # QF2 away won
+
+        _complete(qf3, 3, 0, user)
+        _complete(qf4, 0, 1, user)
+        resolve_downstream_placeholders(qf3)
+        resolve_downstream_placeholders(qf4)
+        sf2.refresh_from_db()
+        assert sf2.home_team_id == qf3.home_team_id
+        assert sf2.away_team_id == qf4.away_team_id
+        final.refresh_from_db()
+        assert final.home_team is None  # SFs not done
