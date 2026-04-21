@@ -412,3 +412,138 @@ class TestSingleElimAuditAndFreeze:
         for e in entries:
             e.refresh_from_db()
             assert e.frozen_at is not None
+
+
+class TestBracketPlanInvariants:
+    """Property-style sweep across every supported (T, B) combo.
+
+    The per-size tests above pin specific outputs; this class checks
+    structural invariants that must hold regardless of the exact
+    pair-ordering convention. Catches regressions if the algorithm is
+    refactored (e.g. label compaction, slot representation).
+    """
+
+    SUPPORTED_SIZES = [2, 4, 8, 16, 32]
+
+    def _all_t_b(self):
+        for b in self.SUPPORTED_SIZES:
+            for t in range(2, b + 1):
+                yield t, b
+
+    def test_every_seed_appears_exactly_once_across_all_combos(self):
+        """Every real team must appear in exactly one match (or
+        propagate via byes; byes still mean the team is "in" the
+        bracket). Seen-seeds count should equal T for full brackets,
+        and for T<B some teams advance through byes without ever
+        appearing in an R1 row — but they must appear in a later row."""
+        for t, b in self._all_t_b():
+            for has_bronze in (False, True):
+                plan = _bracket_plan(t=t, bracket_size=b, has_bronze=has_bronze)
+                seen = set()
+                for spec in plan:
+                    if spec.home_seed is not None:
+                        seen.add(spec.home_seed)
+                    if spec.away_seed is not None:
+                        seen.add(spec.away_seed)
+                # Every real team must play at least one match. Teams
+                # that get bye all the way to the final still appear
+                # in the final's home/away slot. Teams eliminated on
+                # bronze-match byes appear in the bronze row.
+                assert seen == set(range(1, t + 1)), (
+                    f"B={b} T={t} bronze={has_bronze}: missing seeds {set(range(1, t + 1)) - seen}"
+                )
+
+    def test_labels_are_unique_across_all_combos(self):
+        for t, b in self._all_t_b():
+            for has_bronze in (False, True):
+                plan = _bracket_plan(t=t, bracket_size=b, has_bronze=has_bronze)
+                labels = [spec.label for spec in plan]
+                assert len(labels) == len(set(labels)), (
+                    f"B={b} T={t} bronze={has_bronze}: duplicate labels in {labels}"
+                )
+
+    def test_sequences_are_contiguous_from_1(self):
+        for t, b in self._all_t_b():
+            plan = _bracket_plan(t=t, bracket_size=b, has_bronze=True)
+            sequences = [spec.sequence for spec in plan]
+            assert sequences == list(range(1, len(plan) + 1)), (
+                f"B={b} T={t}: sequences not contiguous: {sequences}"
+            )
+
+    def test_placeholders_reference_only_emitted_codes(self):
+        """Every ``"Winner of {code}"`` and ``"Runner-up of {code}"``
+        must reference a label that was actually emitted earlier in
+        the plan. This is the contract the #24 resolver will rely on."""
+        for t, b in self._all_t_b():
+            for has_bronze in (False, True):
+                plan = _bracket_plan(
+                    t=t,
+                    bracket_size=b,
+                    has_bronze=has_bronze,
+                    code_prefix="X:",
+                )
+                emitted_codes = {f"X:{spec.label}" for spec in plan}
+                for spec in plan:
+                    for ph in (spec.home_placeholder, spec.away_placeholder):
+                        if not ph:
+                            continue
+                        if ph.startswith("Winner of "):
+                            target = ph.removeprefix("Winner of ")
+                        elif ph.startswith("Runner-up of "):
+                            target = ph.removeprefix("Runner-up of ")
+                        else:
+                            raise AssertionError(
+                                f"B={b} T={t}: unexpected placeholder "
+                                f"form {ph!r} in label {spec.label}"
+                            )
+                        assert target in emitted_codes, (
+                            f"B={b} T={t} bronze={has_bronze}: label "
+                            f"{spec.label} references {target!r} which "
+                            f"is not emitted. emitted={sorted(emitted_codes)}"
+                        )
+
+    def test_bronze_present_iff_two_sfs_emitted(self):
+        for t, b in self._all_t_b():
+            plan = _bracket_plan(t=t, bracket_size=b, has_bronze=True)
+            sf_count = sum(1 for s in plan if s.label in ("SF1", "SF2"))
+            bronze_count = sum(1 for s in plan if s.label == "3RD")
+            if sf_count == 2:
+                assert bronze_count == 1, f"B={b} T={t}: 2 SFs emitted but no bronze row"
+            else:
+                assert bronze_count == 0, (
+                    f"B={b} T={t}: {sf_count} SFs emitted but bronze was still generated"
+                )
+
+    def test_r1_pairs_sum_to_b_plus_1_for_full_brackets(self):
+        """Mirror seeding invariant: pair (i, B+1-i). Only holds when
+        T == B (no byes)."""
+        for b in self.SUPPORTED_SIZES:
+            plan = _bracket_plan(t=b, bracket_size=b, has_bronze=False)
+            r1 = [s for s in plan if s.home_seed is not None and s.away_seed is not None]
+            if b == 2:
+                continue  # one match, trivially (1+2=3)
+            # R1 rows are the ones where both sides are concrete
+            # teams AND the label is the first-round label.
+            first_round_label_prefix = "SF" if b == 4 else "QF" if b == 8 else f"R{b}:"
+            first_round = [s for s in r1 if s.label.startswith(first_round_label_prefix)]
+            for spec in first_round:
+                assert spec.home_seed + spec.away_seed == b + 1, (
+                    f"B={b}: pair ({spec.home_seed}, {spec.away_seed}) does not sum to {b + 1}"
+                )
+
+
+class TestBracketPlanInputValidation:
+    """``_bracket_plan`` fails closed on malformed inputs — protects
+    future preview / auto-seed callers from hitting infinite recursion
+    in ``_bracket_seed_order`` when a buggy code path passes a
+    non-power-of-two or out-of-range team count."""
+
+    @pytest.mark.parametrize("bad_size", [0, 1, 3, 5, 6, 7, 9])
+    def test_rejects_non_power_of_two_bracket_size(self, bad_size):
+        with pytest.raises(ValueError, match="power of two"):
+            _bracket_plan(t=2, bracket_size=bad_size, has_bronze=False)
+
+    @pytest.mark.parametrize("bad_t", [0, 1, 5])
+    def test_rejects_out_of_range_t(self, bad_t):
+        with pytest.raises(ValueError, match=r"2 <= t <= bracket_size"):
+            _bracket_plan(t=bad_t, bracket_size=4, has_bronze=False)
