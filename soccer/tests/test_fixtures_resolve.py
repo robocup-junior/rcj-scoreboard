@@ -23,7 +23,7 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
-def _make_match(
+def _make_match_raw(
     status,
     *,
     home_goals=None,
@@ -33,10 +33,10 @@ def _make_match(
     is_bye=False,
     stage=None,
 ):
-    """Build a Match in the requested terminal shape without
-    tripping save() validation. For non-scheduled cases we use a
-    bulk .update() to bypass invariant checks that are not under
-    test here (the helper under test is what we want to stress)."""
+    """Build a Match in the requested terminal shape BYPASSING save()
+    validation. Used for unit tests of helpers that need to see
+    shapes that Match._validation_errors would reject. For the
+    validated completion path use ``_complete``."""
     stage = stage or StageFactory()
     match = MatchFactory(stage=stage)
     if is_bye:
@@ -104,15 +104,15 @@ class TestWinnerLoser:
     """Pure helper; see spec §9.1 table."""
 
     def test_scheduled_returns_none_none(self):
-        m = _make_match(Match.Status.SCHEDULED)
+        m = _make_match_raw(Match.Status.SCHEDULED)
         assert _winner_loser(m) == (None, None)
 
     def test_cancelled_returns_none_none(self):
-        m = _make_match(Match.Status.CANCELLED)
+        m = _make_match_raw(Match.Status.CANCELLED)
         assert _winner_loser(m) == (None, None)
 
     def test_completed_home_wins(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.COMPLETED,
             home_goals=3,
             away_goals=1,
@@ -123,7 +123,7 @@ class TestWinnerLoser:
         assert (winner, loser) == (m.home_team, m.away_team)
 
     def test_completed_away_wins(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.COMPLETED,
             home_goals=1,
             away_goals=3,
@@ -134,7 +134,7 @@ class TestWinnerLoser:
         assert (winner, loser) == (m.away_team, m.home_team)
 
     def test_completed_draw_returns_none_none_defensively(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.COMPLETED,
             home_goals=2,
             away_goals=2,
@@ -144,7 +144,7 @@ class TestWinnerLoser:
         assert _winner_loser(m) == (None, None)
 
     def test_forfeited_home_awarded(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.FORFEITED,
             home_goals=None,
             away_goals=None,
@@ -155,7 +155,7 @@ class TestWinnerLoser:
         assert (winner, loser) == (m.home_team, m.away_team)
 
     def test_forfeited_away_awarded(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.FORFEITED,
             home_goals=None,
             away_goals=None,
@@ -166,7 +166,7 @@ class TestWinnerLoser:
         assert (winner, loser) == (m.away_team, m.home_team)
 
     def test_withdrawn_forfeit_home_present(self):
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.WITHDRAWN_FORFEIT,
             home_goals=0,
             away_goals=0,
@@ -181,7 +181,7 @@ class TestWinnerLoser:
         completed-goals-required invariant and land here. Helper
         returns (None, None) rather than crashing on the None > None
         comparison."""
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.COMPLETED,
             home_goals=None,
             away_goals=None,
@@ -194,7 +194,7 @@ class TestWinnerLoser:
         """Defensive branch: validated forfeit rows cannot have
         equal points, but a bulk-update path could. Helper returns
         (None, None) rather than silently awarding a side."""
-        m = _make_match(
+        m = _make_match_raw(
             Match.Status.FORFEITED,
             home_goals=None,
             away_goals=None,
@@ -204,7 +204,7 @@ class TestWinnerLoser:
         assert _winner_loser(m) == (None, None)
 
     def test_bye_returns_home_and_none(self):
-        m = _make_match(None, is_bye=True)
+        m = _make_match_raw(None, is_bye=True)
         winner, loser = _winner_loser(m)
         assert (winner, loser) == (m.home_team, None)
 
