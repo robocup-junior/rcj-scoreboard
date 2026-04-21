@@ -6,7 +6,7 @@ Mirrors the structure of ``test_round_robin_fixtures.py``.
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.models import StageRound
+from core.models import StageEntry, StageRound
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_swiss_round
 from soccer.models import (
@@ -555,3 +555,41 @@ class TestSwissFailureModes:
             generate_swiss_round(stage)
         assert StageRound.objects.filter(stage=stage).count() == rounds_before
         assert Match.objects.filter(stage=stage).count() == matches_before
+
+
+@pytest.mark.django_db
+class TestSwissWithdrawal:
+    def test_withdrawn_team_not_paired_after_withdrawal(self):
+        """Withdraw a team after round 1. Round 2 must exclude them
+        from pairing; parity flips correctly (N=5 → N=4 → even, no
+        bye for round 2)."""
+        from django.utils import timezone
+
+        from core.tests.factories import UserFactory
+
+        stage, entries = _swiss_stage(n=5, swiss_rounds=3)
+        user = UserFactory()
+        r1 = generate_swiss_round(stage)
+        for m in r1.matches.all():
+            if m.is_bye:
+                continue
+            m.home_goals, m.away_goals = 2, 1
+            m.status = Match.Status.COMPLETED
+            m.reported_by = user
+            m.reported_at = timezone.now()
+            m.save()
+
+        # Withdraw one active entry.
+        victim = entries[0]
+        victim.status = StageEntry.Status.WITHDRAWN
+        victim.save()
+
+        r2 = generate_swiss_round(stage)
+        active_now = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        assert active_now == 4
+        # N=4 even → no bye in round 2.
+        assert not r2.matches.filter(is_bye=True).exists()
+        # Withdrawn team must not appear in any new Match row.
+        for m in r2.matches.all():
+            assert m.home_team_id != victim.team_id
+            assert m.away_team_id != victim.team_id
