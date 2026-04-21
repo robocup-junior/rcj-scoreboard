@@ -15,6 +15,7 @@ import logging
 from django.db import transaction
 
 from core.models import Stage, StageEntry, StageRound
+from soccer import standings
 from soccer.fixtures.common import actor_context, freeze_active_entries
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SWISS, Match
@@ -67,9 +68,10 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
             bye_team = _select_bye(active_ranked, prior_bye_team_ids=prior_bye_ids)
             if bye_team is None:
                 raise FixtureGenerationError(
-                    f"Round {next_index}: all remaining active teams have "
-                    f"already received a bye; host must intervene "
-                    f"(drop a team, or finish the Swiss stage early)."
+                    f"Swiss round {next_index} for stage {locked_stage.name!r}: "
+                    f"all remaining active teams have already received a bye; "
+                    f"host must intervene (drop a team, or finish the Swiss "
+                    f"stage early)."
                 )
 
         to_pair = [t for t in active_ranked if bye_team is None or t.pk != bye_team.pk]
@@ -89,22 +91,35 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
                 len(played_pairs),
             )
             raise FixtureGenerationError(
-                f"Swiss round {next_index}: pairing search exceeded its "
-                f"iteration budget (likely a corrupted played-pairs set). "
-                f"Contact an operator to inspect the stage's match rows."
+                f"Swiss round {next_index} for stage {locked_stage.name!r}: "
+                f"pairing search exceeded its iteration budget (likely a "
+                f"corrupted played-pairs set). Contact an operator to "
+                f"inspect the stage's match rows."
             ) from exc
         if pairing is None:
             raise FixtureGenerationError(
-                f"Swiss round {next_index} cannot be paired without "
-                f"rematches. Options: finish the stage early, add teams, "
-                f"or reduce swiss_rounds."
+                f"Swiss round {next_index} for stage {locked_stage.name!r}: "
+                f"cannot be paired without rematches. Options: finish the "
+                f"stage early, add teams, or reduce swiss_rounds."
             )
 
         round_ = StageRound.objects.create(stage=locked_stage, index=next_index)
 
         next_seq = _next_sequence(locked_stage)
         if bye_team is not None:
-            _create_bye_match(locked_stage, round_, bye_team, next_seq)
+            # Match.save() auto-fills 10:0 / points_win and flips status
+            # to COMPLETED for is_bye=True rows (soccer/models.py
+            # _apply_auto_fills).
+            Match(
+                stage=locked_stage,
+                stage_round=round_,
+                group=None,
+                sequence=next_seq,
+                home_team=bye_team,
+                away_team=None,
+                is_bye=True,
+                status=Match.Status.SCHEDULED,
+            ).save()
             next_seq += 1
         for pair_index, (a, b) in enumerate(pairing):
             home, away = (a, b) if pair_index % 2 == 0 else (b, a)
@@ -139,12 +154,10 @@ def _active_ranked(stage):
     raises ``FixtureGenerationError`` rather than silently generating
     a round that skips a team or pairs a phantom one.
     """
-    from soccer.standings import compute
-
     active_team_ids = set(
         stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
     )
-    rows = compute(stage)
+    rows = standings.compute(stage)
     ranked = [row.team for row in rows if row.team.pk in active_team_ids]
     ranked_ids = [t.pk for t in ranked]
     if len(set(ranked_ids)) != len(ranked_ids):
@@ -210,23 +223,6 @@ def _next_sequence(stage):
     return (last or 0) + 1
 
 
-def _create_bye_match(stage, round_, team, sequence):
-    """Persist a bye match. ``Match.save()`` auto-fills 10:0 /
-    points_win and flips status to COMPLETED."""
-    match = Match(
-        stage=stage,
-        stage_round=round_,
-        group=None,
-        sequence=sequence,
-        home_team=team,
-        away_team=None,
-        is_bye=True,
-        status=Match.Status.SCHEDULED,  # auto-filled to COMPLETED
-    )
-    match.save()
-    return match
-
-
 def _assert_stage_type_is_swiss(stage):
     if stage.stage_type != STAGE_TYPE_SWISS:
         raise FixtureGenerationError(
@@ -282,15 +278,18 @@ def _assert_previous_round_complete(stage, next_index):
     unplayed = prev.matches.filter(status=Match.Status.SCHEDULED).count()
     if unplayed:
         raise FixtureGenerationError(
-            f"Cannot generate round {next_index}: round {next_index - 1} "
-            f"has {unplayed} unplayed match(es). Finish (or cancel) them first."
+            f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
+            f"round {next_index - 1} has {unplayed} unplayed match(es). "
+            f"Finish (or cancel) them first."
         )
 
 
 def _assert_enough_active_entries(stage):
     n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
     if n < 2:
-        raise FixtureGenerationError(f"Swiss needs at least 2 active entries, stage has {n}.")
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {n}."
+        )
 
 
 # Hard ceiling on _dfs_pair recursive calls before we abort.
