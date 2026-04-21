@@ -213,3 +213,75 @@ class TestBracketPlanFull:
         assert seeds == list(range(1, 17))
         for home, away in r1_pairs:
             assert home + away == 17
+
+
+class TestBracketPlanVirtual:
+    """T < B. Virtual seats propagate real teams into the next round;
+    some rounds produce fewer than ``B/2``, ``B/4``, ... matches."""
+
+    def test_b4_t3_one_bye_one_real_sf(self):
+        plan = _bracket_plan(t=3, bracket_size=4, has_bronze=True)
+        # Bracket-position SF1 (pair seeds 1 vs 4v) is skipped; bracket-
+        # position SF2 (seeds 2 vs 3) is real and renumbered to label
+        # "SF1". Final pre-fills seed 1 on home; away waits for SF1.
+        assert [m.label for m in plan] == ["SF1", "F"]
+        sf1 = plan[0]
+        assert (sf1.home_seed, sf1.away_seed) == (2, 3)
+        final = plan[1]
+        assert final.home_seed == 1
+        assert final.away_seed is None
+        assert final.away_placeholder.endswith("SF1")
+        # Bronze skipped — only one SF is a real match row.
+        assert not any(m.label == "3RD" for m in plan)
+
+    def test_b4_t2_both_sfs_skipped(self):
+        plan = _bracket_plan(t=2, bracket_size=4, has_bronze=True)
+        # Seeds 3, 4 virtual; both SF pairings collapse to byes.
+        # Final = seed 1 vs seed 2 directly. No bronze.
+        assert [m.label for m in plan] == ["F"]
+        final = plan[0]
+        assert (final.home_seed, final.away_seed) == (1, 2)
+
+    def test_b8_t6_worked_example(self):
+        plan = _bracket_plan(t=6, bracket_size=8, has_bronze=True, code_prefix="LW#2:")
+        # Seat walk: [1, 8v, 4, 5, 2, 7v, 3, 6].
+        # R1 slots: (1,8v)→bye, (4,5)→QF1, (2,7v)→bye, (3,6)→QF2.
+        labels = [m.label for m in plan]
+        assert labels == ["QF1", "QF2", "SF1", "SF2", "F", "3RD"]
+        qf1, qf2 = plan[0], plan[1]
+        assert (qf1.home_seed, qf1.away_seed) == (4, 5)
+        assert (qf2.home_seed, qf2.away_seed) == (3, 6)
+        sf1, sf2 = plan[2], plan[3]
+        # SF1 home = seed 1 (bye-propagated); away = Winner of QF1.
+        assert sf1.home_seed == 1 and sf1.away_seed is None
+        assert sf1.away_placeholder == "Winner of LW#2:QF1"
+        # SF2 home = seed 2 (bye-propagated); away = Winner of QF2.
+        assert sf2.home_seed == 2 and sf2.away_seed is None
+        assert sf2.away_placeholder == "Winner of LW#2:QF2"
+        bronze = plan[-1]
+        assert bronze.label == "3RD"
+        assert bronze.home_placeholder == "Runner-up of LW#2:SF1"
+        assert bronze.away_placeholder == "Runner-up of LW#2:SF2"
+
+    def test_b8_t5_three_byes_bronze_present(self):
+        plan = _bracket_plan(t=5, bracket_size=8, has_bronze=True)
+        # Seats: [1, 8v, 4, 5, 2, 7v, 3, 6v]. Real R1: only (4,5).
+        # SF1: seed 1 vs Winner of QF1. SF2: seed 2 vs seed 3 (both bye).
+        labels = [m.label for m in plan]
+        assert labels == ["QF1", "SF1", "SF2", "F", "3RD"]
+        # Both SFs are real match rows (SF2 has both sides pre-filled
+        # from byes but is still a row); bronze is emitted.
+
+    def test_b16_t10_propagates_into_qfs(self):
+        plan = _bracket_plan(t=10, bracket_size=16, has_bronze=False)
+        labels = [m.label for m in plan]
+        # Seat walk for B=16 (see TestBracketPlanFull); seeds 11..16
+        # are virtual. Two R1 pairs are both-real: (8, 9) and (7, 10).
+        r16_count = sum(1 for m in plan if m.label.startswith("R16:"))
+        assert r16_count == 2
+        # All four QFs still emit as rows (some with pre-filled teams
+        # from bye-propagation); two SFs; one final.
+        qf_count = sum(1 for m in plan if m.label.startswith("QF"))
+        assert qf_count == 4
+        assert labels.count("SF1") == 1 and labels.count("SF2") == 1
+        assert labels.count("F") == 1
