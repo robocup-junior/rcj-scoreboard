@@ -74,7 +74,25 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
 
         to_pair = [t for t in active_ranked if bye_team is None or t.pk != bye_team.pk]
         played_pairs = _played_pairs(locked_stage)
-        pairing = _dfs_pair(to_pair, played_pairs)
+        try:
+            pairing = _dfs_pair(to_pair, played_pairs)
+        except _DfsBudgetExceeded as exc:
+            # The DFS budget only exhausts on pathological states
+            # (e.g., a hand-mutated played-pairs set that forces
+            # exponential backtracking). Surface a clear host error
+            # rather than letting the request hang.
+            logger.warning(
+                "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
+                locked_stage.pk,
+                next_index,
+                len(to_pair),
+                len(played_pairs),
+            )
+            raise FixtureGenerationError(
+                f"Swiss round {next_index}: pairing search exceeded its "
+                f"iteration budget (likely a corrupted played-pairs set). "
+                f"Contact an operator to inspect the stage's match rows."
+            ) from exc
         if pairing is None:
             raise FixtureGenerationError(
                 f"Swiss round {next_index} cannot be paired without "
@@ -275,6 +293,20 @@ def _assert_enough_active_entries(stage):
         raise FixtureGenerationError(f"Swiss needs at least 2 active entries, stage has {n}.")
 
 
+# Hard ceiling on _dfs_pair recursive calls before we abort.
+# For N teams, the realistic upper bound of a rematch-free pairing
+# search is modest (~N^2 recursive calls in the pathological late-
+# round case), but a hand-mutated played-pairs state can push the
+# search into exponential backtracking. Aborting at 100k gives every
+# realistic tournament (N ≤ 128) orders-of-magnitude headroom while
+# keeping catastrophic states bounded in wall-clock time.
+_DFS_PAIR_CALL_LIMIT = 100_000
+
+
+class _DfsBudgetExceeded(Exception):
+    """Raised by the DFS helper when its call-budget is exhausted."""
+
+
 def _dfs_pair(teams_by_rank, played_pairs):
     """Pair ``teams_by_rank`` with DFS nearest-rank-first backtracking.
 
@@ -291,19 +323,33 @@ def _dfs_pair(teams_by_rank, played_pairs):
     ``teams_by_rank``, so given the same inputs the function always
     returns the same output. The first solution is the one where each
     high-ranked team takes the highest-ranked rematch-free opponent.
+
+    Budget: the recursion is bounded by ``_DFS_PAIR_CALL_LIMIT``. If
+    exhausted — only reachable on pathological hand-mutated states —
+    raises ``_DfsBudgetExceeded``. Callers translate that into a
+    host-facing ``FixtureGenerationError``.
     """
-    if not teams_by_rank:
-        return []
-    top = teams_by_rank[0]
-    rest = teams_by_rank[1:]
-    for i, candidate in enumerate(rest):
-        if frozenset({top.pk, candidate.pk}) in played_pairs:
-            continue
-        tail = rest[:i] + rest[i + 1 :]
-        sub = _dfs_pair(tail, played_pairs)
-        if sub is not None:
-            return [(top, candidate), *sub]
-    return None
+    # Use a single-element list so the inner recursion can mutate it.
+    budget = [_DFS_PAIR_CALL_LIMIT]
+
+    def _go(subteams, pairs):
+        if budget[0] <= 0:
+            raise _DfsBudgetExceeded()
+        budget[0] -= 1
+        if not subteams:
+            return []
+        top = subteams[0]
+        rest = subteams[1:]
+        for i, candidate in enumerate(rest):
+            if frozenset({top.pk, candidate.pk}) in pairs:
+                continue
+            tail = rest[:i] + rest[i + 1 :]
+            sub = _go(tail, pairs)
+            if sub is not None:
+                return [(top, candidate), *sub]
+        return None
+
+    return _go(teams_by_rank, played_pairs)
 
 
 def _select_bye(active_ranked, *, prior_bye_team_ids):

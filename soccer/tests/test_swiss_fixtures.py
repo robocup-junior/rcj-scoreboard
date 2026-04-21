@@ -697,6 +697,20 @@ class TestSwissConsistencyGuards:
         pairs = _played_pairs(stage)
         assert frozenset({m.home_team_id, m.away_team_id}) not in pairs
 
+    def test_dfs_budget_exhaustion_surfaces_clean_error(self, monkeypatch):
+        """If the DFS recursion budget is exhausted (pathological
+        state) the generator must raise a host-facing error, not
+        hang. We simulate exhaustion by clamping the budget down."""
+        from soccer.fixtures import swiss as swiss_mod
+
+        monkeypatch.setattr(swiss_mod, "_DFS_PAIR_CALL_LIMIT", 0)
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        with pytest.raises(FixtureGenerationError, match="iteration budget"):
+            generate_swiss_round(stage)
+        # Rollback.
+        assert StageRound.objects.filter(stage=stage).count() == 0
+        assert Match.objects.filter(stage=stage).count() == 0
+
 
 @pytest.mark.django_db
 class TestSwissDeletionSemantics:
