@@ -437,6 +437,18 @@ class Match(models.Model):
         blank=True,
     )
 
+    stage_round = models.ForeignKey(
+        "core.StageRound",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="matches",
+        help_text=(
+            "Swiss-only (v1): which round this match belongs to. "
+            "Round-robin and single-elim leave this null."
+        ),
+    )
+
     version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -720,6 +732,7 @@ class Match(models.Model):
         self._record_state_machine_errors(errors)
         self._record_invariant_errors(errors)
         self._record_fk_invariants(errors)
+        self._record_stage_round_invariants(errors)
         self._record_code_uniqueness(errors)
         return errors
 
@@ -964,6 +977,54 @@ class Match(models.Model):
                     errors,
                     "venue",
                     "venue must belong to the stage's tournament.",
+                )
+
+    def _record_stage_round_invariants(self, errors):
+        """Enforce spec 2026-04-21-swiss §Match validation:
+
+        - Swiss stage ⇒ stage_round required.
+        - Non-Swiss stage ⇒ stage_round must be null.
+        - stage_round.stage_id must match self.stage_id.
+
+        Python-only (no DB CheckConstraint) because the rules cross
+        ``stage.stage_type`` on a joined table. Bulk paths (``QuerySet
+        .update``, raw SQL) can bypass — same operator-owned escape
+        hatch as the rest of ``_validation_errors``.
+        """
+        if not self._has_stage():
+            return
+        try:
+            stage = self.stage
+        except Stage.DoesNotExist:
+            return
+        is_swiss = stage.stage_type == "swiss"
+        if is_swiss and self.stage_round_id is None:
+            self._add_error(
+                errors,
+                "stage_round",
+                "Swiss matches must reference a stage_round.",
+            )
+            return
+        if not is_swiss and self.stage_round_id is not None:
+            self._add_error(
+                errors,
+                "stage_round",
+                (
+                    f"stage_round must be null for stage_type="
+                    f"{stage.stage_type!r}; only Swiss populates it."
+                ),
+            )
+            return
+        if self.stage_round_id is not None:
+            try:
+                round_ = self.stage_round
+            except models.ObjectDoesNotExist:
+                return
+            if round_.stage_id != self.stage_id:
+                self._add_error(
+                    errors,
+                    "stage_round",
+                    "stage_round must belong to the same stage as the match.",
                 )
 
     def _record_code_uniqueness(self, errors):

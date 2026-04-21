@@ -901,3 +901,108 @@ def test_save_with_update_fields_advances_updated_at():
     m.save(update_fields=["comment"])
     m.refresh_from_db()
     assert m.updated_at > initial
+
+
+# --- Match.stage_round invariants (spec 2026-04-21-swiss) ---
+
+
+@pytest.mark.django_db
+class TestMatchStageRoundInvariants:
+    def _rr_stage(self):
+        from core.tests.factories import StageFactory
+
+        return StageFactory(stage_type="round_robin")
+
+    def _swiss_stage(self):
+        from core.tests.factories import StageFactory
+
+        return StageFactory(stage_type="swiss")
+
+    def test_swiss_match_requires_stage_round(self):
+        """A Swiss-stage Match with stage_round=None is rejected by
+        clean() and save() (Python-only rule — bulk paths bypass, same
+        escape-hatch posture as the rest of Match._validation_errors)."""
+        from core.tests.factories import TeamFactory
+        from soccer.models import Match
+
+        stage = self._swiss_stage()
+        home = TeamFactory(league=stage.league)
+        away = TeamFactory(league=stage.league)
+        m = Match(
+            stage=stage,
+            sequence=1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.SCHEDULED,
+        )
+        with pytest.raises(ValidationError, match="stage_round"):
+            m.save()
+
+    def test_non_swiss_match_forbids_stage_round(self):
+        """An RR-stage Match with stage_round set is rejected so rounds
+        for non-Swiss stages stay implicit until a backfill ships."""
+        from core.models import StageRound
+        from core.tests.factories import TeamFactory
+        from soccer.models import Match
+
+        stage = self._rr_stage()
+        other_stage = self._swiss_stage()
+        round_ = StageRound.objects.create(stage=other_stage, index=1)
+        home = TeamFactory(league=stage.league)
+        away = TeamFactory(league=stage.league)
+        m = Match(
+            stage=stage,
+            sequence=1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.SCHEDULED,
+            stage_round=round_,
+        )
+        with pytest.raises(ValidationError, match="stage_round"):
+            m.save()
+
+    def test_stage_round_stage_must_match_match_stage(self):
+        """Swiss match whose stage_round belongs to a different stage
+        is rejected — prevents cross-stage contamination."""
+        from core.models import StageRound
+        from core.tests.factories import TeamFactory
+        from soccer.models import Match
+
+        stage_a = self._swiss_stage()
+        stage_b = self._swiss_stage()
+        round_ = StageRound.objects.create(stage=stage_b, index=1)
+        home = TeamFactory(league=stage_a.league)
+        away = TeamFactory(league=stage_a.league)
+        m = Match(
+            stage=stage_a,
+            sequence=1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.SCHEDULED,
+            stage_round=round_,
+        )
+        with pytest.raises(ValidationError, match="stage_round"):
+            m.save()
+
+    def test_swiss_match_with_matching_stage_round_saves(self):
+        from core.models import StageRound
+        from core.tests.factories import TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        stage = self._swiss_stage()
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        round_ = StageRound.objects.create(stage=stage, index=1)
+        home = TeamFactory(league=stage.league)
+        away = TeamFactory(league=stage.league)
+        m = Match(
+            stage=stage,
+            sequence=1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.SCHEDULED,
+            stage_round=round_,
+        )
+        m.save()
+        m.refresh_from_db()
+        assert m.stage_round_id == round_.pk
