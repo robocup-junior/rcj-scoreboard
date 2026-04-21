@@ -997,7 +997,7 @@ class Match(models.Model):
             stage = self.stage
         except Stage.DoesNotExist:
             return
-        is_swiss = stage.stage_type == "swiss"
+        is_swiss = stage.stage_type == STAGE_TYPE_SWISS
         if is_swiss and self.stage_round_id is None:
             self._add_error(
                 errors,
