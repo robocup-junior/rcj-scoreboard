@@ -80,3 +80,110 @@ class TestSwissGuards:
         SoccerStageConfigFactory(stage=stage, rr_legs=1)
         with pytest.raises(ValidationError):
             generate_swiss_round(stage)
+
+
+# ---- pure helpers ----
+
+
+class _FakeTeam:
+    """Stand-in for a team with a pk, used in pure-function tests so
+    the DFS pairer can be exercised without a DB round-trip."""
+
+    def __init__(self, pk, name):
+        self.pk = pk
+        self.name = name
+
+    def __repr__(self):
+        return f"<_FakeTeam pk={self.pk} {self.name}>"
+
+
+class TestDfsPair:
+    def test_empty(self):
+        from soccer.fixtures.swiss import _dfs_pair
+
+        assert _dfs_pair([], set()) == []
+
+    def test_two_teams_no_prior(self):
+        from soccer.fixtures.swiss import _dfs_pair
+
+        a = _FakeTeam(1, "A")
+        b = _FakeTeam(2, "B")
+        assert _dfs_pair([a, b], set()) == [(a, b)]
+
+    def test_two_teams_already_played_returns_none(self):
+        from soccer.fixtures.swiss import _dfs_pair
+
+        a = _FakeTeam(1, "A")
+        b = _FakeTeam(2, "B")
+        played = {frozenset({1, 2})}
+        assert _dfs_pair([a, b], played) is None
+
+    def test_four_teams_nearest_rank_first(self):
+        from soccer.fixtures.swiss import _dfs_pair
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(4)]
+        # No prior matches — top team pairs with #2 (nearest rank).
+        assert _dfs_pair(list(t), set()) == [(t[0], t[1]), (t[2], t[3])]
+
+    def test_four_teams_backtracks_when_top_pair_played(self):
+        """Top (rank 0) already played #2 (rank 1) → DFS tries rank 2
+        → if that succeeds the remainder is (#2, #4)."""
+        from soccer.fixtures.swiss import _dfs_pair
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(4)]
+        played = {frozenset({1, 2})}
+        assert _dfs_pair(list(t), played) == [(t[0], t[2]), (t[1], t[3])]
+
+    def test_six_teams_all_rank0_opponents_blocked(self):
+        """Rank 0 has played #2 and #3 → pairs with #4. Remaining:
+        [#2, #3, #5, #6] → (#2,#3),(#5,#6) if those haven't played."""
+        from soccer.fixtures.swiss import _dfs_pair
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(6)]
+        played = {frozenset({1, 2}), frozenset({1, 3})}
+        assert _dfs_pair(list(t), played) == [
+            (t[0], t[3]),
+            (t[1], t[2]),
+            (t[4], t[5]),
+        ]
+
+    def test_no_rematch_free_solution_returns_none(self):
+        """N=4: after 3 rounds every pair has played — the 4th round
+        cannot be paired without rematches."""
+        from soccer.fixtures.swiss import _dfs_pair
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(4)]
+        played = {
+            frozenset({1, 2}),
+            frozenset({3, 4}),
+            frozenset({1, 3}),
+            frozenset({2, 4}),
+            frozenset({1, 4}),
+            frozenset({2, 3}),
+        }
+        assert _dfs_pair(list(t), played) is None
+
+
+class TestSelectBye:
+    def test_no_prior_byes_picks_lowest_rank(self):
+        from soccer.fixtures.swiss import _select_bye
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
+        # active_ranked is highest-rank-first (spec convention).
+        # Lowest-ranked = last element.
+        picked = _select_bye(t, prior_bye_team_ids=set())
+        assert picked is t[-1]
+
+    def test_skips_team_with_prior_bye(self):
+        from soccer.fixtures.swiss import _select_bye
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
+        picked = _select_bye(t, prior_bye_team_ids={t[-1].pk})
+        assert picked is t[-2]
+
+    def test_returns_none_when_all_had_byes(self):
+        from soccer.fixtures.swiss import _select_bye
+
+        t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(3)]
+        picked = _select_bye(t, prior_bye_team_ids={x.pk for x in t})
+        assert picked is None

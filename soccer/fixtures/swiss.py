@@ -116,3 +116,52 @@ def _assert_enough_active_entries(stage):
     n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
     if n < 2:
         raise FixtureGenerationError(f"Swiss needs at least 2 active entries, stage has {n}.")
+
+
+def _dfs_pair(teams_by_rank, played_pairs):
+    """Pair ``teams_by_rank`` with DFS nearest-rank-first backtracking.
+
+    ``teams_by_rank`` is a list ordered highest-rank-first (e.g. the
+    output of ``standings.compute`` filtered to active entries, minus
+    the bye recipient). ``played_pairs`` is a set of
+    ``frozenset({team_a.pk, team_b.pk})`` covering every prior match
+    in this stage whose status is not CANCELLED.
+
+    Returns a list of ``(home, away)`` tuples, one per pair, in rank
+    order, or ``None`` if no rematch-free pairing exists.
+
+    Determinism: the candidate-enumeration order is fixed by
+    ``teams_by_rank``, so given the same inputs the function always
+    returns the same output. The first solution is the one where each
+    high-ranked team takes the highest-ranked rematch-free opponent.
+    """
+    if not teams_by_rank:
+        return []
+    top = teams_by_rank[0]
+    rest = teams_by_rank[1:]
+    for i, candidate in enumerate(rest):
+        if frozenset({top.pk, candidate.pk}) in played_pairs:
+            continue
+        tail = rest[:i] + rest[i + 1 :]
+        sub = _dfs_pair(tail, played_pairs)
+        if sub is not None:
+            return [(top, candidate), *sub]
+    return None
+
+
+def _select_bye(active_ranked, *, prior_bye_team_ids):
+    """Pick the lowest-ranked team that has NOT yet had a bye.
+
+    ``active_ranked`` is the active-entry team list ordered
+    highest-rank-first. ``prior_bye_team_ids`` is a set of
+    ``team.pk`` for teams that already hold an ``is_bye=True`` row
+    in the stage.
+
+    Returns the selected team (an object with ``.pk``) or ``None`` if
+    every team in ``active_ranked`` already has a bye — the caller
+    surfaces that as ``FixtureGenerationError``.
+    """
+    for team in reversed(active_ranked):
+        if team.pk not in prior_bye_team_ids:
+            return team
+    return None
