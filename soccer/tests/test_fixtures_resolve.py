@@ -1,8 +1,10 @@
 """Tests for the placeholder resolution service (#24)."""
 
 import datetime
+import threading
 
 import pytest
+from django.db import connection, transaction
 
 from core.tests.factories import (
     LeagueFactory,
@@ -448,3 +450,42 @@ class TestForfeitFeeder:
         third.refresh_from_db()
         assert final.home_team_id == sf1.home_team_id  # winner
         assert third.home_team_id == sf1.away_team_id  # loser
+
+
+@pytest.mark.django_db(transaction=True)
+class TestConcurrentResolution:
+    """Spec §9.3.8. Two feeders resolving into the same F must
+    serialise on the dependent row."""
+
+    @pytest.mark.skipif(
+        connection.vendor != "postgresql",
+        reason="select_for_update is a documented no-op on SQLite.",
+    )
+    def test_both_sfs_resolve_into_final(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, sf2, final = m["SF1"], m["SF2"], m["F"]
+        _complete(sf1, 3, 1, user)
+        _complete(sf2, 2, 0, user)
+
+        errors = []
+
+        def resolve(pk):
+            try:
+                with transaction.atomic():
+                    feeder = Match.objects.select_for_update().get(pk=pk)
+                    resolve_downstream_placeholders(feeder)
+            except Exception as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=resolve, args=(sf1.pk,))
+        t2 = threading.Thread(target=resolve, args=(sf2.pk,))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        assert not errors, errors
+        final.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+        assert final.away_team_id == sf2.home_team_id  # SF2 home won
