@@ -421,3 +421,62 @@ class TestSwissRoundK:
         from soccer.fixtures.swiss import _played_pairs
 
         assert cancelled_pair not in _played_pairs(stage)
+
+
+@pytest.mark.django_db
+class TestSwissNoRematchProperty:
+    """Run a full-length Swiss for N ∈ {2..6} and assert the hard
+    invariants hold at the end."""
+
+    def _run_full_swiss(self, n, swiss_rounds):
+        """Generate every round of an n-team Swiss, filling in scores
+        deterministically between rounds so standings differentiate."""
+        from django.utils import timezone
+
+        from core.tests.factories import UserFactory
+
+        stage, _ = _swiss_stage(n=n, swiss_rounds=swiss_rounds)
+        user = UserFactory()
+        rounds = []
+        for _ in range(swiss_rounds):
+            r = generate_swiss_round(stage)
+            rounds.append(r)
+            for m in r.matches.all():
+                if m.is_bye:
+                    continue
+                # Deterministic: lower-pk team wins 2:1.
+                low = min(m.home_team_id, m.away_team_id)
+                m.home_goals = 2 if m.home_team_id == low else 1
+                m.away_goals = 1 if m.home_team_id == low else 2
+                m.status = Match.Status.COMPLETED
+                m.reported_by = user
+                m.reported_at = timezone.now()
+                m.save()
+        return stage, rounds
+
+    @pytest.mark.parametrize("n,rounds", [(2, 1), (3, 3), (4, 3), (5, 5), (6, 5)])
+    def test_no_pair_repeats_and_at_most_one_bye_per_team(self, n, rounds):
+        stage, _ = self._run_full_swiss(n=n, swiss_rounds=rounds)
+
+        regular = Match.objects.filter(stage=stage, is_bye=False)
+        pair_counts: dict[frozenset, int] = {}
+        for m in regular:
+            pair = frozenset({m.home_team_id, m.away_team_id})
+            pair_counts[pair] = pair_counts.get(pair, 0) + 1
+        assert all(count == 1 for count in pair_counts.values()), (
+            f"N={n}: duplicate pairs {pair_counts!r}"
+        )
+
+        bye_counts: dict[int, int] = {}
+        for m in Match.objects.filter(stage=stage, is_bye=True):
+            bye_counts[m.home_team_id] = bye_counts.get(m.home_team_id, 0) + 1
+        assert all(count == 1 for count in bye_counts.values()), (
+            f"N={n}: some team got >1 bye {bye_counts!r}"
+        )
+
+    def test_n2_single_round(self):
+        """N=2 even → swiss_rounds_max = 1; single match, no bye."""
+        stage, rounds = self._run_full_swiss(n=2, swiss_rounds=1)
+        assert len(rounds) == 1
+        assert Match.objects.filter(stage=stage).count() == 1
+        assert Match.objects.filter(stage=stage, is_bye=True).count() == 0
