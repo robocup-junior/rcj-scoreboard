@@ -551,3 +551,21 @@ class TestConcurrentResolution:
         final.refresh_from_db()
         assert final.home_team_id == sf1.home_team_id
         assert final.away_team_id == sf2.home_team_id  # SF2 home won
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAtomicGuard:
+    """Codex round-1 finding: the in_atomic_block guard needs a
+    regression test. Uses transaction=True to opt out of the
+    default atomic wrapper so the check fires."""
+
+    def test_call_outside_atomic_raises_runtimeerror(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1 = m["SF1"]
+        _complete(sf1, 3, 1, user)
+
+        # No transaction.atomic() wrapper here — the guard should
+        # raise RuntimeError before touching the DB.
+        with pytest.raises(RuntimeError, match=r"transaction\.atomic"):
+            resolve_downstream_placeholders(sf1)
