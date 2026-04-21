@@ -69,27 +69,34 @@ class TestResolverPublicSurface:
 
         assert callable(resolve_downstream_placeholders)
 
-    def test_grammar_constants_match_generator_output(self):
-        """The resolver's placeholder tokens must match the literals
-        that soccer/fixtures/single_elim.py emits into
-        home_placeholder/away_placeholder. If one side drifts, the
-        resolver silently no-ops. Pin by string comparison."""
-        # Read the generator's literals directly from its source rather
-        # than constructing a live SE stage — the contract is about
-        # string equality, not end-to-end behaviour.
-        import inspect
 
-        import soccer.fixtures.single_elim as se_module
+@pytest.mark.django_db
+class TestGrammarPin:
+    """Round-2 review: the resolver's _WINNER_PREFIX / _RUNNERUP_PREFIX
+    constants duplicate the literals inside single_elim.py. If one
+    side drifts silently, the resolver no-ops on every generated
+    row. Pin the invariant end-to-end by generating a real bracket
+    and verifying placeholder shape."""
+
+    def test_generator_emits_resolvable_placeholders(self):
         from soccer.fixtures.resolve import _RUNNERUP_PREFIX, _WINNER_PREFIX
 
-        src = inspect.getsource(se_module)
-        assert f'"{_WINNER_PREFIX}' in src or f"'{_WINNER_PREFIX}" in src, (
-            f"single_elim.py does not contain the {_WINNER_PREFIX!r} literal; grammar has drifted."
-        )
-        assert f'"{_RUNNERUP_PREFIX}' in src or f"'{_RUNNERUP_PREFIX}" in src, (
-            f"single_elim.py does not contain the {_RUNNERUP_PREFIX!r} "
-            "literal; grammar has drifted."
-        )
+        tournament = TournamentFactory(has_third_place_match=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for seed in range(1, 5):
+            StageEntryFactory(stage=stage, seed=seed)
+        matches = generate_single_elim(stage)
+
+        by_label = {m.code.rsplit(":", 1)[-1]: m for m in matches}
+        final = by_label["F"]
+        third = by_label["3RD"]
+
+        assert final.home_placeholder.startswith(_WINNER_PREFIX)
+        assert final.away_placeholder.startswith(_WINNER_PREFIX)
+        assert third.home_placeholder.startswith(_RUNNERUP_PREFIX)
+        assert third.away_placeholder.startswith(_RUNNERUP_PREFIX)
 
 
 @pytest.mark.django_db
