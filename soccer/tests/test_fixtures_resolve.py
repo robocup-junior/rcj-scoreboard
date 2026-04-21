@@ -314,6 +314,68 @@ class TestBronzeMatchRouting:
 
 
 @pytest.mark.django_db
+class TestInvalidFeederRefused:
+    """Codex round-1 finding: bad feeder data must fail loud, not
+    silently misroute."""
+
+    def test_bye_feeder_refused(self):
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        # Any match in the stage; flipping is_bye via bulk update
+        # because save() would auto-canonicalise the row into a
+        # full bye shape we don't need here.
+        sf1 = m["SF1"]
+        Match.objects.filter(pk=sf1.pk).update(is_bye=True)
+        sf1.refresh_from_db()
+        with pytest.raises(FixtureGenerationError, match=r"bye feeder"):
+            resolve_downstream_placeholders(sf1)
+
+    def test_completed_tied_feeder_via_bulk_path_refused(self):
+        """Task 1's validator rejects SE draws at .save(). This
+        test simulates a bulk-update path that slips past
+        validation: status=completed + tied goals. The resolver
+        must refuse rather than clear scheduled deps."""
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1 = m["SF1"]
+        Match.objects.filter(pk=sf1.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=2,
+            home_points=1,
+            away_points=1,
+        )
+        sf1.refresh_from_db()
+        with pytest.raises(FixtureGenerationError, match=r"no winner could be determined"):
+            resolve_downstream_placeholders(sf1)
+
+    def test_scheduled_feeder_still_clears_deps(self):
+        """Scheduled feeders with winner=None, loser=None are the
+        reopen clearing path — must NOT be refused by the new guard."""
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final = m["SF1"], m["F"]
+        _complete(sf1, 3, 1, user)
+        resolve_downstream_placeholders(sf1)
+        final.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+
+        Match.objects.filter(pk=sf1.pk).update(
+            status=Match.Status.SCHEDULED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+            reported_by=None,
+            reported_at=None,
+        )
+        sf1.refresh_from_db()
+        # Must NOT raise (scheduled status, deliberate clear).
+        written = resolve_downstream_placeholders(sf1)
+        assert written >= 1
+        final.refresh_from_db()
+        assert final.home_team is None
+
+
+@pytest.mark.django_db
 class TestReopenRaisesOnCompletedDep:
     """Spec §9.3.6. Caller (#29) must reopen dependents before
     re-invoking the resolver on a reopened feeder."""

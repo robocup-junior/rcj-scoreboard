@@ -58,11 +58,40 @@ def resolve_downstream_placeholders(match, *, actor=None):
             "resolve_downstream_placeholders must be called inside "
             "transaction.atomic(); see spec §2 / §6."
         )
+    if match.is_bye:
+        raise FixtureGenerationError(
+            f"Cannot resolve placeholders from bye feeder {match.code}: "
+            "SE generation does not emit byes as feeders; this call is a bug."
+        )
     tournament_id = match.stage.league.tournament_id
     winner_tok = f"{_WINNER_PREFIX}{match.code}"
     runnerup_tok = f"{_RUNNERUP_PREFIX}{match.code}"
 
     winner, loser = _winner_loser(match)
+
+    # A terminal-with-result feeder that produced (None, None)
+    # means _winner_loser could not determine a winner — a tied or
+    # null goals/points pair. That state should have been blocked
+    # by Match validation (soccer/models.py _record_completed_errors
+    # + _record_forfeit_shape_errors), but bulk-update paths bypass
+    # it. Fail loud so the submission rolls back instead of
+    # silently clearing downstream slots or no-op'ing.
+    if (
+        winner is None
+        and loser is None
+        and match.status
+        in (
+            Match.Status.COMPLETED,
+            Match.Status.FORFEITED,
+            Match.Status.WITHDRAWN_FORFEIT,
+        )
+    ):
+        raise FixtureGenerationError(
+            f"Cannot resolve placeholders from feeder {match.code}: "
+            f"status={match.status!r} but no winner could be determined "
+            "(null or tied goals/points). Data likely slipped past "
+            "Match validation via a bulk-update path."
+        )
 
     with actor_context(actor):
         deps = (
