@@ -153,11 +153,23 @@ def _round_labels(round_size):
 def _active_entries_ordered(stage):
     """Return active StageEntry rows ordered 1..T by (seed IS NULL, seed, id).
 
-    Mirrors round-robin's ordering so manual ties fall back deterministically
-    to id.
+    Locks the rows with ``SELECT FOR UPDATE``: without it, an admin path
+    that re-points ``StageEntry.team``, flips ``.status`` to ``withdrawn``,
+    or changes ``.seed`` between the read here and the Match writes in
+    ``_create_matches`` could leave a fixture referencing a now-stale
+    participant. The Stage-level lock in ``generate_single_elim`` is
+    not enough — admin/import paths do not take the Stage row. Matches
+    the Swiss pattern (see ``soccer/fixtures/swiss.py`` round-3 fix).
+    ``select_related("team")`` is included because ``_create_matches``
+    immediately dereferences ``entry.team``.
+
+    Mirrors round-robin's ordering so manual seed ties fall back
+    deterministically to id.
     """
     return list(
-        stage.entries.filter(status=StageEntry.Status.ACTIVE)
+        stage.entries.select_for_update()
+        .select_related("team")
+        .filter(status=StageEntry.Status.ACTIVE)
         .annotate(
             _seed_null=Case(
                 When(seed__isnull=True, then=Value(1)),
