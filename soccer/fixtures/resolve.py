@@ -39,6 +39,15 @@ def resolve_downstream_placeholders(match, *, actor=None):
     Called inside the caller's ``transaction.atomic()`` block. Not
     a post_save signal — spec §10.5 rejects implicit ordering.
 
+    **Caller contract — feeder freshness.** ``match`` must reflect
+    the feeder's *committed* state. The resolver reads
+    ``match.status``, ``match.home_goals``, ``match.away_goals``,
+    ``match.home_points``, ``match.away_points``, and the FK-cached
+    ``match.home_team``/``match.away_team``. A stale in-memory
+    instance (e.g., passed pre-update after a ``QuerySet.update(...)``
+    CAS path) silently computes the wrong winner. Always pass either
+    the result of ``.save()`` or a freshly-reloaded row.
+
     Args:
       match: the Match whose status just changed.
       actor: optional User for auditlog attribution on dependent
@@ -48,10 +57,14 @@ def resolve_downstream_placeholders(match, *, actor=None):
       tests).
 
     Raises:
-      FixtureGenerationError when a dependent slot must change but
-      the dependent is not in ``scheduled`` status. The caller (the
-      reopen endpoint, #29) is responsible for reopening dependents
-      in leaf-to-root order before re-invoking the resolver.
+      RuntimeError when called outside transaction.atomic().
+      FixtureGenerationError when ``match.is_bye`` is True, or the
+        feeder is in a terminal-with-result status but has no
+        determinable winner (bad data via a bulk-update path), or
+        a dependent slot must change but the dependent is not in
+        ``scheduled`` status. In the last case the caller (the
+        reopen endpoint, #29) is responsible for reopening
+        dependents in leaf-to-root order before re-invoking.
     """
     if not transaction.get_connection().in_atomic_block:
         raise RuntimeError(
