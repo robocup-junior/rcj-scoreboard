@@ -75,11 +75,16 @@ time.
 
 ## 3. Algorithm
 
-### 3.1 `_bracket_plan(T, B, has_bronze)` — pure function
+### 3.1 `_bracket_plan(t, bracket_size, has_bronze, code_prefix)` — pure function
 
 Produces an ordered list of `MatchSpec` tuples. Inputs: team count
-`T`, bracket size `B` (validated elsewhere as power of 2, `B ≥ 2`),
-bronze flag.
+`t`, bracket size `B` (validated against
+`SUPPORTED_SE_BRACKET_SIZES = {2, 4, 8, 16, 32, 64, 128, 256}`),
+bronze flag, and a `code_prefix` string prepended to each label
+inside placeholder strings. Inputs are validated at entry by
+`_validate_bracket_plan_inputs` — unsupported sizes or out-of-range
+`t` raise `ValueError` directly at this layer so non-`generate_single_elim`
+callers (tests, previews) can't slip past the guard wall.
 
 Pseudocode:
 
@@ -203,7 +208,8 @@ All errors raise `FixtureGenerationError` (subclass of
 | `T = 1` | Error — bracket with one team is degenerate. |
 | `T > B` | Error — too many teams for bracket; host must widen config. |
 | Existing matches on stage | Error — refuse to regenerate (matches RR/Swiss pattern). |
-| Any active StageEntry missing `team` FK | Error (should be model-level but defended). |
+
+`StageEntry.team` is non-nullable at the model level, so a missing-team guard in the generator would be unreachable and is not implemented. The pure planner also enforces `bracket_size ∈ SUPPORTED_SE_BRACKET_SIZES` and `2 ≤ t ≤ bracket_size` via `_validate_bracket_plan_inputs` as a defence-in-depth layer for non-`generate_single_elim` callers (preview, #25 auto-seed).
 
 ## 5. Transaction & locking
 
@@ -213,36 +219,52 @@ Same shape as `generate_round_robin` and `generate_swiss`:
 with transaction.atomic(), actor_context(actor):
     locked_stage = (Stage.objects
                     .select_for_update()
-                    .select_related("soccer_config", "league",
-                                    "league__tournament")
+                    .select_related("league", "league__tournament")
                     .get(pk=stage.pk))
     ... guards ...
-    entries = _seeded_entries(locked_stage)          # FOR UPDATE on entries
-    specs   = _bracket_plan(len(entries), B, has_bronze)
-    matches = _create_matches(locked_stage, entries, specs)
+    entries = _active_entries_ordered(locked_stage)   # FOR UPDATE on entries
+    specs   = _bracket_plan(t=len(entries), bracket_size=B,
+                            has_bronze=has_bronze, code_prefix=...)
+    matches = _create_matches(locked_stage, entries, specs,
+                              code_prefix=...)
     freeze_active_entries(locked_stage)
 return matches
 ```
 
-`_seeded_entries()` must also lock active StageEntry rows (per the
-pattern Swiss uses after the round-1 concurrency finding — same
-reason: prevent a concurrent roster edit sneaking in).
+`_active_entries_ordered()` calls `.select_for_update()` on the active
+StageEntry rows (same pattern Swiss adopted after the round-1 concurrency
+finding — prevents a concurrent roster edit from slipping between the
+ranking read and the match writes). `select_related("team")` is also
+included so `_create_matches` can dereference `entry.team` without a
+per-match lazy fetch.
 
 ## 6. Module layout
 
 ```
 soccer/fixtures/single_elim.py
-    MatchSpec           NamedTuple: sequence, label, home_team, away_team,
-                                    home_placeholder, away_placeholder
+    MatchSpec              NamedTuple: sequence, label, home_seed, away_seed,
+                                       home_placeholder, away_placeholder
+    _Slot                  NamedTuple: is_virtual, team_seed, feeder_label
+                           (construct via _Slot.team / .feeder / .virtual)
     generate_single_elim(stage, *, actor=None) -> list[Match]
-    _seeded_entries(stage) -> list[StageEntry]
-    _bracket_plan(T, B, has_bronze) -> list[MatchSpec]      # pure, unit-tested
-    _create_matches(stage, entries, specs) -> list[Match]
+    _active_entries_ordered(stage) -> list[StageEntry]    # FOR UPDATE
+    _bracket_plan(*, t, bracket_size, has_bronze, code_prefix="")
+                                         -> list[MatchSpec]       # pure
+    _validate_bracket_plan_inputs(*, t, bracket_size)             # ValueError
+    _round_labels(round_size) -> list[str]                        # pure
+    _winner_placeholder(slot, code_prefix) -> str                 # pure
+    _seat_bracket_order(seats) / _bracket_seed_order(n)           # pure
+    _create_matches(stage, entries, specs, *, code_prefix) -> list[Match]
     _assert_stage_type_is_se(stage)
     _assert_se_config(stage)
     _assert_no_existing_matches(stage)
-    _assert_team_count_in_range(T, B)
+    _assert_team_count_in_range(t, bracket_size)
 ```
+
+Seeds in `MatchSpec` are 1-based indices into the ordered
+`_active_entries_ordered(stage)` result — the caller maps seed → team
+just before persisting. Keeping `MatchSpec` seed-only rather than
+team-typed keeps `_bracket_plan` a pure, DB-free function.
 
 No changes to `soccer/models.py`, `soccer/fixtures/common.py`, or
 existing fixture modules. The `freeze_active_entries` helper is
