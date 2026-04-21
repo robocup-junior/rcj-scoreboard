@@ -83,7 +83,11 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
             # (e.g., a hand-mutated played-pairs set that forces
             # exponential backtracking). Surface a clear host error
             # rather than letting the request hang.
-            logger.warning(
+            # error (not warning): exhaustion indicates pathological
+            # state (corrupted played-pairs, hand-mutated rows). The
+            # host needs paging-level visibility, not an info-level
+            # line buried in volume.
+            logger.error(
                 "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
                 locked_stage.pk,
                 next_index,
