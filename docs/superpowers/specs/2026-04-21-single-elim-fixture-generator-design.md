@@ -136,33 +136,35 @@ virtual), the real team (seed `i`) advances:
    gets `home_team` / `away_team` = real team directly (one side
    of the R2 match; the other side comes from the paired R1 match).
 
-Worked example — **T=6, B=8**:
+Worked example — **T=6, B=8** (Convention A — recursive expansion).
+
+Seat walk order (filled from the 6 real teams + 2 virtual): `[1, 8v, 4, 5, 2, 7v, 3, 6]`. Pairing consecutive seats yields four R1 slots in bracket pre-order:
 
 ```
-Seats:  1, 2, 3, 4, 5, 6, (7v), (8v)
+R1 slots (bracket pre-order; upper half → SF1, lower → SF2):
+  slot 0: 1 vs 8v    → seed 1 propagates; no match row
+  slot 1: 4 vs 5     → real, coded LW#2:QF1
+  slot 2: 2 vs 7v    → seed 2 propagates; no match row
+  slot 3: 3 vs 6     → real, coded LW#2:QF2
 
-R1 pairings (QF):
-  QF1: 1 vs 8v   → bye for 1         (no QF1 row)
-  QF2: 4 vs 5    → real              (code LW#2:QF1 — see below)
-  QF3: 3 vs 6    → real              (code LW#2:QF2)
-  QF4: 2 vs 7v   → bye for 2         (no QF4 row)
-
-R2 pairings (SF):
-  SF1: QF1-winner vs QF2-winner
-       → home_team = team(seed 1), away_placeholder = "Winner of LW#2:QF1"
-  SF2: QF3-winner vs QF4-winner
-       → home_placeholder = "Winner of LW#2:QF2", away_team = team(seed 2)
+R2 (SF):
+  SF1 (upper half, from slots 0+1):
+    home_team = team(seed 1)
+    away_placeholder = "Winner of LW#2:QF1"
+  SF2 (lower half, from slots 2+3):
+    home_team = team(seed 2)
+    away_placeholder = "Winner of LW#2:QF2"
 
 R3 (F):
-  F:   SF1-winner vs SF2-winner
-       → home_placeholder = "Winner of LW#2:SF1"
-         away_placeholder = "Winner of LW#2:SF2"
+  home_placeholder = "Winner of LW#2:SF1"
+  away_placeholder = "Winner of LW#2:SF2"
 
-Bronze (if enabled):
-  3RD: Runner-up SF1 vs Runner-up SF2
-       → home_placeholder = "Runner-up of LW#2:SF1"
-         away_placeholder = "Runner-up of LW#2:SF2"
+Bronze (if has_third_place_match and both SFs are real):
+  home_placeholder = "Runner-up of LW#2:SF1"
+  away_placeholder = "Runner-up of LW#2:SF2"
 ```
+
+The "upper seed home" rule orients each R1 pair so the lower-numbered seed is home (e.g. slot 1 is `4 vs 5`, home=4). For SF slots that receive a bye-propagated team, the real team takes the slot's position in the pair (the `home` side in this example, since both byes propagate from the "home" side of their R1 slot).
 
 **Caveat on round-label numbering with skipped matches.** When some
 R1 pairings are skipped (virtual seats), the generator renumbers the
