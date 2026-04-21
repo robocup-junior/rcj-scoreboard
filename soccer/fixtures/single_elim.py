@@ -80,6 +80,26 @@ def _assert_team_count_in_range(t, bracket_size):
         )
 
 
+def _round_labels(round_size):
+    """Return the ``label`` string for each match in a round of
+    ``round_size`` teams.
+
+    Naming convention (spec §2.1):
+      - round_size=2  → ["F"]                 (final)
+      - round_size=4  → ["SF1", "SF2"]        (semi-finals)
+      - round_size=8  → ["QF1".."QF4"]        (quarter-finals)
+      - round_size>=16 → ["R{N}:1".."R{N}:{N/2}"] (sized)
+    """
+    count = round_size // 2
+    if round_size == 2:
+        return ["F"]
+    if round_size == 4:
+        return [f"SF{i}" for i in range(1, count + 1)]
+    if round_size == 8:
+        return [f"QF{i}" for i in range(1, count + 1)]
+    return [f"R{round_size}:{i}" for i in range(1, count + 1)]
+
+
 def _active_entries_ordered(stage):
     """Return active StageEntry rows ordered 1..T by (seed IS NULL, seed, id).
 
