@@ -5,7 +5,7 @@ import pytest
 from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.fixtures.single_elim import MatchSpec, _bracket_plan, _round_labels
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
@@ -285,3 +285,90 @@ class TestBracketPlanVirtual:
         assert qf_count == 4
         assert labels.count("SF1") == 1 and labels.count("SF2") == 1
         assert labels.count("F") == 1
+
+
+@pytest.mark.django_db
+class TestSingleElimEndToEnd:
+    """DB-backed: generate_single_elim persists Match rows with the
+    right codes, placeholders, sequence numbering, and home/away
+    orientation."""
+
+    def _se_stage(self, *, bracket_size, team_count, has_third_place=True):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        stage.league.tournament.has_third_place_match = has_third_place
+        stage.league.tournament.save(update_fields=["has_third_place_match"])
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=bracket_size)
+        entries = [StageEntryFactory(stage=stage, seed=i + 1) for i in range(team_count)]
+        return stage, entries
+
+    def test_b4_t4_with_bronze_persists_correctly(self):
+        stage, entries = self._se_stage(bracket_size=4, team_count=4)
+        matches = generate_single_elim(stage)
+
+        assert [m.sequence for m in matches] == [1, 2, 3, 4]
+        abbrev = stage.league.abbrev
+        order = stage.order
+        codes = [m.code for m in matches]
+        assert codes == [
+            f"{abbrev}#{order}:SF1",
+            f"{abbrev}#{order}:SF2",
+            f"{abbrev}#{order}:F",
+            f"{abbrev}#{order}:3RD",
+        ]
+
+        sf1, sf2, final, bronze = matches
+        # Upper seed is home.
+        assert sf1.home_team == entries[0].team and sf1.away_team == entries[3].team
+        assert sf2.home_team == entries[1].team and sf2.away_team == entries[2].team
+        # Final and bronze have placeholders only.
+        assert final.home_team is None and final.away_team is None
+        assert final.home_placeholder == f"Winner of {abbrev}#{order}:SF1"
+        assert final.away_placeholder == f"Winner of {abbrev}#{order}:SF2"
+        assert bronze.home_placeholder == f"Runner-up of {abbrev}#{order}:SF1"
+        assert bronze.away_placeholder == f"Runner-up of {abbrev}#{order}:SF2"
+        # None of the rows are ``is_bye`` (spec §7.3: SE has no bye rows).
+        assert all(not m.is_bye for m in matches)
+        # All rows scheduled.
+        assert all(m.status == Match.Status.SCHEDULED for m in matches)
+
+    def test_b8_t6_worked_example_persists(self):
+        stage, entries = self._se_stage(bracket_size=8, team_count=6)
+        matches = generate_single_elim(stage)
+        by_code = {m.code: m for m in matches}
+        abbrev = stage.league.abbrev
+        order = stage.order
+
+        # Two real QFs (renumbered QF1, QF2); no QF3/QF4 rows.
+        assert f"{abbrev}#{order}:QF1" in by_code
+        assert f"{abbrev}#{order}:QF2" in by_code
+        assert f"{abbrev}#{order}:QF3" not in by_code
+        assert f"{abbrev}#{order}:QF4" not in by_code
+
+        qf1 = by_code[f"{abbrev}#{order}:QF1"]
+        assert qf1.home_team == entries[3].team  # seed 4
+        assert qf1.away_team == entries[4].team  # seed 5
+
+        sf1 = by_code[f"{abbrev}#{order}:SF1"]
+        assert sf1.home_team == entries[0].team  # seed 1 (bye-propagated)
+        assert sf1.away_team is None
+        assert sf1.away_placeholder == f"Winner of {abbrev}#{order}:QF1"
+
+    def test_no_bronze_when_disabled(self):
+        stage, _ = self._se_stage(bracket_size=4, team_count=4, has_third_place=False)
+        matches = generate_single_elim(stage)
+        assert not any(m.code.endswith(":3RD") for m in matches)
+
+    def test_b8_t5_bronze_present_with_feeders(self):
+        stage, _ = self._se_stage(bracket_size=8, team_count=5)
+        matches = generate_single_elim(stage)
+        bronze = [m for m in matches if m.code.endswith(":3RD")]
+        assert len(bronze) == 1
+
+    def test_b2_t2_single_final(self):
+        stage, entries = self._se_stage(bracket_size=2, team_count=2)
+        matches = generate_single_elim(stage)
+        assert len(matches) == 1
+        final = matches[0]
+        assert final.code.endswith(":F")
+        assert final.home_team == entries[0].team
+        assert final.away_team == entries[1].team

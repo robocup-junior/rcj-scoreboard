@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
 
 from core.models import Stage, StageEntry
-from soccer.fixtures.common import actor_context
+from soccer.fixtures.common import actor_context, freeze_active_entries
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
@@ -37,7 +37,47 @@ def generate_single_elim(stage, *, actor=None):
         entries = _active_entries_ordered(locked_stage)
         bracket_size = config.se_bracket_size
         _assert_team_count_in_range(len(entries), bracket_size)
-        return []
+
+        code_prefix = f"{locked_stage.league.abbrev}#{locked_stage.order}:"
+        has_bronze = locked_stage.league.tournament.has_third_place_match
+
+        specs = _bracket_plan(
+            t=len(entries),
+            bracket_size=bracket_size,
+            has_bronze=has_bronze,
+            code_prefix=code_prefix,
+        )
+        matches = _create_matches(locked_stage, entries, specs, code_prefix=code_prefix)
+        freeze_active_entries(locked_stage)
+        return matches
+
+
+def _create_matches(stage, entries, specs, *, code_prefix):
+    """Persist one Match row per MatchSpec, in ``spec.sequence`` order.
+
+    Uses ``Match.save()`` (not ``bulk_create``) so the state-machine,
+    validation, and code-normalisation hooks run. ``code`` is set
+    explicitly; the existing ``_normalize_code`` skips auto-generation
+    when code is already populated.
+    """
+    created = []
+    for spec in specs:
+        home_team = entries[spec.home_seed - 1].team if spec.home_seed else None
+        away_team = entries[spec.away_seed - 1].team if spec.away_seed else None
+        match = Match(
+            stage=stage,
+            sequence=spec.sequence,
+            code=f"{code_prefix}{spec.label}",
+            home_team=home_team,
+            away_team=away_team,
+            home_placeholder=spec.home_placeholder,
+            away_placeholder=spec.away_placeholder,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
+        )
+        match.save()
+        created.append(match)
+    return created
 
 
 def _assert_stage_type_is_se(stage):
