@@ -267,11 +267,16 @@ def _set_if_changed(dep, attr, want):
   the atomicity unit.
 - On SQLite `select_for_update()` is a documented no-op (same posture
   as the single-elim generator). PostgreSQL is the production target.
-- We deliberately do **not** enforce "caller is inside atomic" at the
-  service level. Django's `transaction.atomic()` discipline is the
-  project-wide convention and adding a runtime assertion here would
-  be a one-off. If a future concurrency finding motivates a
-  project-wide guard, it lives in a common utility, not here.
+- The resolver asserts ``transaction.get_connection().in_atomic_block``
+  at entry and raises ``RuntimeError`` when called outside an atomic
+  block. Without the check, ``select_for_update`` is silently a no-op
+  on SQLite and raises ``TransactionManagementError`` only at query
+  execution time on PostgreSQL — a DX divergence that made a missing
+  ``transaction.atomic()`` look fine in local dev and explode under
+  production load. The assertion is scoped to the resolver (not a
+  project-wide utility) because the resolver is the only service
+  that cannot open its own atomic block — it must run inside the
+  caller's result-submission transaction.
 
 ## 7. Placeholder grammar
 
@@ -402,7 +407,7 @@ the generator (see §7).
 
 No migrations.
 
-## 11. Decisions log (brainstorm + counter-review)
+## 11. Decisions log (brainstorm + counter-review; frozen at merge)
 
 - **Q1** — single dual-purpose function (scheduled deps filled or
   cleared based on feeder state).
@@ -433,8 +438,10 @@ Codex counter-review notes consumed:
 - Return type changed from `list[Match]` to `int` (IMP 4).
 - `cascaded_this_pass` phantom removed (IMP 5).
 - Double-version-bump risk eliminated (IMP 6).
-- Non-atomic-caller enforcement left as project convention, not
-  service-level (IMP 7).
+- Non-atomic-caller enforcement added at service level after codex
+  round 1 flagged the SQLite/PG DX divergence (IMP 7 from the
+  brainstorm was inverted; see §6 and round-1 commits 6269d19 /
+  f6a6da3).
 - Shared placeholder grammar kept as module-private constants
   (NIT 4 acknowledged but inverted on second review: 2 files with
   5 literals and no grammar extension planned for v1 is simpler
