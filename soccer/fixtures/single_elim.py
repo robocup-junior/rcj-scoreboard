@@ -22,7 +22,7 @@ from django.db.models import Case, IntegerField, Value, When
 from core.models import Stage, StageEntry
 from soccer.fixtures.common import actor_context, freeze_active_entries
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +63,17 @@ def generate_single_elim(stage, *, actor=None):
 
         bronze_emitted = any(spec.label == "3RD" for spec in specs)
         logger.info(
-            "Single-elim fixtures generated: stage_id=%s team_count=%d "
-            "bracket_size=%d match_count=%d has_third_place_match=%s bronze_emitted=%s",
+            "Single-elim fixtures generated: stage=%s (pk=%s) "
+            "team_count=%d bracket_size=%d match_count=%d "
+            "has_third_place_match=%s bronze_emitted=%s actor=%s",
+            locked_stage.name,
             locked_stage.pk,
             len(entries),
             bracket_size,
             len(matches),
             has_bronze,
             bronze_emitted,
+            getattr(actor, "username", None),
         )
         return matches
 
@@ -219,7 +222,11 @@ class MatchSpec(NamedTuple):
 class _Slot(NamedTuple):
     """Per-position bracket slot descriptor used while building the plan.
 
-    Exactly one of the state fields is populated per instance:
+    Exactly one of the state fields is populated per instance. Always
+    construct via ``_Slot.team(seed)``, ``_Slot.feeder(label)``, or
+    ``_Slot.virtual()`` — the raw ``_Slot(...)`` constructor is legal
+    Python but skips the invariant check and should not be used by
+    callers.
 
     - ``team_seed`` (int): a concrete team (1-based seed index).
     - ``feeder_label`` (str): a downstream placeholder pointing at a
@@ -227,16 +234,23 @@ class _Slot(NamedTuple):
       ``code_prefix`` produces the final ``"Winner of LW#2:QF1"``
       string.
     - ``is_virtual`` True: the seat is beyond ``T``; pair collapses.
-
-    Named fields are easier to reason about than the original tuple
-    sentinels (``("team", seed)`` / ``("feeder", label)`` /
-    ``("virtual",)``) and prevent index-shape bugs if another SE
-    variant (e.g. loser feeds) is added later.
     """
 
     is_virtual: bool = False
     team_seed: int | None = None
     feeder_label: str | None = None
+
+    @classmethod
+    def team(cls, seed):
+        return cls(is_virtual=False, team_seed=seed, feeder_label=None)
+
+    @classmethod
+    def feeder(cls, label):
+        return cls(is_virtual=False, team_seed=None, feeder_label=label)
+
+    @classmethod
+    def virtual(cls):
+        return cls(is_virtual=True, team_seed=None, feeder_label=None)
 
 
 def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
@@ -269,8 +283,7 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
     # Round-1 slot descriptors (one per seat, 1..B). Seeds > T are
     # virtual; the pair-collapse rule below handles them.
     seat_slots = [
-        _Slot(is_virtual=True) if seat > t else _Slot(team_seed=seat)
-        for seat in range(1, bracket_size + 1)
+        _Slot.virtual() if seat > t else _Slot.team(seat) for seat in range(1, bracket_size + 1)
     ]
     # Reorder seats into bracket-walk order so consecutive pairs are
     # the R1 pairings (upper half first, feeding SF1).
@@ -293,7 +306,7 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
                 # fully virtual. Only happens deep in oversized
                 # brackets (e.g. B=16 with T=8: some R1 pairs collapse
                 # upward all the way to an SF bye-pair).
-                next_slots.append(_Slot(is_virtual=True))
+                next_slots.append(_Slot.virtual())
                 continue
 
             if home_slot.is_virtual ^ away_slot.is_virtual:
@@ -325,7 +338,7 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
                 sf_codes_emitted.append(code)
 
             # Downstream slot is a feeder pointing at this match.
-            next_slots.append(_Slot(feeder_label=label))
+            next_slots.append(_Slot.feeder(label))
 
         slots = next_slots
         round_size //= 2
@@ -355,10 +368,14 @@ def _validate_bracket_plan_inputs(*, t, bracket_size):
     ``generate_single_elim`` enforces these via ``FixtureGenerationError``
     before calling in; duplicating as a ``ValueError`` at this layer
     protects future callers (tests, #25 auto-seed preview) from
-    infinite recursion in ``_bracket_seed_order`` on malformed input.
+    infinite recursion in ``_bracket_seed_order`` on malformed input
+    and from the memory blow-up of a mathematically-valid but
+    product-unsupported bracket size (e.g. ``2**20``).
     """
-    if bracket_size < 2 or bracket_size & (bracket_size - 1):
-        raise ValueError(f"bracket_size must be a power of two >= 2 (got {bracket_size}).")
+    if bracket_size not in SUPPORTED_SE_BRACKET_SIZES:
+        raise ValueError(
+            f"bracket_size must be one of {SUPPORTED_SE_BRACKET_SIZES} (got {bracket_size})."
+        )
     if not (2 <= t <= bracket_size):
         raise ValueError(
             f"t must satisfy 2 <= t <= bracket_size (got t={t}, bracket_size={bracket_size})."
@@ -374,18 +391,16 @@ def _winner_placeholder(slot, code_prefix):
 
 
 def _seat_bracket_order(seats):
-    """Reorder a seed-indexed seat list into bracket-tree order.
+    """Reorder a seed-indexed seat list into bracket-walk order.
 
-    Standard seeded bracket: for B=8, pairings are laid out as
-    ``[(1,8), (4,5), (3,6), (2,7)]`` — upper half (first two pairs)
-    feeds SF1; lower half feeds SF2. Recursively: the bracket of
-    size N is [top-half bracket of N/2, bottom-half bracket of N/2]
-    where each half's seats come from a classic "shuffle" based on
-    the seed ranks.
+    For B=8 the walk is ``[1, 8, 4, 5, 2, 7, 3, 6]``, so consecutive
+    pairs are the R1 pairings ``(1,8), (4,5), (2,7), (3,6)``. The first
+    ``N/2`` entries are the upper half of the bracket (feed SF1); the
+    remainder feed SF2. The recursive rule producing this is in
+    ``_bracket_seed_order``.
 
     Input ``seats`` is indexed by seed (0-based list, seed 1 at
-    index 0). Output is the same items in bracket-walk order, so
-    consecutive pairs in the list are the R1 pairings.
+    index 0). Output is the same items in bracket-walk order.
     """
     n = len(seats)
     # Build the order of SEED NUMBERS in bracket-walk order, then
