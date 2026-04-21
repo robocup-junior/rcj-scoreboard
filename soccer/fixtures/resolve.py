@@ -156,14 +156,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
 def _set_if_changed(dep, attr, want):
     """Set ``dep.<attr>`` to ``want`` (a Team or None) iff it differs
     from the current value. Returns True iff a change was made.
-
-    Raises ValueError when ``want`` is a model instance that has not
-    been saved (``pk is None``) — catching that at this layer is
-    cheaper than letting ``dep.save()`` surface an opaque integrity
-    error.
     """
-    if want is not None and want.pk is None:
-        raise ValueError(f"_set_if_changed: {want!r} has no pk (unsaved instance).")
     current_id = getattr(dep, f"{attr}_id")
     want_id = want.pk if want is not None else None
     if current_id == want_id:
@@ -178,21 +171,25 @@ def _winner_loser(match):
     ``(None, None)`` for:
       - scheduled matches (reopen path — downstream slots clear)
       - cancelled matches (no result)
-      - completed matches with tied goals (validator should have
-        blocked them; defensive branch for bulk-update paths)
+      - completed matches with tied or missing goals
+      - forfeited / withdrawn_forfeit with tied or missing points
+
+    Note: the public resolver refuses the terminal-with-no-winner
+    shapes at entry (see resolve_downstream_placeholders), so those
+    ``(None, None)`` returns are reachable only when this helper is
+    called directly (unit tests). Defense-in-depth — the branches
+    survive bulk-update paths that skip Match validation.
 
     Goals-first for ``completed`` (match-result policy). Points-first
     for ``forfeited`` / ``withdrawn_forfeit`` (canonical
     ``(points_win, 0)`` pair identifies the awarded side).
 
-    ``is_bye=True`` rows are not produced as SE feeders by the #23
-    generator (byes pre-fill real teams into the next round), but
-    the helper returns ``(home_team, None)`` defensively so a
-    manual/data-import path that produces such a row does not crash.
+    ``is_bye=True`` rows are canonical completed 10:0 with
+    ``away_team=None``; they fall through to the COMPLETED branch
+    and produce ``(home_team, None)``. SE generation does not emit
+    bye rows as feeders, and the public resolver refuses is_bye=True
+    inputs at entry.
     """
-    if match.is_bye:
-        return match.home_team, None
-
     if match.status == Match.Status.COMPLETED:
         if match.home_goals is None or match.away_goals is None:
             return None, None
