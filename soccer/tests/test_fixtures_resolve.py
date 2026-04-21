@@ -576,3 +576,54 @@ class TestAtomicGuard:
         # raise RuntimeError before touching the DB.
         with pytest.raises(RuntimeError, match=r"transaction\.atomic"):
             resolve_downstream_placeholders(sf1)
+
+
+@pytest.mark.django_db
+class TestCrossTournamentIsolation:
+    """Round-2 review: the resolver must not touch dependents in a
+    different tournament even when placeholder strings collide."""
+
+    def test_resolver_does_not_cross_tournament_boundary(self):
+        user = UserFactory()
+
+        # Tournament A: 4-team SE with league abbrev "LW" and a
+        # complete SF1.
+        tournament_a = TournamentFactory(has_third_place_match=True)
+        league_a = LeagueFactory(tournament=tournament_a, abbrev="LW")
+        stage_a = StageFactory(league=league_a, stage_type=STAGE_TYPE_SINGLE_ELIM, order=1)
+        SoccerStageConfigFactory(stage=stage_a, se_bracket_size=4)
+        for seed in range(1, 5):
+            StageEntryFactory(stage=stage_a, seed=seed)
+        matches_a = generate_single_elim(stage_a)
+        by_label_a = {m.code.rsplit(":", 1)[-1]: m for m in matches_a}
+
+        # Tournament B: 4-team SE with the SAME league abbrev so
+        # placeholder strings collide at the "Winner of LW#1:SF1"
+        # text level.
+        tournament_b = TournamentFactory(has_third_place_match=True)
+        league_b = LeagueFactory(tournament=tournament_b, abbrev="LW")
+        stage_b = StageFactory(league=league_b, stage_type=STAGE_TYPE_SINGLE_ELIM, order=1)
+        SoccerStageConfigFactory(stage=stage_b, se_bracket_size=4)
+        for seed in range(1, 5):
+            StageEntryFactory(stage=stage_b, seed=seed)
+        matches_b = generate_single_elim(stage_b)
+        by_label_b = {m.code.rsplit(":", 1)[-1]: m for m in matches_b}
+
+        # Sanity: codes collide by design.
+        assert by_label_a["SF1"].code == by_label_b["SF1"].code
+        assert by_label_a["F"].home_placeholder == by_label_b["F"].home_placeholder
+
+        # Complete SF1 in tournament A and resolve.
+        sf1_a = by_label_a["SF1"]
+        _complete(sf1_a, 3, 1, user)
+        resolve_downstream_placeholders(sf1_a)
+
+        # Tournament A's final populated, tournament B's final
+        # untouched.
+        final_a = by_label_a["F"]
+        final_b = by_label_b["F"]
+        final_a.refresh_from_db()
+        final_b.refresh_from_db()
+        assert final_a.home_team_id == sf1_a.home_team_id
+        assert final_b.home_team is None
+        assert final_b.away_team is None
