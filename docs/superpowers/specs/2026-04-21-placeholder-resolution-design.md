@@ -117,19 +117,40 @@ _RUNNERUP_PREFIX = "Runner-up of "
 
 
 resolve_downstream_placeholders(match, *, actor=None) -> int:
+  # Atomic-block precondition — raised before any DB work.
+  if not transaction.get_connection().in_atomic_block:
+      raise RuntimeError(...)
+
+  # Contract-violation guards at the public boundary (see §5).
+  if match.is_bye:
+      raise FixtureGenerationError("bye feeder")
+
+  tournament_id = match.stage.league.tournament_id
+  winner_tok    = f"{_WINNER_PREFIX}{match.code}"
+  runnerup_tok  = f"{_RUNNERUP_PREFIX}{match.code}"
+
+  winner, loser = _winner_loser(match)   # may be (None, None)
+
+  # Terminal-with-result feeder that produced (None, None) means
+  # bad data slipped past Match validation via a bulk-update path.
+  # Fail loud so the submission rolls back.
+  if (
+      winner is None
+      and loser is None
+      and match.status in (COMPLETED, FORFEITED, WITHDRAWN_FORFEIT)
+  ):
+      raise FixtureGenerationError("terminal feeder with no determinable winner")
+
   with actor_context(actor):
-    tournament_id = match.stage.league.tournament_id
-    winner_tok    = f"{_WINNER_PREFIX}{match.code}"
-    runnerup_tok  = f"{_RUNNERUP_PREFIX}{match.code}"
-
-    winner, loser = _winner_loser(match)   # may be (None, None)
-
     # Direct dependents, tournament-scoped, locked so concurrent
     # resolutions feeding the same dep (e.g., both semi-finals
     # finalising into F at once) serialise on the row.
+    # ``of=("self",)`` scopes the row lock to soccer_match only,
+    # so PostgreSQL does not also lock joined stage / league /
+    # tournament rows.
     deps = (
         Match.objects
-        .select_for_update()
+        .select_for_update(of=("self",))
         .filter(stage__league__tournament_id=tournament_id)
         .filter(
             Q(home_placeholder__in=[winner_tok, runnerup_tok])
@@ -236,12 +257,32 @@ def _set_if_changed(dep, attr, want):
 
 ## 5. Error handling
 
+**Raises ``RuntimeError`` (caller bug):**
+
+- Called outside ``transaction.atomic()``. The service asserts
+  ``transaction.get_connection().in_atomic_block`` at entry to
+  make SQLite dev match PostgreSQL prod failure mode — without
+  the check, ``select_for_update`` is a no-op on SQLite and
+  raises ``TransactionManagementError`` only at query-execution
+  time on PostgreSQL.
+
 **Raises `FixtureGenerationError` (rolls back the caller's transaction):**
 
 1. A dependent needs a slot change but `dep.status != SCHEDULED`.
    This is the "reopen has cached a stale team but the dep already
    has a recorded result" case. The caller (#29) must reopen the
    dependent before invoking the resolver.
+2. Feeder is ``is_bye=True``. The SE generator does not emit
+   byes as feeders (spec §7.3: byes pre-fill real teams into the
+   next round). A direct call on a bye row is a contract
+   violation. Refused at the public resolver boundary.
+3. Feeder is in a terminal-with-result status (``completed``,
+   ``forfeited``, ``withdrawn_forfeit``) but ``_winner_loser``
+   cannot determine a winner (null or tied goals / points).
+   This state is blocked by Match validation (§3.1 +
+   ``_record_forfeit_shape_errors``) but a bulk-update path
+   could land it. Refused at the public resolver boundary so
+   the submission rolls back.
 
 **Silently handled:**
 
@@ -377,10 +418,13 @@ match the production path.
 
 ### 9.4 Tests deliberately NOT included
 
+(Note: the earlier decision to skip a non-atomic-caller test was
+reversed after codex round 1 surfaced the SQLite/PG DX divergence.
+The resolver now asserts ``in_atomic_block`` at entry and is
+covered by an integration test — see §6 and §11.)
+
 - **State-machine bypass test.** No such bypass exists in the
   revised design.
-- **Non-atomic caller fails loud.** Tests implementation detail of
-  `select_for_update`; no project-wide transaction guard.
 - **RR feeder returns 0.** "Filter matched nothing" is database
   mechanics, not service behavior.
 - **Cascade reopen tests.** Cascade invalidation lives in #29.
