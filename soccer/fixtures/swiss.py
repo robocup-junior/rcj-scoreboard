@@ -27,7 +27,18 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
 
     See the design doc for the full flow. All reads and writes happen
     inside a single ``transaction.atomic()`` block that starts with a
-    row-level lock on the ``Stage``; concurrent generators serialise.
+    row-level lock on the ``Stage``; under a backend that honours
+    ``SELECT FOR UPDATE`` (PostgreSQL, MySQL), concurrent generators
+    serialise on the Stage row. SQLite treats ``select_for_update`` as
+    a no-op (documented Django behaviour), so the dev/test database
+    relies on single-process convention rather than DB-level locking.
+    Production (PostgreSQL per spec §18) gets the real guarantee.
+
+    Home/away orientation uses ``pair_index % 2`` parity within a
+    single round (matches the RR generator's inner-pair rule). Across
+    rounds this leaves up to a +1 home skew for a team that stays at
+    rank 0 every round — accepted in v1 per spec §7.2 ("strict
+    home/away balancing… not v1"); tracked as future work.
 
     Returns the freshly-created ``StageRound``. Raises
     ``FixtureGenerationError`` on any guard failure or when the round

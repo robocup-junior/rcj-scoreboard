@@ -288,3 +288,40 @@ class TestSwissRound1:
             }
 
         assert _pair_set(r_a) == _pair_set(r_b)
+
+    def test_ordered_pairing_is_deterministic(self):
+        """Stronger than ``test_determinism_same_setup_same_result`` —
+        pins the full ordered sequence of ``(seed_home, seed_away,
+        sequence)`` tuples. Guards against an accidental reorder in
+        ``standings.compute``'s total-order fallback that would leave
+        unordered set equality passing while changing the actual
+        pairing shape (and therefore the stable match codes hosts see
+        in the UI / CSV / schedule)."""
+        from core.tests.factories import LeagueFactory, TournamentFactory
+
+        def _build(tournament):
+            league = LeagueFactory(tournament=tournament)
+            stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+            SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+            for i in range(5):
+                StageEntryFactory(stage=stage, seed=i + 1)
+            return stage
+
+        t = TournamentFactory()
+        stage_a = _build(t)
+        stage_b = _build(t)
+        r_a = generate_swiss_round(stage_a)
+        r_b = generate_swiss_round(stage_b)
+
+        def _ordered(round_):
+            seed_by_team = {e.team_id: e.seed for e in round_.stage.entries.all()}
+            return [
+                (
+                    seed_by_team.get(m.home_team_id),
+                    seed_by_team.get(m.away_team_id),
+                    m.sequence,
+                )
+                for m in round_.matches.order_by("sequence")
+            ]
+
+        assert _ordered(r_a) == _ordered(r_b)
