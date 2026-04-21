@@ -274,3 +274,34 @@ class TestResolve4TeamSE:
         assert first == 2
         assert second == 0
         assert final_after.version == version_before
+
+
+@pytest.mark.django_db
+class TestBronzeMatchRouting:
+    """Spec §9.3.3."""
+
+    def test_bronze_receives_sf_losers_not_winners(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4, has_third_place_match=True)
+        sf1, sf2, final, third = m["SF1"], m["SF2"], m["F"], m["3RD"]
+
+        _complete(sf1, 3, 1, user)
+        _complete(sf2, 0, 2, user)
+        resolve_downstream_placeholders(sf1)
+        resolve_downstream_placeholders(sf2)
+
+        final.refresh_from_db()
+        third.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+        assert final.away_team_id == sf2.away_team_id
+        assert third.home_team_id == sf1.away_team_id  # SF1 loser
+        assert third.away_team_id == sf2.home_team_id  # SF2 loser
+
+    def test_no_bronze_when_feature_off(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4, has_third_place_match=False)
+        assert "3RD" not in m
+        sf1 = m["SF1"]
+        _complete(sf1, 3, 1, user)
+        written = resolve_downstream_placeholders(sf1)
+        assert written == 1  # only F.home populated
