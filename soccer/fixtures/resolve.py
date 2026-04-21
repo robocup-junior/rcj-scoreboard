@@ -13,6 +13,10 @@ from __future__ import annotations
 
 import logging
 
+from django.db.models import Q
+
+from soccer.fixtures.common import actor_context
+from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
@@ -20,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # Module-private grammar constants. Must stay in sync with the
 # literals emitted by soccer/fixtures/single_elim.py
-# (_winner_placeholder + the bronze-match builder). v1 has no non-SE
+# (_winner_placeholder + the bronze-match block). v1 has no non-SE
 # extension planned; promote to a shared helper if a third consumer
 # or non-SE variant lands.
 _WINNER_PREFIX = "Winner of "
@@ -31,9 +35,85 @@ def resolve_downstream_placeholders(match, *, actor=None):
     """Propagate ``match``'s state to every scheduled dependent in
     the same tournament whose placeholder references ``match.code``.
 
-    See the design doc for the full contract. TODO: implement.
+    Called inside the caller's ``transaction.atomic()`` block. Not
+    a post_save signal — spec §10.5 rejects implicit ordering.
+
+    Args:
+      match: the Match whose status just changed.
+      actor: optional User for auditlog attribution on dependent
+             writes. Defaults to None (system-initiated).
+
+    Returns: number of dependent rows written (useful for logging /
+      tests).
+
+    Raises:
+      FixtureGenerationError when a dependent slot must change but
+      the dependent is not in ``scheduled`` status. The caller (the
+      reopen endpoint, #29) is responsible for reopening dependents
+      in leaf-to-root order before re-invoking the resolver.
     """
-    return 0
+    tournament_id = match.stage.league.tournament_id
+    winner_tok = f"{_WINNER_PREFIX}{match.code}"
+    runnerup_tok = f"{_RUNNERUP_PREFIX}{match.code}"
+
+    winner, loser = _winner_loser(match)
+
+    with actor_context(actor):
+        deps = (
+            Match.objects.select_for_update()
+            .filter(stage__league__tournament_id=tournament_id)
+            .filter(
+                Q(home_placeholder__in=[winner_tok, runnerup_tok])
+                | Q(away_placeholder__in=[winner_tok, runnerup_tok])
+            )
+            .order_by("stage__order", "sequence", "id")
+        )
+
+        written = 0
+        for dep in deps:
+            changed = False
+
+            if dep.home_placeholder == winner_tok:
+                changed |= _set_if_changed(dep, "home_team", winner)
+            elif dep.home_placeholder == runnerup_tok:
+                changed |= _set_if_changed(dep, "home_team", loser)
+
+            if dep.away_placeholder == winner_tok:
+                changed |= _set_if_changed(dep, "away_team", winner)
+            elif dep.away_placeholder == runnerup_tok:
+                changed |= _set_if_changed(dep, "away_team", loser)
+
+            if not changed:
+                continue
+
+            if dep.status != Match.Status.SCHEDULED:
+                raise FixtureGenerationError(
+                    f"Cannot change {dep.code} team slot: dependent "
+                    f"is {dep.status!r}; reopen it first."
+                )
+
+            dep.save()
+            written += 1
+
+        logger.info(
+            "Placeholder resolution: feeder=%s status=%s deps=%d actor=%s",
+            match.code,
+            match.status,
+            written,
+            getattr(actor, "username", None),
+        )
+        return written
+
+
+def _set_if_changed(dep, attr, want):
+    """Set ``dep.<attr>`` to ``want`` (a Team or None) iff it differs
+    from the current value. Returns True iff a change was made."""
+    current_id = getattr(dep, f"{attr}_id")
+    want_id = want.id if want is not None else None
+    if current_id == want_id:
+        return False
+    setattr(dep, attr, want)
+    return True
 
 
 def _winner_loser(match):

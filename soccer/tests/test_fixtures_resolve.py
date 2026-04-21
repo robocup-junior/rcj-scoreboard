@@ -2,10 +2,16 @@
 
 import pytest
 
-from core.tests.factories import StageFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TournamentFactory,
+)
+from soccer.fixtures import generate_single_elim, resolve_downstream_placeholders
 from soccer.fixtures.resolve import _winner_loser
-from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
 def _make_match(
@@ -163,3 +169,68 @@ class TestWinnerLoser:
         m = _make_match(None, is_bye=True)
         winner, loser = _winner_loser(m)
         assert (winner, loser) == (m.home_team, None)
+
+
+def _se_stage(bracket_size, team_count, *, has_third_place_match=True):
+    """Set up a fresh SE stage with ``team_count`` active entries,
+    bracket size ``bracket_size``, and generate fixtures. Returns
+    ``(stage, matches_by_label)`` where label is the string after
+    the final ``:`` in ``match.code`` (e.g. ``"SF1"``, ``"F"``,
+    ``"3RD"``)."""
+    tournament = TournamentFactory(has_third_place_match=has_third_place_match)
+    league = LeagueFactory(tournament=tournament)
+    stage = StageFactory(
+        league=league,
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=bracket_size)
+    for seed in range(1, team_count + 1):
+        StageEntryFactory(stage=stage, seed=seed)
+    matches = generate_single_elim(stage)
+    return stage, {m.code.rsplit(":", 1)[-1]: m for m in matches}
+
+
+def _complete(match, home_goals, away_goals, user):
+    """Drive a match to completed with the given goals."""
+    import datetime
+
+    match.home_goals = home_goals
+    match.away_goals = away_goals
+    match.status = Match.Status.COMPLETED
+    match.reported_by = user
+    match.reported_at = datetime.datetime(
+        2026,
+        4,
+        21,
+        10,
+        0,
+        tzinfo=datetime.UTC,
+    )
+    match.save()
+    match.refresh_from_db()
+    return match
+
+
+@pytest.mark.django_db
+class TestResolve4TeamSE:
+    """Spec §9.3.1."""
+
+    def test_completing_sf1_fills_final_home(self):
+        from core.tests.factories import UserFactory
+
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final, third = m["SF1"], m["F"], m["3RD"]
+        assert final.home_team is None
+        assert final.away_team is None
+
+        _complete(sf1, 3, 1, user)
+        written = resolve_downstream_placeholders(sf1)
+
+        assert written == 2  # F.home + 3RD.home
+        final.refresh_from_db()
+        third.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+        assert third.home_team_id == sf1.away_team_id  # bronze gets loser
+        assert final.away_team is None  # SF2 not done
+        assert third.away_team is None
