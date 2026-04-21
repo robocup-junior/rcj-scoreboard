@@ -45,11 +45,15 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
     cannot be paired without rematches (hard no-rematch invariant).
     """
     with transaction.atomic(), actor_context(actor):
-        locked_stage = (
-            Stage.objects.select_for_update()
-            .select_related("soccer_config", "league")
-            .get(pk=stage.pk)
-        )
+        # ``select_related("soccer_config", ...)`` is intentionally omitted
+        # here: ``soccer_config`` is a reverse OneToOne that may legally
+        # be missing (``_assert_swiss_config`` checks for that), and on
+        # PostgreSQL ``SELECT FOR UPDATE`` across the nullable outer join
+        # that Django emits for absent reverse OneToOnes raises
+        # ``NotSupportedError``. Lock the Stage row only; fetch
+        # ``soccer_config`` via the reverse accessor afterwards, which
+        # triggers one extra query but keeps the lock path portable.
+        locked_stage = Stage.objects.select_for_update().select_related("league").get(pk=stage.pk)
         _assert_stage_type_is_swiss(locked_stage)
         config = _assert_swiss_config(locked_stage)
         next_index = _assert_under_max_rounds(locked_stage, config)
