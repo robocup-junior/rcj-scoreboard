@@ -2,10 +2,10 @@
 
 import pytest
 
-from core.tests.factories import StageFactory
+from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
-from soccer.models import STAGE_TYPE_ROUND_ROBIN
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
 @pytest.mark.django_db
@@ -14,4 +14,52 @@ class TestSingleElimGuards:
         stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfigFactory(stage=stage)
         with pytest.raises(FixtureGenerationError, match="not a single-elim"):
+            generate_single_elim(stage)
+
+    def test_refuses_missing_config(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        # No SoccerStageConfigFactory call — config missing.
+        with pytest.raises(FixtureGenerationError, match="no SoccerStageConfig"):
+            generate_single_elim(stage)
+
+    def test_refuses_se_bracket_size_unset(self):
+        """Raw .update() forces se_bracket_size=None on an SE config row
+        (setting rr_legs=2 keeps the exactly_one_type_field CheckConstraint
+        happy). Only SoccerStageConfig.clean() normally rejects this;
+        the fixture guard is the last line of defence."""
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        config = SoccerStageConfigFactory(stage=stage)
+        type(config).objects.filter(pk=config.pk).update(se_bracket_size=None, rr_legs=2)
+        stage = type(stage).objects.get(pk=stage.pk)
+        with pytest.raises(FixtureGenerationError, match="no se_bracket_size"):
+            generate_single_elim(stage)
+
+    def test_refuses_existing_matches(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        StageEntryFactory(stage=stage, seed=1)
+        StageEntryFactory(stage=stage, seed=2)
+        MatchFactory(stage=stage, sequence=99)
+        with pytest.raises(FixtureGenerationError, match="already has"):
+            generate_single_elim(stage)
+
+    def test_refuses_zero_teams(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        with pytest.raises(FixtureGenerationError, match="no active StageEntry"):
+            generate_single_elim(stage)
+
+    def test_refuses_one_team(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        StageEntryFactory(stage=stage, seed=1)
+        with pytest.raises(FixtureGenerationError, match="at least 2 teams"):
+            generate_single_elim(stage)
+
+    def test_refuses_teams_exceeding_bracket(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for i in range(5):
+            StageEntryFactory(stage=stage, seed=i + 1)
+        with pytest.raises(FixtureGenerationError, match=r"5 teams.*bracket.*4"):
             generate_single_elim(stage)
