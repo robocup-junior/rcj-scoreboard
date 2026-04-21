@@ -201,6 +201,29 @@ class MatchSpec(NamedTuple):
     away_placeholder: str
 
 
+class _Slot(NamedTuple):
+    """Per-position bracket slot descriptor used while building the plan.
+
+    Exactly one of the state fields is populated per instance:
+
+    - ``team_seed`` (int): a concrete team (1-based seed index).
+    - ``feeder_label`` (str): a downstream placeholder pointing at a
+      previously-emitted match's label (e.g. ``"QF1"``); the outer
+      ``code_prefix`` produces the final ``"Winner of LW#2:QF1"``
+      string.
+    - ``is_virtual`` True: the seat is beyond ``T``; pair collapses.
+
+    Named fields are easier to reason about than the original tuple
+    sentinels (``("team", seed)`` / ``("feeder", label)`` /
+    ``("virtual",)``) and prevent index-shape bugs if another SE
+    variant (e.g. loser feeds) is added later.
+    """
+
+    is_virtual: bool = False
+    team_seed: int | None = None
+    feeder_label: str | None = None
+
+
 def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
     """Return an ordered list of :class:`MatchSpec` for the bracket.
 
@@ -223,57 +246,46 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
     The bronze match is emitted last iff ``has_bronze`` AND both SF
     slots are real match rows (bye-propagated SFs count as real).
     """
-    specs = []
+    _validate_bracket_plan_inputs(t=t, bracket_size=bracket_size)
+
+    specs: list[MatchSpec] = []
     running_sequence = 1
 
-    # Round-1 slot descriptors (one per seat, 1..B). Each seat is
-    # either ("team", seed_int) if real or ("virtual",) if seed > t.
-    slot_descriptors = []
-    for seat in range(1, bracket_size + 1):
-        if seat > t:
-            slot_descriptors.append(("virtual",))
-        else:
-            slot_descriptors.append(("team", seat))
+    # Round-1 slot descriptors (one per seat, 1..B). Seeds > T are
+    # virtual; the pair-collapse rule below handles them.
+    seat_slots = [
+        _Slot(is_virtual=True) if seat > t else _Slot(team_seed=seat)
+        for seat in range(1, bracket_size + 1)
+    ]
+    # Reorder seats into bracket-walk order so consecutive pairs are
+    # the R1 pairings (upper half first, feeding SF1).
+    slots = _seat_bracket_order(seat_slots)
 
-    # Pair seats with mirror seeding: (1, B), (2, B-1), ... but in
-    # bracket-tree order rather than seed order. Standard seeded
-    # bracket: the upper half of seats is [1, B, 4, 5, ...] for B=8
-    # so that pairings (1 vs B), (4 vs 5) are in the top half feeding
-    # SF1, and (3 vs 6), (2 vs 7) are in the bottom half feeding SF2.
-    # We build that ordering once, then the per-round loop just walks
-    # consecutive pairs.
-    slot_descriptors = _seat_bracket_order(slot_descriptors)
-
-    # Track the SF codes so the bronze match can reference them.
-    # Indexed by pair_idx within the size-4 round: 0 → SF1, 1 → SF2.
-    sf_codes = [None, None]
+    # Codes emitted at round_size == 4 (the semi-finals). Bronze only
+    # fires when BOTH SFs produced real match rows.
+    sf_codes_emitted: list[str] = []
 
     round_size = bracket_size
     while round_size >= 2:
         labels = _round_labels(round_size)
-        pairs = [
-            (slot_descriptors[2 * i], slot_descriptors[2 * i + 1]) for i in range(round_size // 2)
-        ]
+        pairs = [(slots[2 * i], slots[2 * i + 1]) for i in range(round_size // 2)]
 
-        next_slots = []
+        next_slots: list[_Slot] = []
         label_cursor = 0
-        for pair_idx, (home_slot, away_slot) in enumerate(pairs):
-            home_virtual = home_slot[0] == "virtual"
-            away_virtual = away_slot[0] == "virtual"
-
-            if home_virtual and away_virtual:
-                # No real team on either side → the downstream slot is
-                # also fully virtual. This only occurs when B is far
-                # larger than T (e.g. B=16, T=8 leaves some subtrees
-                # empty at round 1 but they collapse upward).
-                next_slots.append(("virtual",))
+        for home_slot, away_slot in pairs:
+            if home_slot.is_virtual and away_slot.is_virtual:
+                # Both sides virtual — the downstream slot is also
+                # fully virtual. Only happens deep in oversized
+                # brackets (e.g. B=16 with T=8: some R1 pairs collapse
+                # upward all the way to an SF bye-pair).
+                next_slots.append(_Slot(is_virtual=True))
                 continue
 
-            if home_virtual ^ away_virtual:
-                # Exactly one side virtual → no match row for this
-                # round; the real side propagates into the next round.
-                real_slot = away_slot if home_virtual else home_slot
-                next_slots.append(real_slot)
+            if home_slot.is_virtual ^ away_slot.is_virtual:
+                # One side virtual → no match row this round; the real
+                # side propagates into the next round unchanged.
+                real = away_slot if home_slot.is_virtual else home_slot
+                next_slots.append(real)
                 continue
 
             # Both sides real → emit a MatchSpec.
@@ -281,51 +293,69 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
             label_cursor += 1
             code = f"{code_prefix}{label}"
 
-            home_seed = home_slot[1] if home_slot[0] == "team" else None
-            away_seed = away_slot[1] if away_slot[0] == "team" else None
-            home_placeholder = (
-                f"Winner of {code_prefix}{home_slot[1]}" if home_slot[0] == "feeder" else ""
-            )
-            away_placeholder = (
-                f"Winner of {code_prefix}{away_slot[1]}" if away_slot[0] == "feeder" else ""
-            )
-
             specs.append(
                 MatchSpec(
                     sequence=running_sequence,
                     label=label,
-                    home_seed=home_seed,
-                    away_seed=away_seed,
-                    home_placeholder=home_placeholder,
-                    away_placeholder=away_placeholder,
+                    home_seed=home_slot.team_seed,
+                    away_seed=away_slot.team_seed,
+                    home_placeholder=_winner_placeholder(home_slot, code_prefix),
+                    away_placeholder=_winner_placeholder(away_slot, code_prefix),
                 )
             )
             running_sequence += 1
 
             # Record SF codes for bronze feeds (round_size == 4).
-            if round_size == 4 and pair_idx < 2:
-                sf_codes[pair_idx] = code
+            if round_size == 4:
+                sf_codes_emitted.append(code)
 
-            # Downstream slot is a feeder referring to this label.
-            next_slots.append(("feeder", label))
+            # Downstream slot is a feeder pointing at this match.
+            next_slots.append(_Slot(feeder_label=label))
 
-        slot_descriptors = next_slots
+        slots = next_slots
         round_size //= 2
 
-    # Bronze: emit iff enabled AND both SFs are real match rows.
-    if has_bronze and bracket_size >= 4 and all(sf_codes):
+    # Bronze: emit iff enabled AND both SFs are real match rows. We
+    # check ``len == 2`` directly rather than probing a fixed-length
+    # sidechannel — clear semantic contract, fewer surprises if label
+    # compaction changes in the future.
+    if has_bronze and len(sf_codes_emitted) == 2:
         specs.append(
             MatchSpec(
                 sequence=running_sequence,
                 label="3RD",
                 home_seed=None,
                 away_seed=None,
-                home_placeholder=f"Runner-up of {sf_codes[0]}",
-                away_placeholder=f"Runner-up of {sf_codes[1]}",
+                home_placeholder=f"Runner-up of {sf_codes_emitted[0]}",
+                away_placeholder=f"Runner-up of {sf_codes_emitted[1]}",
             )
         )
 
     return specs
+
+
+def _validate_bracket_plan_inputs(*, t, bracket_size):
+    """Fail-closed invariants for the pure planner.
+
+    ``generate_single_elim`` enforces these via ``FixtureGenerationError``
+    before calling in; duplicating as a ``ValueError`` at this layer
+    protects future callers (tests, #25 auto-seed preview) from
+    infinite recursion in ``_bracket_seed_order`` on malformed input.
+    """
+    if bracket_size < 2 or bracket_size & (bracket_size - 1):
+        raise ValueError(f"bracket_size must be a power of two >= 2 (got {bracket_size}).")
+    if not (2 <= t <= bracket_size):
+        raise ValueError(
+            f"t must satisfy 2 <= t <= bracket_size (got t={t}, bracket_size={bracket_size})."
+        )
+
+
+def _winner_placeholder(slot, code_prefix):
+    """Build the ``"Winner of {code}"`` string for a feeder slot; empty
+    string otherwise (team or virtual slots don't carry placeholders)."""
+    if slot.feeder_label is None:
+        return ""
+    return f"Winner of {code_prefix}{slot.feeder_label}"
 
 
 def _seat_bracket_order(seats):
@@ -350,13 +380,19 @@ def _seat_bracket_order(seats):
 
 
 def _bracket_seed_order(n):
-    """Return the list of 1-based seeds in standard-bracket walk order.
+    """Return the list of 1-based seeds in bracket-walk order.
 
-    E.g. n=2 → [1, 2]; n=4 → [1, 4, 2, 3]; n=8 → [1, 8, 4, 5, 3, 6, 2, 7].
+    "Walk order" means: consecutive pairs are the R1 match-ups, and the
+    first ``n/2`` entries belong to the upper half of the bracket (feeds
+    SF1). This is a layout convention, NOT the visual top-to-bottom
+    display order.
 
-    Recursive construction: order(2) = [1, 2]; order(2k) interleaves
-    ``order(k)`` with its mirror ``(2k+1 - s for s in order(k))`` so
-    the top seed faces the bottom seed in R1 and the brackets balance.
+    E.g. n=2 → [1, 2]; n=4 → [1, 4, 2, 3]; n=8 → [1, 8, 4, 5, 2, 7, 3, 6].
+
+    Recursive construction: order(2) = [1, 2]; order(2k) takes each
+    seed ``s`` in ``order(k)`` and emits the pair ``(s, 2k+1-s)``. The
+    ``(1, 2k)`` pair comes first, putting seeds 1 and 2 in opposite
+    halves so they only meet in the final.
     """
     if n == 2:
         return [1, 2]
