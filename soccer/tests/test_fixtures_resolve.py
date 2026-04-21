@@ -344,3 +344,36 @@ class TestReopenRaisesOnCompletedDep:
 
         with pytest.raises(FixtureGenerationError, match=r"reopen it first"):
             resolve_downstream_placeholders(sf1)
+
+
+@pytest.mark.django_db
+class TestReopenClearsScheduledDep:
+    """Spec §9.3.5. When a feeder is reopened and the downstream dep
+    is still scheduled, the resolver clears the dep's team slot."""
+
+    def test_reopen_clears_final_home(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final = m["SF1"], m["F"]
+
+        _complete(sf1, 3, 1, user)
+        resolve_downstream_placeholders(sf1)
+        final.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+
+        Match.objects.filter(pk=sf1.pk).update(
+            status=Match.Status.SCHEDULED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+            reported_by=None,
+            reported_at=None,
+        )
+        sf1.refresh_from_db()
+
+        written = resolve_downstream_placeholders(sf1)
+        final.refresh_from_db()
+
+        assert written == 2  # F.home + 3RD.home cleared
+        assert final.home_team is None
