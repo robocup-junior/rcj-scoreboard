@@ -372,3 +372,43 @@ class TestSingleElimEndToEnd:
         assert final.code.endswith(":F")
         assert final.home_team == entries[0].team
         assert final.away_team == entries[1].team
+
+
+@pytest.mark.django_db
+class TestSingleElimAuditAndFreeze:
+    def test_actor_stamps_auditlog(self):
+        from auditlog.models import LogEntry
+        from django.contrib.auth import get_user_model
+        from django.contrib.contenttypes.models import ContentType
+
+        user = get_user_model().objects.create_user(
+            username="host", email="host@example.com", password="irrelevant"
+        )
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for i in range(4):
+            StageEntryFactory(stage=stage, seed=i + 1)
+
+        matches = generate_single_elim(stage, actor=user)
+        ct = ContentType.objects.get_for_model(Match)
+        for match in matches:
+            logs = LogEntry.objects.filter(
+                content_type=ct,
+                object_pk=str(match.pk),
+                action=LogEntry.Action.CREATE,
+            )
+            assert logs.exists()
+            assert all(log.actor_id == user.id for log in logs)
+
+    def test_freezes_active_entries(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        entries = [StageEntryFactory(stage=stage, seed=i + 1) for i in range(4)]
+        for e in entries:
+            assert e.frozen_at is None
+
+        generate_single_elim(stage)
+
+        for e in entries:
+            e.refresh_from_db()
+            assert e.frozen_at is not None
