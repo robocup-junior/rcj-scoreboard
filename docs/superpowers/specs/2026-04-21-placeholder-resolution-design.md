@@ -107,11 +107,20 @@ Rationale (from codex counter-review):
 ## 4. Algorithm
 
 ```
+# Module-private grammar constants. Must stay in sync with the
+# literals emitted by soccer/fixtures/single_elim.py
+# (_winner_placeholder + the bronze-match builder). v1 has no non-SE
+# extension of this grammar; if one lands, promote these to a
+# shared helper then.
+_WINNER_PREFIX   = "Winner of "
+_RUNNERUP_PREFIX = "Runner-up of "
+
+
 resolve_downstream_placeholders(match, *, actor=None) -> int:
   with actor_context(actor):
     tournament_id = match.stage.league.tournament_id
-    winner_tok    = winner_placeholder_for(match.code)
-    runnerup_tok  = runnerup_placeholder_for(match.code)
+    winner_tok    = f"{_WINNER_PREFIX}{match.code}"
+    runnerup_tok  = f"{_RUNNERUP_PREFIX}{match.code}"
 
     winner, loser = _winner_loser(match)   # may be (None, None)
 
@@ -126,7 +135,6 @@ resolve_downstream_placeholders(match, *, actor=None) -> int:
             Q(home_placeholder__in=[winner_tok, runnerup_tok])
             | Q(away_placeholder__in=[winner_tok, runnerup_tok])
         )
-        .select_related("home_team", "away_team", "stage")
         .order_by("stage__order", "sequence", "id")
     )
 
@@ -265,31 +273,19 @@ def _set_if_changed(dep, attr, want):
   be a one-off. If a future concurrency finding motivates a
   project-wide guard, it lives in a common utility, not here.
 
-## 7. Shared placeholder grammar
+## 7. Placeholder grammar
 
-Add to `soccer/fixtures/common.py`:
+Two module-private constants in `resolve.py` (`_WINNER_PREFIX`,
+`_RUNNERUP_PREFIX`) must match the literals emitted by
+`soccer/fixtures/single_elim.py` (`_winner_placeholder` and the
+bronze-match builder). A short comment at both sites points at the
+other as the invariant.
 
-```python
-def winner_placeholder_for(code: str) -> str:
-    """Canonical ``'Winner of {code}'`` string for SE placeholders."""
-    return f"Winner of {code}"
-
-
-def runnerup_placeholder_for(code: str) -> str:
-    """Canonical ``'Runner-up of {code}'`` string for SE bronze
-    match placeholders."""
-    return f"Runner-up of {code}"
-```
-
-Both the SE generator (`soccer/fixtures/single_elim.py`, currently
-emits the strings inline in `_winner_placeholder` and the bronze
-builder) and the resolver consume these helpers so the grammar has
-a single source of truth. If/when the grammar changes (e.g.,
-extension to non-SE formats post-v1), one file owns it.
-
-The generator's existing `_winner_placeholder` becomes a thin wrapper
-that calls `winner_placeholder_for`; the bronze-builder literal is
-replaced with a call to `runnerup_placeholder_for`.
+Not extracted to a shared helper in `fixtures/common.py` in v1: the
+grammar is two strings with a combined 5 call sites across 2 files,
+it has not changed across the specs that use it, and no non-SE
+extension is planned. If/when the grammar gains a third consumer or
+a non-SE variant, promote to a shared helper at that point.
 
 ## 8. Logging
 
@@ -365,13 +361,10 @@ match the production path.
    complete SF1 before reopening QF1. Reopening QF1 via the update
    trick and calling the resolver raises `FixtureGenerationError`
    mentioning SF1's status — caller (#29) must reopen SF1 first.
-7. **Cancelled feeder clears scheduled deps.** Generate SE(B=4),
-   complete SF1, verify F.home_team set. Update SF1.status to
-   cancelled via `.update()`; call resolver. F.home_team is None.
-8. **Forfeit feeder resolves correctly.** SF1 forfeited (home
+7. **Forfeit feeder resolves correctly.** SF1 forfeited (home
    awarded). F.home_team = home team; 3RD.home_team = forfeiting
    away team.
-9. **Concurrent resolution.** On PostgreSQL only (skipped on
+8. **Concurrent resolution.** On PostgreSQL only (skipped on
    SQLite): two threads each finalise a different feeder whose
    winner resolves into the same F (e.g., SF1 and SF2). Final F
    has both teams set; resolver on one side serialises on
@@ -390,21 +383,22 @@ match the production path.
 ## 10. File structure
 
 - **Create** `soccer/fixtures/resolve.py` — resolver module.
-  Exports `resolve_downstream_placeholders`. Module-private helpers
-  `_winner_loser`, `_set_if_changed`.
+  Exports `resolve_downstream_placeholders`. Module-private
+  constants `_WINNER_PREFIX`, `_RUNNERUP_PREFIX`. Module-private
+  helpers `_winner_loser`, `_set_if_changed`.
 - **Modify** `soccer/fixtures/__init__.py` — re-export
   `resolve_downstream_placeholders`.
-- **Modify** `soccer/fixtures/common.py` — add
-  `winner_placeholder_for`, `runnerup_placeholder_for`.
-- **Modify** `soccer/fixtures/single_elim.py` — consume the
-  `*_placeholder_for` helpers in `_winner_placeholder` and the
-  bronze builder. No behavioural change.
 - **Modify** `soccer/models.py` — add the SE draw check inside
   `Match._record_completed_errors`.
 - **Create** `soccer/tests/test_fixtures_resolve.py` — unit tests
   for helpers (§9.1) and integration tests (§9.3).
 - **Modify** `soccer/tests/test_match_models.py` — add SE draw /
   non-SE draw tests (§9.2).
+
+No changes to `soccer/fixtures/common.py` or
+`soccer/fixtures/single_elim.py` — the placeholder grammar is a
+pair of module-private constants that duplicate the literals in
+the generator (see §7).
 
 No migrations.
 
@@ -441,5 +435,8 @@ Codex counter-review notes consumed:
 - Double-version-bump risk eliminated (IMP 6).
 - Non-atomic-caller enforcement left as project convention, not
   service-level (IMP 7).
-- Shared placeholder grammar moved to `fixtures/common.py` (NIT 4).
+- Shared placeholder grammar kept as module-private constants
+  (NIT 4 acknowledged but inverted on second review: 2 files with
+  5 literals and no grammar extension planned for v1 is simpler
+  than a shared helper).
 - Logging stripped to feeder/status/count/actor (NIT 5).
