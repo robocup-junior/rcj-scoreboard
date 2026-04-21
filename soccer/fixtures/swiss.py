@@ -15,7 +15,7 @@ import logging
 from django.db import transaction
 
 from core.models import Stage, StageEntry, StageRound
-from soccer.fixtures.common import actor_context
+from soccer.fixtures.common import actor_context, freeze_active_entries
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SWISS, Match
 
@@ -45,11 +45,119 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         _assert_previous_round_complete(locked_stage, next_index)
         _assert_enough_active_entries(locked_stage)
 
-        # Next tasks will add: standings → bye → DFS pairing → persist.
-        raise FixtureGenerationError(
-            f"Swiss generator for stage {locked_stage.name!r} "
-            f"round {next_index}: not yet implemented."
-        )
+        active_ranked = _active_ranked(locked_stage)
+        prior_bye_ids = _prior_bye_team_ids(locked_stage)
+        bye_team = None
+        if len(active_ranked) % 2 == 1:
+            bye_team = _select_bye(active_ranked, prior_bye_team_ids=prior_bye_ids)
+            if bye_team is None:
+                raise FixtureGenerationError(
+                    f"Round {next_index}: all remaining active teams have "
+                    f"already received a bye; host must intervene "
+                    f"(drop a team, or finish the Swiss stage early)."
+                )
+
+        to_pair = [t for t in active_ranked if bye_team is None or t.pk != bye_team.pk]
+        played_pairs = _played_pairs(locked_stage)
+        pairing = _dfs_pair(to_pair, played_pairs)
+        if pairing is None:
+            raise FixtureGenerationError(
+                f"Swiss round {next_index} cannot be paired without "
+                f"rematches. Options: finish the stage early, add teams, "
+                f"or reduce swiss_rounds."
+            )
+
+        round_ = StageRound.objects.create(stage=locked_stage, index=next_index)
+
+        next_seq = _next_sequence(locked_stage)
+        if bye_team is not None:
+            _create_bye_match(locked_stage, round_, bye_team, next_seq)
+            next_seq += 1
+        for pair_index, (a, b) in enumerate(pairing):
+            home, away = (a, b) if pair_index % 2 == 0 else (b, a)
+            Match(
+                stage=locked_stage,
+                stage_round=round_,
+                group=None,
+                sequence=next_seq,
+                home_team=home,
+                away_team=away,
+                status=Match.Status.SCHEDULED,
+                is_bye=False,
+            ).save()
+            next_seq += 1
+
+        freeze_active_entries(locked_stage)
+    return round_
+
+
+def _active_ranked(stage):
+    """Return active-entry teams ordered highest-rank-first per
+    ``soccer.standings.compute``.
+
+    Withdrawn entries keep their past matches but drop out of future
+    pairings. We filter ``compute``'s output because it already
+    includes withdrawn rows for complete historical standings display.
+    """
+    from soccer.standings import compute
+
+    rows = compute(stage)
+    active_team_ids = set(
+        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
+    )
+    return [row.team for row in rows if row.team.pk in active_team_ids]
+
+
+def _prior_bye_team_ids(stage):
+    return set(
+        Match.objects.filter(stage=stage, is_bye=True).values_list("home_team_id", flat=True)
+    )
+
+
+def _played_pairs(stage):
+    """Return every pair of team ids that already has a non-cancelled
+    regular match in the stage.
+
+    Bye rows (``away_team=NULL``) are naturally excluded by the
+    ``away_team__isnull=False`` filter. Cancelled matches are excluded
+    so hosts can free a pair by explicitly cancelling its fixture.
+    """
+    qs = Match.objects.filter(
+        stage=stage,
+        home_team__isnull=False,
+        away_team__isnull=False,
+    ).exclude(status=Match.Status.CANCELLED)
+    return {
+        frozenset({home_id, away_id})
+        for home_id, away_id in qs.values_list("home_team_id", "away_team_id")
+    }
+
+
+def _next_sequence(stage):
+    last = (
+        Match.objects.filter(stage=stage)
+        .order_by("-sequence")
+        .values_list("sequence", flat=True)
+        .first()
+    )
+    return (last or 0) + 1
+
+
+def _create_bye_match(stage, round_, team, sequence):
+    """Persist a bye match. ``Match.save()`` auto-fills 10:0 /
+    points_win and flips status to COMPLETED."""
+    match = Match(
+        stage=stage,
+        stage_round=round_,
+        group=None,
+        sequence=sequence,
+        home_team=team,
+        away_team=None,
+        is_bye=True,
+        status=Match.Status.SCHEDULED,  # auto-filled to COMPLETED
+    )
+    match.save()
+    return match
 
 
 def _assert_stage_type_is_swiss(stage):

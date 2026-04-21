@@ -11,6 +11,7 @@ from soccer.fixtures import FixtureGenerationError, generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SWISS,
+    Match,
 )
 from soccer.tests.factories import SoccerStageConfigFactory
 
@@ -59,7 +60,6 @@ class TestSwissGuards:
         with pytest.raises(FixtureGenerationError, match="at least 2"):
             generate_swiss_round(stage)
 
-    @pytest.mark.skip(reason="waiting on Task 6 persistence path")
     def test_refuses_when_at_max_rounds(self):
         """Already generated swiss_rounds rounds → refuse."""
         stage, _ = _swiss_stage(n=4, swiss_rounds=1)
@@ -67,7 +67,6 @@ class TestSwissGuards:
         with pytest.raises(FixtureGenerationError, match="configured maximum"):
             generate_swiss_round(stage)
 
-    @pytest.mark.skip(reason="waiting on Task 6 persistence path")
     def test_refuses_when_previous_round_incomplete(self):
         """Previous round has a SCHEDULED match → refuse."""
         stage, _ = _swiss_stage(n=4, swiss_rounds=3)
@@ -187,3 +186,105 @@ class TestSelectBye:
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(3)]
         picked = _select_bye(t, prior_bye_team_ids={x.pk for x in t})
         assert picked is None
+
+
+@pytest.mark.django_db
+class TestSwissRound1:
+    def test_even_n_no_bye(self):
+        """N=4 → 2 matches, no bye row."""
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        matches = list(round_.matches.all())
+        assert len(matches) == 2
+        assert not any(m.is_bye for m in matches)
+        assert round_.index == 1
+
+    def test_odd_n_single_bye(self):
+        """N=5 → 2 regular matches + 1 bye; exactly 3 Match rows."""
+        stage, _ = _swiss_stage(n=5, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        matches = list(round_.matches.all())
+        assert len(matches) == 3
+        byes = [m for m in matches if m.is_bye]
+        assert len(byes) == 1
+        assert byes[0].away_team_id is None
+
+    def test_bye_canonicalized_to_10_0_points_win(self):
+        stage, _ = _swiss_stage(n=3, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        bye = round_.matches.get(is_bye=True)
+        t = stage.league.tournament
+        assert bye.status == Match.Status.COMPLETED
+        assert bye.home_goals == 10
+        assert bye.away_goals == 0
+        assert bye.home_points == t.points_win
+        assert bye.away_points == 0
+
+    def test_matches_all_reference_the_new_round(self):
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        for m in round_.matches.all():
+            assert m.stage_round_id == round_.pk
+            assert m.stage_id == stage.pk
+
+    def test_every_team_in_exactly_one_match(self):
+        stage, _ = _swiss_stage(n=6, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        touched = []
+        for m in round_.matches.all():
+            touched.append(m.home_team_id)
+            if m.away_team_id is not None:
+                touched.append(m.away_team_id)
+        assert sorted(touched) == sorted(stage.entries.values_list("team_id", flat=True))
+
+    def test_sequence_contiguous_from_1(self):
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        round_ = generate_swiss_round(stage)
+        seqs = sorted(m.sequence for m in round_.matches.all())
+        assert seqs == [1, 2]
+
+    def test_freezes_active_entries(self):
+        from django.utils import timezone
+
+        stage, entries = _swiss_stage(n=4, swiss_rounds=3)
+        for e in entries:
+            assert e.frozen_at is None
+        before = timezone.now()
+        generate_swiss_round(stage)
+        for e in stage.entries.all():
+            assert e.frozen_at is not None
+            assert e.frozen_at >= before
+
+    def test_determinism_same_setup_same_result(self):
+        """Two stages built with identical seeding produce the same
+        ``frozenset``-unordered pairings. We compare pair-sets (not
+        sequences) because the orientation rule may flip by pair
+        index, but the team partition must match."""
+        from core.tests.factories import LeagueFactory, TournamentFactory
+
+        def _build(tournament):
+            league = LeagueFactory(tournament=tournament)
+            stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+            SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+            for i in range(5):
+                StageEntryFactory(stage=stage, seed=i + 1)
+            return stage
+
+        t = TournamentFactory()
+        stage_a = _build(t)
+        stage_b = _build(t)
+        r_a = generate_swiss_round(stage_a)
+        r_b = generate_swiss_round(stage_b)
+
+        # Canonicalize by team *seed*, not pk — pks differ across the
+        # two stages but seeds 1..5 are identical.
+        def _pair_set(round_):
+            seed_by_team = {e.team_id: e.seed for e in round_.stage.entries.all()}
+            return {
+                frozenset(
+                    seed_by_team[t] for t in (m.home_team_id, m.away_team_id) if t is not None
+                )
+                for m in round_.matches.all()
+            }
+
+        assert _pair_set(r_a) == _pair_set(r_b)
