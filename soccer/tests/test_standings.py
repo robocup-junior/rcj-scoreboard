@@ -597,6 +597,92 @@ def test_h2h_pair_index_aggregates_both_legs():
 
 
 @pytest.mark.django_db
+def test_partial_play_forfeit_wdl_follows_points_not_goals():
+    """A FORFEITED match can carry partial-play goals (e.g. 3:1 when
+    the forfeit happened mid-play). The points column is the sporting
+    SSOT per spec §5.2 — if the home side is ahead on goals but the
+    AWAY side was awarded the forfeit win, the away side gets W and
+    home gets L. Goals-first W/D/L would fabricate the wrong winner.
+
+    Construction: the model's _record_forfeit_shape_errors validator
+    only pins the points pair to (points_win, 0) or (0, points_win);
+    goals are free. So: 3:1 home-ahead goals with (0, points_win)
+    = away-side forfeit win is valid. Bypass ``Match.save()`` on the
+    shape check by writing through the model path (it accepts this
+    shape since forfeit validation focuses on points + reporter)."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    b = TeamFactory(league=stage.league, name="B")
+    for team in (a, b):
+        StageEntryFactory(stage=stage, team=team)
+
+    reporter = UserFactory()
+    t = stage.league.tournament
+    m = MatchFactory(stage=stage, home_team=a, away_team=b)
+    m.status = Match.Status.FORFEITED
+    m.home_goals = 3  # A was ahead when forfeit happened
+    m.away_goals = 1
+    m.home_points = 0  # but A is the forfeiting side — B got the win
+    m.away_points = t.points_win
+    m.reported_by = reporter
+    m.reported_at = timezone.now()
+    m.save()
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    row_b = next(r for r in rows if r.team == b)
+    # W/L follows POINTS on forfeit statuses even though goals (3 vs 1)
+    # would give A the goal-based win.
+    assert row_a.won == 0 and row_a.lost == 1
+    assert row_b.won == 1 and row_b.lost == 0
+    # Goals + points columns still reflect the persisted values.
+    assert row_a.goals_for == 3 and row_a.goals_against == 1
+    assert row_b.goals_for == 1 and row_b.goals_against == 3
+    assert row_a.points == 0 and row_b.points == t.points_win
+
+
+@pytest.mark.django_db
+def test_placeholder_match_with_null_team_does_not_contribute():
+    """Match.home_team and Match.away_team are nullable (placeholder
+    rows during pre-bracket/Swiss fill). If a scored non-bye row has
+    one team null it must not contribute to the remaining side's
+    standings — folding one-sided desyncs from ``_index_h2h`` (which
+    correctly excludes these rows) and would credit ghost matches.
+
+    Using bulk update to bypass save() since Match.save() would reject
+    a SCHEDULED → COMPLETED transition with a null team on the host
+    form path; the concern is defensive against bulk / import paths."""
+    stage = StageFactory()
+    a = TeamFactory(league=stage.league, name="A")
+    StageEntryFactory(stage=stage, team=a)
+
+    reporter = UserFactory()
+    t = stage.league.tournament
+    m = MatchFactory(stage=stage, home_team=a)
+    # Set placeholder fields directly so the initial save path permits
+    # the away_team override further down. MatchFactory gives both
+    # teams; null the away via bulk update after save().
+    m.status = Match.Status.COMPLETED
+    m.home_goals = 3
+    m.away_goals = 0
+    m.home_points = t.points_win
+    m.away_points = 0
+    m.reported_by = reporter
+    m.reported_at = timezone.now()
+    m.save()
+    Match.objects.filter(pk=m.pk).update(away_team=None)
+
+    rows = compute(stage)
+    row_a = next(r for r in rows if r.team == a)
+    # A's row is untouched — the orphan match with a null opponent is
+    # skipped in fold and in H2H.
+    assert row_a.played == 0
+    assert row_a.won == 0 and row_a.lost == 0 and row_a.drawn == 0
+    assert row_a.goals_for == 0 and row_a.goals_against == 0
+    assert row_a.points == 0
+
+
+@pytest.mark.django_db
 def test_wdl_uses_goals_when_points_scheme_does_not_distinguish():
     """If Tournament.points_win is 0 (or any scheme where win/loss
     points collapse), a regular 1:0 completed match still folds as

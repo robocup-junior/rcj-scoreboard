@@ -169,23 +169,25 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
     """Mutate rows in place with match-level stats (played, W/D/L,
     goals, points). Byes contribute to the home side only.
 
-    W/D/L uses GOALS first; POINTS break the tie. This handles every
-    match-status shape and every points scheme:
+    W/D/L is driven by STATUS:
 
-    - Regular completed match (1:0, 2:1, 3:3, 0:0 true draw): goals
-      differ or match → standard W/D/L.
-    - ``withdrawn_forfeit`` is pinned to 0:0 goals but carries
-      ``(points_win, 0)`` — goals tied, points differ → points break
-      the tie and the points-winner gets W, points-loser gets L.
-    - ``forfeited`` with partial-match goals (3:1 say) is driven by
-      goals. The points column carries ``(points_win, 0)`` too, so
-      goal-based and point-based W/D/L agree here anyway.
-    - Host technical override (3:0 → ``(points_win, 0)``): goals
-      differ → W/L via goals. Matches sporting outcome.
-    - Tournament points scheme with ``points_win=0`` (or any scheme
-      that doesn't distinguish outcomes): a regular 1:0 match still
-      folds as W/L because the goal comparison fires first. A
-      points-only classifier would collapse it to a draw.
+    - ``COMPLETED``: goals first, points as tiebreak. This handles the
+      normal happy path (1:0, 2:1, 3:3, 0:0 true draws) uniformly with
+      host technical overrides (3:0 → ``(points_win, 0)``), and keeps
+      W/D/L meaningful even under degenerate points schemes (e.g.
+      ``points_win=0``) where a points-only classifier would collapse
+      real wins into draws.
+    - ``FORFEITED`` / ``WITHDRAWN_FORFEIT``: points only. Spec §5.2
+      makes the points column the source of truth for forfeit
+      outcomes; goals can disagree (partial-play FORFEITED 3:1 with
+      points ``(0, points_win)`` means the home side was ahead when
+      play stopped but the away side wins the fixture). Classifying
+      W/L by goals would fabricate the wrong winner.
+
+    Scored non-bye rows whose ``home_team`` or ``away_team`` is NULL
+    (placeholder rows pre-bracket/Swiss fill) are skipped entirely —
+    ``_index_h2h`` already excludes them, and contributing only the
+    non-null side would desync fold and H2H.
 
     Reads the ``_eff_*`` attributes set by ``_annotate_effective_points``
     so null-column edge cases (bulk updates bypassing ``Match.save()``)
@@ -202,6 +204,12 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
             row.points += m._eff_home_points
             continue
 
+        # Placeholder/orphan row: skip to stay consistent with
+        # _index_h2h, which also excludes these.
+        if m.home_team_id is None or m.away_team_id is None:
+            continue
+
+        use_points_for_wdl = m.status != Match.Status.COMPLETED
         home = rows.get(m.home_team_id)
         away = rows.get(m.away_team_id)
         for row, own_g, opp_g, own_p, opp_p in (
@@ -214,18 +222,44 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
             row.goals_for += own_g
             row.goals_against += opp_g
             row.points += own_p
-            if own_g > opp_g:
-                row.won += 1
-            elif own_g < opp_g:
-                row.lost += 1
-            elif own_p > opp_p:
-                row.won += 1
-            elif own_p < opp_p:
-                row.lost += 1
-            else:
-                row.drawn += 1
+            _bump_wdl(row, own_g, opp_g, own_p, opp_p, use_points_for_wdl)
     for row in rows.values():
         row.goal_diff = row.goals_for - row.goals_against
+
+
+def _bump_wdl(
+    row: Row,
+    own_g: int,
+    opp_g: int,
+    own_p: int,
+    opp_p: int,
+    use_points_for_wdl: bool,
+) -> None:
+    """Increment exactly one of ``won`` / ``drawn`` / ``lost``.
+
+    ``use_points_for_wdl`` picks the classifier. Forfeit statuses pass
+    True because points are the SSOT there; COMPLETED passes False so
+    goals drive the classification (with points as tiebreak on 0:0
+    and other goal-ties)."""
+    if use_points_for_wdl:
+        if own_p > opp_p:
+            row.won += 1
+        elif own_p < opp_p:
+            row.lost += 1
+        else:
+            row.drawn += 1
+        return
+
+    if own_g > opp_g:
+        row.won += 1
+    elif own_g < opp_g:
+        row.lost += 1
+    elif own_p > opp_p:
+        row.won += 1
+    elif own_p < opp_p:
+        row.lost += 1
+    else:
+        row.drawn += 1
 
 
 def _index_h2h(matches: list[Match]) -> dict[frozenset, list[Match]]:
