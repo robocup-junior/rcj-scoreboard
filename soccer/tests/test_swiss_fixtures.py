@@ -651,3 +651,48 @@ class TestSwissActor:
         )
         for entry in round_entries:
             assert entry.actor_id is None
+
+
+@pytest.mark.django_db
+class TestSwissConsistencyGuards:
+    """Paranoid-mode guards surfaced by codex round 1."""
+
+    def test_standings_missing_active_team_fails_cleanly(self, monkeypatch):
+        """If ``standings.compute`` loses an active team (bug/race/data
+        corruption), the generator must refuse rather than silently
+        skip it."""
+        import soccer.standings as standings_mod
+
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        real_compute = standings_mod.compute  # capture before patching
+
+        def _lossy_compute(s):
+            rows = real_compute(s)
+            return rows[:-1]  # drop the lowest-ranked row
+
+        monkeypatch.setattr(standings_mod, "compute", _lossy_compute)
+        with pytest.raises(FixtureGenerationError, match="disagrees with standings"):
+            generate_swiss_round(stage)
+        # Rollback: no StageRound, no Match rows.
+        assert StageRound.objects.filter(stage=stage).count() == 0
+        assert Match.objects.filter(stage=stage).count() == 0
+
+    def test_played_pairs_ignores_contamination_without_stage_round(self):
+        """A Match with stage_round=NULL in a Swiss stage (e.g. landed
+        via bulk_update bypass) must not poison the played-pairs set.
+        The generator-level filter on ``stage_round__isnull=False``
+        is defence in depth: Match.save() already rejects such rows,
+        but raw writes can bypass."""
+        from soccer.fixtures.swiss import _played_pairs
+
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        # Generate round 1 legitimately (all 2 pairs in stage_round 1).
+        r1 = generate_swiss_round(stage)
+        # Now simulate contamination: raw-update a match to null out
+        # stage_round. bulk_update bypasses Match.save() validation.
+        m = r1.matches.filter(is_bye=False).first()
+        Match.objects.filter(pk=m.pk).update(stage_round=None)
+
+        # _played_pairs should IGNORE that contaminated row.
+        pairs = _played_pairs(stage)
+        assert frozenset({m.home_team_id, m.away_team_id}) not in pairs

@@ -113,14 +113,36 @@ def _active_ranked(stage):
     Withdrawn entries keep their past matches but drop out of future
     pairings. We filter ``compute``'s output because it already
     includes withdrawn rows for complete historical standings display.
+
+    Fail-closed consistency guard: the set of team ids returned MUST
+    match the set of active StageEntry team ids exactly, with no
+    duplicates. A mismatch (e.g., a bug in ``standings.compute``, a
+    race that deleted an entry mid-transaction, or data corruption)
+    raises ``FixtureGenerationError`` rather than silently generating
+    a round that skips a team or pairs a phantom one.
     """
     from soccer.standings import compute
 
-    rows = compute(stage)
     active_team_ids = set(
         stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
     )
-    return [row.team for row in rows if row.team.pk in active_team_ids]
+    rows = compute(stage)
+    ranked = [row.team for row in rows if row.team.pk in active_team_ids]
+    ranked_ids = [t.pk for t in ranked]
+    if len(set(ranked_ids)) != len(ranked_ids):
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: standings returned duplicate team ids "
+            f"for active entries ({ranked_ids}); aborting round generation."
+        )
+    if set(ranked_ids) != active_team_ids:
+        missing = active_team_ids - set(ranked_ids)
+        extra = set(ranked_ids) - active_team_ids
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: active-entry set disagrees with "
+            f"standings (missing={sorted(missing)}, extra={sorted(extra)}); "
+            f"aborting round generation."
+        )
+    return ranked
 
 
 def _prior_bye_team_ids(stage):
@@ -131,14 +153,26 @@ def _prior_bye_team_ids(stage):
 
 def _played_pairs(stage):
     """Return every pair of team ids that already has a non-cancelled
-    regular match in the stage.
+    Swiss-round match in the stage.
 
-    Bye rows (``away_team=NULL``) are naturally excluded by the
-    ``away_team__isnull=False`` filter. Cancelled matches are excluded
-    so hosts can free a pair by explicitly cancelling its fixture.
+    Filters:
+    - ``stage_round__isnull=False`` — only Swiss-round matches count.
+      Any match in a Swiss stage that lacks a ``stage_round`` is
+      contamination (bulk-path bypass, data migration, raw SQL) and
+      must NOT poison the played-pairs set. ``Match._record_stage_
+      round_invariants`` rejects such rows on every ``save()`` — this
+      filter is defence in depth.
+    - ``away_team__isnull=False`` — drops bye rows (they carry no
+      opponent pair). Redundant with ``is_bye`` but both phrasings
+      agree and the filter is cheaper than the model flag.
+    - ``home_team__isnull=False`` — symmetric with above; also drops
+      placeholder rows that may briefly have a null home side.
+    - ``.exclude(status=CANCELLED)`` — cancelled matches free the
+      pair for future generation (spec §7.2 per-round algorithm).
     """
     qs = Match.objects.filter(
         stage=stage,
+        stage_round__isnull=False,
         home_team__isnull=False,
         away_team__isnull=False,
     ).exclude(status=Match.Status.CANCELLED)
