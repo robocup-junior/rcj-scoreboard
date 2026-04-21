@@ -1,5 +1,13 @@
 """Single-elim (seeded bracket) fixture generator — spec §7.3, issue #23.
 
+Brains lives in ``_bracket_plan`` — a pure function that walks the
+bracket round by round, upper half first, tracking per-slot
+descriptors (``team`` / ``feeder`` / ``virtual``). R1 pairings follow
+mirror seeding ``(i, B+1-i)``; virtual seats (``seed > T``) skip their
+R1 match and propagate the real team directly into the next-round
+slot. Later rounds carry ``"Winner of {code}"`` placeholders; the
+optional bronze match carries ``"Runner-up of {code}"``.
+
 See ``docs/superpowers/specs/2026-04-21-single-elim-fixture-generator-design.md``.
 """
 
