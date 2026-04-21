@@ -16,12 +16,12 @@ Two scope choices taken before design (see brainstorming transcript):
    Swiss targets need group-layout + seed-distribution decisions with
    no existing fields on `SoccerStageConfig`. Deferred until someone
    requests them with a concrete use case; extension point documented
-   in §9.
+   in §7 (non-goals).
 2. **Auto-seed is populate-only.** The service writes `StageEntry` rows
    (seed 1..N) from source standings; it does **not** call
    `generate_single_elim` itself. Fixture generation remains a
    separate action. This is a deliberate amendment to the parent
-   spec's §7.4 prose — see §10 below.
+   spec's §7.4 prose — see §9 below.
 
 This separation is driven by blast radius (auto-seed corrupts cheap
 entries, not expensive matches), test surface (two small services
@@ -59,7 +59,7 @@ league" — also a populate-only action).
   for the button label.
 - `docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md` — §7.4
   rewritten to describe auto-seed as populate-only, and the
-  concurrency table (§18) aligned. See §10 below for the precise
+  concurrency table (§18) aligned. See §9 below for the precise
   replacement text.
 
 ### 1.3 Package rationale
@@ -67,9 +67,7 @@ league" — also a populate-only action).
 `soccer/services/` is a new package. `soccer/fixtures/` is Match-
 writing; `core/` is model- and view-layer. Auto-seed is cross-table
 orchestration (source standings → target entries) that belongs in
-neither. A new package provides a clean home and a precedent for
-future cross-table services (for example, a later "reset stage"
-operation that clears matches + entries together).
+neither.
 
 ## 2. Service API
 
@@ -121,80 +119,88 @@ def auto_seed_from_source(
 All steps run inside a single `transaction.atomic()` block wrapped in
 `actor_context(actor)`:
 
-1. Lock both stages with `select_for_update`, ordered by `stage.pk ASC`
-   to keep the lock-order graph acyclic against any reverse flow.
+1. Take the target stage write lock via `_lock_stage_for_write(
+   target_stage)` (the existing StageEntry-CRUD convention from
+   `core/stage_entry_views.py`). This serialises auto-seed against
+   every other `StageEntry` writer on the target. Then `select_for_
+   update` the source stage row (strictly by `stage.pk ASC` to keep
+   the lock-order graph acyclic with any future cross-stage flow).
 2. Preflight — each raises `AutoSeedError` with a host-facing message:
    - target has `soccer_config` with `seed_source_stage` non-null;
    - target `stage_type == 'single_elim'` and `se_bracket_size` set;
-   - target has zero `Match` rows at all (if any `status='completed'`,
-     the message is the AC-specified "blocked when completed" wording;
-     for scheduled-but-uncompleted matches the message is "reset
-     fixtures before re-seeding");
+   - target has zero `Match` rows (message branches on whether any
+     are `status='completed'` — AC wording for completed, "reset
+     fixtures before re-seeding" for scheduled-only);
    - target has zero `StageEntry` with `status IN ('advanced',
-     'eliminated')` (those are downstream pipeline outputs; their
-     presence signals corruption);
-   - `target.league.tournament_id == seed_source_stage.league.tournament_id`
-     (also enforced by `SoccerStageConfig.clean()`; re-checked here
-     because admin `.update()` can bypass `clean()`).
+     'eliminated')`;
+   - `seed_source_stage.league_id == target_stage.league_id` AND
+     `seed_source_stage.order < target_stage.order` AND
+     `seed_source_stage.pk != target_stage.pk` — matches
+     `SoccerStageConfig.clean()`'s existing invariants. Re-checked
+     here because admin `.update()` can bypass `clean()`;
+   - source stage has zero `Match.status='scheduled'` rows. A
+     populate action that implies "final standings" must refuse to
+     seed from a still-in-play source (see §4.2).
 3. `select_for_update` source `StageEntry` rows where
-   `status IN ('active', 'withdrawn')` — these are exactly the rows
-   `standings.compute()` reads, so locking them makes the
-   computation serialisable against source roster edits.
+   `status IN ('active', 'withdrawn')`.
 4. Compute source standings via `soccer.standings.compute(
    seed_source_stage)`.
-5. Let `N = target.soccer_config.se_bracket_size`. Let `A = number of
-   rows returned by compute()` (compute returns exactly the
-   active-plus-withdrawn set).
-6. If `A < N`: raise `AutoSeedError(
-   f"Target stage needs N={N} teams but source stage has A={A} "
-   f"available.")` (AC: supply short).
-7. Take `top_N = rows[:N]`. Detect cut-line tie: scan rows at zero-
-   indexed positions `N-2`, `N-1`, and `N` (i.e., last two qualifiers
-   + first non-qualifier); if **any** of those rows has
-   `resolved_by_fallback=True`, treat the cut as fallback-decided.
-   Collect the affected teams (every row in a tied run that touches
-   the `N-1`/`N` boundary) into `tied_teams`. If non-empty and
-   `confirm_tied is False`: raise `AutoSeedTieAtCut(
-   tied_teams, cut_position=N, source_rows=rows)`.
-8. `select_for_update` target `StageEntry` and `Match` rows.
-9. Replace target entries: delete all existing target `StageEntry`
-   rows (we know no matches reference them — step 2 guaranteed no
-   matches exist). Then `bulk_create` new rows with `team=row.team`,
-   `seed=rank`, `status='active'`, for each row in `top_N`.
-10. Stamp `target.soccer_config.auto_seeded_at = timezone.now()`;
-    save with `update_fields`.
-11. Log at INFO with the fields described in §4.3.
-12. Commit. Return `AutoSeedResult(entries, tied_at_cut)`.
+
+   Source match concurrency: `standings.compute()` reads source
+   `Match` rows; auto-seed does NOT lock them. The service reads
+   whatever committed source standings are visible at compute time,
+   and is serialised only against source *roster* edits (step 3) —
+   not against concurrent result submissions on the source stage.
+   If a scorekeeper commits a result on the source while auto-seed
+   runs, the auto-seed sees either the pre- or post-commit state,
+   whichever was visible. The re-run semantics (§4.1) let the host
+   re-seed after the fact; the scheduled-match preflight (step 2,
+   last bullet) makes the typical tournament workflow ("stage
+   complete → seed next stage") unambiguous.
+5. Let `N = target.soccer_config.se_bracket_size`. Let `A =
+   len(rows)` (compute returns exactly the active-plus-withdrawn
+   set).
+6. If `A < N`: raise `AutoSeedError` with the supply-short wording
+   in §4.3.
+7. Detect cut-line tie per §2.3. If triggered and `confirm_tied is
+   False`, raise `AutoSeedTieAtCut(tied_teams, cut_position=N,
+   source_rows=rows)`.
+8. Delete all existing target `StageEntry` rows (no matches
+   reference them; step 2 guaranteed no matches exist). Insert fresh
+   rows via `bulk_create`: `team=row.team`, `seed=rank`,
+   `status='active'`, for rank 1..N.
+9. Stamp `target.soccer_config.auto_seeded_at = timezone.now()`;
+   save with `update_fields`.
+10. Log at INFO with the fields described in §4.3.
+11. Commit. Return `AutoSeedResult(entries, tied_at_cut)`.
 
 ### 2.3 Tie-at-cut detection
 
-A row carries `resolved_by_fallback=True` when its
-`(points, goal_diff, h2h_points, h2h_goal_diff)` equals the row above
-it in the ranked output (see `standings._apply_fallback` and §8 of
-the parent spec). The AC requires the modal only when qualification
-was decided by the fallback — not when the fallback merely affected
-within-qualifier seeding.
+The AC requires the modal only when qualification (not internal
+seeding) was decided by the deterministic fallback. The rule:
 
-Concretely: the cut sits between zero-indexed rank `N-1`
-(last qualifier) and rank `N` (first non-qualifier). The cut is
-fallback-decided iff at least one row at rank `N-1`, `N`, **or** the
-row at `N-2` that shares `(points, GD, h2h_points, h2h_GD)` with rank
-`N-1` was the fallback branch. In practice the simple rule is:
-scan ranks in `{N-2, N-1, N}` and flag when any is
-`resolved_by_fallback=True` AND is in a tied run that straddles the
-`N-1`/`N` boundary.
+1. Build the *sporting key* `(points, goal_diff, h2h_points,
+   h2h_goal_diff)` for each row.
+2. Find the maximal run of adjacent rows — in ranked order — that
+   share the sporting key and that include both rank `N-1` (the
+   last qualifier) and rank `N` (the first non-qualifier).
+3. If such a run exists AND at least one row in the run has
+   `resolved_by_fallback=True`, the cut was fallback-decided. The
+   affected `tied_teams` are every row in that run.
+4. Otherwise the cut is clean: runs strictly above rank `N-1` or
+   strictly below rank `N` are within-qualifier or within-
+   eliminated ties and do not trigger the modal.
 
-Tied runs entirely above the cut (e.g., rank 2 vs 3 when `N=8`) do
-**not** trigger the modal — they affect bracket seeding inside the
-qualifying set but not qualification itself. The spec is explicit:
-*"if any team's qualification was decided ONLY by the fallback."*
+Boundary cases:
+- When `A == N`, rank `N` does not exist; the straddling predicate
+  is false and the modal never fires.
+- When multiple rows share the sporting key but only the fallback
+  distinguishes them, every row past the first carries
+  `resolved_by_fallback=True` per `standings._apply_fallback` —
+  step 3's "at least one" check catches it.
 
-Boundary note: when `A == N` exactly (supply meets demand on the
-nose), there is no row at index `N`; the "straddles the boundary"
-predicate is trivially false (no one is on the "out" side), so the
-modal does not fire. Any fallback-decided ranks are entirely within
-the qualifying set and fall under the "does not trigger" rule above.
-When `A > N`, both sides exist and the boundary check runs normally.
+No new tie-group identifier on `Row` is needed; the run is derived
+by scanning adjacent rows in the ranked output.
 
 ### 2.4 Bulk-create vs per-row save
 
@@ -259,19 +265,21 @@ state. A host who POSTs directly to the URL still gets a clean
   number — all sporting tiebreakers were equal. Review and confirm,
   or cancel and adjust start numbers / seeds manually."*
 - A table of the tied teams with columns: start number, team name,
-  points, GD, H2H points, H2H GD, rank, qualifies (✓/✗). This lets
-  the host eyeball the fallback's ordering before committing.
+  points, GD, H2H points, H2H GD, rank, and a locally-computed
+  "qualifies for target" column — `True` iff `rank <= N` (the
+  target's `se_bracket_size`). **Do not** use `Row.qualifies`: that
+  field is computed against the source stage's `num_qualifiers`,
+  which can differ from `N` or be null. If a tied-at-cut team is a
+  withdrawn source entry, show *(withdrawn)* after the team name.
 - **Confirm and populate** button — a form POSTing to the same URL
   with a hidden `confirmed=1`.
 - **Cancel** link back to the entries list.
 
-If source results change between the first POST and the confirm
-POST, the service re-runs against the current state: a different
-tie re-raises `AutoSeedTieAtCut` (and the template re-renders with
-the new pair), while a tie that resolved itself silently commits.
-This is the primary reason we chose "confirm re-runs the service"
-instead of token-based state: the transaction is already the
-source of truth.
+If source state changes between the first POST and the confirm
+POST, the service re-runs against the new state: a different tie
+re-raises `AutoSeedTieAtCut` and the template re-renders with the
+new pair; a resolved tie commits silently. The transaction is the
+source of truth — no confirm-page token is needed.
 
 ### 3.4 URL
 
@@ -296,10 +304,9 @@ Auto-seed is idempotent but destructive of prior target entries:
   set is written. Manual and auto-seeded rows are treated the same;
   mixing them is unsupported in v1.
 - Presence of any `status IN ('advanced', 'eliminated')` entry on
-  the target is a fail-closed error (signals that the pipeline has
-  already moved on; re-seeding here would corrupt downstream state).
+  the target is a fail-closed error.
 - Presence of any `Match` row on the target is a fail-closed error
-  (see §2.2 step 2 for the two messages).
+  (see §2.2 step 2).
 
 ### 4.2 Source-side edges
 
@@ -308,18 +315,18 @@ Auto-seed is idempotent but destructive of prior target entries:
   team that finished in a qualifying rank still gets a seed; the
   host can manually withdraw the target-stage entry afterwards if
   needed. Matches parent spec §7.4 step 4.
-- **Source incomplete** (some matches still SCHEDULED) — auto-seed
-  runs against the current partial standings. Host is expected to
-  wait until the source is complete; if they don't, the re-run
-  semantics let them fix it as long as no target match has landed.
+- **Source incomplete** (any `Match.status='scheduled'` on the
+  source) → preflight refuses (§2.2 step 2, last bullet). The
+  populate action advertises "final standings"; partial standings
+  are not final. Rejection message: *"Source stage has N=X
+  scheduled match(es); finish or cancel them before seeding."*
+  Completed / forfeited / withdrawn-forfeit / cancelled are all
+  acceptable terminal states.
 - **Source tied-at-cut with withdrawn team above the line** — the
-  withdrawn team still qualifies by rank. The modal shows them in
-  the tied table with their status (UI affordance: consider
-  indicating `(withdrawn)` next to the team name so the host sees
-  the full picture before confirming). Treated as UI polish;
-  implementation detail lives in the template.
+  withdrawn team still qualifies by rank. The confirm template
+  displays *(withdrawn)* after the team name (§3.3).
 
-### 4.3 Logging
+### 4.3 Logging and error messages
 
 Single INFO line per invocation, matching the fixture generators'
 format:
@@ -329,8 +336,15 @@ Auto-seed: target=<pk> source=<pk> N=<bracket_size> A=<available>
 tied_at_cut=<count> confirmed=<bool> actor=<username>
 ```
 
-A defensive WARNING is emitted if `A < N` is reached via a direct
-POST (should be unreachable past the button gate).
+`A < N` is a real error path (not a defensive-unreachable
+condition) — the button gate does not check supply. Log at ERROR
+and surface the `AutoSeedError` with this message, action-oriented
+per parent §7.4 step 4:
+
+> *"Target stage needs N=X teams but source stage has A=Y
+> available. Options: shrink the target bracket, reactivate a
+> withdrawn source entry, or populate the remaining slots
+> manually."*
 
 ## 5. Permissions
 
@@ -343,114 +357,95 @@ POST (should be unreachable past the button gate).
 
 ## 6. Tests
 
-### 6.1 Service tests — `soccer/tests/test_auto_seed.py`
+Behavioral coverage the implementation must hit. Exact test names
+are the implementer's call; the bullets enumerate *cases*, not
+method signatures.
 
-All run under `@pytest.mark.django_db(transaction=True)`.
+### 6.1 Service (`soccer/tests/test_auto_seed.py`)
 
-Happy path:
-- `test_seeds_top_n_from_source_standings`.
-- `test_idempotent_re_run_picks_up_updated_standings`.
-- `test_ignores_source_ranks_beyond_n`.
-- `test_withdrawn_source_entries_count_in_supply`.
+All under `@pytest.mark.django_db(transaction=True)`.
 
-Supply short:
-- `test_aborts_when_supply_insufficient` — error message contains
-  `N=<X>` and `A=<Y>` literally.
+- **Happy path.** Seeds top-N from source standings; `seed=1..N`
+  matches rank order; `auto_seeded_at` stamped.
+- **Idempotent re-run.** After a first seed, flipping a source
+  result and re-running picks up updated standings (old target
+  entries replaced wholesale).
+- **Ignores ranks beyond N.** 10-team source, `N=4` → 4 entries
+  written, not 10.
+- **Withdrawn source entries count toward supply.** Mixed active +
+  withdrawn source set; withdrawn finishers seeded by rank.
+- **Supply short.** `A < N` → `AutoSeedError`; message contains
+  literal `N=<X>` and `A=<Y>` and the action-oriented wording in
+  §4.3; no writes.
+- **Tie-at-cut without confirmation.** Cut run straddles `N-1`/`N`
+  with at least one fallback-resolved row → `AutoSeedTieAtCut`; no
+  writes.
+- **Tie inside qualifying set does not trigger.** Fallback tie at
+  rank 2 vs 3 with `N=8` → commits silently.
+- **`confirm_tied=True` proceeds on a real tie.** Commits; return
+  `tied_at_cut` non-empty.
+- **`confirm_tied=True` is a no-op when no tie.** `tied_at_cut=[]`.
+- **Blocked: completed target match.**
+- **Blocked: scheduled-only target match.**
+- **Blocked: target has advanced/eliminated entries.**
+- **Blocked: source has scheduled matches** (new preflight, §4.2).
+- **Config guards.** Target not SE; `seed_source_stage` null;
+  cross-league source (mirrors `clean()`); source.order ≥
+  target.order; source == target. Each raises with a distinct
+  message.
+- **Concurrency (PostgreSQL-only, SQLite-skip marker).** Two
+  parallel `auto_seed_from_source` calls on the same target
+  serialise on the stage-row lock; exactly `N` entries end state;
+  no duplicates.
+- **Audit attribution.** `actor=user` → auditlog entries on the
+  new `StageEntry` rows carry that actor.
 
-Tie-at-cut:
-- `test_tie_at_cut_raises_without_confirmation`.
-- `test_tie_at_cut_inside_qualifiers_does_not_trigger` — validates
-  the cut-line-only rule in §2.3.
-- `test_tie_at_cut_proceeds_with_confirm_tied_true`.
-- `test_confirm_tied_ignored_when_no_tie` — `tied_at_cut == []`.
+### 6.2 View (`core/tests/test_auto_seed_views.py`)
 
-Blocked states:
-- `test_blocked_when_target_has_completed_match`.
-- `test_blocked_when_target_has_scheduled_match`.
-- `test_blocked_when_target_has_advanced_entries`.
+- **Auth/scope.** Anonymous → login redirect; non-host → 403;
+  editor → 403; wrong league / wrong tournament in URL → 404.
+- **Method gate.** GET → 405.
+- **Happy-path POST** → entries written, success flash, redirect
+  to list.
+- **Tie-at-cut first POST** → 200 with confirm template, tied
+  teams listed, no writes yet.
+- **Confirm POST** with `confirmed=1` → commits, success flash.
+- **Confirm POST after source shift** (different tie) → re-renders
+  confirm template with the new pair, still no writes.
+- **Confirm POST after source shift** (tie resolved) → commits
+  silently.
+- **Supply short** → error flash with `N=X, A=Y` wording; no
+  writes.
+- **Completed-target block** → error flash with AC wording.
 
-Config / type guards:
-- `test_aborts_when_target_stage_not_single_elim`.
-- `test_aborts_when_seed_source_stage_missing`.
-- `test_aborts_when_source_and_target_cross_tournaments`.
+### 6.3 Button-gate (extend `core/tests/test_stage_entry_views.py`)
 
-Concurrency (PostgreSQL-only; skip on SQLite with the established
-marker pattern from `test_swiss_fixtures.py`):
-- `test_concurrent_auto_seed_serialises_on_target_lock`.
-
-Audit attribution:
-- `test_actor_context_attaches_auditlog_user`.
-
-### 6.2 View tests — `core/tests/test_auto_seed_views.py`
-
-Auth/scope:
-- `test_anonymous_redirected_to_login`.
-- `test_non_host_gets_403`.
-- `test_editor_gets_403`.
-- `test_wrong_tournament_in_url_404s`.
-- `test_wrong_league_in_url_404s`.
-
-UX flow:
-- `test_get_not_allowed` (405).
-- `test_post_happy_path_renders_success_message_and_redirects_to_list`.
-- `test_post_tie_at_cut_renders_confirm_template`.
-- `test_confirm_post_writes_entries`.
-- `test_confirm_post_re_raises_on_new_tie`.
-- `test_confirm_post_succeeds_silently_when_tie_resolved_meanwhile`.
-- `test_supply_short_error_as_flash_message`.
-- `test_blocked_completed_match_error_as_flash`.
-
-URL reverse:
-- `test_url_reverse_produces_expected_path`.
-
-### 6.3 Button-gate tests (extend `core/tests/test_stage_entry_views.py`)
-
-- `test_populate_button_hidden_when_seed_source_stage_none`.
-- `test_populate_button_hidden_when_target_is_rr`.
-- `test_populate_button_hidden_when_target_has_matches`.
-- `test_populate_button_visible_for_host_on_se_target_with_source`.
-- `test_populate_button_hidden_for_non_host`.
+Button hidden when: `seed_source_stage` is null; target is RR/Swiss
+(v1 scope); target has any `Match` row; user is not host. Visible
+when: host + SE target + source set + no matches.
 
 ## 7. Non-goals
 
-- RR / Swiss target stages (v1 deferred — see §0, §9).
-- Auto-generating fixtures as part of the same operation (see §0,
-  §10 — fixture generation is a separate call).
-- "Reset & re-seed" once target matches exist (out of scope; host
-  uses the existing unfreeze + manual-delete paths in v1).
-- Token-based confirm-page state. The transaction's re-compute on
-  confirm is the correctness primitive; a hash-of-state token would
-  be redundant machinery.
-- Preserving manually-added target entries across a re-run. Support
-  burden ≫ value at this stage.
+- RR / Swiss target stages. v1 hard-fails non-SE targets; future
+  support would dispatch inside `auto_seed_from_source` by target
+  type without changing the public API.
+- Auto-generating fixtures as part of the same operation. Fixture
+  generation stays a separate service call (§0, §9).
+- Re-seeding a target that already has matches. Out of scope for
+  v1; no "reset fixtures" tooling exists yet that removes target
+  `Match` rows. Once such tooling lands, auto-seed's target-match
+  preflight will naturally compose with it.
+- Token-based confirm-page state. The service's re-compute on
+  confirm is the correctness primitive.
+- Preserving manually-added target entries across a re-run.
 
-## 8. Open questions
+## 8. Decisions (previously open)
 
-None blocking. Two minor UX polish items deferred to template
-implementation:
+- Confirm table shows *(withdrawn)* after tied-at-cut withdrawn
+  source entries (§3.3).
+- Supply-short error wording is the action-oriented string in §4.3.
 
-- Should the confirm table include a `(withdrawn)` tag when a
-  tied-at-cut team is a withdrawn source entry? (Recommended: yes,
-  small text after the team name.)
-- Flash message wording for supply-short — aim for action-oriented
-  ("shrink the bracket to A=Y, unwithdraw teams, or manually
-  populate") per parent spec §7.4 step 4's host options.
-
-## 9. Extension points
-
-RR / Swiss target support would add:
-
-- `SoccerStageConfig.teams_per_group` (PositiveInt, null) and a
-  seed-distribution policy enum (snake draft, round-robin across
-  groups, etc.).
-- A per-target-type dispatch inside `auto_seed_from_source` that
-  computes `N` and assigns `(group, seed)` per policy.
-- Additional service tests for each distribution policy.
-
-The current public API (`auto_seed_from_source(target_stage, ...)`)
-does not need to change. The dispatch is an internal detail.
-
-## 10. Parent spec amendment (§7.4)
+## 9. Parent spec amendment (§7.4)
 
 The parent spec's §7.4 describes auto-seed as a single atomic
 operation that seeds *and* generates fixtures. This design splits
