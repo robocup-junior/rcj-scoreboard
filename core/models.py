@@ -616,6 +616,47 @@ def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse,
         raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
 
 
+class StageRound(models.Model):
+    """One round of a bracketed/structured stage.
+
+    Generic across league types: any stage whose matches group naturally
+    into rounds (Swiss, Single Elimination, and — in the future —
+    Round-Robin with a persisted round index) can reference a
+    ``StageRound`` via ``Match.stage_round``. Swiss (#22) is the first
+    consumer; RR/SE leave ``stage_round`` null for now.
+
+    Rows are created by fixture generators (never by hand) and held as
+    durable audit objects (``Match.stage_round`` uses ``on_delete=PROTECT``
+    so a round cannot be dropped while its matches exist).
+    """
+
+    stage = models.ForeignKey(
+        Stage,
+        on_delete=models.CASCADE,
+        related_name="stage_rounds",
+    )
+    index = models.PositiveIntegerField(
+        help_text="1-based round index within the stage.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["stage", "index"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "index"],
+                name="core_stageround_stage_index_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(index__gte=1),
+                name="core_stageround_index_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.stage} round {self.index}"
+
+
 # Audit-log registration. Kept at module bottom so the import fires
 # after each target model class is fully defined.
 #
@@ -631,6 +672,7 @@ auditlog.register(League)
 auditlog.register(Stage)
 auditlog.register(Team)
 auditlog.register(StageEntry)
+auditlog.register(StageRound)
 
 # soccer.Match registration lives next to the model in soccer/models.py
 # so that the auditlog import happens after its declaration.
