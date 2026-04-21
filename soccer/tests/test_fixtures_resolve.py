@@ -255,3 +255,22 @@ class TestResolve4TeamSE:
         assert third.home_team_id == sf1.away_team_id  # bronze gets loser
         assert final.away_team is None  # SF2 not done
         assert third.away_team is None
+
+    def test_second_call_is_noop(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1 = m["SF1"]
+
+        _complete(sf1, 3, 1, user)
+        first = resolve_downstream_placeholders(sf1)
+        final_before = m["F"]
+        final_before.refresh_from_db()
+        version_before = final_before.version
+
+        second = resolve_downstream_placeholders(sf1)
+        final_after = m["F"]
+        final_after.refresh_from_db()
+
+        assert first == 2
+        assert second == 0
+        assert final_after.version == version_before
