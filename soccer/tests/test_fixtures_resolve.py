@@ -268,6 +268,11 @@ class TestResolve4TeamSE:
         assert third.home_team_id == sf1.away_team_id  # bronze gets loser
         assert final.away_team is None  # SF2 not done
         assert third.away_team is None
+        # Round-3 pin: dep.version bumps from 0 to 1 on the first
+        # resolver write (spec §4: "runs full validation, bumps
+        # version").
+        assert final.version == 1
+        assert third.version == 1
 
     def test_second_call_is_noop(self):
         user = UserFactory()
