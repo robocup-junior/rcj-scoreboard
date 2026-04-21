@@ -132,6 +132,33 @@ class TestWinnerLoser:
         winner, loser = _winner_loser(m)
         assert (winner, loser) == (m.home_team, m.away_team)
 
+    def test_completed_with_null_goals_returns_none_none(self):
+        """Defensive branch: a bulk-update path could skip the
+        completed-goals-required invariant and land here. Helper
+        returns (None, None) rather than crashing on the None > None
+        comparison."""
+        m = _make_match(
+            Match.Status.COMPLETED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+        )
+        assert _winner_loser(m) == (None, None)
+
+    def test_forfeited_tied_points_returns_none_none(self):
+        """Defensive branch: validated forfeit rows cannot have
+        equal points, but a bulk-update path could. Helper returns
+        (None, None) rather than silently awarding a side."""
+        m = _make_match(
+            Match.Status.FORFEITED,
+            home_goals=None,
+            away_goals=None,
+            home_points=0,
+            away_points=0,
+        )
+        assert _winner_loser(m) == (None, None)
+
     def test_bye_returns_home_and_none(self):
         m = _make_match(None, is_bye=True)
         winner, loser = _winner_loser(m)

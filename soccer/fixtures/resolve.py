@@ -70,10 +70,12 @@ def _winner_loser(match):
         Match.Status.FORFEITED,
         Match.Status.WITHDRAWN_FORFEIT,
     ):
-        hp = match.home_points or 0
-        ap = match.away_points or 0
-        if hp > ap:
+        if match.home_points is None or match.away_points is None:
+            return None, None
+        if match.home_points > match.away_points:
             return match.home_team, match.away_team
-        return match.away_team, match.home_team
+        if match.home_points < match.away_points:
+            return match.away_team, match.home_team
+        return None, None  # tied forfeit points unreachable via validation
 
     return None, None
