@@ -59,13 +59,20 @@ them is a future grooming task; the schema supports it without change.
 
 ```python
 stage_round = FK('core.StageRound', null=True, blank=True,
-                 on_delete=PROTECT,          # rounds are durable audit objects
+                 on_delete=RESTRICT,         # see note
                  related_name='matches')
 ```
 
-`PROTECT` (not CASCADE/SET_NULL): deleting a `StageRound` while matches
-reference it is almost certainly a mistake — the host's path to discard a
-round is to cancel the matches, not drop the row.
+`RESTRICT` (not `PROTECT`, not `CASCADE`, not `SET_NULL`): a direct
+`StageRound.delete()` while matches reference it must fail — rounds are
+durable audit objects. But a common-ancestor delete (`Stage.delete()`,
+and hence `League.delete()` / `Tournament.delete()`) must still succeed:
+Django's collector evaluates `RESTRICT` by checking whether the SAME
+delete run removes every referring row, and since `Match.stage` and
+`StageRound.stage` both `CASCADE` from Stage, the RESTRICT edge is
+satisfied. `PROTECT` would block the common-ancestor delete outright
+and effectively strand any Swiss round once it had fixtures — the bug
+fixed in codex review round 1 (commit `3d9da3e`).
 
 ### Match validation
 
@@ -101,7 +108,7 @@ All reads and writes run inside a single `transaction.atomic()` started by
 `Stage.select_for_update().get(pk=stage.pk)` — serialises concurrent
 generators, mirrors `generate_round_robin`.
 
-1. **Lock stage.** `Stage.objects.select_for_update().select_related('soccer_config', 'league').get(pk=stage.pk)`.
+1. **Lock stage.** `Stage.objects.select_for_update().select_related('league').get(pk=stage.pk)`. `soccer_config` is intentionally omitted from `select_related` under the lock: it is a reverse `OneToOne` that may legally be absent (the guard below checks for that), and on PostgreSQL `SELECT FOR UPDATE` across the nullable outer join that Django emits for absent reverse OneToOnes raises `NotSupportedError`. Fetch `soccer_config` via the reverse accessor after the lock (one extra query, portable locking).
 2. **Guards** (each raises `FixtureGenerationError`):
    - `stage.stage_type == 'swiss'`.
    - `stage.soccer_config.swiss_rounds` is set.
@@ -116,7 +123,10 @@ generators, mirrors `generate_round_robin`.
    stats are zero — is still deterministic).
 4. **Filter to active entries.** Withdrawn entries keep their past matches
    but are excluded from future pairing. The ordered list `active_ranked`
-   preserves `standings.compute`'s rank.
+   preserves `standings.compute`'s rank. Fail-closed consistency guard:
+   if the ranked team-id set ≠ the active StageEntry team-id set (or
+   contains duplicates), raise `FixtureGenerationError` rather than
+   silently skip a team.
 5. **Bye selection (odd N only).**
    - Walk `active_ranked` from lowest-ranked upward; pick the first team
      with no prior `Match(is_bye=True, home_team=T, stage=stage)` row.
@@ -128,10 +138,17 @@ generators, mirrors `generate_round_robin`.
    played = {
        frozenset({m.home_team_id, m.away_team_id})
        for m in stage.matches.filter(
-           home_team__isnull=False, away_team__isnull=False,
+           stage_round__isnull=False,
+           home_team__isnull=False,
+           away_team__isnull=False,
        ).exclude(status=CANCELLED)
    }
    ```
+   The `stage_round__isnull=False` filter is defence in depth:
+   `Match._record_stage_round_invariants` rejects Swiss-stage rows
+   without a `stage_round` on every `save()`, but bulk paths
+   (`QuerySet.update`, raw SQL) can bypass; contaminated rows must
+   not poison the pair set.
    Cancelled matches do not count (host intent: this fixture is nullified);
    scheduled / completed / forfeited / withdrawn_forfeit do count.
    `is_bye=True` rows have `away_team=NULL` so they are naturally excluded
@@ -175,6 +192,14 @@ def _dfs_pair(teams_by_rank, played_pairs):
             return [(top, candidate), *sub]
     return None
 ```
+
+The DFS call count is bounded by `_DFS_PAIR_CALL_LIMIT = 100_000`
+(orders-of-magnitude headroom for realistic tournaments, N ≤ 128).
+Exceeding the budget raises `_DfsBudgetExceeded`, which the caller
+translates into a host-facing `FixtureGenerationError("pairing search
+exceeded its iteration budget…")`. Production safety net against
+pathological hand-mutated played-pairs states that would otherwise
+drive the backtracker into exponential blowup.
 
 `teams_by_rank` is the `active_ranked` list minus the bye recipient, in the
 total-order rank from `standings.compute`. The algorithm explores candidates
@@ -243,7 +268,7 @@ Two migrations, one per app, in the standard cross-app order:
    `auditlog.register(Tournament)` / `League` / `Stage` / `Team` / `StageEntry`
    calls (matches the project's established pattern).
 2. `soccer/migrations/00NN_match_stage_round.py` — adds `Match.stage_round`
-   FK column (nullable, PROTECT). Dependency on the `core` migration above.
+   FK column (nullable, RESTRICT). Dependency on the `core` migration above.
 
 No data migration. Existing Match rows (all RR today) keep `stage_round=NULL`.
 
@@ -305,7 +330,7 @@ For `N ∈ {2, 3, 4, 5, 6}`:
 ### StageRound model tests
 
 - `UniqueConstraint(stage, index)` fires on duplicate insert.
-- FK `on_delete=PROTECT` blocks StageRound delete while matches reference
+- FK `on_delete=RESTRICT` blocks direct StageRound delete while matches reference
   it; cancelling / deleting the matches first allows the delete.
 - Auditlog captures creation.
 

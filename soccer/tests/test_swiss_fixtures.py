@@ -714,13 +714,15 @@ class TestSwissConsistencyGuards:
 
 @pytest.mark.django_db
 class TestSwissDeletionSemantics:
-    """Confirms PROTECT on ``Match.stage_round`` does not block the
-    common-ancestor delete path: ``Stage.delete()`` cascades to both
+    """Confirms RESTRICT on ``Match.stage_round`` does not block the
+    common-ancestor delete path. ``Stage.delete()`` cascades to both
     Match (via ``Match.stage``) and StageRound (via
-    ``StageRound.stage``). Django's collector evaluates CASCADE on
-    the same delete run, so PROTECT on the sibling edge is satisfied
-    by the cascading Match deletes. Without this test a future
-    reshape of the FK topology could silently break Stage deletion."""
+    ``StageRound.stage``); Django's collector evaluates RESTRICT by
+    checking whether the SAME delete run removes every referring row,
+    and since both CASCADE edges fire together the RESTRICT edge is
+    satisfied. Without this test a future reshape of the FK topology
+    (e.g., flipping Match.stage_round to PROTECT) would silently
+    break Stage deletion."""
 
     def test_stage_delete_cascades_through_swiss_rounds_and_matches(self):
         stage, _ = _swiss_stage(n=4, swiss_rounds=3)

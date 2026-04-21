@@ -626,8 +626,10 @@ class StageRound(models.Model):
     consumer; RR/SE leave ``stage_round`` null for now.
 
     Rows are created by fixture generators (never by hand) and held as
-    durable audit objects (``Match.stage_round`` uses ``on_delete=PROTECT``
-    so a round cannot be dropped while its matches exist).
+    durable audit objects. ``Match.stage_round`` uses
+    ``on_delete=RESTRICT`` — a direct ``StageRound.delete()`` fails
+    while matches still reference it, but a common-ancestor delete
+    (Stage, League, or Tournament) sweeps both sides in one pass.
     """
 
     stage = models.ForeignKey(
