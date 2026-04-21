@@ -147,6 +147,13 @@ def _active_ranked(stage):
     pairings. We filter ``compute``'s output because it already
     includes withdrawn rows for complete historical standings display.
 
+    Row-lock on active StageEntry rows: without this, an admin path
+    that re-points ``StageEntry.team`` mid-transaction (admin does not
+    take the Stage lock) could slip a new team pointer between our
+    ranking read and our Match writes, leaving a fixture row with a
+    team that is not the currently-active participant. Locking the
+    StageEntry rows in the same transaction makes admin writers wait.
+
     Fail-closed consistency guard: the set of team ids returned MUST
     match the set of active StageEntry team ids exactly, with no
     duplicates. A mismatch (e.g., a bug in ``standings.compute``, a
@@ -155,7 +162,9 @@ def _active_ranked(stage):
     a round that skips a team or pairs a phantom one.
     """
     active_team_ids = set(
-        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
+        stage.entries.select_for_update()
+        .filter(status=StageEntry.Status.ACTIVE)
+        .values_list("team_id", flat=True)
     )
     rows = standings.compute(stage)
     ranked = [row.team for row in rows if row.team.pk in active_team_ids]
