@@ -414,3 +414,37 @@ class TestResolve8TeamSE:
         assert sf2.away_team_id == qf4.away_team_id
         final.refresh_from_db()
         assert final.home_team is None  # SFs not done
+
+
+@pytest.mark.django_db
+class TestForfeitFeeder:
+    """Spec §9.3.7."""
+
+    def test_forfeit_home_awarded_routes_correctly(self):
+        user = UserFactory()
+        stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final, third = m["SF1"], m["F"], m["3RD"]
+
+        t = stage.league.tournament
+        # SF1 forfeited with home awarded. Goals stay null for
+        # forfeit; points pair identifies the awarded side.
+        sf1.status = Match.Status.FORFEITED
+        sf1.home_points = t.points_win
+        sf1.away_points = 0
+        sf1.reported_by = user
+        sf1.reported_at = datetime.datetime(
+            2026,
+            4,
+            21,
+            10,
+            0,
+            tzinfo=datetime.UTC,
+        )
+        sf1.save()
+
+        resolve_downstream_placeholders(sf1)
+
+        final.refresh_from_db()
+        third.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id  # winner
+        assert third.home_team_id == sf1.away_team_id  # loser
