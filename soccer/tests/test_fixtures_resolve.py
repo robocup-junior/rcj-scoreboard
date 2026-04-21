@@ -454,6 +454,35 @@ class TestReopenClearsScheduledDep:
         assert written == 2  # F.home + 3RD.home cleared
         assert final.home_team is None
 
+    def test_cancelled_feeder_clears_scheduled_deps(self):
+        """§9.3.7 equivalent for a cancelled feeder. Cancelled is a
+        terminal status with no result, so _winner_loser returns
+        (None, None) and the entry guard does NOT fire (the guard
+        scopes to COMPLETED / FORFEITED / WITHDRAWN_FORFEIT).
+        Scheduled deps have their home slot cleared identically to
+        the reopen path."""
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final = m["SF1"], m["F"]
+        _complete(sf1, 3, 1, user)
+        resolve_downstream_placeholders(sf1)
+        final.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id
+
+        Match.objects.filter(pk=sf1.pk).update(
+            status=Match.Status.CANCELLED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+        )
+        sf1.refresh_from_db()
+
+        written = resolve_downstream_placeholders(sf1)
+        final.refresh_from_db()
+        assert written >= 1
+        assert final.home_team is None
+
 
 @pytest.mark.django_db
 class TestResolve8TeamSE:
@@ -524,6 +553,40 @@ class TestForfeitFeeder:
         third.refresh_from_db()
         assert final.home_team_id == sf1.home_team_id  # winner
         assert third.home_team_id == sf1.away_team_id  # loser
+
+    def test_withdrawn_forfeit_routes_correctly(self):
+        """Parallel to test_forfeit_home_awarded_routes_correctly
+        but exercising the WITHDRAWN_FORFEIT status. Same points
+        pair identifies the surviving side; same routing logic."""
+        user = UserFactory()
+        stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, final, third = m["SF1"], m["F"], m["3RD"]
+
+        t = stage.league.tournament
+        # withdrawn_forfeit uses 0:0 goals; points pair identifies
+        # the side that did NOT withdraw (home, in this case).
+        sf1.status = Match.Status.WITHDRAWN_FORFEIT
+        sf1.home_goals = 0
+        sf1.away_goals = 0
+        sf1.home_points = t.points_win
+        sf1.away_points = 0
+        sf1.reported_by = user
+        sf1.reported_at = datetime.datetime(
+            2026,
+            4,
+            21,
+            10,
+            0,
+            tzinfo=datetime.UTC,
+        )
+        sf1.save()
+
+        resolve_downstream_placeholders(sf1)
+
+        final.refresh_from_db()
+        third.refresh_from_db()
+        assert final.home_team_id == sf1.home_team_id  # surviving side
+        assert third.home_team_id == sf1.away_team_id  # withdrawing side
 
 
 @pytest.mark.django_db(transaction=True)
