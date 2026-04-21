@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 
+from django.db import transaction
 from django.db.models import Q
 
 from soccer.fixtures.common import actor_context
@@ -52,6 +53,11 @@ def resolve_downstream_placeholders(match, *, actor=None):
       reopen endpoint, #29) is responsible for reopening dependents
       in leaf-to-root order before re-invoking the resolver.
     """
+    if not transaction.get_connection().in_atomic_block:
+        raise RuntimeError(
+            "resolve_downstream_placeholders must be called inside "
+            "transaction.atomic(); see spec §2 / §6."
+        )
     tournament_id = match.stage.league.tournament_id
     winner_tok = f"{_WINNER_PREFIX}{match.code}"
     runnerup_tok = f"{_RUNNERUP_PREFIX}{match.code}"
@@ -88,8 +94,8 @@ def resolve_downstream_placeholders(match, *, actor=None):
 
             if dep.status != Match.Status.SCHEDULED:
                 raise FixtureGenerationError(
-                    f"Cannot change {dep.code} team slot: dependent "
-                    f"is {dep.status!r}; reopen it first."
+                    f"Cannot propagate feeder {match.code} into {dep.code}: "
+                    f"dependent is {dep.status!r}, not scheduled; reopen it first."
                 )
 
             dep.save()
@@ -107,9 +113,17 @@ def resolve_downstream_placeholders(match, *, actor=None):
 
 def _set_if_changed(dep, attr, want):
     """Set ``dep.<attr>`` to ``want`` (a Team or None) iff it differs
-    from the current value. Returns True iff a change was made."""
+    from the current value. Returns True iff a change was made.
+
+    Raises ValueError when ``want`` is a model instance that has not
+    been saved (``pk is None``) — catching that at this layer is
+    cheaper than letting ``dep.save()`` surface an opaque integrity
+    error.
+    """
+    if want is not None and want.pk is None:
+        raise ValueError(f"_set_if_changed: {want!r} has no pk (unsaved instance).")
     current_id = getattr(dep, f"{attr}_id")
-    want_id = want.id if want is not None else None
+    want_id = want.pk if want is not None else None
     if current_id == want_id:
         return False
     setattr(dep, attr, want)

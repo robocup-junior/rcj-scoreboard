@@ -1,5 +1,7 @@
 """Tests for the placeholder resolution service (#24)."""
 
+import datetime
+
 import pytest
 
 from core.tests.factories import (
@@ -7,6 +9,7 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     TournamentFactory,
+    UserFactory,
 )
 from soccer.fixtures import generate_single_elim, resolve_downstream_placeholders
 from soccer.fixtures.resolve import _winner_loser
@@ -59,6 +62,28 @@ class TestResolverPublicSurface:
         from soccer.fixtures import resolve_downstream_placeholders
 
         assert callable(resolve_downstream_placeholders)
+
+    def test_grammar_constants_match_generator_output(self):
+        """The resolver's placeholder tokens must match the literals
+        that soccer/fixtures/single_elim.py emits into
+        home_placeholder/away_placeholder. If one side drifts, the
+        resolver silently no-ops. Pin by string comparison."""
+        # Read the generator's literals directly from its source rather
+        # than constructing a live SE stage — the contract is about
+        # string equality, not end-to-end behaviour.
+        import inspect
+
+        import soccer.fixtures.single_elim as se_module
+        from soccer.fixtures.resolve import _RUNNERUP_PREFIX, _WINNER_PREFIX
+
+        src = inspect.getsource(se_module)
+        assert f'"{_WINNER_PREFIX}' in src or f"'{_WINNER_PREFIX}" in src, (
+            f"single_elim.py does not contain the {_WINNER_PREFIX!r} literal; grammar has drifted."
+        )
+        assert f'"{_RUNNERUP_PREFIX}' in src or f"'{_RUNNERUP_PREFIX}" in src, (
+            f"single_elim.py does not contain the {_RUNNERUP_PREFIX!r} "
+            "literal; grammar has drifted."
+        )
 
 
 @pytest.mark.django_db
@@ -192,8 +217,6 @@ def _se_stage(bracket_size, team_count, *, has_third_place_match=True):
 
 def _complete(match, home_goals, away_goals, user):
     """Drive a match to completed with the given goals."""
-    import datetime
-
     match.home_goals = home_goals
     match.away_goals = away_goals
     match.status = Match.Status.COMPLETED
@@ -216,8 +239,6 @@ class TestResolve4TeamSE:
     """Spec §9.3.1."""
 
     def test_completing_sf1_fills_final_home(self):
-        from core.tests.factories import UserFactory
-
         user = UserFactory()
         _stage, m = _se_stage(bracket_size=4, team_count=4)
         sf1, final, third = m["SF1"], m["F"], m["3RD"]
