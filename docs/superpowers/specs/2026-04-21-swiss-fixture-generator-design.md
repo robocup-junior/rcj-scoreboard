@@ -216,10 +216,12 @@ bound; real tournaments are N ≤ 64 and R ≤ 12, well inside practical limits.
 
 Within one generated round, the pair at DFS-return index `i` places `(A, B)`
 home/away if `i % 2 == 0`, else `(B, A)`. This matches the RR generator's
-pair-index parity rule and keeps every team's cumulative home/away split
-within ±1 over a round. Across rounds the bias is left uncorrected in v1;
-if practical skew shows up, a follow-up issue can add a per-team home/away
-counter into the decision.
+pair-index parity rule and alternates orientation between consecutive pairs
+in the round. **No cross-round home/away balancing is enforced in v1**: a
+team that stays at rank 0 over many rounds will always play home in pair 0,
+and the skew can accumulate. Accepted v1 limitation; a follow-up issue can
+add a per-team home/away counter into the decision if practical skew shows
+up (spec §7.2 parks strict balancing).
 
 ## Errors
 
@@ -227,16 +229,25 @@ All failures raise `FixtureGenerationError` (subclass of
 `ValidationError`, shared with RR) and roll back the transaction — no
 partial `StageRound` or `Match` rows survive a failed call.
 
-| Condition | Message |
-|---|---|
-| Stage not `swiss` | `"Stage {name!r} is not a Swiss stage (stage_type={type!r})."` |
-| No `SoccerStageConfig` | `"Stage {name!r} has no SoccerStageConfig."` |
-| `swiss_rounds` unset | `"SoccerStageConfig for stage {name!r} has no swiss_rounds value despite stage_type=swiss — the row bypassed clean()."` |
-| Would exceed `swiss_rounds` | `"Stage {name!r} already has {swiss_rounds} rounds generated (the configured maximum)."` |
-| Previous round still has SCHEDULED matches | `"Cannot generate round {K}: round {K-1} has {n} unplayed match(es). Finish (or cancel) them first."` |
-| `N < 2` | `"Swiss needs at least 2 active entries, stage has {n}."` |
-| Odd N, all teams have had a bye | `"Round {K}: all remaining active teams have already received a bye; host must intervene (drop a team, or finish the Swiss stage early)."` |
-| No rematch-free pairing exists | `"Swiss round {K} cannot be paired without rematches. Options: finish the stage early, add teams, or reduce swiss_rounds."` |
+**Message shape (not exact strings).** Callers must catch
+`FixtureGenerationError` (or its parent `ValidationError`), not match
+on full-message equality. Two families:
+
+- **Pre-round guards** (stage-type / missing config / swiss_rounds /
+  at-max / N<2): prefixed with `"Stage {name!r}: ..."`.
+- **In-round errors** (bye-exhausted / DFS budget / no rematch-free
+  pairing / previous-round-incomplete): prefixed with
+  `"Swiss round {K} for stage {name!r}: ..."` (or the analogous
+  variant for the previous-round-incomplete case, which names both
+  the incoming round K and the unfinished round K-1).
+
+For the exact text see the ``FixtureGenerationError`` raises in
+``soccer/fixtures/swiss.py`` — the source is authoritative. Existing
+tests pin stable substrings (``"already received a bye"``,
+``"cannot be paired without rematches"``, ``"configured maximum"``,
+``"unplayed match"``, ``"at least 2"``, ``"not a Swiss"``, ``"no
+SoccerStageConfig"``, ``"no swiss_rounds"``, ``"iteration budget"``)
+rather than full messages, so wording tweaks don't cascade.
 
 ## Public surface
 
@@ -323,9 +334,11 @@ For `N ∈ {2, 3, 4, 5, 6}`:
 
 ### Withdrawal mid-Swiss
 
-- Withdraw a team between rounds 2 and 3 (flipping parity). Assert round 3
-  pairs the remaining active teams correctly, bye logic reflects new
-  parity, withdrawn team appears in no new match.
+- Withdraw a team between rounds 1 and 2 (parity flips from odd N=5 to
+  even N=4). Assert round 2 pairs the remaining active teams, no bye
+  row is generated, and the withdrawn team appears on neither side of
+  any round-2 match. This exercises both the parity flip and the
+  active-entry filter in a single scenario.
 
 ### StageRound model tests
 
