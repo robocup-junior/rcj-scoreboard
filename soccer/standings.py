@@ -125,6 +125,8 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
     pl = tournament.points_loss
     pd = tournament.points_draw
     for m in matches:
+        m._eff_skip = False
+
         if m.is_bye:
             m._eff_home_goals = m.home_goals if m.home_goals is not None else 10
             m._eff_away_goals = 0
@@ -147,16 +149,21 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
         # collapse to a draw derivation) but carries (points_win, 0);
         # FORFEITED may carry partial-match goals (e.g. 3:1) that do
         # not indicate who forfeited. Treat null points on those
-        # statuses as corrupt data and contribute zeros rather than
-        # fabricate a winner.
+        # statuses as malformed data and skip the row entirely —
+        # ``_eff_skip=True`` propagates to both fold and H2H so a
+        # corrupt row doesn't ghost-bump played/drawn/etc.
         if m.status != Match.Status.COMPLETED:
             m._eff_home_points = 0
             m._eff_away_points = 0
+            m._eff_skip = True
             continue
 
         if m.home_goals is None or m.away_goals is None:
+            # COMPLETED with null goals AND null points is fully
+            # malformed — same handling as the forfeit branch above.
             m._eff_home_points = 0
             m._eff_away_points = 0
+            m._eff_skip = True
         elif m.home_goals > m.away_goals:
             m._eff_home_points = pw
             m._eff_away_points = pl
@@ -197,6 +204,11 @@ def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:
     never raise from arithmetic.
     """
     for m in matches:
+        # Malformed scored rows (see _annotate_effective_points) —
+        # skip to stay consistent with _index_h2h's exclusion.
+        if m._eff_skip:
+            continue
+
         if m.is_bye:
             row = rows.get(m.home_team_id)
             if row is None:
@@ -273,7 +285,7 @@ def _index_h2h(matches: list[Match]) -> dict[frozenset, list[Match]]:
     """
     idx: dict[frozenset, list[Match]] = {}
     for m in matches:
-        if m.is_bye or m.home_team_id is None or m.away_team_id is None:
+        if m.is_bye or m._eff_skip or m.home_team_id is None or m.away_team_id is None:
             continue
         key = frozenset({m.home_team_id, m.away_team_id})
         idx.setdefault(key, []).append(m)

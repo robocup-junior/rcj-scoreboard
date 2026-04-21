@@ -460,9 +460,11 @@ def test_forfeit_contributes_to_standings():
     rows = compute(stage)
     row_a = next(r for r in rows if r.team == a)
     row_b = next(r for r in rows if r.team == b)
-    assert row_a.played == 1
+    assert row_a.played == 1 and row_a.won == 1 and row_a.lost == 0
+    assert row_a.drawn == 0
     assert row_a.points == t.points_win
-    assert row_b.played == 1
+    assert row_b.played == 1 and row_b.won == 0 and row_b.lost == 1
+    assert row_b.drawn == 0
     assert row_b.points == 0
 
 
@@ -606,10 +608,10 @@ def test_partial_play_forfeit_wdl_follows_points_not_goals():
 
     Construction: the model's _record_forfeit_shape_errors validator
     only pins the points pair to (points_win, 0) or (0, points_win);
-    goals are free. So: 3:1 home-ahead goals with (0, points_win)
-    = away-side forfeit win is valid. Bypass ``Match.save()`` on the
-    shape check by writing through the model path (it accepts this
-    shape since forfeit validation focuses on points + reporter)."""
+    goals are free. So a 3:1-home-ahead FORFEITED with points
+    (0, points_win) → away wins IS valid under Match.save() — the
+    shape passes forfeit validation because that validator only
+    checks points + reporter, not the goals column."""
     stage = StageFactory()
     a = TeamFactory(league=stage.league, name="A")
     b = TeamFactory(league=stage.league, name="B")
@@ -715,15 +717,14 @@ def test_wdl_uses_goals_when_points_scheme_does_not_distinguish():
 
 
 @pytest.mark.django_db
-def test_bulk_update_null_points_on_forfeit_does_not_fabricate_winner():
+def test_bulk_update_null_points_on_forfeit_skips_match_entirely():
     """A WITHDRAWN_FORFEIT row is pinned to 0:0 goals by the model
     CheckConstraint. If a bulk path nulls its points, compute() must
-    NOT derive a draw from the 0:0 goals — doing so would silently
-    turn a real forfeit loss into a draw for the withdrawn side and
-    erase the points_win that the non-withdrawing side earned.
-    Malformed data contributes zeros; the row's played counter still
-    bumps because the match is in _STAT_STATUSES, but no points or
-    sporting W/D/L are fabricated from the pinned goals."""
+    NOT fold the row at all — not into played, not into W/D/L, not
+    into goals/points — because no sporting outcome can be inferred
+    without the points column. A "points = 0:0" fallback would silently
+    fabricate a draw in the W/D/L table. Malformed forfeit rows are
+    fully skipped (``_eff_skip=True``); fold and H2H both ignore them."""
     stage = StageFactory()
     a = TeamFactory(league=stage.league, name="A")
     b = TeamFactory(league=stage.league, name="B")
@@ -751,16 +752,13 @@ def test_bulk_update_null_points_on_forfeit_does_not_fabricate_winner():
     rows = compute(stage)
     row_a = next(r for r in rows if r.team == a)
     row_b = next(r for r in rows if r.team == b)
-    # No points fabricated. No sporting W/D/L either — the status
-    # makes the match ineligible for goal-based derivation. played
-    # still increments (the row is in _STAT_STATUSES).
-    assert row_a.points == 0 and row_b.points == 0
+    # Row fully skipped: played=0, nothing in any counter.
+    assert row_a.played == 0 and row_b.played == 0
     assert row_a.won == 0 and row_b.won == 0
     assert row_a.lost == 0 and row_b.lost == 0
-    # played bumps because the match matched _STAT_STATUSES, but the
-    # goal/point totals are all zero — the malformed row contributes
-    # nothing meaningful.
-    assert row_a.played == 1 and row_b.played == 1
+    assert row_a.drawn == 0 and row_b.drawn == 0
+    assert row_a.points == 0 and row_b.points == 0
+    assert row_a.goals_for == 0 and row_b.goals_for == 0
 
 
 @pytest.mark.django_db
