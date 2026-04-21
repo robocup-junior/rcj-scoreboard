@@ -7,13 +7,9 @@ No views. No caching. HTML (#30) and API (#34) callers live elsewhere.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from core.models import StageEntry
+from core.models import Stage, StageEntry, Team
 from soccer.models import Match, SoccerStageConfig
-
-if TYPE_CHECKING:
-    from core.models import Stage, Team
 
 
 @dataclass(slots=True)
@@ -107,9 +103,13 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
       the canonical bye shape from spec §8.3 and ``_record_bye_errors``.
     - Non-byes with persisted points: use them as-is (explicit host
       overrides survive).
-    - Non-byes with null points but persisted goals: derive via goal
-      comparison + ``tournament.points_{win,draw,loss}`` — same formula
-      as ``Match._auto_points``.
+    - Non-byes with null points, ``COMPLETED`` status, persisted goals:
+      derive via goal comparison + ``tournament.points_{win,draw,loss}``
+      — same formula as ``Match._auto_points``.
+    - Non-byes with null points, FORFEITED or WITHDRAWN_FORFEIT status:
+      contribute zeros. Goals do not indicate who forfeited (the
+      points column is the sporting SSOT), so goal-based derivation
+      would fabricate the wrong winner — see the inline block below.
     - Non-byes with null goals AND null points: the match is
       malformed; contribute zeros rather than raise from deep inside
       the fold loop.
@@ -117,6 +117,9 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
     Mutating transient model instances is safe — these objects are
     loaded by ``compute``'s queryset and discarded when the function
     returns; no ``.save()`` call can persist the scratch attributes.
+    (Parent spec §8 says ``compute`` does not mutate ``Match``; that
+    refers to persisted state, not to scratch attributes on
+    instances already headed for garbage collection.)
     """
     pw = tournament.points_win
     pl = tournament.points_loss
