@@ -325,3 +325,99 @@ class TestSwissRound1:
             ]
 
         assert _ordered(r_a) == _ordered(r_b)
+
+
+def _play_out_round(round_, results):
+    """Mark every match in ``round_`` as completed.
+
+    ``results`` is a ``{frozenset({home_team_id, away_team_id}): (h, a)}``
+    dict of goal scores. Byes are auto-completed by Match.save() and
+    need no entry here. Raises KeyError if a regular match's pair is
+    missing from ``results``.
+    """
+    from django.utils import timezone
+
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    for m in round_.matches.all():
+        if m.is_bye:
+            continue
+        key = frozenset({m.home_team_id, m.away_team_id})
+        h, a = results[key]
+        m.home_goals = h
+        m.away_goals = a
+        m.status = Match.Status.COMPLETED
+        m.reported_by = user
+        m.reported_at = timezone.now()
+        m.save()
+
+
+@pytest.mark.django_db
+class TestSwissRoundK:
+    def test_no_rematch_in_round_2(self):
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        r1 = generate_swiss_round(stage)
+        # Arbitrary non-draw results so standings differentiate:
+        results = {}
+        for m in r1.matches.filter(is_bye=False):
+            results[frozenset({m.home_team_id, m.away_team_id})] = (3, 0)
+        _play_out_round(r1, results)
+
+        r2 = generate_swiss_round(stage)
+        round1_pairs = {
+            frozenset({m.home_team_id, m.away_team_id}) for m in r1.matches.filter(is_bye=False)
+        }
+        round2_pairs = {
+            frozenset({m.home_team_id, m.away_team_id}) for m in r2.matches.filter(is_bye=False)
+        }
+        assert round1_pairs.isdisjoint(round2_pairs)
+        assert r2.index == 2
+
+    def test_bye_rotates_to_team_without_a_bye(self):
+        stage, _ = _swiss_stage(n=5, swiss_rounds=5)
+        r1 = generate_swiss_round(stage)
+        r1_bye_team = r1.matches.get(is_bye=True).home_team_id
+        # Score the non-bye matches so round 2 has real standings:
+        results = {}
+        for m in r1.matches.filter(is_bye=False):
+            results[frozenset({m.home_team_id, m.away_team_id})] = (3, 0)
+        _play_out_round(r1, results)
+
+        r2 = generate_swiss_round(stage)
+        r2_bye_team = r2.matches.get(is_bye=True).home_team_id
+        assert r2_bye_team != r1_bye_team
+
+    def test_cancelled_match_frees_pair_for_later_rounds(self):
+        """Spec: cancelled matches do NOT count as played — host can
+        re-pair the same teams later."""
+        stage, _ = _swiss_stage(n=4, swiss_rounds=3)
+        r1 = generate_swiss_round(stage)
+        # Cancel one match and forfeit the others so round 2 can be
+        # generated. Cancelled does NOT fill the pair.
+        cancelled = r1.matches.filter(is_bye=False).first()
+        cancelled.status = Match.Status.CANCELLED
+        cancelled.save()
+        # Score the remaining matches.
+        from django.utils import timezone
+
+        from core.tests.factories import UserFactory
+
+        user = UserFactory()
+        for m in r1.matches.exclude(pk=cancelled.pk):
+            if m.is_bye:
+                continue
+            m.home_goals = 1
+            m.away_goals = 0
+            m.status = Match.Status.COMPLETED
+            m.reported_by = user
+            m.reported_at = timezone.now()
+            m.save()
+
+        generate_swiss_round(stage)
+        cancelled_pair = frozenset({cancelled.home_team_id, cancelled.away_team_id})
+        # The cancelled pair is eligible to be re-paired (not guaranteed,
+        # but the played-pairs set no longer contains it).
+        from soccer.fixtures.swiss import _played_pairs
+
+        assert cancelled_pair not in _played_pairs(stage)
