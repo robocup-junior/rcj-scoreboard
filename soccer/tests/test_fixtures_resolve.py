@@ -11,7 +11,11 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer.fixtures import generate_single_elim, resolve_downstream_placeholders
+from soccer.fixtures import (
+    FixtureGenerationError,
+    generate_single_elim,
+    resolve_downstream_placeholders,
+)
 from soccer.fixtures.resolve import _winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -305,3 +309,38 @@ class TestBronzeMatchRouting:
         _complete(sf1, 3, 1, user)
         written = resolve_downstream_placeholders(sf1)
         assert written == 1  # only F.home populated
+
+
+@pytest.mark.django_db
+class TestReopenRaisesOnCompletedDep:
+    """Spec §9.3.6. Caller (#29) must reopen dependents before
+    re-invoking the resolver on a reopened feeder."""
+
+    def test_raises_when_dep_is_completed(self):
+        user = UserFactory()
+        _stage, m = _se_stage(bracket_size=4, team_count=4)
+        sf1, sf2, final = m["SF1"], m["SF2"], m["F"]
+
+        _complete(sf1, 3, 1, user)
+        _complete(sf2, 2, 0, user)
+        resolve_downstream_placeholders(sf1)
+        resolve_downstream_placeholders(sf2)
+        final.refresh_from_db()
+        _complete(final, 1, 0, user)
+
+        # Simulate #29 dropping SF1 back to scheduled WITHOUT
+        # reopening F first. Bulk .update() is the only way past
+        # the _ALLOWED_NEXT_STATUS guard.
+        Match.objects.filter(pk=sf1.pk).update(
+            status=Match.Status.SCHEDULED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+            reported_by=None,
+            reported_at=None,
+        )
+        sf1.refresh_from_db()
+
+        with pytest.raises(FixtureGenerationError, match=r"reopen it first"):
+            resolve_downstream_placeholders(sf1)
