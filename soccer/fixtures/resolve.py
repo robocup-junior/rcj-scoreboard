@@ -95,7 +95,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
 
     with actor_context(actor):
         deps = (
-            Match.objects.select_for_update()
+            Match.objects.select_for_update(of=("self",))
             .filter(stage__league__tournament_id=tournament_id)
             .filter(
                 Q(home_placeholder__in=[winner_tok, runnerup_tok])
