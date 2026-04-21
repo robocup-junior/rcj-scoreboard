@@ -104,3 +104,16 @@ class StageEntryFactory(factory.django.DjangoModelFactory):
     # semantically consistent. Callers can override:
     # ``StageEntryFactory(stage=s, team=t)``.
     team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
+
+
+class StageRoundFactory(factory.django.DjangoModelFactory):
+    """Creates a StageRound with a sequential index per stage.
+
+    Callers that want a specific index should pass ``index=`` explicitly.
+    """
+
+    class Meta:
+        model = "core.StageRound"
+
+    stage = factory.SubFactory(StageFactory)
+    index = factory.Sequence(lambda n: n + 1)
