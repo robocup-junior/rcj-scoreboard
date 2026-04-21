@@ -423,7 +423,10 @@ class TestBracketPlanInvariants:
     refactored (e.g. label compaction, slot representation).
     """
 
-    SUPPORTED_SIZES = [2, 4, 8, 16, 32]
+    # Covers the full product whitelist (SoccerStageConfig allows up to
+    # 256). Upper sizes are fast in pure Python since ``_bracket_plan``
+    # is linear in bracket size.
+    SUPPORTED_SIZES = [2, 4, 8, 16, 32, 64, 128, 256]
 
     def _all_t_b(self):
         for b in self.SUPPORTED_SIZES:
@@ -431,26 +434,24 @@ class TestBracketPlanInvariants:
                 yield t, b
 
     def test_every_seed_appears_exactly_once_across_all_combos(self):
-        """Every real team must appear in exactly one match (or
-        propagate via byes; byes still mean the team is "in" the
-        bracket). Seen-seeds count should equal T for full brackets,
-        and for T<B some teams advance through byes without ever
-        appearing in an R1 row — but they must appear in a later row."""
+        """Every real team must appear in exactly one match row (no
+        duplicates, none missing). Using ``Counter`` rather than
+        ``set`` so a regression that writes the same seed into two
+        different MatchSpecs is caught."""
+        from collections import Counter
+
         for t, b in self._all_t_b():
             for has_bronze in (False, True):
                 plan = _bracket_plan(t=t, bracket_size=b, has_bronze=has_bronze)
-                seen = set()
+                counts: Counter[int] = Counter()
                 for spec in plan:
                     if spec.home_seed is not None:
-                        seen.add(spec.home_seed)
+                        counts[spec.home_seed] += 1
                     if spec.away_seed is not None:
-                        seen.add(spec.away_seed)
-                # Every real team must play at least one match. Teams
-                # that get bye all the way to the final still appear
-                # in the final's home/away slot. Teams eliminated on
-                # bronze-match byes appear in the bronze row.
-                assert seen == set(range(1, t + 1)), (
-                    f"B={b} T={t} bronze={has_bronze}: missing seeds {set(range(1, t + 1)) - seen}"
+                        counts[spec.away_seed] += 1
+                expected = {seed: 1 for seed in range(1, t + 1)}
+                assert dict(counts) == expected, (
+                    f"B={b} T={t} bronze={has_bronze}: seed counts {dict(counts)} != {expected}"
                 )
 
     def test_labels_are_unique_across_all_combos(self):
@@ -470,10 +471,14 @@ class TestBracketPlanInvariants:
                 f"B={b} T={t}: sequences not contiguous: {sequences}"
             )
 
-    def test_placeholders_reference_only_emitted_codes(self):
+    def test_placeholders_reference_only_earlier_emitted_codes(self):
         """Every ``"Winner of {code}"`` and ``"Runner-up of {code}"``
-        must reference a label that was actually emitted earlier in
-        the plan. This is the contract the #24 resolver will rely on."""
+        must reference a label that was emitted EARLIER in the plan
+        (topological order). This is the contract the #24 resolver
+        will rely on — a feeder cannot forward-reference. We build
+        ``seen_codes`` incrementally while iterating rather than
+        from the whole plan, so a bug that emits the final before
+        its semis is caught."""
         for t, b in self._all_t_b():
             for has_bronze in (False, True):
                 plan = _bracket_plan(
@@ -482,7 +487,7 @@ class TestBracketPlanInvariants:
                     has_bronze=has_bronze,
                     code_prefix="X:",
                 )
-                emitted_codes = {f"X:{spec.label}" for spec in plan}
+                seen_codes: set[str] = set()
                 for spec in plan:
                     for ph in (spec.home_placeholder, spec.away_placeholder):
                         if not ph:
@@ -496,11 +501,13 @@ class TestBracketPlanInvariants:
                                 f"B={b} T={t}: unexpected placeholder "
                                 f"form {ph!r} in label {spec.label}"
                             )
-                        assert target in emitted_codes, (
+                        assert target in seen_codes, (
                             f"B={b} T={t} bronze={has_bronze}: label "
                             f"{spec.label} references {target!r} which "
-                            f"is not emitted. emitted={sorted(emitted_codes)}"
+                            f"has not been emitted yet. "
+                            f"seen={sorted(seen_codes)}"
                         )
+                    seen_codes.add(f"X:{spec.label}")
 
     def test_bronze_present_iff_two_sfs_emitted(self):
         for t, b in self._all_t_b():
@@ -535,12 +542,15 @@ class TestBracketPlanInvariants:
 class TestBracketPlanInputValidation:
     """``_bracket_plan`` fails closed on malformed inputs — protects
     future preview / auto-seed callers from hitting infinite recursion
-    in ``_bracket_seed_order`` when a buggy code path passes a
-    non-power-of-two or out-of-range team count."""
+    in ``_bracket_seed_order`` when a buggy code path passes an
+    unsupported bracket size or out-of-range team count."""
 
-    @pytest.mark.parametrize("bad_size", [0, 1, 3, 5, 6, 7, 9])
-    def test_rejects_non_power_of_two_bracket_size(self, bad_size):
-        with pytest.raises(ValueError, match="power of two"):
+    @pytest.mark.parametrize("bad_size", [0, 1, 3, 5, 6, 7, 9, 512, 1024])
+    def test_rejects_unsupported_bracket_size(self, bad_size):
+        # Rejects both non-power-of-two values AND mathematically-valid
+        # powers of two outside the product-supported whitelist so
+        # callers don't allocate huge seat lists on a typo.
+        with pytest.raises(ValueError, match="bracket_size must be one of"):
             _bracket_plan(t=2, bracket_size=bad_size, has_bronze=False)
 
     @pytest.mark.parametrize("bad_t", [0, 1, 5])
