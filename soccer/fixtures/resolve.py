@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 
+from soccer.models import Match
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,3 +34,46 @@ def resolve_downstream_placeholders(match, *, actor=None):
     See the design doc for the full contract. TODO: implement.
     """
     return 0
+
+
+def _winner_loser(match):
+    """Return ``(winner, loser)`` for a terminal feeder.
+
+    ``(None, None)`` for:
+      - scheduled matches (reopen path — downstream slots clear)
+      - cancelled matches (no result)
+      - completed matches with tied goals (validator should have
+        blocked them; defensive branch for bulk-update paths)
+
+    Goals-first for ``completed`` (match-result policy). Points-first
+    for ``forfeited`` / ``withdrawn_forfeit`` (canonical
+    ``(points_win, 0)`` pair identifies the awarded side).
+
+    ``is_bye=True`` rows are not produced as SE feeders by the #23
+    generator (byes pre-fill real teams into the next round), but
+    the helper returns ``(home_team, None)`` defensively so a
+    manual/data-import path that produces such a row does not crash.
+    """
+    if match.is_bye:
+        return match.home_team, None
+
+    if match.status == Match.Status.COMPLETED:
+        if match.home_goals is None or match.away_goals is None:
+            return None, None
+        if match.home_goals > match.away_goals:
+            return match.home_team, match.away_team
+        if match.home_goals < match.away_goals:
+            return match.away_team, match.home_team
+        return None, None
+
+    if match.status in (
+        Match.Status.FORFEITED,
+        Match.Status.WITHDRAWN_FORFEIT,
+    ):
+        hp = match.home_points or 0
+        ap = match.away_points or 0
+        if hp > ap:
+            return match.home_team, match.away_team
+        return match.away_team, match.home_team
+
+    return None, None
