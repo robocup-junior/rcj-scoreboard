@@ -13,6 +13,7 @@ See ``docs/superpowers/specs/2026-04-21-single-elim-fixture-generator-design.md`
 
 from __future__ import annotations
 
+import logging
 from typing import NamedTuple
 
 from django.db import transaction
@@ -22,6 +23,8 @@ from core.models import Stage, StageEntry
 from soccer.fixtures.common import actor_context, freeze_active_entries
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+
+logger = logging.getLogger(__name__)
 
 
 def generate_single_elim(stage, *, actor=None):
@@ -57,6 +60,18 @@ def generate_single_elim(stage, *, actor=None):
         )
         matches = _create_matches(locked_stage, entries, specs, code_prefix=code_prefix)
         freeze_active_entries(locked_stage)
+
+        bronze_emitted = any(spec.label == "3RD" for spec in specs)
+        logger.info(
+            "Single-elim fixtures generated: stage_id=%s team_count=%d "
+            "bracket_size=%d match_count=%d has_third_place_match=%s bronze_emitted=%s",
+            locked_stage.pk,
+            len(entries),
+            bracket_size,
+            len(matches),
+            has_bronze,
+            bronze_emitted,
+        )
         return matches
 
 
