@@ -387,3 +387,58 @@ class TestJSONPropagation:
         assert body["propagation_failed"] is True
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
+
+
+class TestJSONPermissions:
+    def test_anonymous_public_redirects_to_login(self, client):
+        tournament, match = _tournament_with_match(public=True)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 302
+
+    def test_anonymous_private_404s(self, client):
+        tournament, match = _tournament_with_match(public=False)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 404
+
+    def test_member_not_editor_forbidden(self, client):
+        tournament, match = _tournament_with_match(public=True)
+        non_member = UserFactory()
+        client.force_login(non_member)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 403
+
+    def test_csrf_required(self):
+        from django.test import Client
+
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        enforce_client = Client(enforce_csrf_checks=True)
+        enforce_client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = enforce_client.post(
+            url,
+            data=_json.dumps({"home_goals": 1, "away_goals": 0, "version": match.version}),
+            content_type="application/json",
+        )
+        assert response.status_code == 403
