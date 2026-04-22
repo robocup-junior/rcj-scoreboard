@@ -75,6 +75,46 @@ class AutoplaceReport:
     unplaced: list[Unplaced]
 
 
+@dataclass
+class SchedulingState:
+    """Mutable state threaded through the greedy fill loop.
+
+    Built once by :func:`_build_preload` from a transaction-locked
+    snapshot of the tournament, then mutated in-place by
+    :meth:`add_placement` each time a match is scheduled.
+    """
+
+    tournament: object  # core.Tournament; kept untyped to avoid a runtime import
+    template: object  # soccer.ScheduleTemplate
+    tz: zoneinfo.ZoneInfo
+    eligible_venues: list[
+        tuple[object, list[int], list[tuple[datetime.datetime, datetime.datetime]]]
+    ]
+    venue_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]]
+    team_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]]
+    ref_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]]
+    ref_match_count: dict[int, int]
+    active_referees: list
+
+    def add_placement(
+        self,
+        *,
+        match,
+        start: datetime.datetime,
+        end: datetime.datetime,
+        venue,
+        referee_ids: list[int],
+    ) -> None:
+        """Update all in-memory occupancy maps after a successful placement."""
+        self.venue_occupancy.setdefault(venue.id, []).append((start, end))
+        for tid in (match.home_team_id, match.away_team_id):
+            if tid is not None:
+                self.team_occupancy.setdefault(tid, []).append((start, end))
+        for ref_id in referee_ids:
+            self.ref_occupancy.setdefault(ref_id, []).append((start, end))
+            self.ref_match_count[ref_id] = self.ref_match_count.get(ref_id, 0) + 1
+
+
 @dataclass(frozen=True)
 class SlotCheckResult:
     """Return type for the reusable slot-check primitives.
@@ -313,34 +353,34 @@ def _build_preload(stage):
 
     active_referees = list(Referee.objects.filter(tournament=tournament, active=True))
 
-    return {
-        "tournament": tournament,
-        "template": template,
-        "tz": tz,
-        "eligible_venues": eligible_venues,
-        "venue_occupancy": venue_occupancy,
-        "team_occupancy": team_occupancy,
-        "ref_occupancy": ref_occupancy,
-        "ref_match_count": ref_match_count,
-        "active_referees": active_referees,
-    }
+    return SchedulingState(
+        tournament=tournament,
+        template=template,
+        tz=tz,
+        eligible_venues=eligible_venues,
+        venue_occupancy=venue_occupancy,
+        team_occupancy=team_occupancy,
+        ref_occupancy=ref_occupancy,
+        ref_match_count=ref_match_count,
+        active_referees=active_referees,
+    )
 
 
-def _iter_candidates_for_match(match, state):
+def _iter_candidates_for_match(match, state: SchedulingState):
     """Yield (start, venue) candidate tuples across all eligible venues,
     sorted by (start, venue.pk). Uses _earliest_valid_start per window."""
     duration = effective_match_duration(match)
-    break_ = state["template"].break_between_matches
-    home_occ = state["team_occupancy"].get(match.home_team_id, [])
-    away_occ = state["team_occupancy"].get(match.away_team_id, [])
+    break_ = state.template.break_between_matches
+    home_occ = state.team_occupancy.get(match.home_team_id, [])
+    away_occ = state.team_occupancy.get(match.away_team_id, [])
     team_combined = home_occ + away_occ
 
     candidates = []
-    for venue, _league_ids, windows in state["eligible_venues"]:
+    for venue, _league_ids, windows in state.eligible_venues:
         for ws, we in windows:
             in_window_venue = [
                 (vs, ve)
-                for vs, ve in state["venue_occupancy"].get(venue.id, [])
+                for vs, ve in state.venue_occupancy.get(venue.id, [])
                 if ve > ws and vs < we
             ]
             in_window_team = [(ts, te) for ts, te in team_combined if te > ws and ts < we]
@@ -361,7 +401,7 @@ def _iter_candidates_for_match(match, state):
 def _pick_referees(
     match,
     start,
-    state,
+    state: SchedulingState,
     n_referees_per_match,
 ):
     """Return a list of (referee, role) pairs, up to n_referees_per_match.
@@ -374,20 +414,20 @@ def _pick_referees(
 
     duration = effective_match_duration(match)
     eligible = []
-    for ref in state["active_referees"]:
+    for ref in state.active_referees:
         result = check_referee_eligibility(
             referee=ref,
             match=match,
             start=start,
             match_duration=duration,
-            ref_occupancy=state["ref_occupancy"].get(ref.id, []),
+            ref_occupancy=state.ref_occupancy.get(ref.id, []),
         )
         if result.ok:
             eligible.append(ref)
 
     eligible.sort(
         key=lambda r: (
-            state["ref_match_count"].get(r.id, 0),
+            state.ref_match_count.get(r.id, 0),
             1 if r.position is None else 0,
             r.position if r.position is not None else 0,
             r.last_name,
@@ -403,7 +443,7 @@ def _pick_referees(
     return assignments
 
 
-def _place_match(match, start, venue, assignments, state):
+def _place_match(match, start, venue, assignments, state: SchedulingState):
     """Persist a single placement decision + update in-memory state."""
     from soccer.models import MatchReferee
 
@@ -418,13 +458,13 @@ def _place_match(match, start, venue, assignments, state):
         [MatchReferee(match=match, referee=ref, role=role) for ref, role in assignments]
     )
 
-    state["venue_occupancy"].setdefault(venue.id, []).append((start, end))
-    for tid in (match.home_team_id, match.away_team_id):
-        if tid is not None:
-            state["team_occupancy"].setdefault(tid, []).append((start, end))
-    for ref, _role in assignments:
-        state["ref_occupancy"].setdefault(ref.id, []).append((start, end))
-        state["ref_match_count"][ref.id] = state["ref_match_count"].get(ref.id, 0) + 1
+    state.add_placement(
+        match=match,
+        start=start,
+        end=end,
+        venue=venue,
+        referee_ids=[ref.id for ref, _role in assignments],
+    )
 
 
 def autoplace_stage(
