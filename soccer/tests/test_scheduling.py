@@ -1702,3 +1702,64 @@ class TestAutoplaceCrossStageRefOccupancy:
         # ref_busy was already assigned to m_a at the same interval.
         picked = MatchReferee.objects.get(match=m_b).referee
         assert picked == ref_free
+
+
+class TestVenueCheckParity:
+    """Pin that _earliest_valid_start's venue arithmetic agrees with
+    check_venue_slot's. Regression for codex review finding that the
+    two sites could drift silently."""
+
+    @pytest.mark.parametrize(
+        "start,occupancy,break_minutes,expected_ok",
+        [
+            # No occupancy: always OK.
+            (_dt(9), [], 5, True),
+            # Before any blocker with room: OK.
+            (_dt(9), [(_dt(10), _dt(10, 25))], 5, True),
+            # Inside blocker: not OK.
+            (_dt(10, 10), [(_dt(10), _dt(10, 25))], 5, False),
+            # Exact break boundary after blocker: OK.
+            (_dt(10, 30), [(_dt(10), _dt(10, 25))], 5, True),
+            # One minute too soon: not OK.
+            (_dt(10, 29), [(_dt(10), _dt(10, 25))], 5, False),
+            # End collides with later blocker: not OK.
+            (_dt(9, 40), [(_dt(10), _dt(10, 25))], 5, False),
+            # End just misses later blocker with break: OK.
+            (_dt(9, 30), [(_dt(10), _dt(10, 25))], 5, True),
+        ],
+    )
+    def test_earliest_valid_start_and_check_venue_slot_agree(
+        self, start, occupancy, break_minutes, expected_ok
+    ):
+        duration = datetime.timedelta(minutes=25)
+        brk = datetime.timedelta(minutes=break_minutes)
+        window = (_dt(9), _dt(12))
+
+        # check_venue_slot verdict at this exact start:
+        result = scheduling.check_venue_slot(
+            match_duration=duration,
+            match_league_id=1,
+            venue_league_ids=[],
+            start=start,
+            availability_windows=[window],
+            venue_occupancy=occupancy,
+            break_between_matches=brk,
+        )
+        assert result.ok is expected_ok
+
+        # If check_venue_slot says OK at this start, then _earliest_valid_start
+        # (sweeping from the same start with only this start's blockers) must
+        # return exactly this start. If not OK, sweep returns something else
+        # (either later or None).
+        sweep = scheduling._earliest_valid_start(
+            window_start=start,
+            window_end=window[1],
+            duration=duration,
+            venue_occupancy_in_window=occupancy,
+            team_occupancy_combined=[],
+            break_between_matches=brk,
+        )
+        if expected_ok:
+            assert sweep == start, f"check_venue_slot OK but sweep gave {sweep} not {start}"
+        else:
+            assert sweep != start, f"check_venue_slot NOT OK but sweep gave {sweep} == {start}"
