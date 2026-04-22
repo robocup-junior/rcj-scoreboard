@@ -24,7 +24,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['venue', 'date', 'starts_at', 'id'],
-                'indexes': [models.Index(fields=['venue', 'date'], name='soccer_venueavail_venue_date_idx')],
+                'indexes': [models.Index(fields=['venue', 'date'], name='soccer_venueavail_venue_date')],
                 'constraints': [models.CheckConstraint(condition=models.Q(('ends_at__gt', models.F('starts_at'))), name='soccer_venueavailability_ends_after_start')],
             },
         ),

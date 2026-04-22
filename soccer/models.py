@@ -314,7 +314,7 @@ class VenueAvailability(models.Model):
         indexes = [
             models.Index(
                 fields=["venue", "date"],
-                name="soccer_venueavail_venue_date_idx",
+                name="soccer_venueavail_venue_date",
             ),
         ]
 
