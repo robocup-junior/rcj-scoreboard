@@ -17,6 +17,30 @@ from soccer.services import (
 )
 
 
+def _parse_confirmed_tied_ids(post):
+    """Read the ``confirmed_tied_ids`` hidden field(s) from a POST and
+    return them as a ``frozenset[int]``, or ``None`` when the host did
+    not confirm.
+
+    Non-integer values are dropped silently: the confirm template is
+    the only emitter and only writes team pks, so a caller who sends
+    anything else is the adversary. Returning the parsed frozenset
+    keeps their forged input from ever matching the computed tied set.
+    """
+    raw = post.getlist("confirmed_tied_ids")
+    if not raw:
+        return None
+    parsed = set()
+    for value in raw:
+        if not isinstance(value, str):
+            continue
+        stripped = value.strip()
+        if not stripped.isdigit():
+            continue
+        parsed.add(int(stripped))
+    return frozenset(parsed)
+
+
 class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, View):
     """Populate the target SE stage's StageEntry rows from the
     configured source stage's standings.
@@ -30,9 +54,11 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
-        confirmed = request.POST.get("confirmed") == "1"
+        confirm_tied_for = _parse_confirmed_tied_ids(request.POST)
         try:
-            result = auto_seed_from_source(stage, confirm_tied=confirmed, actor=request.user)
+            result = auto_seed_from_source(
+                stage, confirm_tied_for=confirm_tied_for, actor=request.user
+            )
         except AutoSeedTieAtCut as exc:
             return render(
                 request,
@@ -75,6 +101,10 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             for r in exc.source_rows
             if r.team.pk in tied_ids
         ]
+        # Sorted to give the template a stable order AND let the
+        # round-tripped hidden fields form a canonical string that
+        # doesn't change between renders for the same tied set.
+        tied_ids_for_form = sorted(tied_ids)
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
@@ -82,6 +112,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             "source_stage": source_stage,
             "cut_position": exc.cut_position,
             "tied_rows": rows,
+            "tied_team_ids": tied_ids_for_form,
             "nav_items": _nav_items(self.tournament),
         }
 

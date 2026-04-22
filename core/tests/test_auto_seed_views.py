@@ -333,12 +333,15 @@ class TestTieAtCutConfirmTemplate:
 
 
 class TestConfirmRerun:
-    def test_confirm_after_source_flip_commits_new_topn(self, client):
+    def test_confirm_after_source_flip_reshows_modal(self, client):
         """Source state shifted between first POST and confirm POST.
-        Confirm POST carries ``confirmed=1`` → service bypasses the
-        tie-at-cut gate and commits whatever top-N the current
-        standings produce (the host already accepted 'start number
-        may decide qualification' when they clicked Confirm)."""
+        The host confirmed the OLD tied set ({A,B,C}) but the
+        current standings produce a different tied set ({A,B,C} at
+        ranks 2-4 with Delta clearly qualifying at rank 1, so the
+        tied run shape is also different). The binding protects
+        against silent commit: the service re-raises and the
+        template re-renders with the current tied teams.
+        """
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, (a, b, c) = _source_with_cut_tie(league)
@@ -350,13 +353,14 @@ class TestConfirmRerun:
         )
         client.force_login(_make_host(t))
 
-        # First POST — tie-at-cut modal shown, no writes.
+        # First POST — modal shows A/B/C tied for seeds 1,2 cut.
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
         assert target.entries.count() == 0
+        confirmed_ids = sorted([a.pk, b.pk, c.pk])
 
         # Introduce 'Delta' with start_number=0 that beats everyone —
-        # Delta now clearly qualifies; A/B/C still tied at ranks 2-4.
+        # Delta clearly qualifies at rank 1; A/B/C tied at ranks 2-4.
         d = TeamFactory(league=league, name="Delta", start_number=0)
         StageEntryFactory(stage=source, team=d)
         reporter = UserFactory()
@@ -369,12 +373,40 @@ class TestConfirmRerun:
             m.reported_at = timezone.now()
             m.save()
 
-        # Confirm POST — confirm_tied=True flows through, service
-        # commits the current top-2 (Delta + fallback-ordered Alpha).
-        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
+        # Confirm POST with the OLD tied set — it still matches the
+        # CURRENT tied set (A/B/C are still the tied teams, just at
+        # different ranks). Service commits Delta + fallback Alpha.
+        resp2 = client.post(
+            _populate_url(target),
+            {"confirmed_tied_ids": [str(i) for i in confirmed_ids]},
+        )
         assert resp2.status_code == 302
         names = list(target.entries.order_by("seed").values_list("team__name", flat=True))
         assert names == ["Delta", "Alpha"]
+
+    def test_confirm_with_mismatched_tied_set_reshows_modal(self, client):
+        """The host confirms a tied set that no longer matches the
+        current one (e.g. a new team joined the tie). The service
+        re-raises AutoSeedTieAtCut; the template re-renders with
+        the live tied set. No writes."""
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, (a, b, _c) = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(
+            _populate_url(target),
+            # Confirm only A and B — missing C from the real tied set.
+            {"confirmed_tied_ids": [str(a.pk), str(b.pk)]},
+        )
+        assert resp.status_code == 200  # modal re-rendered
+        assert target.entries.count() == 0
 
     def test_confirm_after_source_resolve_commits_silently(self, client):
         """Source tie resolved itself between first POST and confirm

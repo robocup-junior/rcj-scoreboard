@@ -473,24 +473,53 @@ class TestTieAtCutGate:
         assert exc.value.cut_position == 2
         assert target.entries.count() == 0  # no writes
 
-    def test_confirm_tied_true_proceeds_on_real_tie(self):
-        """confirm_tied=True bypasses the tie-at-cut gate and commits
-        the current top-N even when the fallback decided qualification."""
-        source, (_a, _b, _c) = _source_with_cut_tie()
+    def test_confirm_tied_for_matching_set_proceeds(self):
+        """confirm_tied_for with the current tied team IDs bypasses
+        the gate and commits the current top-N."""
+        source, (a, b, c) = _source_with_cut_tie()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
-        result = auto_seed_from_source(target, confirm_tied=True)
+        result = auto_seed_from_source(
+            target,
+            confirm_tied_for=frozenset({a.pk, b.pk, c.pk}),
+        )
 
         assert len(result.entries) == 2
         assert len(result.tied_at_cut) == 3
         # Fallback orders by start_number ASC → A, B seeded 1,2.
         assert [e.team.name for e in result.entries] == ["A", "B"]
 
-    def test_confirm_tied_true_is_noop_without_tie(self):
+    def test_confirm_tied_for_mismatched_set_raises(self):
+        """If the host confirms a tied set that differs from the
+        current one (e.g. a new team entered between modal and
+        confirm), the service re-raises AutoSeedTieAtCut so the
+        template re-renders with the live tied set."""
+        source, (a, b, _c) = _source_with_cut_tie()
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        with pytest.raises(AutoSeedTieAtCut):
+            auto_seed_from_source(
+                target,
+                confirm_tied_for=frozenset({a.pk, b.pk}),  # missing c
+            )
+        assert target.entries.count() == 0
+
+    def test_confirm_tied_for_none_raises_on_tie(self):
+        """Backwards-compat with "no confirmation": the service
+        raises AutoSeedTieAtCut whenever a tie exists."""
+        source, _ = _source_with_cut_tie()
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        with pytest.raises(AutoSeedTieAtCut):
+            auto_seed_from_source(target)
+        assert target.entries.count() == 0
+
+    def test_confirm_tied_for_noop_without_tie(self):
+        """Passing any confirmation on a clean source is harmless."""
         source, _ = _scored_source(n_teams=4)
         target = _se_target_with_source(source=source, se_bracket_size=4)
 
-        result = auto_seed_from_source(target, confirm_tied=True)
+        result = auto_seed_from_source(target, confirm_tied_for=frozenset())
 
         assert len(result.entries) == 4
         assert result.tied_at_cut == []

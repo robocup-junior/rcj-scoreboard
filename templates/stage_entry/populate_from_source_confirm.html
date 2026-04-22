@@ -64,7 +64,9 @@
 
 <form method="post" action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
   {% csrf_token %}
-  <input type="hidden" name="confirmed" value="1">
+  {% for tid in tied_team_ids %}
+    <input type="hidden" name="confirmed_tied_ids" value="{{ tid }}">
+  {% endfor %}
   <button type="submit" class="btn btn-primary">Confirm and populate</button>
   <a class="btn btn-outline-secondary"
      href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>

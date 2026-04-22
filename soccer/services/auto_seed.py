@@ -61,8 +61,8 @@ class AutoSeedResult:
     """Return value on successful commit.
 
     ``entries`` is the freshly-inserted StageEntry list, seed-ordered.
-    ``tied_at_cut`` is non-empty iff the caller passed
-    ``confirm_tied=True`` on an actual tie; empty on clean seeds.
+    ``tied_at_cut`` is non-empty iff the caller passed a matching
+    ``confirm_tied_for`` on an actual tie; empty on clean seeds.
     """
 
     entries: list[StageEntry]
@@ -122,10 +122,26 @@ def _detect_cut_tie(rows, *, n):
 def auto_seed_from_source(
     target_stage: Stage,
     *,
-    confirm_tied: bool = False,
+    confirm_tied_for: frozenset[int] | None = None,
     actor: User | None = None,
 ) -> AutoSeedResult:
     """Populate ``target_stage`` StageEntry rows from source standings.
+
+    ``confirm_tied_for`` is the set of team IDs the host agreed to
+    commit when they clicked Confirm on the tie-at-cut modal. If
+    the current computed tied set matches, the service proceeds;
+    if it differs (a new team entered, a result flipped since the
+    modal rendered), the service re-raises ``AutoSeedTieAtCut`` so
+    the view re-renders with the current tie. ``None`` means "no
+    confirmation provided" — the service raises on any tie.
+
+    Binding the confirm to the exact tied set prevents two
+    footguns that a plain boolean flag would leave open: (a) a
+    host session committing a tie without ever seeing the modal,
+    and (b) a host confirming tied set A and having the service
+    silently commit a different tied set B that appeared in the
+    meantime. No server-stored state is needed — the set is
+    round-tripped through hidden form fields protected by CSRF.
 
     See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
     """
@@ -163,8 +179,14 @@ def auto_seed_from_source(
             raise AutoSeedError(_supply_short_message(n=n, a=a))
 
         tied_run = _detect_cut_tie(rows, n=n)
-        if tied_run and not confirm_tied:
-            raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
+        if tied_run:
+            current_ids = frozenset(t.pk for t in tied_run)
+            if confirm_tied_for != current_ids:
+                # Either no confirmation (None), or the host
+                # confirmed a different tied set than the current
+                # one. Either way, show the current modal and let
+                # the host re-confirm against the live data.
+                raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(locked_target, rows[:n])
         locked_config = SoccerStageConfig.objects.select_for_update().get(pk=config.pk)
@@ -177,7 +199,7 @@ def auto_seed_from_source(
             n,
             a,
             len(tied_run),
-            confirm_tied,
+            confirm_tied_for is not None,
             getattr(actor, "username", None),
         )
         return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
