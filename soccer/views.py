@@ -10,7 +10,6 @@ from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models import F
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import View
@@ -107,9 +106,15 @@ class MatchEditView(EditorRequiredMixin, View):
 
         # Current and caller agree on version. A terminal current
         # status means this editor explicitly loaded a terminal match
-        # form (or cheated the URL) — 404 is appropriate.
+        # form (or cheated the URL). Surface the reopen path so the
+        # editor knows what to do instead of hitting a dead 404.
         if match.status in TERMINAL_STATUSES:
-            raise Http404("Terminal matches cannot be POSTed to.")
+            messages.warning(
+                request,
+                f"{match.code} is {match.get_status_display()!s}. A host "
+                f"must reopen it before a new result can be entered.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
 
         form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():

@@ -890,6 +890,39 @@ class TestMatchEditConflict:
         # Check the warning was logged.
         assert any("Unknown resolution value" in record.message for record in caplog.records)
 
+    def test_terminal_conflict_manual_resubmit_redirects_with_warning(self, client):
+        """After a 409 on a now-terminal match, clicking the main
+        'Save merged values' button (resolution=manual) must not 404.
+        Instead flash a reopen-required message and redirect so the
+        user is not stuck.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.CANCELLED,
+            version=match.version + 1,
+        )
+        current_version = match.version + 1
+        # Resubmit with current version — simulates clicking "Save
+        # merged values" on the 409 page.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": current_version,
+                "status": "completed",
+                "home_goals": "3",
+                "away_goals": "1",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 302
+        assert response["Location"] == reverse(
+            "tournament:dashboard",
+            kwargs={"slug": tournament.slug},
+        )
+
     def test_stale_submit_with_illegal_status_renders_409_not_form_error(self, client):
         """Stale POST whose status is not in current match's allowed
         transitions must render 409 conflict (not a 200 form error).
