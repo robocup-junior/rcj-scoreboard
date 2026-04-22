@@ -96,3 +96,96 @@ class TestMatchEditGet:
         assert b"terminal" in response.content.lower()
         # No form — terminal template has no submit button for the form.
         assert b'name="version"' not in response.content
+
+
+class TestMatchEditPermissions:
+    def test_anonymous_redirects_to_login_on_public_tournament(self, client):
+        tournament, match = _match_for_tournament()  # public=True
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        # Visibility check passes (public tournament) but the role
+        # check kicks in; anonymous users hit the login redirect.
+        assert response.status_code == 302
+        assert "/accounts/login/" in response["Location"]
+
+    def test_anonymous_404_on_private_tournament(self, client):
+        tournament = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+        )
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        # Private slug must 404 (no login redirect) so slug existence
+        # does not leak.
+        assert response.status_code == 404
+
+    def test_non_member_of_private_tournament_404(self, client):
+        tournament = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+        )
+        outsider = UserFactory()
+        client.force_login(outsider)
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        assert response.status_code == 404
+
+    def test_host_of_tournament_is_also_allowed(self, client):
+        tournament, match = _match_for_tournament()
+        host = UserFactory()
+        TournamentMembershipFactory(user=host, tournament=tournament, role="host")
+        client.force_login(host)
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        assert response.status_code == 200
+
+    def test_editor_on_tournament_a_cannot_view_match_on_tournament_b(self, client):
+        """Pin the object-scoping guarantee in get_match(): even though
+        the editor's URL contains tournament B's slug, the view filters
+        matches by `stage__league__tournament=self.tournament`, so a
+        match on A loaded via B's URL must 404 — not silently render
+        with A's data.
+
+        This is the single load-bearing line that prevents an editor
+        with access to tournament B from seeing (or editing) matches
+        on tournament A by URL-tampering.
+        """
+        tournament_a = TournamentFactory(is_public=True, slug="alpha")
+        tournament_b = TournamentFactory(is_public=True, slug="bravo")
+        league_a = LeagueFactory(tournament=tournament_a)
+        stage_a = StageFactory(league=league_a)
+        match_on_a = MatchFactory(
+            stage=stage_a,
+            home_team=TeamFactory(league=league_a),
+            away_team=TeamFactory(league=league_a),
+        )
+        editor_on_b = UserFactory()
+        TournamentMembershipFactory(user=editor_on_b, tournament=tournament_b, role="editor")
+        client.force_login(editor_on_b)
+        # Construct the URL with B's slug but A's match code.
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament_b.slug, "code": match_on_a.code},
+        )
+        response = client.get(url)
+        assert response.status_code == 404
