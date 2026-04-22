@@ -1,0 +1,48 @@
+<div class="row row-cols-1 row-cols-md-2 g-3">
+  <div class="col">
+    <div class="panel p-3">
+      <div class="text-muted text-uppercase small">Home</div>
+      <div class="h5 mb-2">{{ match.home_team.name|default:match.home_placeholder }}</div>
+      <div class="input-group input-group-lg match-stepper">
+        <button type="button" class="btn btn-outline-secondary js-stepper-dec" data-target="id_home_goals" aria-label="Decrease">−</button>
+        {{ form.home_goals }}
+        <button type="button" class="btn btn-outline-secondary js-stepper-inc" data-target="id_home_goals" aria-label="Increase">+</button>
+      </div>
+      {% if form.home_goals.errors %}<div class="invalid-feedback d-block">{{ form.home_goals.errors.0 }}</div>{% endif %}
+    </div>
+  </div>
+  <div class="col">
+    <div class="panel p-3">
+      <div class="text-muted text-uppercase small">Away</div>
+      <div class="h5 mb-2">{{ match.away_team.name|default:match.away_placeholder }}</div>
+      <div class="input-group input-group-lg match-stepper">
+        <button type="button" class="btn btn-outline-secondary js-stepper-dec" data-target="id_away_goals" aria-label="Decrease">−</button>
+        {{ form.away_goals }}
+        <button type="button" class="btn btn-outline-secondary js-stepper-inc" data-target="id_away_goals" aria-label="Increase">+</button>
+      </div>
+      {% if form.away_goals.errors %}<div class="invalid-feedback d-block">{{ form.away_goals.errors.0 }}</div>{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="mt-3">
+  <label for="id_status" class="form-label fw-semibold">Status</label>
+  {{ form.status }}
+  {% if form.status.errors %}<div class="invalid-feedback d-block">{{ form.status.errors.0 }}</div>{% endif %}
+</div>
+
+<div class="mt-3 match-edit-forfeit" data-depends-on="id_status" data-show-when="forfeited">
+  <label class="form-label fw-semibold">Forfeit side</label>
+  {{ form.forfeit_side }}
+  {% if form.forfeit_side.errors %}<div class="invalid-feedback d-block">{{ form.forfeit_side.errors.0 }}</div>{% endif %}
+</div>
+
+<div class="mt-3">
+  <label for="id_comment" class="form-label fw-semibold">Comment</label>
+  {{ form.comment }}
+  {% if form.comment.errors %}<div class="invalid-feedback d-block">{{ form.comment.errors.0 }}</div>{% endif %}
+</div>
+
+{% for err in form.non_field_errors %}
+  <div class="alert alert-danger mt-3">{{ err }}</div>
+{% endfor %}

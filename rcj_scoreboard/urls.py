@@ -15,5 +15,6 @@ urlpatterns = [
     path("api/v1/", include(([], "api_v1"))),
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
+    path("t/<slug:slug>/", include("soccer.urls")),
     path("", include("core.urls")),
 ]
