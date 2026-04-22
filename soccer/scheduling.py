@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
     from core.models import Stage
-    from soccer.models import Match
+    from soccer.models import Match, Referee
 
 
 def effective_match_duration(match: Match) -> datetime.timedelta:
@@ -142,6 +142,46 @@ def check_team_availability(
         if end <= ts or start >= te:
             continue
         return SlotCheckResult(ok=False, reason="away_team_overlap")
+    return SlotCheckResult(ok=True)
+
+
+def check_referee_eligibility(
+    *,
+    referee: Referee,
+    match: Match,
+    start: datetime.datetime,
+    match_duration: datetime.timedelta,
+    ref_occupancy: list[tuple[datetime.datetime, datetime.datetime]],
+) -> SlotCheckResult:
+    """Mirror of every ``MatchReferee.clean`` branch except the two
+    (match scheduled / not bye) that are structurally guaranteed by
+    callers of this primitive.
+
+    Reason codes: ``inactive``, ``league_not_eligible``,
+    ``no_availability``, ``team_conflict``, ``double_booked``.
+    """
+    if not referee.active:
+        return SlotCheckResult(ok=False, reason="inactive")
+
+    # Branch 6: league eligibility.
+    if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
+        return SlotCheckResult(ok=False, reason="league_not_eligible")
+
+    # Branch 5: availability window covers [start, end].
+    end = start + match_duration
+    if not referee.availability.filter(starts_at__lte=start, ends_at__gte=end).exists():
+        return SlotCheckResult(ok=False, reason="no_availability")
+
+    # Branch 7: team conflicts.
+    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
+    if team_ids and referee.conflicts.filter(team_id__in=team_ids).exists():
+        return SlotCheckResult(ok=False, reason="team_conflict")
+
+    for rs, re_ in ref_occupancy:
+        if end <= rs or start >= re_:
+            continue
+        return SlotCheckResult(ok=False, reason="double_booked")
+
     return SlotCheckResult(ok=True)
 
 

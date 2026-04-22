@@ -17,6 +17,7 @@ from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
 )
 
 
@@ -378,3 +379,139 @@ class TestCheckTeamAvailability:
             away_team_occupancy=[],
         )
         assert result.ok is True  # touches but does not overlap
+
+
+@pytest.mark.django_db
+class TestCheckRefereeEligibility:
+    """DB-bound tests: the primitive walks referee relations."""
+
+    def _fresh_tournament_league_stage(self):
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        return tournament, league, stage
+
+    def _scheduled_match(self, stage, **kwargs):
+        tournament = stage.league.tournament
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        start = kwargs.pop(
+            "scheduled_start",
+            datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz),
+        )
+        return MatchFactory(
+            stage=stage,
+            scheduled_start=start,
+            duration=datetime.timedelta(minutes=25),
+            **kwargs,
+        )
+
+    def _eligible_referee(self, tournament, league, match_start, match_end):
+        referee = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=referee, league=league)
+        RefereeAvailabilityFactory(
+            referee=referee,
+            starts_at=match_start - datetime.timedelta(hours=1),
+            ends_at=match_end + datetime.timedelta(hours=1),
+        )
+        return referee
+
+    def test_ok_for_fully_eligible_referee(self):
+        tournament, league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = self._eligible_referee(tournament, league, match.scheduled_start, end)
+
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[],
+        )
+        assert result.ok is True
+
+    def test_rejects_inactive_referee(self):
+        tournament, league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = self._eligible_referee(tournament, league, match.scheduled_start, end)
+        ref.active = False
+        ref.save()
+
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[],
+        )
+        assert result.ok is False
+        assert result.reason == "inactive"
+
+    def test_rejects_missing_league_eligibility(self):
+        tournament, _league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        ref = RefereeFactory(tournament=tournament)  # no league eligibility
+        # Give covering availability so we isolate the league failure.
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=match.scheduled_start - datetime.timedelta(hours=1),
+            ends_at=match.scheduled_start + datetime.timedelta(hours=1),
+        )
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[],
+        )
+        assert result.ok is False
+        assert result.reason == "league_not_eligible"
+
+    def test_rejects_missing_availability_window(self):
+        tournament, league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        # No RefereeAvailability.
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[],
+        )
+        assert result.ok is False
+        assert result.reason == "no_availability"
+
+    def test_rejects_team_conflict(self):
+        tournament, league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = self._eligible_referee(tournament, league, match.scheduled_start, end)
+        RefereeTeamConflictFactory(referee=ref, team=match.home_team)
+
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[],
+        )
+        assert result.ok is False
+        assert result.reason == "team_conflict"
+
+    def test_rejects_when_already_booked_overlapping(self):
+        tournament, league, stage = self._fresh_tournament_league_stage()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = self._eligible_referee(tournament, league, match.scheduled_start, end)
+        result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=match.scheduled_start,
+            match_duration=datetime.timedelta(minutes=25),
+            ref_occupancy=[(match.scheduled_start, end)],
+        )
+        assert result.ok is False
+        assert result.reason == "double_booked"
