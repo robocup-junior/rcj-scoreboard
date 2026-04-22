@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime
+import json
 import logging
 
 from auditlog.models import LogEntry
@@ -11,6 +12,7 @@ from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models import F
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import View
@@ -23,6 +25,22 @@ from soccer.models import Match
 logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
+
+
+def _coerce_nonneg_int(value, field, errors):
+    """Parse a non-negative int; on failure record a field error and return None."""
+    if value is None or value == "":
+        errors[field] = ["required"]
+        return None
+    try:
+        n = int(value)
+    except TypeError, ValueError:
+        errors[field] = ["must be a non-negative integer"]
+        return None
+    if n < 0:
+        errors[field] = ["must be >= 0"]
+        return None
+    return n
 
 
 def _raw_user_submission(post):
@@ -507,5 +525,112 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
 
 
 class MatchResultJSONView(EditorRequiredMixin, View):
+    """Per-row CAS endpoint for the results-entry grid (#28).
+
+    POST only. Accepts JSON or form-encoded body with
+    `{home_goals, away_goals, version, comment?}`. Completes the
+    match (status=COMPLETED). Forfeit / cancel / reopen are
+    intentionally unavailable here — those flows stay on /edit/.
+    """
+
+    def _parse_body(self, request):
+        if request.content_type == "application/json":
+            try:
+                raw = json.loads(request.body.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(raw, dict):
+                return None
+            return raw
+        return request.POST
+
+    def _get_match(self):
+        return get_object_or_404(
+            Match.objects.select_related("stage__league__tournament"),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+
     def post(self, request, *args, **kwargs):
-        raise NotImplementedError
+        match = self._get_match()
+
+        body = self._parse_body(request)
+        if body is None:
+            return JsonResponse(
+                {"ok": False, "reason": "invalid", "errors": {"__all__": ["malformed body"]}},
+                status=422,
+            )
+
+        errors = {}
+        hg = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
+        ag = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
+        submitted_version = _coerce_nonneg_int(body.get("version"), "version", errors)
+        if errors:
+            return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
+
+        comment = (body.get("comment") or "").strip()[:2000]
+
+        payload = {
+            "status": Match.Status.COMPLETED,
+            "home_goals": hg,
+            "away_goals": ag,
+            "comment": comment,
+            "reported_by": request.user,
+            "reported_at": timezone.now(),
+            "version": F("version") + 1,
+            "updated_at": timezone.now(),
+        }
+        hp, ap = Match.auto_points_for(hg, ag, self.tournament)
+        payload["home_points"] = hp
+        payload["away_points"] = ap
+
+        _diff_fields = [
+            "status",
+            "home_goals",
+            "away_goals",
+            "home_points",
+            "away_points",
+            "comment",
+            "reported_by_id",
+            "reported_at",
+            "version",
+            "updated_at",
+        ]
+        pre_cas = {f: getattr(match, f) for f in _diff_fields}
+
+        with transaction.atomic():
+            updated = Match.objects.filter(pk=match.pk, version=submitted_version).update(**payload)
+            if updated == 1:
+                match.refresh_from_db()
+                changes = {
+                    f: [str(pre_cas[f]), str(getattr(match, f))]
+                    for f in _diff_fields
+                    if pre_cas[f] != getattr(match, f)
+                }
+                LogEntry.objects.log_create(
+                    match,
+                    action=LogEntry.Action.UPDATE,
+                    actor=request.user,
+                    changes=changes,
+                )
+
+        if updated != 1:
+            # Conflict path — implemented in Task 6.
+            raise NotImplementedError
+
+        # Best-effort downstream propagation (implemented in Task 8).
+        propagation_failed = False
+
+        return JsonResponse(
+            {
+                "ok": True,
+                "code": match.code,
+                "home_goals": match.home_goals,
+                "away_goals": match.away_goals,
+                "home_points": match.home_points,
+                "away_points": match.away_points,
+                "version": match.version,
+                "propagation_failed": propagation_failed,
+            },
+            status=200,
+        )

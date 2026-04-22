@@ -1,6 +1,7 @@
 """Integration tests for the results-entry grid (#28)."""
 
 import datetime as _dt
+import json as _json
 from urllib.parse import quote
 
 import pytest
@@ -229,3 +230,40 @@ class TestGridFilters:
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"date": "all"})
         assert a.code.encode() in response.content
+
+
+def _post_json(client, url, body):
+    # Django's test client sets csrftoken automatically when enforce_csrf_checks
+    # is False (default), so no X-CSRFToken header is required for the happy path.
+    return client.post(url, data=_json.dumps(body), content_type="application/json")
+
+
+class TestJSONHappyPath:
+    def test_completes_match_and_returns_json(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {"home_goals": 3, "away_goals": 1, "version": match.version},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ok"] is True
+        assert body["code"] == match.code
+        assert body["home_goals"] == 3
+        assert body["away_goals"] == 1
+        assert body["version"] == match.version + 1
+        assert body["propagation_failed"] is False
+
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        assert match.home_goals == 3
+        assert match.away_goals == 1
+        assert match.reported_by == editor
+        assert match.reported_at is not None
