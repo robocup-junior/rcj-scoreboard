@@ -1397,3 +1397,222 @@ class TestMatchRefereeBulkCreateIntegrity:
         assert all_created.exists()
         for mr in all_created:
             mr.full_clean()  # raises if any branch rejects
+
+
+@pytest.mark.django_db
+class TestAutoplaceReRunSemantics:
+    def _runnable_setup(self, n_matches=2):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        teams = [TeamFactory(league=league) for _ in range(n_matches + 1)]
+        matches = []
+        for i in range(n_matches):
+            m = MatchFactory(
+                stage=stage,
+                sequence=i + 1,
+                home_team=teams[i],
+                away_team=teams[i + 1],
+                scheduled_start=None,
+                venue=None,
+                duration=datetime.timedelta(minutes=25),
+            )
+            matches.append(m)
+        return stage, matches, ref, day_start
+
+    def test_fill_mode_is_idempotent(self):
+        from soccer.models import Match as SoccerMatch
+
+        stage, matches, _ref, _ds = self._runnable_setup()
+        scheduling.autoplace_stage(stage, mode="fill")
+        snapshot = [
+            (m.pk, m.scheduled_start, m.venue_id)
+            for m in [SoccerMatch.objects.get(pk=x.pk) for x in matches]
+        ]
+
+        second = scheduling.autoplace_stage(stage, mode="fill")
+        assert second.placed_count == 0  # nothing left unscheduled
+        after = [
+            (m.pk, m.scheduled_start, m.venue_id)
+            for m in [SoccerMatch.objects.get(pk=x.pk) for x in matches]
+        ]
+        assert snapshot == after
+
+    def test_post_fix_rerun_places_previously_unplaced_without_disturbing_others(self):
+        """First run: only one ref, only one window, three matches —
+        one gets placed with a ref, two are unplaced
+        (INSUFFICIENT_REFEREES after sequence 1 takes the ref slot).
+        Add a second ref; re-run in fill mode; previously-placed match
+        is untouched; unplaced ones get placed."""
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        # Only ONE ref whose window just barely covers the first match.
+        ref1 = RefereeFactory(tournament=tournament, last_name="A")
+        RefereeLeagueEligibilityFactory(referee=ref1, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref1,
+            starts_at=day_start,
+            ends_at=day_start + datetime.timedelta(minutes=25),
+        )
+        teams = [TeamFactory(league=league) for _ in range(3)]
+        m1 = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        m2 = MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=teams[0],
+            away_team=teams[2],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        scheduling.autoplace_stage(stage)
+        m1.refresh_from_db()
+        m2.refresh_from_db()
+        assert m1.scheduled_start is not None
+        assert m2.scheduled_start is None  # unplaced
+
+        placed_start = m1.scheduled_start
+        placed_venue = m1.venue_id
+
+        # Add another ref with a wide window.
+        ref2 = RefereeFactory(tournament=tournament, last_name="B")
+        RefereeLeagueEligibilityFactory(referee=ref2, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref2,
+            starts_at=day_start,
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        scheduling.autoplace_stage(stage, mode="fill")
+        m1.refresh_from_db()
+        m2.refresh_from_db()
+        # m1 untouched.
+        assert m1.scheduled_start == placed_start
+        assert m1.venue_id == placed_venue
+        # m2 placed.
+        assert m2.scheduled_start is not None
+
+    def test_placeholder_resolution_progress(self):
+        """SE round-1 has both teams resolved; round-2 has placeholders.
+        First autoplace run: round 1 placed, round 2 TEAMS_NOT_RESOLVED.
+        Resolve placeholders; fill-mode re-run places round 2."""
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type="single_elim")
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        # Round 1: both teams set.
+        MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=teams[2],
+            away_team=teams[3],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        # Round 2 (final): placeholders.
+        final = MatchFactory(
+            stage=stage,
+            sequence=3,
+            home_team=None,
+            away_team=None,
+            home_placeholder="Winner of Match 1",
+            away_placeholder="Winner of Match 2",
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report1 = scheduling.autoplace_stage(stage)
+        assert report1.placed_count == 2
+        unplaced_reasons = [u.reason for u in report1.unplaced]
+        assert unplaced_reasons == [scheduling.UnplacedReason.TEAMS_NOT_RESOLVED]
+
+        # Resolve placeholders.
+        final.home_team = teams[0]
+        final.away_team = teams[2]
+        final.home_placeholder = ""
+        final.away_placeholder = ""
+        final.save()
+
+        report2 = scheduling.autoplace_stage(stage, mode="fill")
+        assert report2.placed_count == 1
+        final.refresh_from_db()
+        assert final.scheduled_start is not None
