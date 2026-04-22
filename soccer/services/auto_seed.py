@@ -9,6 +9,7 @@ See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,8 @@ from core.models import Stage
 from soccer import standings
 from soccer.fixtures.common import actor_context
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from core.models import StageEntry, Team, User
@@ -140,6 +143,13 @@ def auto_seed_from_source(
         n = config.se_bracket_size
         a = len(rows)
         if a < n:
+            logger.error(
+                "Auto-seed supply short: target=%s source=%s N=%d A=%d",
+                locked_target.pk,
+                locked_source.pk,
+                n,
+                a,
+            )
             raise AutoSeedError(_supply_short_message(n=n, a=a))
 
         tied_run = _detect_cut_tie(rows, n=n)
@@ -150,6 +160,16 @@ def auto_seed_from_source(
         locked_config = SoccerStageConfig.objects.select_for_update().get(pk=config.pk)
         locked_config.auto_seeded_at = timezone.now()
         locked_config.save(update_fields=["auto_seeded_at"])
+        logger.info(
+            "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
+            locked_target.pk,
+            locked_source.pk,
+            n,
+            a,
+            len(tied_run),
+            confirm_tied,
+            getattr(actor, "username", None),
+        )
         return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
 
 

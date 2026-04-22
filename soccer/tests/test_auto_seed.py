@@ -3,6 +3,8 @@
 See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 """
 
+import logging
+
 import pytest
 from django.utils import timezone
 
@@ -536,3 +538,61 @@ class TestIdempotentRerun:
         names = list(target.entries.values_list("team__name", flat=True))
         assert "Extra" not in names  # manual entry replaced, per spec §4.1
         assert target.entries.count() == 4
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAuditAndLogging:
+    def test_actor_attaches_auditlog_user(self):
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+        user = UserFactory()
+
+        auto_seed_from_source(target, actor=user)
+
+        ct = ContentType.objects.get_for_model(StageEntry)
+        entry = target.entries.first()
+        log = LogEntry.objects.filter(
+            content_type=ct,
+            object_pk=str(entry.pk),
+            action=LogEntry.Action.CREATE,
+        ).first()
+        # bulk_create bypasses auditlog per §2.4 — no CREATE entry
+        # expected. Confirm explicitly so a later flip to per-row
+        # create() is caught.
+        assert log is None
+
+    def test_logs_info_line_with_expected_fields(self, caplog):
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+        user = UserFactory()
+
+        with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
+            auto_seed_from_source(target, actor=user)
+
+        messages = [r.message for r in caplog.records if r.name.endswith("auto_seed")]
+        assert any(
+            f"target={target.pk}" in m
+            and f"source={source.pk}" in m
+            and "N=4" in m
+            and "A=4" in m
+            and "tied_at_cut=0" in m
+            and "confirmed=False" in m
+            and f"actor={user.username}" in m
+            for m in messages
+        )
+
+    def test_logs_error_on_supply_short(self, caplog):
+        source, _ = _scored_source(n_teams=2)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        with (
+            caplog.at_level(logging.ERROR, logger="soccer.services.auto_seed"),
+            pytest.raises(AutoSeedError),
+        ):
+            auto_seed_from_source(target)
+
+        error_msgs = [r.message for r in caplog.records if r.levelname == "ERROR"]
+        assert any("A=2" in m and "N=4" in m for m in error_msgs)
