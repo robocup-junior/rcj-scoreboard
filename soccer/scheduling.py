@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 import enum
+import logging
 import zoneinfo
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict
@@ -31,6 +32,8 @@ from django.db import transaction
 
 from soccer.fixtures.common import actor_context
 from soccer.models import SOCCER_LEAGUE_APP
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -559,6 +562,27 @@ def _place_match(match, start, venue, assignments, state: SchedulingState):
     )
 
 
+def _record_unplaced(
+    match: Match,
+    reason: UnplacedReason,
+    detail: dict,
+    unplaced: list[Unplaced],
+) -> None:
+    """Append an :class:`Unplaced` entry AND emit a WARNING log line.
+
+    Centralises the log-and-record pattern so all three unplaced
+    branches in :func:`autoplace_stage` (teams-not-resolved,
+    no-valid-slot, insufficient-referees) share a single format.
+    """
+    logger.warning(
+        "autoplace.unplaced match=%s reason=%s detail=%s",
+        match.pk,
+        reason.value,
+        detail,
+    )
+    unplaced.append(Unplaced(match=match, reason=reason, detail=detail))
+
+
 def autoplace_stage(
     stage: Stage,
     *,
@@ -600,6 +624,15 @@ def autoplace_stage(
 
     from core.models import Stage
     from soccer.models import Match, MatchReferee, RefereeAvailability, VenueAvailability
+
+    logger.info(
+        "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s",
+        stage.pk,
+        stage.league.tournament_id,
+        mode,
+        n_referees_per_match,
+        getattr(actor, "pk", None),
+    )
 
     with transaction.atomic(), actor_context(actor):
         # Lock the target stage + its matches per umbrella §10.5.
@@ -643,16 +676,12 @@ def autoplace_stage(
 
         for match in pending:
             if match.home_team_id is None or match.away_team_id is None:
-                unplaced.append(
-                    Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
-                )
+                _record_unplaced(match, UnplacedReason.TEAMS_NOT_RESOLVED, {}, unplaced)
                 continue
 
             candidates = _iter_candidates_for_match(match, state)
             if not candidates:
-                unplaced.append(
-                    Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={})
-                )
+                _record_unplaced(match, UnplacedReason.NO_VALID_SLOT, {}, unplaced)
                 continue
 
             start, venue = candidates[0]
@@ -664,16 +693,16 @@ def autoplace_stage(
                     "attempted_start_iso": start.isoformat(),
                     "attempted_venue_id": venue.id,
                 }
-                unplaced.append(
-                    Unplaced(
-                        match=match,
-                        reason=UnplacedReason.INSUFFICIENT_REFEREES,
-                        detail=detail,
-                    )
-                )
+                _record_unplaced(match, UnplacedReason.INSUFFICIENT_REFEREES, detail, unplaced)
                 continue
 
             _place_match(match, start, venue, assignments, state)
             placed_count += 1
 
+        logger.info(
+            "autoplace.end stage=%s placed=%d unplaced=%d",
+            stage.pk,
+            placed_count,
+            len(unplaced),
+        )
         return AutoplaceReport(placed_count=placed_count, unplaced=unplaced)
