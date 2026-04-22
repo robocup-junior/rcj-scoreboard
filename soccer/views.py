@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -58,6 +59,13 @@ class MatchEditView(EditorRequiredMixin, View):
             raise Http404("Terminal matches cannot be POSTed to.")
 
         resolution = request.POST.get("resolution", "manual")
+        if resolution not in {"manual", "keep_mine", "use_theirs"}:
+            logging.getLogger(__name__).warning(
+                "Unknown resolution value %r on MatchEditView POST; treating as manual.",
+                resolution,
+            )
+            resolution = "manual"
+
         if resolution == "use_theirs":
             messages.success(request, f"Kept the existing result for {match.code}.")
             return redirect("tournament:dashboard", slug=self.tournament.slug)
@@ -75,48 +83,7 @@ class MatchEditView(EditorRequiredMixin, View):
                 status=200,
             )
 
-        submitted_version = form.cleaned_data["version"]
-        payload = self._build_payload(form.cleaned_data, match, request.user)
-
-        # Defence-in-depth: CAS bypasses Match.save(), which means the
-        # model-level invariants in Match._validation_errors() also do
-        # not run. Mirror the mutation onto an in-memory copy and run
-        # the validator; any error surfaces as a form error.
-        #
-        # Note: _validation_errors issues its own SELECTs (state-machine
-        # previous-status lookup + code-uniqueness check). This adds a
-        # small per-POST cost; acceptable because result entry is a
-        # low-frequency path compared to read views.
-        shadow = copy.copy(match)
-        for key, value in payload.items():
-            if key == "version":
-                continue  # version is set by the ORM expression
-            setattr(shadow, key, value)
-        model_errors = shadow._validation_errors()
-        if model_errors:
-            for field, msgs in model_errors.items():
-                form_field = field if field in form.fields else None
-                for msg in msgs:
-                    form.add_error(form_field, msg)
-            return render(
-                request,
-                "soccer/match_edit.html",
-                {"tournament": self.tournament, "match": match, "form": form},
-                status=200,
-            )
-
-        with transaction.atomic():
-            updated = Match.objects.filter(
-                pk=match.pk,
-                version=submitted_version,
-            ).update(**payload)
-            if updated == 1:
-                match.refresh_from_db()
-                resolve_downstream_placeholders(match)
-                messages.success(request, f"Result saved for {match.code}.")
-                return redirect("tournament:dashboard", slug=self.tournament.slug)
-
-        return self._render_conflict(request, match, form.cleaned_data)
+        return self._commit_payload(request, match, form)
 
     def _render_conflict(self, request, match, user_submission):
         """Render the 409 template preserving the user's submission.
@@ -195,8 +162,40 @@ class MatchEditView(EditorRequiredMixin, View):
                 },
             )
 
+        return self._commit_payload(request, match, form)
+
+    def _commit_payload(self, request, match, form):
+        """Run the full write path: shadow validation + CAS + placeholder.
+
+        Shared by the "manual" (normal) POST branch and the
+        "keep_mine" retry branch. Returns a response in every case
+        (success redirect, validation re-render, or 409 conflict
+        re-render) — callers just return the result.
+        """
         submitted_version = form.cleaned_data["version"]
         payload = self._build_payload(form.cleaned_data, match, request.user)
+
+        # Shadow-instance model validation (spec §10.5, Task 6) —
+        # the CAS bypasses Match.save(), so mirror the payload onto
+        # an in-memory copy and run the invariant checks manually.
+        shadow = copy.copy(match)
+        for key, value in payload.items():
+            if key == "version":
+                continue
+            setattr(shadow, key, value)
+        model_errors = shadow._validation_errors()
+        if model_errors:
+            for field, msgs in model_errors.items():
+                form_field = field if field in form.fields else None
+                for msg in msgs:
+                    form.add_error(form_field, msg)
+            return render(
+                request,
+                "soccer/match_edit.html",
+                {"tournament": self.tournament, "match": match, "form": form},
+                status=200,
+            )
+
         with transaction.atomic():
             updated = Match.objects.filter(
                 pk=match.pk,
@@ -207,6 +206,7 @@ class MatchEditView(EditorRequiredMixin, View):
                 resolve_downstream_placeholders(match)
                 messages.success(request, f"Result saved for {match.code}.")
                 return redirect("tournament:dashboard", slug=self.tournament.slug)
+
         return self._render_conflict(request, match, form.cleaned_data)
 
     def _last_editor_info(self, match, current_user):

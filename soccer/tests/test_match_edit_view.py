@@ -655,3 +655,77 @@ class TestMatchEditConflict:
         match.refresh_from_db()
         assert match.version == version_before  # no write
         assert match.home_goals == 4  # unchanged
+
+    def test_keep_mine_runs_shadow_validation_single_elim_tie(self, client):
+        """keep_mine must not bypass Task 6's shadow-instance model
+        validation. A 3-3 tie on a single-elim match via keep_mine
+        must be rejected as a form error — not silently persisted.
+        """
+        from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type="single_elim")
+        home = TeamFactory(league=league)
+        away = TeamFactory(league=league)
+        match = MatchFactory(stage=stage, home_team=home, away_team=away)
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        # Simulate another editor having written first.
+        Match.objects.filter(pk=match.pk).update(
+            version=match.version + 1,
+            home_goals=1,
+            away_goals=0,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+        )
+        current_version = match.version + 1
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": current_version,
+                "status": "",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "",
+                "user_status": "completed",
+                "user_home_goals": "3",
+                "user_away_goals": "3",  # tie
+                "user_forfeit_side": "",
+                "user_comment": "",
+                "resolution": "keep_mine",
+            },
+        )
+        assert response.status_code == 200  # re-render, not persisted
+        assert b"winner" in response.content.lower()
+        match.refresh_from_db()
+        # Match still has the other editor's 1-0 values.
+        assert match.home_goals == 1
+        assert match.away_goals == 0
+
+    def test_unknown_resolution_treated_as_manual(self, client, caplog):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version,
+                "status": "completed",
+                "home_goals": "1",
+                "away_goals": "0",
+                "forfeit_side": "",
+                "comment": "",
+                "resolution": "definitely-not-a-real-value",
+            },
+        )
+        assert response.status_code == 302  # normal path
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        # Check the warning was logged.
+        assert any("Unknown resolution value" in record.message for record in caplog.records)
