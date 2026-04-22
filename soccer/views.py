@@ -76,6 +76,30 @@ class MatchEditView(EditorRequiredMixin, View):
         match = self.get_match()
         submitted_version = self._parse_submitted_version(request.POST)
 
+        # Terminal matches are never editable via POST, regardless of
+        # resolution flag. keep_mine/use_theirs branches must not
+        # short-circuit past this check — a forged POST could otherwise
+        # bump version on an already-cancelled row via the
+        # cancelled→cancelled identity transition.
+        if match.status in TERMINAL_STATUSES:
+            # Stale POST (user's form is out of date) → render conflict
+            # so they see what happened.
+            if submitted_version is not None and submitted_version != match.version:
+                return self._render_conflict(
+                    request,
+                    match,
+                    _raw_user_submission(request.POST),
+                )
+            # Fresh POST targeting a terminal match → flash + redirect
+            # (consistent with manual-resubmit flow from Round 2).
+            messages.warning(
+                request,
+                f"{match.code} is {match.get_status_display()!s}. A host "
+                f"must reopen it before a new result can be entered.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+        # Non-terminal from here on. Resolution dispatch can proceed.
         resolution = request.POST.get("resolution", "manual")
         if resolution not in {"manual", "keep_mine", "use_theirs"}:
             logger.warning(
@@ -91,30 +115,13 @@ class MatchEditView(EditorRequiredMixin, View):
         if resolution == "keep_mine":
             return self._handle_keep_mine(request, match)
 
-        # Pre-flight version check: if the caller's version is stale,
-        # render the conflict page immediately — do NOT run form
-        # validation first, because the current match's status may
-        # no longer allow the caller's submitted status (ChoiceField
-        # would spuriously reject). The conflict UX is the correct
-        # surface for a stale write.
+        # Pre-flight version check for non-terminal matches.
         if submitted_version is not None and submitted_version != match.version:
             return self._render_conflict(
                 request,
                 match,
                 _raw_user_submission(request.POST),
             )
-
-        # Current and caller agree on version. A terminal current
-        # status means this editor explicitly loaded a terminal match
-        # form (or cheated the URL). Surface the reopen path so the
-        # editor knows what to do instead of hitting a dead 404.
-        if match.status in TERMINAL_STATUSES:
-            messages.warning(
-                request,
-                f"{match.code} is {match.get_status_display()!s}. A host "
-                f"must reopen it before a new result can be entered.",
-            )
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
 
         form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():

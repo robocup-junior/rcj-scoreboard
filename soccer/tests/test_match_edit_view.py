@@ -1016,6 +1016,68 @@ class TestMatchEditConflict:
         assert "transition" in content or "reopen" in content
         assert "select a valid choice" not in content
 
+    def test_keep_mine_on_terminal_match_does_not_bypass_reopen_guard(self, client):
+        """HIGH correctness: resolution=keep_mine on a terminal match
+        must NOT bypass the "host must reopen" guard. Previously the
+        resolution dispatch ran before the terminal check, allowing a
+        forged POST with resolution=keep_mine and user_status=cancelled
+        on an already-cancelled match to pass through: shadow validation
+        allows cancelled→cancelled (identity), CAS ran, version bumped,
+        comment rewritten, reported_by nullified.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.CANCELLED,
+            version=match.version + 1,
+        )
+        match.refresh_from_db()
+        version_before = match.version
+        comment_before = match.comment
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": version_before,
+                "status": "cancelled",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "ATTACKER_MARKER",
+                "resolution": "keep_mine",
+            },
+        )
+        assert response.status_code == 302  # redirect, not CAS-write
+        match.refresh_from_db()
+        assert match.version == version_before  # not bumped
+        assert match.comment == comment_before  # not rewritten
+        assert "ATTACKER_MARKER" not in (match.comment or "")
+
+    def test_use_theirs_on_terminal_match_still_redirects(self, client):
+        """Sanity: use_theirs is idempotent and safe on terminal matches
+        — but should follow the reopen-required flow, not silently
+        succeed with "Kept the existing result".
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.CANCELLED,
+            version=match.version + 1,
+        )
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version + 1,
+                "resolution": "use_theirs",
+            },
+        )
+        # Either redirect path is fine; the critical invariant is no
+        # write AND no 500.
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.CANCELLED
+
 
 class TestOptimisticLockRace:
     def test_two_editors_same_version_one_succeeds_one_409s_via_view(self, client):
