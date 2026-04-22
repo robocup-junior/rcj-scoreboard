@@ -6,6 +6,7 @@ import copy
 import datetime
 import json
 import logging
+from urllib.parse import unquote
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -14,6 +15,7 @@ from django.db import transaction
 from django.db.models import F
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import View
 
@@ -553,6 +555,12 @@ class MatchResultJSONView(EditorRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self._get_match()
+        edit_url = unquote(
+            reverse(
+                "soccer:match_edit",
+                kwargs={"slug": self.tournament.slug, "code": match.code},
+            )
+        )
 
         body = self._parse_body(request)
         if body is None:
@@ -615,8 +623,21 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 )
 
         if updated != 1:
-            # Conflict path — implemented in Task 6.
-            raise NotImplementedError
+            current = Match.objects.get(pk=match.pk)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "conflict",
+                    "edit_url": edit_url,
+                    "current": {
+                        "status": current.status,
+                        "home_goals": current.home_goals,
+                        "away_goals": current.away_goals,
+                        "version": current.version,
+                    },
+                },
+                status=409,
+            )
 
         # Best-effort downstream propagation (implemented in Task 8).
         propagation_failed = False

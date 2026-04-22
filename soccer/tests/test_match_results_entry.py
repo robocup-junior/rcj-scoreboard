@@ -267,3 +267,32 @@ class TestJSONHappyPath:
         assert match.away_goals == 1
         assert match.reported_by == editor
         assert match.reported_at is not None
+
+
+class TestJSONConflict:
+    def test_stale_version_returns_409(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        # First submit commits and bumps version.
+        _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": match.version})
+        # Second submit reuses the stale version.
+        response = _post_json(
+            client,
+            url,
+            {"home_goals": 5, "away_goals": 5, "version": match.version},
+        )
+        assert response.status_code == 409
+        body = response.json()
+        assert body["ok"] is False
+        assert body["reason"] == "conflict"
+        assert body["edit_url"].endswith(f"/matches/{match.code}/edit/")
+        assert body["current"]["version"] == match.version + 1
+        # Refusal did not change the DB.
+        match.refresh_from_db()
+        assert match.home_goals == 1
+        assert match.away_goals == 0
