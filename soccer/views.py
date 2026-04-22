@@ -44,9 +44,12 @@ MATCH_RESULT_AUDIT_FIELDS = (
     "updated_at",
 )
 
-# PostgreSQL int4 upper bound. Goals beyond this would crash the integer column
-# instead of failing validation; cap explicitly so the error surfaces as 422.
-_MAX_GOALS = 2_147_483_647
+# PostgreSQL int4 upper bound. Used by `_coerce_nonneg_int` for both goals
+# (Match.home_goals / .away_goals are PositiveSmallIntegerField, but JSON
+# can send larger values that the DB driver would reject as overflow) and
+# version (an int counter). Cap before the CAS so the error surfaces as a
+# clean 422 instead of a 500 from the driver.
+_MAX_INT4 = 2_147_483_647
 
 
 def shadow_validate_match_payload(match, payload):
@@ -133,7 +136,7 @@ def _coerce_nonneg_int(value, field, errors):
     else:
         errors[field] = ["must be a non-negative integer"]
         return None
-    if n < 0 or n > _MAX_GOALS:
+    if n < 0 or n > _MAX_INT4:
         errors[field] = ["must be a non-negative integer in range"]
         return None
     return n

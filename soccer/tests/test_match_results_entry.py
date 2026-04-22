@@ -328,9 +328,12 @@ class TestJSONHappyPath:
         assert match.reported_at is not None
 
     def test_writes_auditlog_entry(self, client):
-        # Pin the audit-parity contract between /edit/ and the JSON endpoint:
-        # both must produce a LogEntry with the same actor/action and at
-        # minimum status / version / updated_at in the diff.
+        # Audit-parity contract between /edit/ and the JSON endpoint: both
+        # write paths must emit a LogEntry with the right actor/action and
+        # at least the user-visible result fields (status + the goals the
+        # user actually entered) in the diff. We deliberately do NOT pin
+        # version / updated_at — those are bookkeeping side effects that
+        # change shape if the audit-field list is ever reordered.
         from auditlog.models import LogEntry
         from django.contrib.contenttypes.models import ContentType
 
@@ -352,7 +355,7 @@ class TestJSONHappyPath:
         entry = entries.first()
         assert entry.action == LogEntry.Action.UPDATE
         assert entry.actor == editor
-        for field in ("status", "version", "updated_at"):
+        for field in ("status", "home_goals", "away_goals"):
             assert field in entry.changes_dict
 
 
