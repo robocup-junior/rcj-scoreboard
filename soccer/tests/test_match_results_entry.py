@@ -47,7 +47,10 @@ def _editor(tournament):
 
 
 def _today_in(tournament):
-    return _tz.now().astimezone(_tz.get_current_timezone()).date()
+    """Today as the given tournament sees it (its IANA timezone)."""
+    import zoneinfo
+
+    return _tz.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
 
 
 class TestResultsEntryURLs:
@@ -69,7 +72,7 @@ class TestResultsEntryURLs:
 class TestGridGet:
     def test_editor_sees_scheduled_match(self, client):
         tournament, match = _tournament_with_match()
-        today = _tz.now().astimezone(_tz.get_current_timezone()).date()
+        today = _today_in(tournament)
         Match.objects.filter(pk=match.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
@@ -89,7 +92,7 @@ class TestGridGet:
 
     def test_non_scheduled_matches_excluded(self, client):
         tournament, scheduled = _tournament_with_match()
-        today = _tz.now().astimezone(_tz.get_current_timezone()).date()
+        today = _today_in(tournament)
         Match.objects.filter(pk=scheduled.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
@@ -220,18 +223,59 @@ class TestGridFilters:
         assert a.code.encode() in response.content
 
     def test_default_date_is_today(self, client):
-        tournament, a = _tournament_with_match()
+        # Two matches: one today, one three days out. The default filter
+        # must keep today's row and hide the future one. Without the today
+        # match this assertion would also pass against an empty grid, so
+        # both rows are required.
+        tournament, future_match = _tournament_with_match()
         today = _today_in(tournament)
         other = today + _dt.timedelta(days=3)
-        Match.objects.filter(pk=a.pk).update(
+        Match.objects.filter(pk=future_match.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
+        )
+        league = future_match.stage.league
+        today_match = MatchFactory(
+            stage=future_match.stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
         editor = _editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
-        # `a` is not today → excluded by the default filter.
-        assert a.code.encode() not in response.content
+        assert today_match.code.encode() in response.content
+        assert future_match.code.encode() not in response.content
+
+    def test_default_date_uses_tournament_timezone(self, client):
+        # 22:00 UTC on 2026-04-22 is 09:00 on 2026-04-23 in Asia/Tokyo. The
+        # grid must show this match as "tomorrow" for a Tokyo tournament,
+        # not as "today" — and a literal `?date=2026-04-23` filter must hit it.
+        import zoneinfo
+
+        tournament = TournamentFactory(is_public=True, timezone="Asia/Tokyo")
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        late_evening_utc = _dt.datetime(2026, 4, 22, 22, 0, tzinfo=_dt.UTC)
+        match = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=late_evening_utc,
+        )
+        tokyo = zoneinfo.ZoneInfo("Asia/Tokyo")
+        tokyo_date = late_evening_utc.astimezone(tokyo).date()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        # Filter by the Tokyo-local date (2026-04-23) — must match.
+        response = client.get(url, {"date": tokyo_date.isoformat()})
+        assert match.code.encode() in response.content
+        # Filter by the UTC date (2026-04-22) — must NOT match.
+        response = client.get(url, {"date": "2026-04-22"})
+        assert match.code.encode() not in response.content
 
     def test_date_all_bypasses_default(self, client):
         tournament, a = _tournament_with_match()

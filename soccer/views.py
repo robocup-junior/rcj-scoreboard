@@ -6,6 +6,7 @@ import copy
 import datetime
 import json
 import logging
+import zoneinfo
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -501,7 +502,11 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         #   "all"  → no date filter
         #   ISO   → that date
         #   junk  → default to today (treat as absent)
-        tz = timezone.get_current_timezone()
+        # The tournament's IANA timezone — not the request/process timezone —
+        # decides what "today" means for an editor. A tournament running in
+        # Europe/London should see London-today regardless of where the
+        # editor's browser or the host happens to be.
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
         today = timezone.now().astimezone(tz).date()
         effective_date = None
         if date_raw is None or date_raw == "":
