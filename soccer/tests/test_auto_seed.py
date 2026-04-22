@@ -495,3 +495,44 @@ class TestTieAtCutGate:
         result = auto_seed_from_source(target)
         assert len(result.entries) == 8
         assert result.tied_at_cut == []
+
+
+@pytest.mark.django_db(transaction=True)
+class TestIdempotentRerun:
+    def test_rerun_after_source_result_flip(self):
+        source, teams = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        result1 = auto_seed_from_source(target)
+        first_seeds = [(e.team.name, e.seed) for e in result1.entries]
+        assert [t for t, s in first_seeds] == ["T1", "T2", "T3", "T4"]
+
+        # Flip T2 vs T1: instead of T1 beating T2, T2 beats T1 (and others).
+        # After flip: T2 beats T1,T3,T4 (9pts), T1 beats T3,T4 (6pts), etc.
+        # This makes T2 rank #1 instead of T1.
+        m = Match.objects.get(stage=source, home_team=teams[0], away_team=teams[1])
+        m.home_goals = 0  # T1 home, T2 away
+        m.away_goals = 1
+        m.home_points = None  # Clear points so they're recalculated on save()
+        m.away_points = None
+        m.save()
+
+        result2 = auto_seed_from_source(target)
+        second_seeds = [(e.team.name, e.seed) for e in result2.entries]
+
+        assert second_seeds[0][0] == "T2"  # T2 now seeded #1
+        # Result entries should show T2 at position 0
+        assert target.entries.count() == 4
+
+    def test_rerun_replaces_manual_entries(self):
+        source, _teams = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+        # Simulate a host adding a manual entry before auto-seed.
+        extra_team = TeamFactory(league=target.league, name="Extra")
+        StageEntryFactory(stage=target, team=extra_team, seed=99)
+
+        auto_seed_from_source(target)
+
+        names = list(target.entries.values_list("team__name", flat=True))
+        assert "Extra" not in names  # manual entry replaced, per spec §4.1
+        assert target.entries.count() == 4
