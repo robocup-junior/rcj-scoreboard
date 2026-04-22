@@ -1,34 +1,42 @@
 {% extends "base.html" %}
 
+{% comment %}
+  Tournament-scoped frame. The Linear Light shell in base.html owns
+  the topbar + sidebar; this template populates breadcrumbs, the
+  main-head block, and the inner content.
+
+  Sub-templates supply:
+  - {% block tournament_heading %} — page title inside main-head h1
+  - {% block tournament_actions %} — action buttons aligned right
+  - {% block tournament_content %} — the page body
+  - optional {% block topbar_crumbs_extra %} — trailing crumbs after
+    the tournament name (e.g. " / Leagues / SCC")
+{% endcomment %}
+
 {% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
+{% block topbar_crumbs %}
+  <a href="/">Home</a>
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>
+  {% block topbar_crumbs_extra %}{% endblock %}
+{% endblock %}
+
 {% block content %}
-<div class="row">
-  <aside class="col-12 col-md-3 col-lg-2 mb-3">
-    <div class="list-group">
-      <h6 class="list-group-item list-group-item-secondary mb-0">
-        {{ tournament.name }}
-      </h6>
-      {% for item in nav_items %}
-        {% if item.enabled %}
-          <a href="{% url item.url_name slug=tournament.slug %}"
-             class="list-group-item list-group-item-action">{{ item.label }}</a>
-        {% else %}
-          <span class="list-group-item text-muted"
-                aria-disabled="true"
-                title="Not available yet">{{ item.label }}</span>
-        {% endif %}
-      {% endfor %}
+  <div class="main-head">
+    <div>
+      <div class="eyebrow">
+        tournament · {{ tournament.slug }}
+        {% if tournament.is_public %}· public{% else %}· private{% endif %}
+      </div>
+      <h1>{% block tournament_heading %}{{ tournament.name }}{% endblock %}</h1>
     </div>
-  </aside>
-
-  <section class="col-12 col-md-9 col-lg-10">
-    <div class="d-flex justify-content-between align-items-start mb-3">
-      <h1 class="h3 mb-0">{% block tournament_heading %}{{ tournament.name }}{% endblock %}</h1>
-      <div>{% block tournament_actions %}{% endblock %}</div>
+    <div class="main-head-actions">
+      {% block tournament_actions %}{% endblock %}
     </div>
+  </div>
 
+  <div class="page">
     {% block tournament_content %}{% endblock %}
-  </section>
-</div>
+  </div>
 {% endblock %}

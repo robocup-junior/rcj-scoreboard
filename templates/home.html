@@ -1,42 +1,101 @@
 {% extends "base.html" %}
 
-{% block title %}RCJ Scoreboard{% endblock %}
+{% block title %}Home · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <span class="cur">Home</span>
+{% endblock %}
 
 {% block content %}
-<div class="row">
-  <div class="col-lg-8 col-xl-6 mx-auto text-center py-5">
-    <h1 class="display-5 mb-3">RCJ Scoreboard</h1>
-
-    {% if request.user.is_authenticated %}
-      {% if visible_tournaments %}
-        <p class="lead text-muted mb-4">
-          Tournaments you can view:
-        </p>
-        <ul class="list-group text-start">
-          {% for t in visible_tournaments %}
-            <li class="list-group-item d-flex justify-content-between align-items-center">
-              <a href="{% url 'tournament:dashboard' slug=t.slug %}">{{ t.name }}</a>
-              <small class="text-muted">{{ t.start_date }} — {{ t.end_date }}</small>
-            </li>
-          {% endfor %}
-        </ul>
+<div class="main-head">
+  <div>
+    <div class="eyebrow">
+      {% if request.user.is_authenticated %}workspace{% else %}welcome{% endif %}
+    </div>
+    <h1>
+      {% if request.user.is_authenticated %}
+        Welcome back
       {% else %}
-        <p class="lead text-muted mb-4">
-          No tournaments visible to you yet.
-        </p>
+        RCJ Scoreboard
       {% endif %}
-
-      {% if can_create_tournament %}
-        <a href="{% url 'core:tournament_create' %}"
-           class="btn btn-primary mt-4">Create a tournament</a>
-      {% endif %}
-    {% else %}
-      <p class="lead text-muted mb-4">
+    </h1>
+    <div class="sub">
+      {% if request.user.is_authenticated %}
+        {{ visible_tournaments|length }} tournament{{ visible_tournaments|length|pluralize }} visible to
+        <span style="color:var(--ink-2)">{{ request.user.email }}</span>
+      {% else %}
         Sign in to manage tournaments, or browse a public tournament
         directly at <code>/t/&lt;slug&gt;/</code>.
-      </p>
-      <a href="{% url 'accounts:login' %}" class="btn btn-primary">Sign in</a>
-    {% endif %}
+      {% endif %}
+    </div>
   </div>
+  {% if request.user.is_authenticated and can_create_tournament %}
+    <div class="main-head-actions">
+      <a class="btn btn-primary"
+         href="{% url 'core:tournament_create' %}">+ New tournament</a>
+    </div>
+  {% endif %}
 </div>
+
+{% if request.user.is_authenticated %}
+  {% if visible_tournaments %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Tournaments <span class="muted">· {{ visible_tournaments|length }}</span></div>
+      </div>
+      <table class="table table-sm table-borderless" aria-label="Visible tournaments">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Region</th>
+            <th>Dates</th>
+            <th>Visibility</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in visible_tournaments %}
+            <tr>
+              <td>
+                <a href="{% url 'tournament:dashboard' slug=t.slug %}"
+                   style="color:var(--ink);font-weight:500;text-decoration:none">{{ t.name }}</a>
+                <span class="mono" style="color:var(--mute);margin-left:8px;font-size:11.5px">{{ t.slug }}</span>
+              </td>
+              <td style="color:var(--ink-2)">{{ t.region.name }}</td>
+              <td class="mono" style="color:var(--ink-2);font-size:12.5px">
+                {{ t.start_date|date:"Y-m-d" }} → {{ t.end_date|date:"Y-m-d" }}
+              </td>
+              <td>
+                {% if t.is_public %}
+                  <span class="pill ok">public</span>
+                {% else %}
+                  <span class="pill mute">private</span>
+                {% endif %}
+                {% if t.is_archived %}
+                  <span class="pill mute" title="Archived">archived</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel">
+      <div class="panel-empty">
+        No tournaments visible to you yet.
+        {% if can_create_tournament %}
+          <a href="{% url 'core:tournament_create' %}">Create one</a>.
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% else %}
+  <div class="page">
+    <div class="alert alert-info">
+      <strong>Sign in to manage tournaments.</strong>
+      Public tournaments are browsable at <code>/t/&lt;slug&gt;/</code>.
+    </div>
+    <a class="btn btn-primary mt-3" href="{% url 'accounts:login' %}">Sign in</a>
+  </div>
+{% endif %}
 {% endblock %}

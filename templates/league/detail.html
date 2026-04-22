@@ -1,72 +1,116 @@
 {% extends "tournament/_base_tournament.html" %}
 
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ league.abbrev }}</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  {{ league.name }}
+  <span class="pill mute">order {{ league.order }}</span>
+{% endblock %}
+
 {% block tournament_actions %}
   {% if can_edit %}
-    <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
-    <a class="btn btn-outline-danger btn-sm me-2"
+    <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
+    <a class="btn btn-outline-danger"
        href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">{{ league.abbrev }} — {{ league.name }}</h2>
-
-<dl class="row">
-  <dt class="col-sm-3">Abbrev</dt>
-  <dd class="col-sm-9"><code>{{ league.abbrev }}</code></dd>
-  <dt class="col-sm-3">Order</dt>
-  <dd class="col-sm-9">{{ league.order }}</dd>
-</dl>
-
-<div class="mb-4 d-flex gap-2">
-  <a class="btn btn-outline-secondary"
-     href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-  <a class="btn btn-outline-secondary"
-     href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
-</div>
-
-<div class="d-flex justify-content-between align-items-center mt-4 mb-2">
-  <h3 class="h5 mb-0">Stages</h3>
+<div class="meta-row">
+  <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
+  <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
   {% if can_edit %}
-    <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">New stage</a>
+    <a class="btn"
+       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
+    <a class="btn btn-sm btn-primary"
+       href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">+ New team</a>
   {% endif %}
 </div>
 
-{% if stages %}
-  <ul class="list-group" id="stage-list"
-      {% if can_edit %}data-reorder-url="{% url 'tournament:stage_reorder' slug=tournament.slug abbrev=league.abbrev %}"{% endif %}>
-    {% for stage in stages %}
-      <li class="list-group-item d-flex justify-content-between align-items-center"
-          data-pk="{{ stage.pk }}">
-        <span>
-          {% if can_edit %}<i class="bi bi-grip-vertical text-muted me-2"></i>{% endif %}
-          {{ stage.name }}
-          <span class="badge bg-secondary ms-2">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
-          <span class="badge bg-light text-dark border ms-1">{{ stage.get_status_display }}</span>
-          {% if stage.has_frozen_entries %}
-            <span class="badge bg-warning text-dark ms-1" title="Fixtures have been generated for this stage">frozen</span>
-          {% endif %}
-        </span>
-        <span class="btn-group btn-group-sm">
-          <a class="btn btn-outline-secondary"
-             href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
-          {% if can_edit %}
-            {% if stage.has_frozen_entries %}
-              <a class="btn btn-outline-warning"
-                 href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      Stages <span class="muted">· {{ stages|length }}{% if can_edit %} · drag the grips to reorder{% endif %}</span>
+    </div>
+    {% if can_edit %}
+      <a class="btn btn-sm btn-primary"
+         href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New stage</a>
+    {% endif %}
+  </div>
+
+  {% if stages %}
+    <table class="table table-sm table-borderless" aria-label="Stages">
+      <thead>
+        <tr>
+          {% if can_edit %}<th style="width:26px"></th>{% endif %}
+          <th style="width:48px">#</th>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Status</th>
+          <th>Frozen</th>
+          <th style="text-align:right">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="stage-list"
+             {% if can_edit %}data-reorder-url="{% url 'tournament:stage_reorder' slug=tournament.slug abbrev=league.abbrev %}"{% endif %}>
+        {% for stage in stages %}
+          <tr data-pk="{{ stage.pk }}">
+            {% if can_edit %}
+              <td><span class="bi-grip-vertical" aria-hidden="true"
+                        style="font-family:'Geist Mono',monospace;user-select:none">⋮⋮</span></td>
             {% endif %}
-            <a class="btn btn-outline-secondary"
-               href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
-            <a class="btn btn-outline-danger"
-               href="{% url 'tournament:stage_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete</a>
-          {% endif %}
-        </span>
-      </li>
-    {% endfor %}
-  </ul>
-{% else %}
-  <p class="text-muted">No stages yet.</p>
-{% endif %}
+            <td class="mono" style="color:var(--mute)">{{ forloop.counter }}</td>
+            <td style="color:var(--ink);font-weight:500">{{ stage.name }}</td>
+            <td>
+              <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
+            </td>
+            <td>
+              {% if stage.status == "complete" %}
+                <span class="pill ok">● {{ stage.get_status_display }}</span>
+              {% elif stage.status == "open" %}
+                <span class="pill accent">● {{ stage.get_status_display }}</span>
+              {% else %}
+                <span class="pill mute">○ {{ stage.get_status_display }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if stage.has_frozen_entries %}
+                <span class="pill warn" title="Fixtures have been generated">❄ frozen</span>
+              {% else %}
+                <span style="color:var(--dim)">—</span>
+              {% endif %}
+            </td>
+            <td style="text-align:right;white-space:nowrap">
+              <a class="btn btn-sm"
+                 href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
+              {% if can_edit %}
+                {% if stage.has_frozen_entries %}
+                  <a class="btn btn-sm btn-outline-warning"
+                     href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
+                {% endif %}
+                <a class="btn btn-sm"
+                   href="{% url 'tournament:stage_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Edit</a>
+                <a class="btn btn-sm btn-outline-danger"
+                   href="{% url 'tournament:stage_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Delete</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">
+      No stages yet.
+      {% if can_edit %}
+        <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
 {% endblock %}

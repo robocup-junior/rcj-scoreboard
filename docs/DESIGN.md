@@ -1,0 +1,318 @@
+# RCJ Scoreboard — Design language
+
+> Linear Light · RoboCup palette (cms.robocup.org).
+> Source-of-truth mockups: [`docs/redesign-mockups/v3/linear-light/`](redesign-mockups/v3/linear-light/).
+> All tokens and primitives live in `static/css/rcj-theme.css`.
+
+This document is the reference that keeps the UI coherent as new pages
+are added or existing ones rewritten. When you're not sure which
+primitive to reach for, check the **"when to use"** rows below before
+inventing anything.
+
+---
+
+## 1. Tokens
+
+| Token              | Value          | Role                                           |
+|--------------------|----------------|------------------------------------------------|
+| `--bg`             | `#f8f5f1`      | Page background (warm off-white)               |
+| `--surface`        | `#ffffff`      | Panels, rows, cards                            |
+| `--surface-2`      | `#f0ebe7`      | Hover tint, alt rows, subtle fills             |
+| `--line`           | `#e8e2dc`      | Hairline border (default)                      |
+| `--line-2`         | `#d4cdd2`      | Stronger border (emphasis, kbd, form)          |
+| `--ink`            | `#2c1a10`      | Primary text (warm near-black)                 |
+| `--ink-2`          | `#5c5250`      | Secondary text                                 |
+| `--mute`           | `#9b9290`      | Tertiary / label text                          |
+| `--dim`            | `#b8b0ac`      | Placeholder, disabled                          |
+| `--accent`         | `#f26223`      | **RoboCup orange** — primary action            |
+| `--accent-h`       | `#d9531a`      | Primary hover                                  |
+| `--accent-soft`    | `#fdf2f0`      | Accent tint for pills/rows                     |
+| `--emphasis`       | `#4d0b18`      | **RoboCup burgundy** — danger, strong emphasis |
+| `--emphasis-soft`  | `#f5e8e8`      | Emphasis tint                                  |
+| `--ok / --ok-soft` | `#15803d / #e7f4ea` | Success / active state                    |
+| `--warn / --warn-soft` | `#8a5a00 / #fbefd2` | Warning / frozen state                |
+| `--danger / --danger-soft` | `#4d0b18 / #f5e8e8` | Error / withdrawn / destroy      |
+
+**Typography.** `Inter` for UI, `Geist Mono` for identifiers, numbers,
+keyboard hints, file paths. Base size 13.5 px, line-height 1.5.
+
+---
+
+## 2. App shell
+
+`templates/base.html` owns the shell. All pages inherit it. Do not
+roll your own layout.
+
+```
+.app                 ← grid-template-columns: 232px 1fr
+  .topbar            ← grid-column: 1/-1, 48px tall, sticky top
+    .brand           ← R mark + "rcj" + "/scoreboard"
+    .crumbs          ← {% block topbar_crumbs %}{% endblock %}
+    .kbar            ← ⌘K placeholder (signed-in users)
+    .avatar + logout
+  .sidebar           ← authenticated users only, scroll-y, sticky
+    {% include "_sidebar.html" %}
+  .main              ← content area
+    .messages-wrap   ← Django messages
+    {% block content %}{% endblock %}
+```
+
+- **Signed-out users:** shell renders with `.app.nosidebar` (single
+  column); the sidebar is hidden.
+- **Mobile (≤760 px):** sidebar is hidden; single-column layout. No
+  hamburger yet — tracked for future work.
+
+### Blocks base.html exposes
+
+| Block              | Purpose                                                    |
+|--------------------|------------------------------------------------------------|
+| `title`            | `<title>` contents                                         |
+| `topbar_crumbs`    | Breadcrumbs inside the topbar (Geist Mono). Use `<a>`s + `<span class="sep">/</span>` + `<span class="cur">…</span>` |
+| `topbar_extra`     | Custom topbar element before the ⌘K bar (rare)              |
+| `content`          | Main body                                                  |
+
+### `_base_tournament.html` (for tournament-scoped pages)
+
+Extends base, auto-populates `topbar_crumbs` with `Home / Tournament`,
+and wraps content in a `.main-head` + `.page` frame. Sub-templates
+should fill:
+
+| Block                       | Purpose                                      |
+|-----------------------------|----------------------------------------------|
+| `topbar_crumbs_extra`       | Trailing crumbs after the tournament name    |
+| `tournament_heading`        | Inner `<h1>` text (may contain `.lg-code`)   |
+| `tournament_actions`        | Button row aligned right in `.main-head`     |
+| `tournament_content`        | Page body (inside `.page`)                   |
+
+---
+
+## 3. Primitives
+
+### `.main-head`
+Header block at the top of main. Grid of eyebrow + h1 + sub + actions.
+
+```html
+<div class="main-head">
+  <div>
+    <div class="eyebrow">league · order 1</div>
+    <h1><span class="lg-code">SCC</span> Soccer Lightweight</h1>
+    <div class="sub">24 teams · 3 stages</div>
+  </div>
+  <div class="main-head-actions">
+    <a class="btn">Edit</a>
+    <a class="btn btn-outline-danger">Delete</a>
+  </div>
+</div>
+```
+
+### `.meta-row`
+Row of contextual buttons and summary pills between the main-head and
+the first panel. Uses `<span style="flex:1"></span>` to push trailing
+metadata to the right.
+
+### `.panel`
+Bordered, rounded container for grouped content. Replaces Bootstrap
+`.card` in new pages.
+
+```html
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      Leagues <span class="muted">· 3</span>
+    </div>
+    <a class="btn btn-sm btn-primary">+ New league</a>
+  </div>
+  <!-- direct child: a .table, a dl.kv, .leagues-list, or .panel-body -->
+</div>
+```
+
+Empty states inside panels: `<div class="panel-empty">…</div>`.
+
+### `dl.kv` (key-value grid)
+Property lists on detail pages. Use for tournament/league/stage meta.
+
+```html
+<dl class="kv">
+  <dt>Region</dt><dd>Central Europe</dd>
+  <dt>Dates</dt><dd class="mono">2026-05-22 → 2026-05-24</dd>
+  <dt>Visibility</dt><dd><span class="pill ok">public</span></dd>
+</dl>
+```
+
+### `.pill`
+Small status tag. Variants: `.ok .accent .mute .warn .danger`.
+
+| State        | Pill                             |
+|--------------|----------------------------------|
+| active, public, complete, ok | `<span class="pill ok">…</span>` |
+| open, current | `<span class="pill accent">…</span>` |
+| draft, neutral, private, archived, disabled | `<span class="pill mute">…</span>` |
+| frozen, warning | `<span class="pill warn">❄ frozen</span>` |
+| withdrawn, danger, error | `<span class="pill danger">…</span>` |
+
+**Never invent a new color for a status — map to one of these.**
+
+### `.lg-code`
+League abbreviation chip. Bigger than a pill; used beside league
+names on headings.
+
+```html
+<span class="lg-code">SCC</span>
+```
+
+### `.kbd`
+Keyboard hint. Use inside buttons (`<span class="kbd">N</span>`) or
+between text in a `.kb-hint` row.
+
+### `.chip`
+Filter chip (on/off). Dashed border off, solid-on when active
+(`.chip.on`). Used on toolbars.
+
+### `.side-item` / `.side-section` / `.side-sep`
+Sidebar primitives. Already baked into `_sidebar.html` — extend that
+partial rather than reaching for these directly.
+
+---
+
+## 4. Buttons
+
+One button primitive, multiple variants — consistent with Bootstrap
+naming so form templates using `.btn-primary` / `.btn-outline-*` just
+work.
+
+| Class                                   | When to use                           |
+|-----------------------------------------|---------------------------------------|
+| `.btn`                                  | Default neutral action                |
+| `.btn.btn-primary`                      | The page's main affirmative action (only one per view) |
+| `.btn.btn-outline-secondary` / `.btn`   | Secondary actions                     |
+| `.btn.btn-outline-warning`              | Cautionary (Unfreeze, Withdraw)       |
+| `.btn.btn-outline-danger`               | Destructive (Delete, Remove)          |
+| `.btn.btn-outline-success`              | Restorative (Re-activate)             |
+| `.btn.btn-sm`                           | Inside tables and btn-groups          |
+
+**Rule of one primary.** If two actions feel primary, one is probably
+secondary — demote it.
+
+---
+
+## 5. Tables
+
+Dense by default. 13 px body text. Headers in Geist Mono uppercase 10.5 px.
+
+### Rules of thumb
+- Wrap tables in a `.panel` for framing (border + radius) unless the
+  panel is explicitly not wanted.
+- Add `table-borderless` to avoid Bootstrap's double-border with the
+  panel frame.
+- Right-align numeric columns with `style="text-align:right"` and
+  apply `class="mono"` to the cell.
+- Use `.table-sm` for dense operational screens.
+- Grouped data (e.g. stage entries by group): use
+  `{% regroup … by group as group_list %}` and a `<tr class="group-head">`
+  header row per group.
+- Strikethrough withdrawn rows: add `class="is-withdrawn"` to the `<tr>`.
+
+---
+
+## 6. Alerts
+
+Use Bootstrap `.alert` + variant classes; the theme retints them.
+
+| Variant          | When                                            |
+|------------------|-------------------------------------------------|
+| `.alert-info`    | Empty states, neutral notice                    |
+| `.alert-success` | Ok confirmation                                 |
+| `.alert-warning` | Frozen, about-to-destroy, operator caution      |
+| `.alert-danger`  | Error, CSV import has errors, permission denied |
+
+Use `<strong>` for the headline verb ("Stage is frozen."), `<em>` to
+highlight a field name or magic word ("Use <em>Withdraw</em>…").
+
+---
+
+## 7. Forms
+
+Bootstrap form classes (`.form-control`, `.form-select`, `.form-label`,
+`.form-text`, `.invalid-feedback`) are retinted. Use the shared field
+include:
+
+```html
+{% for field in form %}
+  {% include "tournament/_form_field.html" with field=field %}
+{% endfor %}
+```
+
+Form pages live inside `.page` (via `_base_tournament.html` or
+explicitly); submit buttons sit below the fields:
+
+```html
+<div class="d-flex gap-2 mt-3">
+  <button type="submit" class="btn btn-primary">Save</button>
+  <a class="btn" href="…">Cancel</a>
+</div>
+```
+
+---
+
+## 8. Icons + unicode
+
+No icon library is loaded. Use unicode characters for semantic icons:
+
+| Icon | Meaning                       |
+|------|-------------------------------|
+| `◈`  | Tournament / dashboard        |
+| `◎`  | Leagues                       |
+| `◍`  | Teams                         |
+| `▢`  | Resource                      |
+| `◇`  | Matches                       |
+| `◉`  | Person / account              |
+| `⋮⋮` | Drag handle                   |
+| `❄`  | Frozen                        |
+| `＋`  | Add                           |
+| `●`  | Active dot                    |
+| `○`  | Inactive dot                  |
+
+---
+
+## 9. Writing style
+
+- Sentence case for everything: headings, buttons, labels.
+- Imperative verbs on buttons (`Add team`, `Unfreeze…`, `Populate from
+  Seeding standings`) — these are the **exact strings** the real
+  templates use; don't paraphrase.
+- Ellipsis (`…`) on actions that open a confirmation or secondary
+  dialog (`Unfreeze…`).
+- Geist Mono for any identifier (slug, code, timezone, ISO date,
+  ordering, kbd).
+
+---
+
+## 10. Pages to rewrite next (in priority order)
+
+The following templates still render through Bootstrap overrides. They
+work, but don't yet use the full primitive set:
+
+1. `templates/team/list.html` — mirror the entries table pattern
+2. `templates/team/import_preview.html` — mockup 05 diff UI
+3. `templates/league/list.html` — reorderable list, use table like `league/detail.html`
+4. `templates/venue/list.html` + `venue/detail.html`
+5. `templates/stage/form.html` + `templates/tournament/create.html` + sibling form pages — minor polish: wrap in `.panel`, add eyebrow + tighter actions row
+6. Delete-confirm pages — one shared pattern
+
+Page rewrites should reference this doc + the matching mockup under
+`docs/redesign-mockups/v3/linear-light/` when available.
+
+---
+
+## 11. What NOT to do
+
+- Do not introduce new colors. Pick from the token list above.
+- Do not roll your own card / panel / pill — use the primitive.
+- Do not wrap content in Bootstrap `.container` inside `.main` — the
+  shell already sets bounds.
+- Do not use Bootstrap's `.btn-danger` with a solid fill — stick to
+  `.btn-outline-danger` (destructive actions should look restrained,
+  not aggressive).
+- Do not add emojis as decoration. Reserved for semantic icons in
+  §8.
+- Do not use display-N font sizes. The type scale is fixed.

@@ -70,6 +70,9 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Sidebar nav for the Linear Light shell. See
+                # core/context_processors.py for the exposed keys.
+                "core.context_processors.nav",
             ],
         },
     },

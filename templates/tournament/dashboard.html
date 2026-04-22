@@ -2,44 +2,90 @@
 
 {% block tournament_actions %}
   {% if can_edit %}
-    <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
-    <a class="btn btn-outline-danger btn-sm"
+    <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
+    <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
-<dl class="row">
-  <dt class="col-sm-3">Region</dt>
-  <dd class="col-sm-9">{{ tournament.region.name }}</dd>
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Properties</div>
+  </div>
+  <dl class="kv">
+    <dt>Region</dt>
+    <dd>{{ tournament.region.name }}</dd>
 
-  <dt class="col-sm-3">Dates</dt>
-  <dd class="col-sm-9">{{ tournament.start_date }} — {{ tournament.end_date }} ({{ tournament.timezone }})</dd>
+    <dt>Dates</dt>
+    <dd class="mono">
+      {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
+    </dd>
 
-  <dt class="col-sm-3">Visibility</dt>
-  <dd class="col-sm-9">
-    {% if tournament.is_public %}
-      <span class="badge bg-success">Public</span>
-    {% else %}
-      <span class="badge bg-secondary">Private</span>
+    <dt>Timezone</dt>
+    <dd class="mono">{{ tournament.timezone }}</dd>
+
+    <dt>Visibility</dt>
+    <dd>
+      {% if tournament.is_public %}
+        <span class="pill ok">public</span>
+      {% else %}
+        <span class="pill mute">private</span>
+      {% endif %}
+      {% if tournament.is_archived %}
+        <span class="pill mute" title="Archived {{ tournament.archived_at|date:'Y-m-d' }}">archived</span>
+      {% endif %}
+    </dd>
+
+    <dt>Scoring</dt>
+    <dd class="mono">
+      W={{ tournament.points_win }} · D={{ tournament.points_draw }} · L={{ tournament.points_loss }}
+    </dd>
+
+    <dt>Third place</dt>
+    <dd>
+      {% if tournament.has_third_place_match %}
+        <span class="pill ok">enabled</span>
+      {% else %}
+        <span class="pill mute">disabled</span>
+      {% endif %}
+    </dd>
+
+    {% if tournament.description %}
+      <dt>Description</dt>
+      <dd class="desc">{{ tournament.description|linebreaksbr }}</dd>
     {% endif %}
-  </dd>
+  </dl>
+</div>
 
-  {% if tournament.description %}
-    <dt class="col-sm-3">Description</dt>
-    <dd class="col-sm-9">{{ tournament.description|linebreaksbr }}</dd>
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      Leagues <span class="muted">· {{ leagues|length }}</span>
+    </div>
+    {% if can_edit %}
+      <a class="btn btn-sm btn-primary"
+         href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+    {% endif %}
+  </div>
+  {% if leagues %}
+    <div class="leagues-list">
+      {% for league in leagues %}
+        <a class="league-row"
+           href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
+          <span class="lg-code">{{ league.abbrev }}</span>
+          <span class="league-name">{{ league.name }}</span>
+          <span class="league-meta">order {{ league.order }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel-empty">
+      No leagues yet.
+      {% if can_edit %}
+        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create one</a>.
+      {% endif %}
+    </div>
   {% endif %}
-</dl>
-
-<h2 class="h5 mt-4">Leagues</h2>
-{% if leagues %}
-  <ul class="list-unstyled">
-    {% for league in leagues %}
-      <li><strong>{{ league.abbrev }}</strong> — {{ league.name }}</li>
-    {% endfor %}
-  </ul>
-{% else %}
-  <p class="text-muted">No leagues yet.</p>
-{% endif %}
+</div>
 {% endblock %}
