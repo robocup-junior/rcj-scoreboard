@@ -5,17 +5,20 @@ See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
+    TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -108,3 +111,66 @@ class TestRouteAndMethod:
             kwargs={"slug": t.slug, "abbrev": league_b.abbrev, "pk": target.pk},
         )
         assert client.post(url).status_code == 404
+
+
+def _scored_rr_source(*, league, n_teams=4):
+    """Minimal RR source with deterministic standings (T1 > T2 > ...)."""
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
+    ]
+    for t in teams:
+        StageEntryFactory(stage=source, team=t)
+    reporter = UserFactory()
+    for i, home in enumerate(teams):
+        for away in teams[i + 1 :]:
+            m = MatchFactory(stage=source, home_team=home, away_team=away)
+            m.status = Match.Status.COMPLETED
+            m.home_goals = 1
+            m.away_goals = 0
+            m.reported_by = reporter
+            m.reported_at = timezone.now()
+            m.save()
+    return source, teams
+
+
+class TestHappyPathView:
+    def test_post_populates_entries_and_redirects(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _scored_rr_source(league=league, n_teams=6)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=4,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target))
+
+        assert resp.status_code == 302
+        assert resp.url == reverse(
+            "tournament:entry_list",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": target.pk},
+        )
+        assert target.entries.count() == 4
+        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+        ]
+
+    def test_success_flash_mentions_count_and_source(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _scored_rr_source(league=league, n_teams=4)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target), follow=True)
+
+        msgs = [str(m) for m in resp.context["messages"]]
+        assert any("4" in m and source.name in m for m in msgs)
