@@ -358,18 +358,20 @@ on stage B while auto-place runs on stage A takes a
 `SELECT FOR UPDATE` only on that match row (spec §10.5 bullet 4), not on
 availability. This is accepted as a v1 limitation:
 
-- The optimistic-lock pattern on `Match.version` catches the surfaced
-  conflict — the manual edit's commit-time `filter(version=N)` update
-  either runs before auto-place's preload snapshot (auto-place sees the
-  new state) or after (editor gets `409`).
-- The edge case that falls through both locks is narrow: manual edit
-  on stage B lands between auto-place's preload of `venue_occupancy` /
-  `team_occupancy` and its placement pass. Auto-place can then write
-  into a slot that stage B has newly claimed. The re-run in fill mode
-  would still show the collision; operator reconciles.
+- The race is narrow: a manual edit on stage B lands between
+  auto-place's preload of `venue_occupancy` / `team_occupancy` and its
+  placement writes. Auto-place can then claim a slot that stage B has
+  newly occupied on the same venue. `Match.version` optimistic locking
+  does *not* catch this — the edit and auto-place write different rows
+  (stage B's match vs. stage A's match), so there is no per-row version
+  collision. The conflict is a *semantic* double-book, not a row-level
+  race.
+- The double-book surfaces on the next re-run in fill mode, when the
+  updated occupancy map shows the clash. Operator reconciles by
+  clearing one of the two `scheduled_start`s and re-running.
 - Blocking on every tournament-wide Match row during auto-place would
   freeze the entire event for the duration of the run. v1 prefers the
-  narrower lock set.
+  narrower lock set, with the limitation documented in §12.
 
 Documented as a known limitation in §12.
 
@@ -471,7 +473,7 @@ File: `soccer/tests/test_scheduling.py`. Factories in
 Per issue #26 AC, plus additions:
 
 1. **Happy path**: 3 matches, 2 venues, 2 refs; all placed; times non-overlapping; refs balanced.
-2. **Unplaceable on ref conflict**: sole ref conflicted with a team → match unplaced, `reason=INSUFFICIENT_REFEREES`, `detail={"available": 0, "required": 1}`.
+2. **Unplaceable on ref conflict**: sole ref conflicted with a team → match unplaced, `reason=INSUFFICIENT_REFEREES`, `detail={"available": 0, "required": 1, "attempted_start_iso": ..., "attempted_venue_id": ...}`.
 3. **Unplaceable on team overlap**: pre-existing tournament-wide match blocks every window on every venue; match unplaced with `NO_VALID_SLOT`.
 4. **Team-overlap sweep within a window**: venue's earliest slot coincides with one team's other match, but a later slot in the same window is free; the match is placed at the later slot (regression for codex finding #1).
 5. **Unplaceable on venue availability**: no window long enough → `NO_VALID_SLOT`.
