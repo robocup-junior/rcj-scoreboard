@@ -562,6 +562,12 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             kwargs={"slug": self.tournament.slug, "code": match.code},
         )
 
+        if match.status in TERMINAL_STATUSES:
+            return JsonResponse(
+                {"ok": False, "reason": "terminal", "edit_url": edit_url},
+                status=409,
+            )
+
         body = self._parse_body(request)
         if body is None:
             return JsonResponse(
