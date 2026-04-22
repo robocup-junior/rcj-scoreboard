@@ -92,3 +92,26 @@ class TestGridGet:
         response = client.get(url)
         assert scheduled.code.encode() in response.content
         assert completed.code.encode() not in response.content
+
+
+class TestGridPermissions:
+    def test_anonymous_public_redirects_to_login(self, client):
+        tournament, _ = _tournament_with_match(public=True)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        assert response.status_code == 302
+        assert "/accounts/login/" in response["Location"]
+
+    def test_anonymous_private_404s(self, client):
+        tournament, _ = _tournament_with_match(public=False)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        assert response.status_code == 404
+
+    def test_member_not_editor_forbidden(self, client):
+        tournament, _ = _tournament_with_match(public=True)
+        non_member = UserFactory()
+        client.force_login(non_member)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        assert response.status_code == 403
