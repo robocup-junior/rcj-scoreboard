@@ -49,6 +49,69 @@ MATCH_RESULT_AUDIT_FIELDS = (
 _MAX_GOALS = 2_147_483_647
 
 
+def shadow_validate_match_payload(match, payload):
+    """Apply ``payload`` to a copy of ``match`` and return per-field errors.
+
+    QuerySet.update() bypasses Match.save() and therefore the model's
+    invariant checks, so write paths must run this manually before the
+    CAS to surface things like the single-elim no-tie rule. The shadow
+    copy keeps the caller's ``match`` reference clean for the auditlog
+    diff that follows.
+
+    Returns the dict ``Match._validation_errors()`` returns; empty when
+    the payload is valid.
+    """
+    shadow = copy.copy(match)
+    for key, value in payload.items():
+        if key == "version":
+            continue
+        setattr(shadow, key, value)
+    return shadow._validation_errors()
+
+
+def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
+    """Run the optimistic-lock CAS write for a match-result update.
+
+    Snapshots MATCH_RESULT_AUDIT_FIELDS, executes the filtered
+    ``Match.objects.filter(...).update(**payload)`` inside an atomic block,
+    refreshes ``match`` in place on success, and emits an explicit auditlog
+    entry (``QuerySet.update()`` bypasses the auditlog pre_save signal).
+
+    ``extra_filters`` lets the JSON endpoint require status=SCHEDULED and
+    both teams resolved at the moment of the write — those keep the WHERE
+    clause aligned with the endpoint's pre-checks so a stale/changed row
+    cannot be silently overwritten. /edit/ does not need them; the form
+    flow accepts every transition the state machine allows.
+
+    Returns True iff exactly one row was updated (the caller's success
+    path); returns False on any CAS miss (the caller renders the conflict
+    response from refreshed state).
+    """
+    pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
+    filters = {"pk": match.pk, "version": submitted_version}
+    if extra_filters:
+        filters.update(extra_filters)
+    with transaction.atomic():
+        updated = Match.objects.filter(**filters).update(**payload)
+        if updated != 1:
+            return False
+        match.refresh_from_db()
+        # version + updated_at always differ post-CAS so the diff is never
+        # empty; auditlog-default force_log is not needed.
+        changes = {
+            f: [str(pre_cas[f]), str(getattr(match, f))]
+            for f in MATCH_RESULT_AUDIT_FIELDS
+            if pre_cas[f] != getattr(match, f)
+        }
+        LogEntry.objects.log_create(
+            match,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes=changes,
+        )
+    return True
+
+
 def _coerce_nonneg_int(value, field, errors):
     """Parse a non-negative int; on failure record a field error and return None.
 
@@ -270,15 +333,7 @@ class MatchEditView(EditorRequiredMixin, View):
         submitted_version = form.cleaned_data["version"]
         payload = self._build_payload(form.cleaned_data, match, request.user)
 
-        # Shadow-instance model validation (spec §10.5) — the CAS bypasses
-        # Match.save(), so mirror the payload onto an in-memory copy and run
-        # the invariant checks manually. MatchResultJSONView does the same.
-        shadow = copy.copy(match)
-        for key, value in payload.items():
-            if key == "version":
-                continue
-            setattr(shadow, key, value)
-        model_errors = shadow._validation_errors()
+        model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             for field, msgs in model_errors.items():
                 form_field = field if field in form.fields else None
@@ -291,37 +346,12 @@ class MatchEditView(EditorRequiredMixin, View):
                 status=200,
             )
 
-        # Snapshot the mutable fields before the CAS for the auditlog
-        # diff. version and updated_at are included explicitly: they
-        # change on every CAS write and previously were omitted, which
-        # required force_log=True to paper over empty diffs.
-        pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
-
-        committed = False
-        with transaction.atomic():
-            updated = Match.objects.filter(
-                pk=match.pk,
-                version=submitted_version,
-            ).update(**payload)
-            if updated == 1:
-                match.refresh_from_db()
-                # Emit auditlog entry explicitly: QuerySet.update() bypasses
-                # Match.save() and therefore the auditlog pre_save signal.
-                # version and updated_at always differ post-CAS so the
-                # changes dict is never empty — force_log is not needed.
-                changes = {
-                    f: [str(pre_cas[f]), str(getattr(match, f))]
-                    for f in MATCH_RESULT_AUDIT_FIELDS
-                    if pre_cas[f] != getattr(match, f)
-                }
-                LogEntry.objects.log_create(
-                    match,
-                    action=LogEntry.Action.UPDATE,
-                    actor=request.user,
-                    changes=changes,
-                )
-                committed = True
-
+        committed = commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=submitted_version,
+            actor=request.user,
+        )
         if not committed:
             return self._render_conflict(request, match, form.cleaned_data)
 
@@ -663,16 +693,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         payload["home_points"] = hp
         payload["away_points"] = ap
 
-        # Shadow-instance model validation — mirror MatchEditView so model
-        # invariants (e.g. single-elim no-tie) catch the JSON path too.
-        # The CAS bypasses Match.save(), so apply the payload to a copy
-        # and run the invariant check manually.
-        shadow = copy.copy(match)
-        for key, value in payload.items():
-            if key == "version":
-                continue
-            setattr(shadow, key, value)
-        model_errors = shadow._validation_errors()
+        model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             return JsonResponse(
                 {
@@ -683,34 +704,21 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 status=422,
             )
 
-        pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
-
-        with transaction.atomic():
-            # Match the contract assumptions inside the WHERE clause so a row
-            # that flipped out of SCHEDULED (or had its teams cleared) between
-            # the pre-checks above and the CAS cannot be silently overwritten.
-            updated = Match.objects.filter(
-                pk=match.pk,
-                version=submitted_version,
-                status=Match.Status.SCHEDULED,
-                home_team__isnull=False,
-                away_team__isnull=False,
-            ).update(**payload)
-            if updated == 1:
-                match.refresh_from_db()
-                changes = {
-                    f: [str(pre_cas[f]), str(getattr(match, f))]
-                    for f in MATCH_RESULT_AUDIT_FIELDS
-                    if pre_cas[f] != getattr(match, f)
-                }
-                LogEntry.objects.log_create(
-                    match,
-                    action=LogEntry.Action.UPDATE,
-                    actor=request.user,
-                    changes=changes,
-                )
-
-        if updated != 1:
+        # The extra filters keep the WHERE clause aligned with the pre-checks:
+        # a row that flipped out of SCHEDULED or had its teams cleared between
+        # those pre-checks and the CAS cannot be silently overwritten.
+        committed = commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=submitted_version,
+            actor=request.user,
+            extra_filters={
+                "status": Match.Status.SCHEDULED,
+                "home_team__isnull": False,
+                "away_team__isnull": False,
+            },
+        )
+        if not committed:
             current = Match.objects.get(pk=match.pk)
             return JsonResponse(
                 {
