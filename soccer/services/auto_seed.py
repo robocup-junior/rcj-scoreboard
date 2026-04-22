@@ -215,15 +215,24 @@ def _replace_target_entries(target, top_rows):
 
     Because ``bulk_create`` bypasses ``StageEntry.clean()``, we
     re-validate the only cross-table invariant that matters for
-    seeding: ``team.league == target.league``. Normal source data
-    cannot violate it (the source is same-league per
-    ``_assert_source_invariants`` and StageEntry.clean enforces
-    team-league alignment on insert), but raw admin/SQL paths
-    can, so the guard is fail-closed rather than trusting.
+    seeding: ``team.league == target.league``. The check is run
+    against ``Team`` rows that have just been locked via
+    ``SELECT FOR UPDATE`` — without the lock, a concurrent
+    admin-driven ``Team.league`` change between the check and the
+    ``bulk_create`` would open a TOCTOU window where a stale check
+    approves a re-parented team. Normal source data cannot
+    violate the invariant (same-league source + StageEntry.clean),
+    but raw admin/SQL paths can, so the guard is fail-closed.
     """
-    from core.models import StageEntry
+    from core.models import StageEntry, Team
 
-    _assert_rows_match_target_league(target, top_rows)
+    team_ids = [row.team.pk for row in top_rows]
+    # Lock the top-N Team rows, then re-read league_id from the
+    # authoritative row (not the instance we already have).
+    locked_leagues = dict(
+        Team.objects.select_for_update().filter(pk__in=team_ids).values_list("pk", "league_id")
+    )
+    _assert_locked_teams_match_target_league(target, top_rows, locked_leagues)
     target.entries.all().delete()
     to_create = [
         StageEntry(
@@ -249,8 +258,10 @@ def _assert_rank_ascending(rows):
         )
 
 
-def _assert_rows_match_target_league(target, top_rows):
-    offenders = [row.team for row in top_rows if row.team.league_id != target.league_id]
+def _assert_locked_teams_match_target_league(target, top_rows, locked_leagues):
+    offenders = [
+        row.team for row in top_rows if locked_leagues.get(row.team.pk) != target.league_id
+    ]
     if offenders:
         names = ", ".join(t.name for t in offenders)
         raise AutoSeedError(
