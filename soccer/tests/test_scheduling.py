@@ -1241,3 +1241,99 @@ class TestAutoplaceTransactionRollback:
         m2.refresh_from_db()
         assert m1.scheduled_start is None
         assert m2.scheduled_start is None
+
+
+@pytest.mark.django_db
+class TestRefereeSelection:
+    def _setup_two_refs_and_match(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        refs = []
+        for i in range(2):
+            ref = RefereeFactory(tournament=tournament, last_name=f"Z{i}")
+            RefereeLeagueEligibilityFactory(referee=ref, league=league)
+            RefereeAvailabilityFactory(
+                referee=ref,
+                starts_at=day_start - datetime.timedelta(hours=1),
+                ends_at=day_start + datetime.timedelta(hours=5),
+            )
+            refs.append(ref)
+        t_a = TeamFactory(league=league)
+        t_b = TeamFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=t_a,
+            away_team=t_b,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        return stage, match, refs
+
+    def test_n_equals_2_assigns_main_then_assistant(self):
+        stage, match, _refs = self._setup_two_refs_and_match()
+        report = scheduling.autoplace_stage(stage, n_referees_per_match=2)
+        assert report.placed_count == 1
+        assignments = MatchReferee.objects.filter(match=match).order_by("assigned_at")
+        roles = list(assignments.values_list("role", flat=True))
+        assert roles == ["main", "assistant"]
+
+    def test_load_balancing_prefers_lower_match_count(self):
+        """Two eligible refs: one already has a prior match, the other
+        doesn't. The scheduler must pick the un-booked one."""
+        import zoneinfo
+
+        stage, match, refs = self._setup_two_refs_and_match()
+        tournament = stage.league.tournament
+        league = stage.league
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        # Give refs[0] an existing match at a non-overlapping time (so
+        # it's still eligible) but with a prior ref assignment on it.
+        other_venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=other_venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(13, 0),
+            ends_at=datetime.time(14, 0),
+        )
+        other_stage = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=other_stage, rr_legs=1)
+        prior_match = MatchFactory(
+            stage=other_stage,
+            sequence=1,
+            home_team=match.home_team,
+            away_team=TeamFactory(league=league),
+            scheduled_start=day_start.replace(hour=13),
+            venue=other_venue,
+            duration=datetime.timedelta(minutes=25),
+        )
+        from soccer.tests.factories import MatchRefereeFactory
+
+        MatchRefereeFactory(match=prior_match, referee=refs[0])
+
+        report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+        assert report.placed_count == 1
+        picked = MatchReferee.objects.get(match=match).referee
+        assert picked == refs[1]  # the un-booked one
