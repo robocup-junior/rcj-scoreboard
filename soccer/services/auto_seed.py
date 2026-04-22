@@ -80,6 +80,8 @@ def auto_seed_from_source(
         source_stage = _assert_seed_source(config)
         locked_source = _lock_source_stage(locked_target, source_stage)
         _assert_source_invariants(locked_target, locked_source)
+        _assert_target_no_matches(locked_target)
+        _assert_target_no_pipeline_entries(locked_target)
         raise NotImplementedError  # pragma: no cover — removed next task
 
 
@@ -131,4 +133,38 @@ def _assert_source_invariants(target, source):
         raise AutoSeedError(
             f"seed_source_stage must come before the target stage "
             f"(source order {source.order}, target order {target.order})."
+        )
+
+
+def _assert_target_no_matches(target):
+    from soccer.models import Match
+
+    completed = Match.objects.filter(stage=target, status=Match.Status.COMPLETED).count()
+    if completed:
+        raise AutoSeedError(
+            f"Target stage {target.name!r} has {completed} completed "
+            f"match(es); blocked per spec §7.4 AC. Unfreeze and reset "
+            f"the stage before re-seeding."
+        )
+    any_match = Match.objects.filter(stage=target).count()
+    if any_match:
+        raise AutoSeedError(
+            f"Target stage {target.name!r} has {any_match} match row(s); "
+            f"reset fixtures before re-seeding."
+        )
+
+
+def _assert_target_no_pipeline_entries(target):
+    from core.models import StageEntry
+
+    bad = list(
+        target.entries.filter(
+            status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
+        ).values_list("status", flat=True)
+    )
+    if bad:
+        statuses = ", ".join(sorted(set(bad)))
+        raise AutoSeedError(
+            f"Target stage {target.name!r} has entries with pipeline "
+            f"status(es) [{statuses}]; auto-seed refuses to replace them."
         )

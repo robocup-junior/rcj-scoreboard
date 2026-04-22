@@ -4,16 +4,26 @@ See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 """
 
 import pytest
+from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
+from core.models import StageEntry
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+)
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Match,
 )
 from soccer.services import AutoSeedError, AutoSeedResult, AutoSeedTieAtCut
 from soccer.services.auto_seed import auto_seed_from_source
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
 def test_error_types_are_importable():
@@ -43,6 +53,22 @@ def _se_target_with_source(*, source, se_bracket_size=4):
     SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
     SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
     return target
+
+
+def _make_source_with_two_teams(order=1, league=None):
+    """Minimal source stage with two active entries; matches optional.
+
+    Handy for preflight tests that don't need scored matches.
+    """
+    source = StageFactory(
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+        order=order,
+        league=league if league else LeagueFactory(),
+    )
+    SoccerStageConfigFactory(stage=source, se_bracket_size=2)
+    for _ in range(2):
+        StageEntryFactory(stage=source)
+    return source
 
 
 @pytest.mark.django_db
@@ -111,4 +137,47 @@ class TestSourceInvariantsPreflight:
         SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=target)
 
         with pytest.raises(AutoSeedError, match="itself"):
+            auto_seed_from_source(target)
+
+
+@pytest.mark.django_db
+class TestTargetStatePreflight:
+    def test_refuses_when_target_has_completed_match(self):
+        source = _make_source_with_two_teams()
+        target = _se_target_with_source(source=source)
+        home_team = TeamFactory(league=target.league)
+        away_team = TeamFactory(league=target.league)
+        m = MatchFactory(stage=target, home_team=home_team, away_team=away_team)
+        m.status = Match.Status.COMPLETED
+        m.home_goals = 1
+        m.away_goals = 0
+        m.reported_by = UserFactory()
+        m.reported_at = timezone.now()
+        m.save()
+
+        with pytest.raises(AutoSeedError, match="completed"):
+            auto_seed_from_source(target)
+
+    def test_refuses_when_target_has_scheduled_match(self):
+        source = _make_source_with_two_teams()
+        target = _se_target_with_source(source=source)
+        MatchFactory(stage=target)
+
+        with pytest.raises(AutoSeedError, match="reset fixtures"):
+            auto_seed_from_source(target)
+
+    def test_refuses_when_target_has_advanced_entry(self):
+        source = _make_source_with_two_teams()
+        target = _se_target_with_source(source=source)
+        StageEntryFactory(stage=target, status=StageEntry.Status.ADVANCED)
+
+        with pytest.raises(AutoSeedError, match="advanced"):
+            auto_seed_from_source(target)
+
+    def test_refuses_when_target_has_eliminated_entry(self):
+        source = _make_source_with_two_teams()
+        target = _se_target_with_source(source=source)
+        StageEntryFactory(stage=target, status=StageEntry.Status.ELIMINATED)
+
+        with pytest.raises(AutoSeedError, match="eliminated"):
             auto_seed_from_source(target)
