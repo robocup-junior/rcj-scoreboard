@@ -22,4 +22,14 @@ urlpatterns = [
         views.DashboardJumpToMatchView.as_view(),
         name="dashboard_jump_to_match",
     ),
+    path(
+        "matches/enter/",
+        views.MatchResultsEntryView.as_view(),
+        name="results_entry",
+    ),
+    path(
+        "matches/<str:code>/result.json",
+        views.MatchResultJSONView.as_view(),
+        name="match_result_json",
+    ),
 ]

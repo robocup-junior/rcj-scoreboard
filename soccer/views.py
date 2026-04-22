@@ -410,3 +410,13 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
             )
             return redirect("tournament:dashboard", slug=self.tournament.slug)
         return redirect("soccer:match_edit", slug=self.tournament.slug, code=code)
+
+
+class MatchResultsEntryView(EditorRequiredMixin, View):
+    def get(self, request, *args, **kwargs):
+        raise NotImplementedError
+
+
+class MatchResultJSONView(EditorRequiredMixin, View):
+    def post(self, request, *args, **kwargs):
+        raise NotImplementedError
