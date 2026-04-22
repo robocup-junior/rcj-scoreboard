@@ -3,8 +3,6 @@
 See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 """
 
-import re
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -25,15 +23,12 @@ from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 pytestmark = pytest.mark.django_db
 
 
-_TOKEN_RE = re.compile(rb'name="confirmed_cut_token"\s+value="([^"]+)"')
-
-
-def _extract_confirm_token(response_content):
-    """Pull the confirmed_cut_token value out of the confirm
-    template's hidden input. Returns the token string (decoded)
-    or None if the content doesn't contain one."""
-    match = _TOKEN_RE.search(response_content)
-    return match.group(1).decode() if match else None
+def _confirm_token(response):
+    """Read the signed confirmed_cut_token the view put on the
+    confirm-template context. Prefer context over parsing the
+    rendered HTML: the test asserts the service contract with
+    the view, not the exact markup."""
+    return response.context["confirmed_cut_token"]
 
 
 def _populate_url(stage):
@@ -372,7 +367,7 @@ class TestConfirmRerun:
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
         assert target.entries.count() == 0
-        token = _extract_confirm_token(resp1.content)
+        token = _confirm_token(resp1)
         assert token, "confirm template must expose confirmed_cut_token"
 
         # Introduce 'Delta' with start_number=0 that beats everyone.
@@ -412,7 +407,7 @@ class TestConfirmRerun:
 
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
-        token = _extract_confirm_token(resp1.content)
+        token = _confirm_token(resp1)
 
         resp2 = client.post(_populate_url(target), {"confirmed_cut_token": token})
         assert resp2.status_code == 302
