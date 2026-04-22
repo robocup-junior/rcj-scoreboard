@@ -396,3 +396,36 @@ class TestMatchEditPostValidation:
         assert b"winner" in response.content.lower()
         match.refresh_from_db()
         assert match.status == Match.Status.SCHEDULED
+
+    def test_unknown_model_error_field_maps_to_non_field_error(self, client, monkeypatch):
+        """If Match._validation_errors() returns an error keyed on a
+        field not exposed by MatchResultForm (e.g. ``code``), the view
+        must fall back to the form's non-field-errors bucket rather
+        than raising ValueError on add_error.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+
+        # Force _validation_errors to return a dict keyed on a field
+        # the form doesn't expose.
+        def fake_errors(self):
+            return {"code": ["duplicate code would violate uniqueness"]}
+
+        monkeypatch.setattr(Match, "_validation_errors", fake_errors)
+
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version,
+                "status": "completed",
+                "home_goals": "2",
+                "away_goals": "1",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 200
+        assert b"duplicate code would violate uniqueness" in response.content
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED

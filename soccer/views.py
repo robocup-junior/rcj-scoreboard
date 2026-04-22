@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import F
@@ -69,7 +71,12 @@ class MatchEditView(EditorRequiredMixin, View):
         # model-level invariants in Match._validation_errors() also do
         # not run. Mirror the mutation onto an in-memory copy and run
         # the validator; any error surfaces as a form error.
-        shadow = Match.objects.get(pk=match.pk)  # fresh row so version=current
+        #
+        # Note: _validation_errors issues its own SELECTs (state-machine
+        # previous-status lookup + code-uniqueness check). This adds a
+        # small per-POST cost; acceptable because result entry is a
+        # low-frequency path compared to read views.
+        shadow = copy.copy(match)
         for key, value in payload.items():
             if key == "version":
                 continue  # version is set by the ORM expression
@@ -77,8 +84,9 @@ class MatchEditView(EditorRequiredMixin, View):
         model_errors = shadow._validation_errors()
         if model_errors:
             for field, msgs in model_errors.items():
+                form_field = field if field in form.fields else None
                 for msg in msgs:
-                    form.add_error(None if field == "__all__" else field, msg)
+                    form.add_error(form_field, msg)
             return render(
                 request,
                 "soccer/match_edit.html",
