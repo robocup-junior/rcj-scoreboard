@@ -137,6 +137,7 @@ def auto_seed_from_source(
         _assert_source_invariants(locked_target, locked_source)
         _assert_target_no_matches(locked_target)
         _assert_target_no_pipeline_entries(locked_target)
+        _assert_target_not_frozen(locked_target)
         _assert_source_complete(locked_source)
         _lock_source_entries(locked_source)
         rows = standings.compute(locked_source)
@@ -296,6 +297,25 @@ def _assert_target_no_pipeline_entries(target):
         raise AutoSeedError(
             f"Target stage {target.name!r} has entries with pipeline "
             f"status(es) [{statuses}]; auto-seed refuses to replace them."
+        )
+
+
+def _assert_target_not_frozen(target):
+    """Refuse auto-seed when any target entry is frozen.
+
+    Every other StageEntry mutator (create/update/delete/bulk-copy)
+    either blocks on ``frozen_at`` or routes through the explicit
+    unfreeze-with-audit view. Auto-seed's wholesale delete+insert
+    must honour that invariant: deleting a frozen entry without the
+    audited unfreeze path would lose the "fixtures were generated
+    from this participant set" signal. Preflight fails fail-closed.
+    """
+    frozen = target.entries.filter(frozen_at__isnull=False).count()
+    if frozen:
+        raise AutoSeedError(
+            f"Target stage {target.name!r} has {frozen} frozen entry/entries; "
+            f"unfreeze the stage before re-seeding so the audit trail is "
+            f"preserved."
         )
 
 

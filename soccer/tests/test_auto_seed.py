@@ -264,6 +264,17 @@ class TestTargetStatePreflight:
         with pytest.raises(AutoSeedError, match="eliminated"):
             auto_seed_from_source(target)
 
+    def test_refuses_when_target_has_frozen_entries(self):
+        """Frozen entries must be released via the explicit unfreeze
+        view (audit-logged). Auto-seed refuses to wipe them silently."""
+        source = _make_source_with_two_teams()
+        target = _se_target_with_source(source=source)
+        entry = StageEntryFactory(stage=target)
+        target.entries.filter(pk=entry.pk).update(frozen_at=timezone.now())
+
+        with pytest.raises(AutoSeedError, match="frozen"):
+            auto_seed_from_source(target)
+
 
 @pytest.mark.django_db
 class TestSourceIncompletePreflight:
