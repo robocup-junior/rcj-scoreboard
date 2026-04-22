@@ -140,7 +140,42 @@ def auto_seed_from_source(
         a = len(rows)
         if a < n:
             raise AutoSeedError(_supply_short_message(n=n, a=a))
-        raise NotImplementedError  # pragma: no cover — removed next task
+        from django.utils import timezone
+
+        tied_run = _detect_cut_tie(rows, n=n)
+        if tied_run and not confirm_tied:
+            raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
+
+        entries = _replace_target_entries(locked_target, rows[:n])
+        locked_config = type(config).objects.select_for_update().get(pk=config.pk)
+        locked_config.auto_seeded_at = timezone.now()
+        locked_config.save(update_fields=["auto_seeded_at"])
+        return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
+
+
+def _replace_target_entries(target, top_rows):
+    """Delete target's existing StageEntry rows, bulk_create fresh
+    seeded rows (rank 1..N), and return them ordered by seed.
+
+    Callers have already guaranteed the target has no Match rows
+    (Task 4 preflight) and no pipeline-status entries. ``bulk_create``
+    is used per spec §2.4 — per-row audit granularity is not wanted
+    on the wholesale reset.
+    """
+    from core.models import StageEntry
+
+    target.entries.all().delete()
+    to_create = [
+        StageEntry(
+            stage=target,
+            team=row.team,
+            seed=i,
+            status=StageEntry.Status.ACTIVE,
+        )
+        for i, row in enumerate(top_rows, start=1)
+    ]
+    StageEntry.objects.bulk_create(to_create)
+    return list(target.entries.select_related("team").order_by("seed", "id"))
 
 
 def _assert_target_config(target):

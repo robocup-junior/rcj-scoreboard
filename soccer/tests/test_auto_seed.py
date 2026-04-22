@@ -285,10 +285,8 @@ class TestSourceIncompletePreflight:
         m.save()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
-        # Still short-circuits with NotImplementedError in this task;
-        # when the full pipeline lands this becomes a happy-path check.
-        with pytest.raises(NotImplementedError):
-            auto_seed_from_source(target)
+        result = auto_seed_from_source(target)
+        assert result.entries
 
     def test_allows_source_with_cancelled_or_forfeited_matches(self):
         source = _make_source_with_two_teams()
@@ -298,8 +296,8 @@ class TestSourceIncompletePreflight:
         m.save()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
-        with pytest.raises(NotImplementedError):
-            auto_seed_from_source(target)
+        result = auto_seed_from_source(target)
+        assert result.entries
 
 
 def _scored_source(*, n_teams, n_qualifying_matches=None, league=None):
@@ -351,13 +349,62 @@ class TestSupplyCheck:
         source, _ = _scored_source(n_teams=4)
         target = _se_target_with_source(source=source, se_bracket_size=4)
 
-        # Short-circuit is now NotImplementedError from a later step.
-        with pytest.raises(NotImplementedError):
-            auto_seed_from_source(target)
+        result = auto_seed_from_source(target)
+        assert len(result.entries) == 4
 
     def test_supply_excess_passes_supply_check(self):
         source, _ = _scored_source(n_teams=6)
         target = _se_target_with_source(source=source, se_bracket_size=4)
 
-        with pytest.raises(NotImplementedError):
-            auto_seed_from_source(target)
+        result = auto_seed_from_source(target)
+        assert len(result.entries) == 4
+
+
+@pytest.mark.django_db(transaction=True)
+class TestHappyPath:
+    def test_seeds_top_n_from_source_standings(self):
+        source, _teams = _scored_source(n_teams=6)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        result = auto_seed_from_source(target)
+
+        entries = list(target.entries.order_by("seed").select_related("team"))
+        assert len(entries) == 4
+        # Teams play "i beats j iff i<j" so the rank order is T1..T6.
+        # Top 4 → T1,T2,T3,T4 seeded 1..4.
+        assert [e.team.name for e in entries] == ["T1", "T2", "T3", "T4"]
+        assert [e.seed for e in entries] == [1, 2, 3, 4]
+        assert all(e.status == StageEntry.Status.ACTIVE for e in entries)
+        assert result.entries == entries
+        assert result.tied_at_cut == []
+
+    def test_stamps_auto_seeded_at(self):
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+        assert target.soccer_config.auto_seeded_at is None
+
+        auto_seed_from_source(target)
+
+        target.soccer_config.refresh_from_db()
+        assert target.soccer_config.auto_seeded_at is not None
+
+    def test_ignores_source_ranks_beyond_n(self):
+        source, _ = _scored_source(n_teams=10)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        auto_seed_from_source(target)
+
+        assert target.entries.count() == 4
+
+    def test_withdrawn_source_entries_count_in_supply(self):
+        # 4-team source where T4 withdrew after one loss.
+        source, teams = _scored_source(n_teams=4)
+        source.entries.filter(team=teams[3]).update(status=StageEntry.Status.WITHDRAWN)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        result = auto_seed_from_source(target)
+
+        assert len(result.entries) == 4
+        # T4 remains in the ranked output and still gets a seed.
+        names = {e.team.name for e in result.entries}
+        assert "T4" in names
