@@ -270,9 +270,9 @@ class MatchEditView(EditorRequiredMixin, View):
         submitted_version = form.cleaned_data["version"]
         payload = self._build_payload(form.cleaned_data, match, request.user)
 
-        # Shadow-instance model validation (spec §10.5, Task 6) —
-        # the CAS bypasses Match.save(), so mirror the payload onto
-        # an in-memory copy and run the invariant checks manually.
+        # Shadow-instance model validation (spec §10.5) — the CAS bypasses
+        # Match.save(), so mirror the payload onto an in-memory copy and run
+        # the invariant checks manually. MatchResultJSONView does the same.
         shadow = copy.copy(match)
         for key, value in payload.items():
             if key == "version":

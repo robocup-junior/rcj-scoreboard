@@ -683,8 +683,13 @@ class TestJSONPermissions:
         assert response.status_code == 403
 
 
-class TestRapidEntryIntegration:
-    def test_ten_rows_in_sequence(self, client):
+class TestEndpointBulkSubmit:
+    # Server-side coverage for the rapid-entry loop the JS module drives in
+    # the browser. The JS focus / Enter / ghost-list flow itself is verified
+    # by manual QA (see the PR description) — these tests only assert the
+    # endpoint happily handles a back-to-back run with no shared state
+    # bleeding between rows.
+    def test_ten_sequential_submits_succeed(self, client):
         tournament, first = _tournament_with_match()
         league = first.stage.league
         stage = first.stage
