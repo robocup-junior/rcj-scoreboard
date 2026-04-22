@@ -86,9 +86,9 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
     cannot be silently overwritten. /edit/ does not need them; the form
     flow accepts every transition the state machine allows.
 
-    Returns True iff exactly one row was updated (the caller's success
-    path); returns False on any CAS miss (the caller renders the conflict
-    response from refreshed state).
+    On success: refreshes ``match`` in place from the DB and returns True.
+    On a CAS miss: returns False and leaves ``match`` unchanged; callers
+    that need current row state for a 409 response must re-fetch.
     """
     pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
     filters = {"pk": match.pk, "version": submitted_version}
@@ -112,6 +112,33 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
             actor=actor,
             changes=changes,
         )
+    return True
+
+
+def resolve_downstream_placeholders_best_effort(match, *, actor):
+    """Run downstream placeholder resolution in its own atomic block.
+
+    The feeder CAS has already committed by the time this is called; a
+    resolver failure must never surface as a 500 and make the user think
+    their score was lost. We catch broadly because the resolver's
+    ``dep.save()`` can raise ValidationError (model FK invariants),
+    IntegrityError (unique constraints), or any runtime error under
+    concurrent auto-placement. The feeder write stands; downstream rows
+    just don't get the propagation.
+
+    Returns True on success, False on any failure (caller decides how to
+    surface that — flash for HTML, JSON flag for the API).
+    """
+    try:
+        with transaction.atomic():
+            resolve_downstream_placeholders(match, actor=actor)
+    except Exception:
+        logger.exception(
+            "Downstream placeholder resolution failed for feeder %s; "
+            "feeder result saved, dependent matches not updated.",
+            match.code,
+        )
+        return False
     return True
 
 
@@ -208,8 +235,11 @@ class MatchEditView(EditorRequiredMixin, View):
                     match,
                     _raw_user_submission(request.POST),
                 )
-            # Fresh POST targeting a terminal match → flash + redirect
-            # (consistent with manual-resubmit flow from Round 2).
+            # Fresh POST targeting a terminal match → flash + redirect.
+            # We don't render the conflict template because there is no
+            # stale user submission to preserve — the user just hit Save
+            # on a row whose status changed under them, and the only
+            # forward path is asking a host to reopen.
             messages.warning(
                 request,
                 f"{match.code} is {match.get_status_display()!s}. A host "
@@ -358,32 +388,14 @@ class MatchEditView(EditorRequiredMixin, View):
         if not committed:
             return self._render_conflict(request, match, form.cleaned_data)
 
-        # Best-effort post-commit propagation. The feeder CAS has
-        # already committed by this point (its own atomic() above);
-        # we must never let a downstream-resolution error surface as
-        # a 500 and leave the user thinking their score did not save.
-        #
-        # We catch broadly here because dep.save() in the resolver can
-        # raise ValidationError (model FK invariants), IntegrityError
-        # (unique constraints), or any number of runtime errors under
-        # concurrent auto-placement. All of those should log loudly
-        # and surface as a user-visible warning, not 500.
-        try:
-            with transaction.atomic():
-                resolve_downstream_placeholders(match, actor=request.user)
-        except Exception:
-            logger.exception(
-                "Downstream placeholder resolution failed for feeder %s; "
-                "feeder result saved, dependent matches not updated.",
-                match.code,
-            )
+        if resolve_downstream_placeholders_best_effort(match, actor=request.user):
+            messages.success(request, f"Result saved for {match.code}.")
+        else:
             messages.warning(
                 request,
                 f"Result saved, but downstream bracket propagation failed for "
                 f"{match.code}. Please contact the host.",
             )
-        else:
-            messages.success(request, f"Result saved for {match.code}.")
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _last_editor_info(self, match, current_user):
@@ -637,24 +649,9 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             kwargs={"slug": self.tournament.slug, "code": match.code},
         )
 
-        # The grid only renders rows with status=SCHEDULED, but the JSON
-        # endpoint is reachable directly. Treat anything other than
-        # SCHEDULED as terminal-for-this-endpoint so the fast-path stays
-        # narrow: forfeit / cancel / reopen go through /edit/.
-        if match.status != Match.Status.SCHEDULED:
-            return JsonResponse(
-                {"ok": False, "reason": "terminal", "edit_url": edit_url},
-                status=409,
-            )
-        if not (match.home_team_id and match.away_team_id):
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "reason": "invalid",
-                    "errors": {"__all__": ["match has unresolved placeholders"]},
-                },
-                status=422,
-            )
+        rejection = self._reject_preconditions(match, edit_url)
+        if rejection is not None:
+            return rejection
 
         body = self._parse_body(request)
         if body is None:
@@ -663,40 +660,13 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 status=422,
             )
 
-        errors = {}
-        hg = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
-        ag = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
-        submitted_version = _coerce_nonneg_int(body.get("version"), "version", errors)
-        # Preserve the raw value before defaulting so falsy non-strings
-        # (False, 0, [], etc.) are caught by the type check below instead of
-        # silently coerced to "" by `body.get(...) or ""`.
-        comment_raw = body.get("comment", "")
-        if comment_raw is None:
-            comment_raw = ""
-        elif not isinstance(comment_raw, str):
-            errors["comment"] = ["must be a string"]
-        elif "\x00" in comment_raw:
-            # PostgreSQL text columns reject NUL bytes; let the user see a
-            # clean 422 instead of a 500 from the driver.
-            errors["comment"] = ["must not contain NUL bytes"]
-        if errors:
-            return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
+        submission, parse_errors = self._parse_submission(body)
+        if parse_errors:
+            return JsonResponse(
+                {"ok": False, "reason": "invalid", "errors": parse_errors}, status=422
+            )
 
-        comment = comment_raw.strip()[:2000]
-
-        payload = {
-            "status": Match.Status.COMPLETED,
-            "home_goals": hg,
-            "away_goals": ag,
-            "comment": comment,
-            "reported_by": request.user,
-            "reported_at": timezone.now(),
-            "version": F("version") + 1,
-            "updated_at": timezone.now(),
-        }
-        hp, ap = Match.auto_points_for(hg, ag, self.tournament)
-        payload["home_points"] = hp
-        payload["away_points"] = ap
+        payload = self._build_completion_payload(submission, request.user)
 
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
@@ -715,7 +685,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         committed = commit_match_result_cas(
             match=match,
             payload=payload,
-            submitted_version=submitted_version,
+            submitted_version=submission["version"],
             actor=request.user,
             extra_filters={
                 "status": Match.Status.SCHEDULED,
@@ -724,32 +694,11 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             },
         )
         if not committed:
-            current = Match.objects.get(pk=match.pk)
-            return JsonResponse(
-                {
-                    "ok": False,
-                    "reason": "conflict",
-                    "edit_url": edit_url,
-                    "current": {
-                        "status": current.status,
-                        "home_goals": current.home_goals,
-                        "away_goals": current.away_goals,
-                        "version": current.version,
-                    },
-                },
-                status=409,
-            )
+            return self._conflict_response(match, edit_url)
 
-        propagation_failed = False
-        try:
-            with transaction.atomic():
-                resolve_downstream_placeholders(match, actor=request.user)
-        except Exception:
-            logger.exception(
-                "Downstream placeholder resolution failed for feeder %s",
-                match.code,
-            )
-            propagation_failed = True
+        propagation_failed = not resolve_downstream_placeholders_best_effort(
+            match, actor=request.user
+        )
 
         return JsonResponse(
             {
@@ -763,4 +712,98 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 "propagation_failed": propagation_failed,
             },
             status=200,
+        )
+
+    # -- post() helpers --------------------------------------------------
+
+    def _reject_preconditions(self, match, edit_url):
+        """Return the JSON response to send back if the match cannot be
+        completed via this endpoint (terminal status, unresolved teams);
+        return ``None`` otherwise.
+
+        The grid only renders rows with status=SCHEDULED, but the JSON URL
+        is reachable directly. Anything past SCHEDULED is terminal-for-this-
+        endpoint — corrections go through /edit/'s richer UX. Unresolved
+        placeholder rows are visible-but-inert in the grid, so a direct POST
+        is also refused.
+        """
+        if match.status != Match.Status.SCHEDULED:
+            return JsonResponse(
+                {"ok": False, "reason": "terminal", "edit_url": edit_url},
+                status=409,
+            )
+        if not (match.home_team_id and match.away_team_id):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "invalid",
+                    "errors": {"__all__": ["match has unresolved placeholders"]},
+                },
+                status=422,
+            )
+        return None
+
+    def _parse_submission(self, body):
+        """Parse goals / version / comment off the request body.
+
+        Returns (submission_dict, errors_dict). On error the dict is
+        non-empty and the caller short-circuits with 422; on success
+        ``errors`` is empty and ``submission`` carries clean values ready
+        for payload construction.
+        """
+        errors = {}
+        submission = {
+            "home_goals": _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors),
+            "away_goals": _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors),
+            "version": _coerce_nonneg_int(body.get("version"), "version", errors),
+        }
+        # Preserve the raw value before defaulting so falsy non-strings
+        # (False, 0, [], etc.) are caught by the type check instead of
+        # silently coerced to "" by `body.get(...) or ""`.
+        comment_raw = body.get("comment", "")
+        if comment_raw is None:
+            comment_raw = ""
+        elif not isinstance(comment_raw, str):
+            errors["comment"] = ["must be a string"]
+        elif "\x00" in comment_raw:
+            # PostgreSQL text columns reject NUL bytes; let the user see a
+            # clean 422 instead of a 500 from the driver.
+            errors["comment"] = ["must not contain NUL bytes"]
+        submission["comment"] = comment_raw.strip()[:2000] if isinstance(comment_raw, str) else ""
+        return submission, errors
+
+    def _build_completion_payload(self, submission, user):
+        """Translate a parsed submission into the CAS update payload."""
+        hg = submission["home_goals"]
+        ag = submission["away_goals"]
+        hp, ap = Match.auto_points_for(hg, ag, self.tournament)
+        return {
+            "status": Match.Status.COMPLETED,
+            "home_goals": hg,
+            "away_goals": ag,
+            "home_points": hp,
+            "away_points": ap,
+            "comment": submission["comment"],
+            "reported_by": user,
+            "reported_at": timezone.now(),
+            "version": F("version") + 1,
+            "updated_at": timezone.now(),
+        }
+
+    def _conflict_response(self, match, edit_url):
+        """Refresh the row from the DB and render the 409 conflict body."""
+        current = Match.objects.get(pk=match.pk)
+        return JsonResponse(
+            {
+                "ok": False,
+                "reason": "conflict",
+                "edit_url": edit_url,
+                "current": {
+                    "status": current.status,
+                    "home_goals": current.home_goals,
+                    "away_goals": current.away_goals,
+                    "version": current.version,
+                },
+            },
+            status=409,
         )
