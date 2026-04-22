@@ -286,6 +286,24 @@ class TestMatchEditPostHappy:
         assert match.home_points == tournament.points_win
         assert match.away_points == 0
 
+    def test_completed_submit_advances_updated_at(self, client):
+        """CAS bypasses auto_now; _build_payload must include updated_at
+        explicitly so operational tooling + the 409 conflict banner
+        fallback see fresh timestamps.
+        """
+        from datetime import timedelta
+
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        before = match.updated_at
+        self._post(client, tournament, match)
+        match.refresh_from_db()
+        assert match.updated_at > before
+        # Sanity: should be within a few seconds of now (not the
+        # creation timestamp).
+        assert timezone_now() - match.updated_at < timedelta(seconds=5)
+
     def test_completed_submit_propagates_to_placeholder(self, client):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)

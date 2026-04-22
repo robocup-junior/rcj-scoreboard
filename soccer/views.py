@@ -253,6 +253,7 @@ class MatchEditView(EditorRequiredMixin, View):
             "away_goals": ag,
             "comment": cleaned["comment"],
             "version": F("version") + 1,
+            "updated_at": timezone.now(),
         }
 
         if status == Match.Status.COMPLETED:
