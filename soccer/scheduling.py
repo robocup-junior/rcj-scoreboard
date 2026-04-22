@@ -22,9 +22,14 @@ DST; see spec §12.
 from __future__ import annotations
 
 import datetime
-from typing import TYPE_CHECKING
+import enum
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import User
+
+    from core.models import Stage
     from soccer.models import Match
 
 
@@ -40,3 +45,51 @@ def effective_match_duration(match: Match) -> datetime.timedelta:
     if match.duration is not None:
         return match.duration
     return match.stage.league.tournament.schedule_template.default_match_duration
+
+
+class UnplacedReason(enum.Enum):
+    TEAMS_NOT_RESOLVED = "teams_not_resolved"
+    NO_VALID_SLOT = "no_valid_slot"
+    INSUFFICIENT_REFEREES = "insufficient_referees"
+
+
+@dataclass(frozen=True)
+class Unplaced:
+    """A single match the algorithm could not place. See spec §10 for
+    the detail-schema-per-reason table."""
+
+    match: Match
+    reason: UnplacedReason
+    detail: dict = field(default_factory=dict)
+
+
+@dataclass
+class AutoplaceReport:
+    placed_count: int
+    unplaced: list[Unplaced]
+
+
+SOCCER_LEAGUE_APP = "soccer"
+
+
+def autoplace_stage(
+    stage: Stage,
+    *,
+    n_referees_per_match: int = 1,
+    mode: Literal["fill", "reset"] = "fill",
+    actor: User | None = None,
+) -> AutoplaceReport:
+    """Greedy auto-placer for a stage's unscheduled matches.
+
+    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    """
+    if n_referees_per_match < 1:
+        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
+    if stage.league_app != SOCCER_LEAGUE_APP:
+        raise ValueError(
+            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
+        )
+    if not stage.league.tournament.schedule_template.autoplace_enabled:
+        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
+
+    raise NotImplementedError("autoplace_stage body lands in later tasks")
