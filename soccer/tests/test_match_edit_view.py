@@ -365,6 +365,26 @@ class TestMatchEditPostHappy:
         assert match.home_goals == 3
         assert match.version == before_version + 1
 
+    def test_placeholder_resolver_validationerror_does_not_500(self, client):
+        """HIGH correctness: resolver can raise ValidationError when
+        dep.save() hits a model FK invariant. Must flash + redirect,
+        not 500.
+        """
+        from django.core.exceptions import ValidationError
+
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        with patch(
+            "soccer.views.resolve_downstream_placeholders",
+            side_effect=ValidationError("home_team and away_team must differ"),
+        ):
+            response = self._post(client, tournament, match, home_goals=3, away_goals=1)
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        assert match.home_goals == 3
+
     def test_completed_submit_propagates_to_placeholder(self, client):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)

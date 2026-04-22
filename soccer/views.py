@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin
-from soccer.fixtures import FixtureGenerationError, resolve_downstream_placeholders
+from soccer.fixtures import resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
 
@@ -306,16 +306,20 @@ class MatchEditView(EditorRequiredMixin, View):
         if not committed:
             return self._render_conflict(request, match, form.cleaned_data)
 
-        # Placeholder propagation runs AFTER the feeder commit, wrapped
-        # in its OWN transaction.atomic() so a resolver failure cannot
-        # roll back the feeder result. The resolver requires an active
-        # transaction (raises RuntimeError otherwise); this wrapper
-        # satisfies that contract while keeping the feeder CAS
-        # independent.
+        # Best-effort post-commit propagation. The feeder CAS has
+        # already committed by this point (its own atomic() above);
+        # we must never let a downstream-resolution error surface as
+        # a 500 and leave the user thinking their score did not save.
+        #
+        # We catch broadly here because dep.save() in the resolver can
+        # raise ValidationError (model FK invariants), IntegrityError
+        # (unique constraints), or any number of runtime errors under
+        # concurrent auto-placement. All of those should log loudly
+        # and surface as a user-visible warning, not 500.
         try:
             with transaction.atomic():
                 resolve_downstream_placeholders(match, actor=request.user)
-        except FixtureGenerationError:
+        except Exception:
             logger.exception(
                 "Downstream placeholder resolution failed for feeder %s; "
                 "feeder result saved, dependent matches not updated.",
