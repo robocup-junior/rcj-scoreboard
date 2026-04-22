@@ -58,6 +58,27 @@ class MatchEditView(EditorRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         match = self.get_match()
         if match.status in TERMINAL_STATUSES:
+            submitted_version_raw = request.POST.get("version", "")
+            try:
+                submitted_version = int(submitted_version_raw)
+            except TypeError, ValueError:
+                submitted_version = -1
+            if submitted_version != match.version:
+                # The match was raced to a terminal status after the
+                # user loaded the form. Don't 404 — render the conflict
+                # page so the editor can see what happened and whose
+                # values won.
+                return self._render_conflict(
+                    request,
+                    match,
+                    {
+                        "status": request.POST.get("status", ""),
+                        "home_goals": request.POST.get("home_goals", "") or None,
+                        "away_goals": request.POST.get("away_goals", "") or None,
+                        "forfeit_side": request.POST.get("forfeit_side", ""),
+                        "comment": request.POST.get("comment", ""),
+                    },
+                )
             raise Http404("Terminal matches cannot be POSTed to.")
 
         resolution = request.POST.get("resolution", "manual")

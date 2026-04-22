@@ -752,6 +752,40 @@ class TestMatchEditConflict:
         assert match.home_goals == 1
         assert match.away_goals == 0
 
+    def test_stale_submit_to_now_cancelled_match_renders_conflict(self, client):
+        """CRITICAL: if match was raced to cancelled after user loaded
+        the form, a stale POST must render the 409 conflict page — not
+        404 and silently lose the user's typed submission.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        starting_version = match.version
+        # Simulate another editor setting cancelled + bumping version.
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.CANCELLED,
+            version=starting_version + 1,
+        )
+        # Stale submit — carries the pre-race version.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": starting_version,
+                "status": "completed",
+                "home_goals": "4",
+                "away_goals": "1",
+                "forfeit_side": "",
+                "comment": "I wanted to complete this!",
+            },
+        )
+        assert response.status_code == 409
+        content = response.content.decode()
+        # User's typed values are preserved in the page.
+        assert "4" in content and "1" in content
+        assert "I wanted to complete this!" in content
+        # The banner mentions the current state.
+        assert b"Cancelled" in response.content or b"cancelled" in response.content
+
     def test_unknown_resolution_treated_as_manual(self, client, caplog):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)
