@@ -4,11 +4,12 @@ See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
 """
 
 from django.contrib import messages
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.tournament_views import _nav_items
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -32,10 +33,12 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
         confirmed = request.POST.get("confirmed") == "1"
         try:
             result = auto_seed_from_source(stage, confirm_tied=confirmed, actor=request.user)
-        except AutoSeedTieAtCut:
-            # Task 16 will render the confirm template; for now fall
-            # through to a redirect so happy-path tests pass.
-            raise
+        except AutoSeedTieAtCut as exc:
+            return render(
+                request,
+                "stage_entry/populate_from_source_confirm.html",
+                self._confirm_context(stage, exc),
+            )
         except AutoSeedError as exc:
             messages.error(request, str(exc))
             return redirect(self._list_url())
@@ -47,6 +50,40 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             f"from {source_stage.name}.",
         )
         return redirect(self._list_url())
+
+    def _confirm_context(self, stage, exc):
+        from core.models import StageEntry as _SE
+
+        source_stage = stage.soccer_config.seed_source_stage
+        withdrawn_team_ids = set(
+            source_stage.entries.filter(status=_SE.Status.WITHDRAWN).values_list(
+                "team_id", flat=True
+            )
+        )
+        tied_ids = {t.pk for t in exc.tied_teams}
+        rows = [
+            {
+                "team": r.team,
+                "points": r.points,
+                "goal_diff": r.goal_diff,
+                "h2h_points": r.h2h_points,
+                "h2h_goal_diff": r.h2h_goal_diff,
+                "rank": r.rank,
+                "qualifies_for_target": r.rank <= exc.cut_position,
+                "is_withdrawn": r.team.pk in withdrawn_team_ids,
+            }
+            for r in exc.source_rows
+            if r.team.pk in tied_ids
+        ]
+        return {
+            "tournament": self.tournament,
+            "league": self.get_league(),
+            "stage": stage,
+            "source_stage": source_stage,
+            "cut_position": exc.cut_position,
+            "tied_rows": rows,
+            "nav_items": _nav_items(self.tournament),
+        }
 
     def _list_url(self):
         return reverse(

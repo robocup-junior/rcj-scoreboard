@@ -1,0 +1,72 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+    </li>
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+    </li>
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">Confirm tied cut line</li>
+  </ol>
+</nav>
+
+<h2 class="h4 mb-3">Confirm qualification decided by start number</h2>
+
+<div class="alert alert-warning" role="alert">
+  Qualification at the cut line was decided by start number — all
+  sporting tiebreakers were equal. Review the affected teams and
+  confirm, or cancel and adjust start numbers / seeds manually.
+</div>
+
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col">Start #</th>
+      <th scope="col">Team</th>
+      <th scope="col" class="text-end">Points</th>
+      <th scope="col" class="text-end">GD</th>
+      <th scope="col" class="text-end">H2H Pts</th>
+      <th scope="col" class="text-end">H2H GD</th>
+      <th scope="col" class="text-end">Rank</th>
+      <th scope="col">Qualifies for target</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in tied_rows %}
+      <tr>
+        <td>{{ row.team.start_number|default:"—" }}</td>
+        <td>
+          {{ row.team.name }}
+          {% if row.is_withdrawn %}<span class="text-muted small">(withdrawn)</span>{% endif %}
+        </td>
+        <td class="text-end">{{ row.points }}</td>
+        <td class="text-end">{{ row.goal_diff }}</td>
+        <td class="text-end">{{ row.h2h_points }}</td>
+        <td class="text-end">{{ row.h2h_goal_diff }}</td>
+        <td class="text-end">{{ row.rank }}</td>
+        <td>
+          {% if row.qualifies_for_target %}
+            <span class="badge bg-success" data-testid="target-yes">Yes</span>
+          {% else %}
+            <span class="badge bg-secondary" data-testid="target-no">No</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<form method="post" action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+  {% csrf_token %}
+  <input type="hidden" name="confirmed" value="1">
+  <button type="submit" class="btn btn-primary">Confirm and populate</button>
+  <a class="btn btn-outline-secondary"
+     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+</form>
+{% endblock %}

@@ -220,3 +220,100 @@ class TestErrorFlashes:
 
         msgs = [str(m) for m in resp.context["messages"]]
         assert any("seed_source_stage" in m for m in msgs)
+
+
+def _source_with_cut_tie(league):
+    """Same shape as soccer.tests — duplicated here to keep the view
+    test file self-contained."""
+    from soccer.models import STAGE_TYPE_ROUND_ROBIN
+
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    a = TeamFactory(league=league, name="Alpha", start_number=1)
+    b = TeamFactory(league=league, name="Bravo", start_number=2)
+    c = TeamFactory(league=league, name="Charlie", start_number=3)
+    for x in (a, b, c):
+        StageEntryFactory(stage=source, team=x)
+    reporter = UserFactory()
+    for home, away in ((a, b), (b, c), (c, a)):
+        m = MatchFactory(stage=source, home_team=home, away_team=away)
+        m.status = Match.Status.COMPLETED
+        m.home_goals = 1
+        m.away_goals = 0
+        m.reported_by = reporter
+        m.reported_at = timezone.now()
+        m.save()
+    return source, (a, b, c)
+
+
+class TestTieAtCutConfirmTemplate:
+    def test_first_post_renders_confirm_template(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target))
+
+        assert resp.status_code == 200
+        assert b"Alpha" in resp.content
+        assert b"Bravo" in resp.content
+        assert b"Charlie" in resp.content
+        assert b"Confirm and populate" in resp.content
+        assert target.entries.count() == 0  # no writes
+
+    def test_confirm_post_commits(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target), {"confirmed": "1"})
+
+        assert resp.status_code == 302
+        assert target.entries.count() == 2
+        # Fallback orders Alpha (start=1) before Bravo (start=2).
+        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
+            "Alpha",
+            "Bravo",
+        ]
+
+    def test_confirm_template_marks_qualifies_against_target_n(self, client):
+        """The confirm table's "qualifies for target" column must be
+        based on rank <= N, NOT Row.qualifies (source-config-based)."""
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _source_with_cut_tie(league)
+        # Give the source num_qualifiers=1 so Row.qualifies for the
+        # source would say only the top row qualifies — but the target
+        # N=2 means rank 1 AND 2 qualify. If the template reads the
+        # wrong field the counts won't match.
+        source.soccer_config.num_qualifiers = 1
+        source.soccer_config.save()
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target))
+
+        content = resp.content.decode()
+        # Two "qualifies for target = True" rows expected (ranks 1, 2)
+        # out of the tied run of three.
+        assert content.count("target-yes") == 2
+        assert content.count("target-no") == 1
