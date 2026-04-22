@@ -120,31 +120,57 @@ For each `Match` in the stage with `scheduled_start IS NULL` and
    (the shared primitive defined in §6b; single source of truth for the
    duration chain so #41 league overrides extend in one place).
 
-3. **Enumerate candidate slots** — a candidate is a `(venue, start)` pair that
-   satisfies **both** venue and team constraints. For each `venue` in
+3. **Find the earliest candidate start in each window.** For each `venue` in
    `eligible_venues`, for each `VenueAvailability` window:
-   - Combine date + naive start time in `tournament.timezone` → aware
-     `window_start`. Same for `window_end`.
-   - Walk the window by stepping past each blocking interval in turn. A
-     "blocking interval" is either (a) a `venue_occupancy` interval in this
-     window, extended by `break_between_matches`, or (b) a `team_occupancy`
-     interval for either team (bare — no break).
-   - The earliest candidate start in this window is
-     `max(window_start, all-preceding-blocker-ends)`, rounded up to the next
-     whole minute. If `start + effective_duration <= window_end`, emit
-     `(start, venue)`.
-   - If that candidate fails only because of the team blocker (not the venue
-     blocker), advance `start` to the team-blocker's end and retry — keep
-     stepping until either a valid start is found or the window is exhausted.
-     This ensures a match is not falsely unplaced when a venue has capacity
-     but its earliest slot happens to coincide with a team's other game.
+   - Combine `(date, starts_at)` / `(date, ends_at)` in
+     `tournament.timezone` → aware `window_start` / `window_end`.
+   - Call `earliest_valid_start(...)` defined below. This sweeps forward
+     from `window_start`, pushing past any blocker that would overlap
+     `[start, start + duration]`, until either a valid start is found or
+     the window is exhausted.
+   - If the sweep returns a start, emit the candidate `(start, venue)`.
+     Otherwise no candidate on this window.
 
-4. **Sort candidates** by `(start, venue.pk)` for stable, deterministic
-   ordering across venues.
+   ```python
+   def earliest_valid_start(
+       window_start, window_end, duration,
+       venue_occupancy_in_window,   # list[(vs, ve)] — times the venue is in use
+       team_occupancy_combined,     # list[(ts, te)] — home ∪ away, overlapping window
+       break_between_matches,
+   ) -> datetime | None:
+       """Earliest S in [window_start, window_end - duration] such that:
+         - for every (vs, ve): S >= ve + break  OR  S + duration + break <= vs
+         - for every (ts, te): S >= te           OR  S + duration      <= ts
+       Sweeps forward; advances S to the end of the first conflicting blocker.
+       """
+       start = window_start
+       while start + duration <= window_end:
+           conflict_end = None
+           for vs, ve in venue_occupancy_in_window:
+               if start + duration + break_between_matches <= vs: continue
+               if start >= ve + break_between_matches: continue
+               cand = ve + break_between_matches
+               conflict_end = cand if conflict_end is None else max(conflict_end, cand)
+           for ts, te in team_occupancy_combined:
+               if start + duration <= ts: continue
+               if start >= te: continue
+               conflict_end = te if conflict_end is None else max(conflict_end, te)
+           if conflict_end is None:
+               return round_up_to_minute(start)
+           start = conflict_end
+       return None
+   ```
 
-5. **Pick first valid slot.** Candidates already passed both venue and team
-   checks in step 3 (team-overlap is part of the sweep, not a separate reject
-   step). The first in sorted order wins. If no candidate exists across any
+   The symmetric checks (`S + duration + break <= vs` vs `S >= ve + break`)
+   are what guarantee correctness in both directions: the candidate slot
+   neither runs into a later blocker nor is chased by an earlier one.
+
+4. **Sort candidates** across all venues by `(start, venue.pk)` for stable,
+   deterministic ordering.
+
+5. **Pick the earliest candidate.** Candidates from step 3 already satisfy
+   every slot-validity rule (venue window, venue overlap + break, team
+   overlap). The first in sorted order wins. If no candidate exists on any
    venue, record `UnplacedReason.NO_VALID_SLOT` and continue.
 
    **Team-overlap semantics.** The team-blocking interval is the bare game
@@ -245,11 +271,20 @@ def check_venue_slot(
     venue: Venue,
     start: datetime.datetime,
     *,
+    availability_windows: Iterable[tuple[datetime, datetime]],
     venue_occupancy: Mapping[int, list[tuple[datetime, datetime]]],
     break_between_matches: datetime.timedelta,
 ) -> VenueSlotResult: ...
-    # Returns ok/reason for a single (venue, start) — used by quick-edit
-    # inline conflict preview.
+    # Returns ok/reason for a single (venue, start). Enforces every
+    # slot-validity rule in umbrella spec §9.2 bullets 1, 2, and 4:
+    # (1) the proposed [start, start+duration] fits inside one of
+    # availability_windows; (2) no venue_occupancy interval on this venue
+    # overlaps [start, start+duration+break_between_matches]; (4) the
+    # venue.leagues filter (caller passes a pre-filtered venue here or
+    # the primitive rejects when match.league not in venue.leagues and
+    # venue.leagues is non-empty — caller's choice which path, to avoid
+    # double-checking in the greedy loop). Used by quick-edit inline
+    # conflict preview and batch-shift validator (#42).
 
 def check_team_availability(
     match: Match,
@@ -315,6 +350,29 @@ Two concurrent auto-place runs on different stages of the same tournament
 acquire the same availability rows in the same order, so the second blocks
 cleanly instead of deadlocking.
 
+**Scope of protection.** The locks above serialize auto-place runs against
+each other and against manual edits on the *target* stage. They do NOT
+serialize against manual scheduling edits on *other* stages of the same
+tournament — a host using `PATCH /matches/{code}/` to reschedule a match
+on stage B while auto-place runs on stage A takes a
+`SELECT FOR UPDATE` only on that match row (spec §10.5 bullet 4), not on
+availability. This is accepted as a v1 limitation:
+
+- The optimistic-lock pattern on `Match.version` catches the surfaced
+  conflict — the manual edit's commit-time `filter(version=N)` update
+  either runs before auto-place's preload snapshot (auto-place sees the
+  new state) or after (editor gets `409`).
+- The edge case that falls through both locks is narrow: manual edit
+  on stage B lands between auto-place's preload of `venue_occupancy` /
+  `team_occupancy` and its placement pass. Auto-place can then write
+  into a slot that stage B has newly claimed. The re-run in fill mode
+  would still show the collision; operator reconciles.
+- Blocking on every tournament-wide Match row during auto-place would
+  freeze the entire event for the duration of the run. v1 prefers the
+  narrower lock set.
+
+Documented as a known limitation in §12.
+
 ## 8. Audit attribution
 
 The function is wrapped in `actor_context(actor)` (see
@@ -365,36 +423,44 @@ class UnplacedReason(enum.Enum):
 class Unplaced:
     match: Match
     reason: UnplacedReason
-    # Structured payload for reasons that need one. Currently only
-    # INSUFFICIENT_REFEREES uses this: {"available": K, "required": N}.
-    # TEAMS_NOT_RESOLVED and NO_VALID_SLOT carry an empty dict.
-    detail: dict[str, int]
+    detail: dict  # structured per-reason payload; see table below
+```
 
+Detail schema per reason:
+
+| `reason` | `detail` keys |
+|---|---|
+| `TEAMS_NOT_RESOLVED` | `{}` (empty) |
+| `NO_VALID_SLOT` | `{}` (empty — the algorithm tried every venue and every window; no finer attribution is meaningful) |
+| `INSUFFICIENT_REFEREES` | `{"available": K, "required": N, "attempted_start_iso": "2026-04-22T14:00:00+02:00", "attempted_venue_id": 7}` |
+
+```python
 @dataclass
 class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
 ```
 
-Issue #26 AC says the report returns `unplaced` as a "list of `(match,
-reason_string)`." We expose a structured form because:
+The `attempted_*` fields on `INSUFFICIENT_REFEREES` carry the slot the
+algorithm actually evaluated — the one that passed venue + team checks
+but had fewer than `required` eligible referees. The match is **not**
+persisted at that slot (nothing is written for an unplaced match); the
+fields exist so the UI can render "no eligible referees at Field 3,
+14:00" without re-running the candidate search. They let §9.5's
+operator-modal narrative ("Anna is the only eligible ref and she's busy
+14:00–14:25") be reconstructed in the view layer against the reported
+`(start, venue)`.
 
-- `"only K eligible referees available"` is a dynamic string that the UI would
-  have to re-parse to render (e.g. "N needed, K available" vs. K=0 "no
-  referees" phrasing). A structured detail dict lets the template own
-  pluralization and phrasing.
-- Reason *codes* are stable across translation / display changes; reason
+**Why structured over AC's literal "reason_string".** Issue #26 AC says
+"list of `(match, reason_string)`." We expose a structured form because:
+
+- `"only K eligible referees available"` is a dynamic template. The UI
+  needs K=0 to read "no referees" and K=1 to drop the plural-s. A
+  structured `detail` dict lets the template own pluralization.
+- Reason *codes* are stable across display-string changes and translation;
   strings are not.
-- A `reason_string_for_admin(unplaced)` helper produces the legacy string
-  form for log-line and CSV-export callers that expected a string.
-
-Issue §9.5 shows the operator modal format:
-> `LW#2:11` — no eligible referees (Anna is the only eligible ref and she's
-> busy 14:00–14:25)
-This is a rendering concern, built from the structured form in the view
-layer. The algorithm is not responsible for the per-referee narration
-(that's #42's conflict-preview panel); the algorithm reports "K of N refs
-available at slot S" and the UI looks up who was busy.
+- The `Unplaced.as_string()` convenience method produces the legacy
+  string form for log lines and CSV exports that expected it.
 
 ## 11. Test plan
 
@@ -437,3 +503,9 @@ Per issue #26 AC, plus additions:
   earliest valid (venue, team) slot is marked unplaced even if a later slot
   would have had refs available. Spec §9.6 pins this as a v1 constraint;
   hosts add ref availability at the reported slot and re-run.
+- Cross-stage manual edits during an auto-place run on another stage are
+  not serialized by the §7 locks (see "Scope of protection"). The narrow
+  race between auto-place's preload and a concurrent manual edit on a
+  different stage can produce an overlapping write; the collision surfaces
+  on re-run. A tournament-wide lock on every Match would freeze the event
+  during placement — rejected for v1.
