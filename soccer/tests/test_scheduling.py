@@ -1337,3 +1337,63 @@ class TestRefereeSelection:
         assert report.placed_count == 1
         picked = MatchReferee.objects.get(match=match).referee
         assert picked == refs[1]  # the un-booked one
+
+
+@pytest.mark.django_db
+class TestMatchRefereeBulkCreateIntegrity:
+    """Spec §6.1: our eligibility filter covers every branch that
+    MatchReferee.clean would check. Pins the pre-check ↔ clean()
+    agreement — if the scheduler writes a row that clean() would
+    reject, this test fails."""
+
+    def test_every_created_match_referee_passes_full_clean(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venues = [CoreVenueFactory(tournament=tournament) for _ in range(2)]
+        for v in venues:
+            VenueAvailabilityFactory(
+                venue=v,
+                date=tournament.start_date,
+                starts_at=datetime.time(9, 0),
+                ends_at=datetime.time(12, 0),
+            )
+        refs = []
+        for _ in range(3):
+            ref = RefereeFactory(tournament=tournament)
+            RefereeLeagueEligibilityFactory(referee=ref, league=league)
+            RefereeAvailabilityFactory(
+                referee=ref,
+                starts_at=day_start - datetime.timedelta(hours=1),
+                ends_at=day_start + datetime.timedelta(hours=5),
+            )
+            refs.append(ref)
+
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        for i, (h, a) in enumerate([(0, 1), (0, 2), (1, 2), (2, 3)]):
+            MatchFactory(
+                stage=stage,
+                sequence=i + 1,
+                home_team=teams[h],
+                away_team=teams[a],
+                scheduled_start=None,
+                venue=None,
+                duration=datetime.timedelta(minutes=25),
+            )
+
+        report = scheduling.autoplace_stage(stage, n_referees_per_match=2)
+        assert report.placed_count > 0
+
+        all_created = MatchReferee.objects.filter(match__stage=stage)
+        assert all_created.exists()
+        for mr in all_created:
+            mr.full_clean()  # raises if any branch rejects
