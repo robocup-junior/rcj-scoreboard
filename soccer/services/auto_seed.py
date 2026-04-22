@@ -153,7 +153,7 @@ def auto_seed_from_source(
             raise AutoSeedError(_supply_short_message(n=n, a=a))
 
         tied_run = _detect_cut_tie(rows, n=n)
-        if tied_run:
+        if tied_run and not confirm_tied:
             raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(locked_target, rows[:n])

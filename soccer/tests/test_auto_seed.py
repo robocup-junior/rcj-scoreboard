@@ -462,15 +462,18 @@ class TestTieAtCutGate:
         assert exc.value.cut_position == 2
         assert target.entries.count() == 0  # no writes
 
-    def test_confirm_tied_true_reraises_on_real_tie(self):
-        """confirm_tied=True still re-detects ties; if a tie exists,
-        it raises AutoSeedTieAtCut again (modal re-renders)."""
+    def test_confirm_tied_true_proceeds_on_real_tie(self):
+        """confirm_tied=True bypasses the tie-at-cut gate and commits
+        the current top-N even when the fallback decided qualification."""
         source, (_a, _b, _c) = _source_with_cut_tie()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
-        with pytest.raises(AutoSeedTieAtCut) as exc_info:
-            auto_seed_from_source(target, confirm_tied=True)
-        assert len(exc_info.value.tied_teams) == 3
+        result = auto_seed_from_source(target, confirm_tied=True)
+
+        assert len(result.entries) == 2
+        assert len(result.tied_at_cut) == 3
+        # Fallback orders by start_number ASC → A, B seeded 1,2.
+        assert [e.team.name for e in result.entries] == ["A", "B"]
 
     def test_confirm_tied_true_is_noop_without_tie(self):
         source, _ = _scored_source(n_teams=4)

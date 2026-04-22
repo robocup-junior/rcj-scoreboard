@@ -333,10 +333,12 @@ class TestTieAtCutConfirmTemplate:
 
 
 class TestConfirmRerun:
-    def test_confirm_after_source_flip_reshows_modal(self, client):
-        """Source state shifted between first POST and confirm POST;
-        new tie still exists but with a different team → template
-        re-renders with the new tied set."""
+    def test_confirm_after_source_flip_commits_new_topn(self, client):
+        """Source state shifted between first POST and confirm POST.
+        Confirm POST carries ``confirmed=1`` → service bypasses the
+        tie-at-cut gate and commits whatever top-N the current
+        standings produce (the host already accepted 'start number
+        may decide qualification' when they clicked Confirm)."""
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, (a, b, c) = _source_with_cut_tie(league)
@@ -351,10 +353,10 @@ class TestConfirmRerun:
         # First POST — tie-at-cut modal shown, no writes.
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
+        assert target.entries.count() == 0
 
-        # Introduce a new team 'D' with start_number=0 that beats
-        # everyone — now D clearly qualifies, the tie shifts to
-        # deciding rank 2 between the original three.
+        # Introduce 'Delta' with start_number=0 that beats everyone —
+        # Delta now clearly qualifies; A/B/C still tied at ranks 2-4.
         d = TeamFactory(league=league, name="Delta", start_number=0)
         StageEntryFactory(stage=source, team=d)
         reporter = UserFactory()
@@ -367,12 +369,12 @@ class TestConfirmRerun:
             m.reported_at = timezone.now()
             m.save()
 
-        # Confirm POST — service re-runs; new cut still tied (A/B/C
-        # all tied at rank 2-4) so modal re-renders rather than commits.
+        # Confirm POST — confirm_tied=True flows through, service
+        # commits the current top-2 (Delta + fallback-ordered Alpha).
         resp2 = client.post(_populate_url(target), {"confirmed": "1"})
-        assert resp2.status_code == 200
-        assert b"Delta" not in resp2.content  # Delta qualifies cleanly
-        assert target.entries.count() == 0
+        assert resp2.status_code == 302
+        names = list(target.entries.order_by("seed").values_list("team__name", flat=True))
+        assert names == ["Delta", "Alpha"]
 
     def test_confirm_after_source_resolve_commits_silently(self, client):
         """Source tie resolved itself between first POST and confirm
