@@ -268,9 +268,124 @@ class TestJSONHappyPath:
         assert match.reported_by == editor
         assert match.reported_at is not None
 
+    def test_writes_auditlog_entry(self, client):
+        # Pin the audit-parity contract between /edit/ and the JSON endpoint:
+        # both must produce a LogEntry with the same actor/action and at
+        # minimum status / version / updated_at in the diff.
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
 
-class TestJSONConflict:
-    def test_stale_version_returns_409(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        ct = ContentType.objects.get_for_model(Match)
+        before = LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).count()
+
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": match.version})
+        entries = LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).order_by(
+            "-timestamp"
+        )
+        assert entries.count() == before + 1
+        entry = entries.first()
+        assert entry.action == LogEntry.Action.UPDATE
+        assert entry.actor == editor
+        for field in ("status", "version", "updated_at"):
+            assert field in entry.changes_dict
+
+
+class TestJSONShadowValidation:
+    def test_unresolved_placeholder_returns_422(self, client):
+        # A scheduled match without resolved teams must not be writable
+        # via the JSON endpoint, even with the right version.
+        tournament, match = _tournament_with_match()
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+        match.refresh_from_db()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 1, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 422
+        body = response.json()
+        assert body["reason"] == "invalid"
+        assert "__all__" in body["errors"]
+
+    @pytest.mark.parametrize(
+        "completed_status",
+        [Match.Status.COMPLETED, Match.Status.FORFEITED],
+    )
+    def test_already_completed_or_forfeited_returns_409(self, client, completed_status):
+        # The grid only renders status=SCHEDULED rows, but the JSON URL is
+        # reachable directly. Anything past the SCHEDULED state must be
+        # refused — corrections go through /edit/'s richer UX.
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        Match.objects.filter(pk=match.pk).update(
+            status=completed_status,
+            home_goals=1,
+            away_goals=1,
+            reported_by=editor,
+        )
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 5, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 409
+        assert response.json()["reason"] == "terminal"
+        match.refresh_from_db()
+        assert match.home_goals == 1  # unchanged
+
+    def test_single_elim_tie_rejected(self, client):
+        # Model invariant: SE matches must not end in a tie. /edit/ enforces
+        # this via shadow validation; the JSON endpoint must too.
+        from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+        from soccer.models import STAGE_TYPE_SINGLE_ELIM
+        from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage)
+        match = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 2, "away_goals": 2, "version": match.version}
+        )
+        assert response.status_code == 422
+        body = response.json()
+        assert body["reason"] == "invalid"
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+
+class TestJSONInputHardening:
+    @pytest.mark.parametrize(
+        "value",
+        [True, False, 1.5, "1.5", "1e3", " 1 ", "+1", "-1"],
+    )
+    def test_rejects_non_integer_goals(self, client, value):
         tournament, match = _tournament_with_match()
         editor = _editor(tournament)
         client.force_login(editor)
@@ -278,24 +393,87 @@ class TestJSONConflict:
             "soccer:match_result_json",
             kwargs={"slug": tournament.slug, "code": match.code},
         )
-        # First submit commits and bumps version.
-        _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": match.version})
-        # Second submit reuses the stale version.
         response = _post_json(
             client,
             url,
-            {"home_goals": 5, "away_goals": 5, "version": match.version},
+            {"home_goals": value, "away_goals": 0, "version": match.version},
+        )
+        assert response.status_code == 422, value
+        assert "home_goals" in response.json()["errors"]
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+    def test_rejects_oversized_goals(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {"home_goals": 2_147_483_648, "away_goals": 0, "version": match.version},
+        )
+        assert response.status_code == 422
+        assert "home_goals" in response.json()["errors"]
+
+    def test_rejects_nul_byte_in_comment(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {
+                "home_goals": 1,
+                "away_goals": 0,
+                "version": match.version,
+                "comment": "before\x00after",
+            },
+        )
+        assert response.status_code == 422
+        assert "comment" in response.json()["errors"]
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+
+class TestJSONConflict:
+    def test_stale_version_while_scheduled_returns_409_conflict(self, client):
+        # Build a same-status, version-bumped state by hand so we exercise
+        # the CAS-version-mismatch path specifically. (A naive "submit twice"
+        # second submit lands on a COMPLETED row and is correctly refused
+        # as terminal, not conflict — see TestJSONShadowValidation.)
+        tournament, match = _tournament_with_match()
+        original_version = match.version
+        Match.objects.filter(pk=match.pk).update(version=original_version + 1)
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {"home_goals": 5, "away_goals": 5, "version": original_version},
         )
         assert response.status_code == 409
         body = response.json()
         assert body["ok"] is False
         assert body["reason"] == "conflict"
         assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
-        assert body["current"]["version"] == match.version + 1
-        # Refusal did not change the DB.
+        assert body["current"]["version"] == original_version + 1
+        # Row state untouched.
         match.refresh_from_db()
-        assert match.home_goals == 1
-        assert match.away_goals == 0
+        assert match.status == Match.Status.SCHEDULED
+        assert match.home_goals is None
+        assert match.away_goals is None
 
 
 class TestJSONTerminal:

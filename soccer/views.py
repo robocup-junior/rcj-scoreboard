@@ -27,19 +27,50 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 
+# Mutable Match fields snapshotted around every result-write CAS, used to
+# build the auditlog diff. Shared between MatchEditView and MatchResultJSONView
+# so an addition here protects both write paths from drift.
+MATCH_RESULT_AUDIT_FIELDS = (
+    "status",
+    "home_goals",
+    "away_goals",
+    "home_points",
+    "away_points",
+    "comment",
+    "reported_by_id",
+    "reported_at",
+    "version",
+    "updated_at",
+)
+
+# PostgreSQL int4 upper bound. Goals beyond this would crash the integer column
+# instead of failing validation; cap explicitly so the error surfaces as 422.
+_MAX_GOALS = 2_147_483_647
+
 
 def _coerce_nonneg_int(value, field, errors):
-    """Parse a non-negative int; on failure record a field error and return None."""
+    """Parse a non-negative int; on failure record a field error and return None.
+
+    Stricter than ``int(value)``: rejects bools (Python int subclass), floats,
+    scientific-notation strings, leading-sign strings, and anything that would
+    silently truncate or overflow. Mirrors what Django's IntegerField+MinValue
+    would do via the form, since this code path is form-free.
+    """
     if value is None or value == "":
         errors[field] = ["required"]
         return None
-    try:
-        n = int(value)
-    except TypeError, ValueError:
+    if isinstance(value, bool):
         errors[field] = ["must be a non-negative integer"]
         return None
-    if n < 0:
-        errors[field] = ["must be >= 0"]
+    if isinstance(value, int):
+        n = value
+    elif isinstance(value, str) and value.isdecimal():
+        n = int(value)
+    else:
+        errors[field] = ["must be a non-negative integer"]
+        return None
+    if n < 0 or n > _MAX_GOALS:
+        errors[field] = ["must be a non-negative integer in range"]
         return None
     return n
 
@@ -263,19 +294,7 @@ class MatchEditView(EditorRequiredMixin, View):
         # diff. version and updated_at are included explicitly: they
         # change on every CAS write and previously were omitted, which
         # required force_log=True to paper over empty diffs.
-        _diff_fields = [
-            "status",
-            "home_goals",
-            "away_goals",
-            "home_points",
-            "away_points",
-            "comment",
-            "reported_by_id",
-            "reported_at",
-            "version",
-            "updated_at",
-        ]
-        pre_cas = {f: getattr(match, f) for f in _diff_fields}
+        pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
 
         committed = False
         with transaction.atomic():
@@ -291,7 +310,7 @@ class MatchEditView(EditorRequiredMixin, View):
                 # changes dict is never empty — force_log is not needed.
                 changes = {
                     f: [str(pre_cas[f]), str(getattr(match, f))]
-                    for f in _diff_fields
+                    for f in MATCH_RESULT_AUDIT_FIELDS
                     if pre_cas[f] != getattr(match, f)
                 }
                 LogEntry.objects.log_create(
@@ -562,10 +581,23 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             kwargs={"slug": self.tournament.slug, "code": match.code},
         )
 
-        if match.status in TERMINAL_STATUSES:
+        # The grid only renders rows with status=SCHEDULED, but the JSON
+        # endpoint is reachable directly. Treat anything other than
+        # SCHEDULED as terminal-for-this-endpoint so the fast-path stays
+        # narrow: forfeit / cancel / reopen go through /edit/.
+        if match.status != Match.Status.SCHEDULED:
             return JsonResponse(
                 {"ok": False, "reason": "terminal", "edit_url": edit_url},
                 status=409,
+            )
+        if not (match.home_team_id and match.away_team_id):
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "invalid",
+                    "errors": {"__all__": ["match has unresolved placeholders"]},
+                },
+                status=422,
             )
 
         body = self._parse_body(request)
@@ -579,10 +611,17 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         hg = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
         ag = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
         submitted_version = _coerce_nonneg_int(body.get("version"), "version", errors)
+        comment_raw = body.get("comment") or ""
+        if not isinstance(comment_raw, str):
+            errors["comment"] = ["must be a string"]
+        elif "\x00" in comment_raw:
+            # PostgreSQL text columns reject NUL bytes; let the user see a
+            # clean 422 instead of a 500 from the driver.
+            errors["comment"] = ["must not contain NUL bytes"]
         if errors:
             return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
 
-        comment = (body.get("comment") or "").strip()[:2000]
+        comment = comment_raw.strip()[:2000]
 
         payload = {
             "status": Match.Status.COMPLETED,
@@ -598,27 +637,44 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         payload["home_points"] = hp
         payload["away_points"] = ap
 
-        _diff_fields = [
-            "status",
-            "home_goals",
-            "away_goals",
-            "home_points",
-            "away_points",
-            "comment",
-            "reported_by_id",
-            "reported_at",
-            "version",
-            "updated_at",
-        ]
-        pre_cas = {f: getattr(match, f) for f in _diff_fields}
+        # Shadow-instance model validation — mirror MatchEditView so model
+        # invariants (e.g. single-elim no-tie) catch the JSON path too.
+        # The CAS bypasses Match.save(), so apply the payload to a copy
+        # and run the invariant check manually.
+        shadow = copy.copy(match)
+        for key, value in payload.items():
+            if key == "version":
+                continue
+            setattr(shadow, key, value)
+        model_errors = shadow._validation_errors()
+        if model_errors:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "invalid",
+                    "errors": {field: list(msgs) for field, msgs in model_errors.items()},
+                },
+                status=422,
+            )
+
+        pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
 
         with transaction.atomic():
-            updated = Match.objects.filter(pk=match.pk, version=submitted_version).update(**payload)
+            # Match the contract assumptions inside the WHERE clause so a row
+            # that flipped out of SCHEDULED (or had its teams cleared) between
+            # the pre-checks above and the CAS cannot be silently overwritten.
+            updated = Match.objects.filter(
+                pk=match.pk,
+                version=submitted_version,
+                status=Match.Status.SCHEDULED,
+                home_team__isnull=False,
+                away_team__isnull=False,
+            ).update(**payload)
             if updated == 1:
                 match.refresh_from_db()
                 changes = {
                     f: [str(pre_cas[f]), str(getattr(match, f))]
-                    for f in _diff_fields
+                    for f in MATCH_RESULT_AUDIT_FIELDS
                     if pre_cas[f] != getattr(match, f)
                 }
                 LogEntry.objects.log_create(
