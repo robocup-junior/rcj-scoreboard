@@ -26,6 +26,8 @@ import enum
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from soccer.models import SOCCER_LEAGUE_APP
+
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
@@ -67,9 +69,6 @@ class Unplaced:
 class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
-
-
-SOCCER_LEAGUE_APP = "soccer"
 
 
 def autoplace_stage(
