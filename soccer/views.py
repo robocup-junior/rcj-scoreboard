@@ -545,8 +545,10 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             # Tournament.timezone has a model-level validator, but a manual DB
             # edit / fixture corruption / .update(...) bypass can persist an
             # invalid string. Falling back to UTC keeps the grid usable; the
-            # broken value should be fixed by an admin.
-            logger.exception(
+            # broken value should be fixed by an admin. Log as warning (not
+            # exception) — every grid GET on the broken tournament hits this
+            # path, and a stack trace per request would drown other signals.
+            logger.warning(
                 "Tournament %s has invalid timezone %r; falling back to UTC",
                 tournament.slug,
                 tournament.timezone,

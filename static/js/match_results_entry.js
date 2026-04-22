@@ -4,11 +4,12 @@
  * ".match-stepper" +/- buttons are handled by match_stepper.js;
  * this module only concerns itself with the row submit lifecycle.
  *
- * Hardening rules: every value that came from the network or the DOM
- * is inserted with `textContent` or as an attribute set on a node we
- * built ourselves — we never compose HTML strings with user/server
- * data. That keeps escaping rules in one place (the browser) instead
- * of spread across template literals.
+ * Hardening rules for future edits:
+ *   - text from the network or DOM goes through `textContent`, never
+ *     `innerHTML`;
+ *   - URL-bearing attributes (`a.href`) go through `safeUrl()` so
+ *     scheme/origin checks live in one place rather than spread across
+ *     branches.
  */
 (function () {
   "use strict";
@@ -51,14 +52,23 @@
     });
   }
 
-  function safeUrl(candidate, fallback) {
+  function isSafeUrl(value) {
     // Defense in depth: a server-provided URL must look like a same-origin
-    // path or http(s) URL. Reject javascript:, data:, and anything else that
-    // a future server bug could turn into an executable href on click.
-    if (typeof candidate !== "string" || candidate === "") return fallback || "#";
-    if (candidate.charAt(0) === "/") return candidate;
-    if (/^https?:\/\//i.test(candidate)) return candidate;
-    return fallback || "#";
+    // path or an http(s) URL. Reject javascript:, data:, scheme-relative
+    // ("//evil.com/x", which a browser treats as cross-origin), and
+    // anything else that a future server bug could turn into an executable
+    // href on click.
+    if (typeof value !== "string" || value === "") return false;
+    if (value.startsWith("//")) return false;
+    if (value.charAt(0) === "/") return true;
+    if (/^https?:\/\//i.test(value)) return true;
+    return false;
+  }
+
+  function safeUrl(candidate, fallback) {
+    if (isSafeUrl(candidate)) return candidate;
+    if (isSafeUrl(fallback)) return fallback;
+    return "#";
   }
 
   function lockRow(row, message, href, label) {

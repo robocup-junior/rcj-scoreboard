@@ -535,23 +535,42 @@ class TestGridTimezoneFallback:
         # A corrupted tournament.timezone (e.g. via direct DB edit or
         # fixture import) must not 500 the grid; we log + render against
         # UTC so editors keep working while a host fixes the value.
+        # Probe BOTH halves of the contract: the page returns 200 and the
+        # default-date filter is computed in UTC (not Django's TIME_ZONE).
+        # We compare against UTC-today so the test does not need to freeze
+        # time and remains stable across DST boundaries.
         tournament = TournamentFactory(is_public=True)
         # Bypass the model validator with a raw .update() so an invalid
         # IANA string actually lands in the row (full_clean would reject it).
         type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
         league = LeagueFactory(tournament=tournament)
         stage = StageFactory(league=league)
-        MatchFactory(
+        utc_today = _tz.now().astimezone(_dt.UTC).date()
+        utc_tomorrow = utc_today + _dt.timedelta(days=1)
+        match_today_utc = MatchFactory(
             stage=stage,
             home_team=TeamFactory(league=league),
             away_team=TeamFactory(league=league),
             status=Match.Status.SCHEDULED,
+            scheduled_start=_dt.datetime.combine(utc_today, _dt.time(12, 0), tzinfo=_dt.UTC),
+        )
+        match_tomorrow_utc = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=_dt.datetime.combine(utc_tomorrow, _dt.time(12, 0), tzinfo=_dt.UTC),
         )
         editor = _editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"date": "all"})
+        # No date= param → default-date filter must compute UTC-today since
+        # the tournament's tz is unparseable. UTC-today appears, UTC-tomorrow
+        # does not.
+        response = client.get(url)
         assert response.status_code == 200
+        assert match_today_utc.code.encode() in response.content
+        assert match_tomorrow_utc.code.encode() not in response.content
 
 
 class TestJSONConflict:
