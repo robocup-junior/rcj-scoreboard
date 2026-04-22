@@ -42,6 +42,26 @@ if TYPE_CHECKING:
     from soccer.models import Match, Referee
 
 
+# Public API (spec §6b primitives + §3 orchestrator + §10 report types).
+# Underscore-prefixed helpers (_earliest_valid_start, _build_preload,
+# _iter_candidates_for_match, _pick_referees, _place_match,
+# _ref_eligible_for_slot, _record_unplaced, _round_up_to_minute,
+# _window_to_aware) are internal and not part of the contract.
+__all__ = [
+    "AutoplaceReport",
+    "InsufficientRefereesDetail",
+    "SchedulingState",
+    "SlotCheckResult",
+    "Unplaced",
+    "UnplacedReason",
+    "autoplace_stage",
+    "check_referee_eligibility",
+    "check_team_availability",
+    "check_venue_slot",
+    "effective_match_duration",
+]
+
+
 def effective_match_duration(match: Match) -> datetime.timedelta:
     """Resolve a match's effective duration.
 
