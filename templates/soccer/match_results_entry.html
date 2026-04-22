@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block main_head %}
-  <h1>Enter results</h1>
-{% endblock %}
+{% block title %}Enter results · {{ tournament.name }}{% endblock %}
 
 {% block content %}
+<h1>Enter results</h1>
+
 <noscript>
   <div class="alert alert-warning">
     This page needs JavaScript for inline entry. Open each match via its
