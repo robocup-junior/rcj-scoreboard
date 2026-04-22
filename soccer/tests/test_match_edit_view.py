@@ -304,6 +304,32 @@ class TestMatchEditPostHappy:
         # creation timestamp).
         assert timezone_now() - match.updated_at < timedelta(seconds=5)
 
+    def test_completed_submit_records_auditlog_entry(self, client):
+        """CAS bypasses save() and thus auditlog's pre_save signal.
+        The view must emit an explicit LogEntry so conflict banners
+        and audit pages show the real editor, not a stale CREATE entry.
+        """
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        ct = ContentType.objects.get_for_model(Match)
+        before_count = LogEntry.objects.filter(
+            content_type=ct,
+            object_pk=str(match.pk),
+        ).count()
+        self._post(client, tournament, match)
+        entries = LogEntry.objects.filter(
+            content_type=ct,
+            object_pk=str(match.pk),
+        ).order_by("-timestamp")
+        assert entries.count() == before_count + 1
+        latest = entries.first()
+        assert latest.action == LogEntry.Action.UPDATE
+        assert latest.actor == editor
+
     def test_completed_submit_propagates_to_placeholder(self, client):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)

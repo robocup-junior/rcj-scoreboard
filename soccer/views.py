@@ -20,6 +20,8 @@ from soccer.fixtures import resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
 
+logger = logging.getLogger(__name__)
+
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 
 
@@ -60,7 +62,7 @@ class MatchEditView(EditorRequiredMixin, View):
 
         resolution = request.POST.get("resolution", "manual")
         if resolution not in {"manual", "keep_mine", "use_theirs"}:
-            logging.getLogger(__name__).warning(
+            logger.warning(
                 "Unknown resolution value %r on MatchEditView POST; treating as manual.",
                 resolution,
             )
@@ -196,6 +198,19 @@ class MatchEditView(EditorRequiredMixin, View):
                 status=200,
             )
 
+        # Snapshot the mutable fields before the CAS for the auditlog diff.
+        _diff_fields = [
+            "status",
+            "home_goals",
+            "away_goals",
+            "home_points",
+            "away_points",
+            "comment",
+            "reported_by_id",
+            "reported_at",
+        ]
+        pre_cas = {f: getattr(match, f) for f in _diff_fields}
+
         with transaction.atomic():
             updated = Match.objects.filter(
                 pk=match.pk,
@@ -203,6 +218,20 @@ class MatchEditView(EditorRequiredMixin, View):
             ).update(**payload)
             if updated == 1:
                 match.refresh_from_db()
+                # Emit auditlog entry explicitly: QuerySet.update() bypasses
+                # Match.save() and therefore the auditlog pre_save signal.
+                changes = {
+                    f: [str(pre_cas[f]), str(getattr(match, f))]
+                    for f in _diff_fields
+                    if pre_cas[f] != getattr(match, f)
+                }
+                LogEntry.objects.log_create(
+                    match,
+                    action=LogEntry.Action.UPDATE,
+                    actor=request.user,
+                    changes=changes or None,
+                    force_log=True,
+                )
                 resolve_downstream_placeholders(match)
                 messages.success(request, f"Result saved for {match.code}.")
                 return redirect("tournament:dashboard", slug=self.tournament.slug)
