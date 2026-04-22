@@ -201,6 +201,17 @@ def check_team_availability(
     return SlotCheckResult(ok=True)
 
 
+# MatchReferee.clean (soccer/models.py) has seven validation branches.
+# check_referee_eligibility mirrors branches 3, 5, 6, 7. Branches 1
+# (match scheduled), 2 (not bye), and 4 (cross-tournament) are
+# structurally guaranteed by callers:
+#   - 1: _place_match sets scheduled_start immediately before bulk_create.
+#   - 2: byes are auto-completed and never enter the pending loop.
+#   - 4: _build_preload filters Referee.objects by tournament, so any
+#        referee reaching this primitive already shares the match's
+#        tournament.
+# If a new branch is added to MatchReferee.clean, mirror it here OR
+# document why the structural guarantee covers it.
 def check_referee_eligibility(
     *,
     referee: Referee,
