@@ -9,7 +9,15 @@ import zoneinfo
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
+from core.tests.factories import (
+    VenueFactory as CoreVenueFactory,
+)
 from soccer import scheduling
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, MatchReferee
 from soccer.tests.factories import (
@@ -18,6 +26,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
+    VenueAvailabilityFactory,
 )
 
 
@@ -515,3 +524,70 @@ class TestCheckRefereeEligibility:
         )
         assert result.ok is False
         assert result.reason == "double_booked"
+
+
+@pytest.mark.django_db
+class TestAutoplaceHappyPath:
+    def test_places_three_matches_on_two_venues_with_two_refs(self):
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        # Two venues, each with a 9:00-12:00 window.
+        v1 = CoreVenueFactory(tournament=tournament, name="Field 1")
+        v2 = CoreVenueFactory(tournament=tournament, name="Field 2")
+        VenueAvailabilityFactory(
+            venue=v1,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        VenueAvailabilityFactory(
+            venue=v2,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+
+        # Two refs, both eligible and covering the window.
+        refs = []
+        for _ in range(2):
+            ref = RefereeFactory(tournament=tournament)
+            RefereeLeagueEligibilityFactory(referee=ref, league=league)
+            RefereeAvailabilityFactory(
+                referee=ref,
+                starts_at=day_start - datetime.timedelta(hours=1),
+                ends_at=day_start + datetime.timedelta(hours=5),
+            )
+            refs.append(ref)
+
+        # Three teams, three matches, all SCHEDULED + unplaced.
+        teams = [TeamFactory(league=league) for _ in range(3)]
+        matches = []
+        for i, (home, away) in enumerate([(0, 1), (0, 2), (1, 2)]):
+            m = MatchFactory(
+                stage=stage,
+                sequence=i + 1,
+                home_team=teams[home],
+                away_team=teams[away],
+                scheduled_start=None,
+                venue=None,
+                duration=datetime.timedelta(minutes=25),
+            )
+            matches.append(m)
+
+        report = scheduling.autoplace_stage(stage)
+
+        assert report.placed_count == 3
+        assert report.unplaced == []
+        for m in matches:
+            m.refresh_from_db()
+            assert m.scheduled_start is not None
+            assert m.venue is not None
+            assert MatchReferee.objects.filter(match=m).count() == 1

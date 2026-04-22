@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 import enum
+import zoneinfo
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -241,6 +242,188 @@ def _earliest_valid_start(
     return None
 
 
+def _window_to_aware(
+    date: datetime.date,
+    time_of_day: datetime.time,
+    tz: zoneinfo.ZoneInfo,
+) -> datetime.datetime:
+    """Combine a ``VenueAvailability`` date + naive time in the
+    tournament's timezone into an aware datetime. DST caveat in module
+    docstring."""
+    return datetime.datetime.combine(date, time_of_day, tzinfo=tz)
+
+
+def _build_preload(stage):
+    """Gather all tournament-wide state the fill loop needs. One pass
+    per collection; all querysets pre-fetched."""
+    from soccer.models import (
+        Match,
+        MatchReferee,
+        Referee,
+        VenueAvailability,  # noqa: F401 — prefetch target
+    )
+
+    tournament = stage.league.tournament
+    template = tournament.schedule_template
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+
+    eligible_venues = []
+    for v in tournament.venues.prefetch_related("leagues", "availability"):
+        league_ids = [lg.id for lg in v.leagues.all()]
+        if league_ids and stage.league_id not in league_ids:
+            continue
+        windows = [
+            (
+                _window_to_aware(va.date, va.starts_at, tz),
+                _window_to_aware(va.date, va.ends_at, tz),
+            )
+            for va in v.availability.all()
+        ]
+        eligible_venues.append((v, league_ids, windows))
+
+    # Tournament-wide match occupancy.
+    scheduled_matches = Match.objects.filter(
+        stage__league__tournament=tournament,
+        scheduled_start__isnull=False,
+        venue__isnull=False,
+    ).select_related("stage")
+    venue_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = {}
+    team_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = {}
+    for m in scheduled_matches:
+        end = m.scheduled_start + effective_match_duration(m)
+        venue_occupancy.setdefault(m.venue_id, []).append((m.scheduled_start, end))
+        for tid in (m.home_team_id, m.away_team_id):
+            if tid is not None:
+                team_occupancy.setdefault(tid, []).append((m.scheduled_start, end))
+
+    # Tournament-wide ref occupancy + match count.
+    ref_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = {}
+    ref_match_count: dict[int, int] = {}
+    existing_assignments = MatchReferee.objects.filter(
+        match__stage__league__tournament=tournament,
+        match__scheduled_start__isnull=False,
+    ).select_related("match")
+    for mr in existing_assignments:
+        end = mr.match.scheduled_start + effective_match_duration(mr.match)
+        ref_occupancy.setdefault(mr.referee_id, []).append((mr.match.scheduled_start, end))
+        ref_match_count[mr.referee_id] = ref_match_count.get(mr.referee_id, 0) + 1
+
+    active_referees = list(Referee.objects.filter(tournament=tournament, active=True))
+
+    return {
+        "tournament": tournament,
+        "template": template,
+        "tz": tz,
+        "eligible_venues": eligible_venues,
+        "venue_occupancy": venue_occupancy,
+        "team_occupancy": team_occupancy,
+        "ref_occupancy": ref_occupancy,
+        "ref_match_count": ref_match_count,
+        "active_referees": active_referees,
+    }
+
+
+def _iter_candidates_for_match(match, state):
+    """Yield (start, venue) candidate tuples across all eligible venues,
+    sorted by (start, venue.pk). Uses _earliest_valid_start per window."""
+    duration = effective_match_duration(match)
+    break_ = state["template"].break_between_matches
+    home_occ = state["team_occupancy"].get(match.home_team_id, [])
+    away_occ = state["team_occupancy"].get(match.away_team_id, [])
+    team_combined = home_occ + away_occ
+
+    candidates = []
+    for venue, _league_ids, windows in state["eligible_venues"]:
+        for ws, we in windows:
+            in_window_venue = [
+                (vs, ve)
+                for vs, ve in state["venue_occupancy"].get(venue.id, [])
+                if ve > ws and vs < we
+            ]
+            in_window_team = [(ts, te) for ts, te in team_combined if te > ws and ts < we]
+            start = _earliest_valid_start(
+                window_start=ws,
+                window_end=we,
+                duration=duration,
+                venue_occupancy_in_window=in_window_venue,
+                team_occupancy_combined=in_window_team,
+                break_between_matches=break_,
+            )
+            if start is not None:
+                candidates.append((start, venue))
+    candidates.sort(key=lambda c: (c[0], c[1].pk))
+    return candidates
+
+
+def _pick_referees(
+    match,
+    start,
+    state,
+    n_referees_per_match,
+):
+    """Return a list of (referee, role) pairs, up to n_referees_per_match.
+
+    Sort key: (ref_match_count asc, position nulls_last, last_name,
+    first_name, id). Role: first=MAIN, rest=ASSISTANT. (No RESERVE —
+    operators curate reserves.)
+    """
+    from soccer.models import MatchReferee
+
+    duration = effective_match_duration(match)
+    eligible = []
+    for ref in state["active_referees"]:
+        result = check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=start,
+            match_duration=duration,
+            ref_occupancy=state["ref_occupancy"].get(ref.id, []),
+        )
+        if result.ok:
+            eligible.append(ref)
+
+    eligible.sort(
+        key=lambda r: (
+            state["ref_match_count"].get(r.id, 0),
+            1 if r.position is None else 0,
+            r.position if r.position is not None else 0,
+            r.last_name,
+            r.first_name,
+            r.id,
+        )
+    )
+    picks = eligible[:n_referees_per_match]
+    assignments = []
+    for i, ref in enumerate(picks):
+        role = MatchReferee.Role.MAIN if i == 0 else MatchReferee.Role.ASSISTANT
+        assignments.append((ref, role))
+    return assignments
+
+
+def _place_match(match, start, venue, assignments, state):
+    """Persist a single placement decision + update in-memory state."""
+    from soccer.models import MatchReferee
+
+    duration = effective_match_duration(match)
+    end = start + duration
+
+    match.scheduled_start = start
+    match.venue = venue
+    match.save(update_fields=["scheduled_start", "venue"])
+
+    MatchReferee.objects.bulk_create(
+        [MatchReferee(match=match, referee=ref, role=role) for ref, role in assignments]
+    )
+
+    state["venue_occupancy"].setdefault(venue.id, []).append((start, end))
+    for tid in (match.home_team_id, match.away_team_id):
+        if tid is not None:
+            state["team_occupancy"].setdefault(tid, []).append((start, end))
+    for ref, _role in assignments:
+        state["ref_occupancy"].setdefault(ref.id, []).append((start, end))
+        state["ref_match_count"][ref.id] = state["ref_match_count"].get(ref.id, 0) + 1
+
+
 def autoplace_stage(
     stage: Stage,
     *,
@@ -261,4 +444,52 @@ def autoplace_stage(
     if not stage.league.tournament.schedule_template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
 
-    raise NotImplementedError("autoplace_stage body lands in later tasks")
+    from soccer.models import Match
+
+    state = _build_preload(stage)
+    unplaced: list[Unplaced] = []
+    placed_count = 0
+
+    pending = list(
+        Match.objects.filter(
+            stage=stage,
+            status=Match.Status.SCHEDULED,
+            scheduled_start__isnull=True,
+        )
+        .select_related("stage__league__tournament", "home_team", "away_team")
+        .order_by("sequence", "id")
+    )
+
+    for match in pending:
+        if match.home_team_id is None or match.away_team_id is None:
+            unplaced.append(
+                Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
+            )
+            continue
+
+        candidates = _iter_candidates_for_match(match, state)
+        if not candidates:
+            unplaced.append(Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={}))
+            continue
+
+        start, venue = candidates[0]
+        assignments = _pick_referees(match, start, state, n_referees_per_match)
+        if len(assignments) < n_referees_per_match:
+            unplaced.append(
+                Unplaced(
+                    match=match,
+                    reason=UnplacedReason.INSUFFICIENT_REFEREES,
+                    detail={
+                        "available": len(assignments),
+                        "required": n_referees_per_match,
+                        "attempted_start_iso": start.isoformat(),
+                        "attempted_venue_id": venue.id,
+                    },
+                )
+            )
+            continue
+
+        _place_match(match, start, venue, assignments, state)
+        placed_count += 1
+
+    return AutoplaceReport(placed_count=placed_count, unplaced=unplaced)
