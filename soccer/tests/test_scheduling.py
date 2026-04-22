@@ -703,3 +703,242 @@ class TestAutoplaceUnplacedReasons:
         match.refresh_from_db()
         assert match.scheduled_start is None
         assert match.venue is None
+
+
+@pytest.mark.django_db
+class TestAutoplaceSlotSweep:
+    def test_sweeps_past_team_blocker_to_find_later_slot(self):
+        """Regression for codex finding #1: earliest slot on venue
+        conflicts with one team's other match, but a later slot in the
+        same window is free. Match must be placed at the later slot."""
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage_a = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        stage_b = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=2)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage_a, rr_legs=1)
+        SoccerStageConfig.objects.create(stage=stage_b, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        team_a = TeamFactory(league=league)
+        team_b = TeamFactory(league=league)
+        team_c = TeamFactory(league=league)
+
+        # Pre-existing scheduled match in stage_a that ties up team_a at 9:00-9:25.
+        other_venue = CoreVenueFactory(tournament=tournament)
+        MatchFactory(
+            stage=stage_a,
+            sequence=1,
+            home_team=team_a,
+            away_team=team_b,
+            scheduled_start=day_start,
+            duration=datetime.timedelta(minutes=25),
+            venue=other_venue,
+        )
+
+        # The match we want to place in stage_b uses team_a at 9:00;
+        # must sweep past team_a's 9:00-9:25 to 9:25.
+        new_match = MatchFactory(
+            stage=stage_b,
+            sequence=1,
+            home_team=team_a,
+            away_team=team_c,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report = scheduling.autoplace_stage(stage_b)
+        assert report.placed_count == 1
+        new_match.refresh_from_db()
+        assert new_match.scheduled_start == day_start + datetime.timedelta(minutes=25)
+        assert new_match.venue == venue
+
+
+@pytest.mark.django_db
+class TestAutoplaceVenueLeagueFilter:
+    def _minimal_setup(self, venue_leagues_list):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league_a = LeagueFactory(tournament=tournament, name="A", abbrev="A")
+        league_b = LeagueFactory(tournament=tournament, name="B", abbrev="B")
+        stage = StageFactory(league=league_a, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament)
+        if venue_leagues_list is not None:
+            venue.leagues.set(venue_leagues_list)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league_a)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        team_a = TeamFactory(league=league_a)
+        team_b = TeamFactory(league=league_a)
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=team_a,
+            away_team=team_b,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        return stage, venue, league_a, league_b, match
+
+    def test_empty_venue_leagues_is_universal(self):
+        stage, venue, _a, _b, match = self._minimal_setup(venue_leagues_list=[])
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 1
+        match.refresh_from_db()
+        assert match.venue == venue
+
+    def test_non_empty_venue_leagues_excludes_wrong_league(self):
+        stage, venue, _a, league_b, _match = self._minimal_setup(venue_leagues_list=None)
+        # venue_leagues_list=None means we do our own setup below.
+        # Add constraint: venue accepts only league B, but match is in A.
+        venue.leagues.set([league_b])
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 0
+        assert report.unplaced[0].reason == scheduling.UnplacedReason.NO_VALID_SLOT
+
+
+@pytest.mark.django_db
+class TestAutoplaceBreakAndByes:
+    def test_break_between_matches_respected(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        tournament.schedule_template.break_between_matches = datetime.timedelta(minutes=15)
+        tournament.schedule_template.save()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        # Four disjoint teams so the only constraint between m1 and m2
+        # is the venue break, not team overlap.
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        m1 = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        m2 = MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=teams[2],
+            away_team=teams[3],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 2
+
+        m1.refresh_from_db()
+        m2.refresh_from_db()
+        # m1 at 9:00-9:25 on venue; m2 should start no earlier than
+        # 9:25 + 15 min break = 9:40.
+        assert m1.scheduled_start == day_start
+        assert m2.scheduled_start >= day_start + datetime.timedelta(minutes=40)
+
+    def test_byes_are_silently_skipped(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        team = TeamFactory(league=league)
+        # A bye: home_team set, away_team None, is_bye=True, auto-completed.
+        bye = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=team,
+            away_team=None,
+            is_bye=True,
+        )
+        bye.refresh_from_db()
+        assert bye.status == "completed"  # auto-filled
+
+        report = scheduling.autoplace_stage(stage)
+        # Bye is not in the pending list (status=completed); no entry at all.
+        assert report.placed_count == 0
+        assert report.unplaced == []
