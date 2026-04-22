@@ -243,7 +243,7 @@ File: `soccer/tests/test_match_edit_view.py`. All tests use the existing `factor
 ## 9. Concurrency & correctness notes
 
 - The CAS runs inside `transaction.atomic()`. The refresh-on-409 happens *outside* that transaction (it's just a read of the now-committed other write).
-- `resolve_downstream_placeholders(match)` runs inside the same `atomic()` block per spec §10.5. That function is already implemented and already tested — this issue wires it to the form-save path.
+- `resolve_downstream_placeholders(match)` runs AFTER the atomic() block commits. Resolver failures log + flash a warning but do not roll back the feeder result. Previously this ran inside `atomic()` per spec §10.5, but that meant a single corrupted downstream row could brick the feeder score entry by rolling back the entire transaction. The spec was updated (round-1 codex fix) to reflect the new best-effort ordering: atomic feeder commit → best-effort downstream propagation.
 - The 409 path does **not** acquire any lock. Two editors who both hit 409 and both click "Keep mine" in the same second will each try a CAS; one wins, the other re-enters 409. Correct by construction.
 - `reported_by`/`reported_at` are server-set, not user-editable. They are ignored if present in `request.POST`.
 

@@ -232,6 +232,7 @@ class MatchEditView(EditorRequiredMixin, View):
         ]
         pre_cas = {f: getattr(match, f) for f in _diff_fields}
 
+        committed = False
         with transaction.atomic():
             updated = Match.objects.filter(
                 pk=match.pk,
@@ -253,11 +254,29 @@ class MatchEditView(EditorRequiredMixin, View):
                     changes=changes or None,
                     force_log=True,
                 )
-                resolve_downstream_placeholders(match)
-                messages.success(request, f"Result saved for {match.code}.")
-                return redirect("tournament:dashboard", slug=self.tournament.slug)
+                committed = True
 
-        return self._render_conflict(request, match, form.cleaned_data)
+        if not committed:
+            return self._render_conflict(request, match, form.cleaned_data)
+
+        # Placeholder propagation runs AFTER the feeder commit so a
+        # downstream-corruption failure cannot brick the feeder score.
+        try:
+            resolve_downstream_placeholders(match)
+        except Exception:
+            logger.exception(
+                "resolve_downstream_placeholders failed for match %s; "
+                "feeder result saved, downstream propagation skipped.",
+                match.code,
+            )
+            messages.warning(
+                request,
+                f"Result saved, but downstream bracket propagation failed for "
+                f"{match.code}. Please contact the host.",
+            )
+        else:
+            messages.success(request, f"Result saved for {match.code}.")
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
 
     def _last_editor_info(self, match, current_user):
         """Return (editor_email, timestamp) for the conflict banner.

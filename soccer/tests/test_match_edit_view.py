@@ -330,6 +330,32 @@ class TestMatchEditPostHappy:
         assert latest.action == LogEntry.Action.UPDATE
         assert latest.actor == editor
 
+    def test_placeholder_resolver_failure_does_not_rollback_feeder(self, client):
+        """CRITICAL: if resolve_downstream_placeholders raises, the
+        feeder match's result must remain committed. Previously the
+        atomic() block rolled back everything, bricking the feeder
+        when a downstream match had bad data.
+        """
+        from unittest.mock import patch
+
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        before_version = match.version
+
+        with patch(
+            "soccer.views.resolve_downstream_placeholders",
+            side_effect=RuntimeError("downstream corruption"),
+        ):
+            response = self._post(client, tournament, match, home_goals=3, away_goals=1)
+
+        # Feeder result persisted despite resolver failure.
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        assert match.home_goals == 3
+        assert match.version == before_version + 1
+
     def test_completed_submit_propagates_to_placeholder(self, client):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)
