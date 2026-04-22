@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import logging
 
 from auditlog.models import LogEntry
@@ -424,20 +425,84 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
     """
 
     def get(self, request, *args, **kwargs):
-        rows = list(
+        tournament = self.tournament
+        qs = (
             Match.objects.filter(
-                stage__league__tournament=self.tournament,
+                stage__league__tournament=tournament,
                 status=Match.Status.SCHEDULED,
             )
             .select_related("home_team", "away_team", "venue", "stage__league")
             .order_by("scheduled_start", "stage__order", "sequence")
         )
+
+        league = request.GET.get("league") or ""
+        venue_raw = request.GET.get("venue") or ""
+        date_raw = request.GET.get("date")  # distinguish "absent" from "all"
+        active_filters = False
+
+        if league:
+            qs = qs.filter(stage__league__abbrev=league)
+            active_filters = True
+
+        venue_id = None
+        if venue_raw:
+            try:
+                venue_id = int(venue_raw)
+            except ValueError:
+                venue_id = None
+        if venue_id is not None:
+            qs = qs.filter(venue_id=venue_id)
+            active_filters = True
+
+        # Date handling:
+        #   absent → default to today(tournament tz)
+        #   "all"  → no date filter
+        #   ISO   → that date
+        #   junk  → default to today (treat as absent)
+        tz = timezone.get_current_timezone()
+        today = timezone.now().astimezone(tz).date()
+        effective_date = None
+        if date_raw is None or date_raw == "":
+            effective_date = today
+            date_value = today.isoformat()
+        elif date_raw == "all":
+            effective_date = None
+            date_value = "all"
+            active_filters = True
+        else:
+            try:
+                effective_date = datetime.date.fromisoformat(date_raw)
+                date_value = effective_date.isoformat()
+                if effective_date != today:
+                    active_filters = True
+            except ValueError:
+                effective_date = today
+                date_value = today.isoformat()
+
+        if effective_date is not None:
+            day_start = timezone.make_aware(
+                datetime.datetime.combine(effective_date, datetime.time.min), tz
+            )
+            day_end = day_start + datetime.timedelta(days=1)
+            qs = qs.filter(scheduled_start__gte=day_start, scheduled_start__lt=day_end)
+
+        rows = list(qs)
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
+
         return render(
             request,
             "soccer/match_results_entry.html",
-            {"tournament": self.tournament, "rows": rows},
+            {
+                "tournament": tournament,
+                "rows": rows,
+                "leagues": tournament.leagues.order_by("order", "name"),
+                "venues": tournament.venues.order_by("name"),
+                "filter_league": league,
+                "filter_venue": venue_id,
+                "filter_date": date_value,
+                "active_filters": active_filters,
+            },
         )
 
 

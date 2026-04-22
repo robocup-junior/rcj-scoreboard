@@ -1,9 +1,11 @@
 """Integration tests for the results-entry grid (#28)."""
 
+import datetime as _dt
 from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone as _tz
 
 from core.tests.factories import (
     LeagueFactory,
@@ -43,6 +45,10 @@ def _editor(tournament):
     return user
 
 
+def _today_in(tournament):
+    return _tz.now().astimezone(_tz.get_current_timezone()).date()
+
+
 class TestResultsEntryURLs:
     def test_grid_url_reverses(self):
         tournament, _ = _tournament_with_match()
@@ -62,6 +68,10 @@ class TestResultsEntryURLs:
 class TestGridGet:
     def test_editor_sees_scheduled_match(self, client):
         tournament, match = _tournament_with_match()
+        today = _tz.now().astimezone(_tz.get_current_timezone()).date()
+        Match.objects.filter(pk=match.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
+        )
         editor = _editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
@@ -78,12 +88,17 @@ class TestGridGet:
 
     def test_non_scheduled_matches_excluded(self, client):
         tournament, scheduled = _tournament_with_match()
+        today = _tz.now().astimezone(_tz.get_current_timezone()).date()
+        Match.objects.filter(pk=scheduled.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
+        )
         league = scheduled.stage.league
         completed = MatchFactory(
             stage=scheduled.stage,
             home_team=TeamFactory(league=league),
             away_team=TeamFactory(league=league),
             status=Match.Status.SCHEDULED,
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(11, 0))),
         )
         Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
         editor = _editor(tournament)
@@ -115,3 +130,102 @@ class TestGridPermissions:
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
         assert response.status_code == 403
+
+
+class TestGridFilters:
+    def test_filter_by_league(self, client):
+        tournament, a = _tournament_with_match()
+        other_league = LeagueFactory(tournament=tournament, abbrev="OTHER")
+        other_stage = StageFactory(league=other_league)
+        b = MatchFactory(
+            stage=other_stage,
+            home_team=TeamFactory(league=other_league),
+            away_team=TeamFactory(league=other_league),
+            status=Match.Status.SCHEDULED,
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"league": a.stage.league.abbrev, "date": "all"})
+        assert a.code.encode() in response.content
+        assert b.code.encode() not in response.content
+
+    def test_filter_by_venue(self, client):
+        from core.tests.factories import VenueFactory
+
+        tournament, a = _tournament_with_match()
+        venue = VenueFactory(tournament=tournament)
+        Match.objects.filter(pk=a.pk).update(venue=venue)
+        b = MatchFactory(
+            stage=a.stage,
+            home_team=TeamFactory(league=a.stage.league),
+            away_team=TeamFactory(league=a.stage.league),
+            status=Match.Status.SCHEDULED,
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"venue": venue.id, "date": "all"})
+        assert a.code.encode() in response.content
+        assert b.code.encode() not in response.content
+
+    def test_filter_by_date(self, client):
+        tournament, a = _tournament_with_match()
+        today = _today_in(tournament)
+        other = today + _dt.timedelta(days=3)
+        Match.objects.filter(pk=a.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
+        )
+        b = MatchFactory(
+            stage=a.stage,
+            home_team=TeamFactory(league=a.stage.league),
+            away_team=TeamFactory(league=a.stage.league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"date": today.isoformat()})
+        assert a.code.encode() in response.content
+        assert b.code.encode() not in response.content
+
+    def test_invalid_date_silently_dropped(self, client):
+        tournament, a = _tournament_with_match()
+        today = _today_in(tournament)
+        Match.objects.filter(pk=a.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"date": "bogus"})
+        assert response.status_code == 200
+        assert a.code.encode() in response.content
+
+    def test_default_date_is_today(self, client):
+        tournament, a = _tournament_with_match()
+        today = _today_in(tournament)
+        other = today + _dt.timedelta(days=3)
+        Match.objects.filter(pk=a.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        # `a` is not today → excluded by the default filter.
+        assert a.code.encode() not in response.content
+
+    def test_date_all_bypasses_default(self, client):
+        tournament, a = _tournament_with_match()
+        today = _today_in(tournament)
+        other = today + _dt.timedelta(days=3)
+        Match.objects.filter(pk=a.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"date": "all"})
+        assert a.code.encode() in response.content

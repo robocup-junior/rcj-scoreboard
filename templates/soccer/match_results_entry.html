@@ -13,6 +13,42 @@
   </div>
 </noscript>
 
+<form method="get" class="mre-filters panel p-2 mb-3">
+  <label>
+    League
+    <select name="league">
+      <option value="">All</option>
+      {% for lg in leagues %}
+        <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>
+          {{ lg.abbrev }} — {{ lg.name }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Venue
+    <select name="venue">
+      <option value="">All</option>
+      {% for v in venues %}
+        <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>
+          {{ v.name }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Date
+    <input type="date" name="date"
+           value="{% if filter_date != 'all' %}{{ filter_date }}{% endif %}">
+  </label>
+  <button type="submit" class="btn btn-sm btn-secondary">Filter</button>
+  <button type="submit" name="date" value="all" class="btn btn-sm btn-link">All dates</button>
+  {% if active_filters %}
+    <a href="{% url 'soccer:results_entry' slug=tournament.slug %}?date=all"
+       class="btn btn-sm btn-link">Clear filters</a>
+  {% endif %}
+</form>
+
 <table class="table table-sm mre-table">
   <thead>
     <tr>
