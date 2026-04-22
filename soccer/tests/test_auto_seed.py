@@ -237,7 +237,7 @@ class TestTargetStatePreflight:
         m.reported_at = timezone.now()
         m.save()
 
-        with pytest.raises(AutoSeedError, match="completed"):
+        with pytest.raises(AutoSeedError, match="reset fixtures"):
             auto_seed_from_source(target)
 
     def test_refuses_when_target_has_scheduled_match(self):

@@ -267,20 +267,21 @@ def _assert_source_invariants(target, source):
 
 
 def _assert_target_no_matches(target):
+    """Refuse auto-seed when the target stage has ANY Match row.
+
+    Both completed and scheduled matches block for the same reason —
+    seeding destroys StageEntry rows the matches reference — and the
+    remediation is identical (reset fixtures before re-seeding).
+    The branch on ``status=completed`` was removed per codex
+    round-1 review: two error messages for one disallowed state
+    added mental load without a differentiated remediation.
+    """
     from soccer.models import Match
 
-    completed = Match.objects.filter(stage=target, status=Match.Status.COMPLETED).count()
-    if completed:
+    n = Match.objects.filter(stage=target).count()
+    if n:
         raise AutoSeedError(
-            f"Target stage {target.name!r} has {completed} completed "
-            f"match(es); blocked per spec §7.4 AC. Unfreeze and reset "
-            f"the stage before re-seeding."
-        )
-    any_match = Match.objects.filter(stage=target).count()
-    if any_match:
-        raise AutoSeedError(
-            f"Target stage {target.name!r} has {any_match} match row(s); "
-            f"reset fixtures before re-seeding."
+            f"Target stage {target.name!r} has {n} match row(s); reset fixtures before re-seeding."
         )
 
 
