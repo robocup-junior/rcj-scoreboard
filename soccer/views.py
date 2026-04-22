@@ -41,6 +41,3 @@ class MatchEditView(EditorRequiredMixin, View):
             "soccer/match_edit.html",
             {"tournament": self.tournament, "match": match, "form": form},
         )
-
-    def post(self, request, *args, **kwargs):  # pragma: no cover — Task 5
-        raise NotImplementedError("POST handling will be added in Task 5.")
