@@ -12,8 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.db import transaction
+
+from core.models import Stage
+from soccer.fixtures.common import actor_context
+from soccer.models import STAGE_TYPE_SINGLE_ELIM
+
 if TYPE_CHECKING:
-    from core.models import Stage, StageEntry, Team, User
+    from core.models import StageEntry, Team, User
     from soccer.standings import Row
 
 
@@ -66,8 +72,34 @@ def auto_seed_from_source(
 ) -> AutoSeedResult:
     """Populate ``target_stage`` StageEntry rows from source standings.
 
-    See the design doc for the full flow. Filled in by subsequent
-    tasks; this stub raises NotImplementedError so the skeleton is
-    importable without encoding half-finished behaviour.
+    See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
     """
-    raise NotImplementedError
+    with transaction.atomic(), actor_context(actor):
+        locked_target = Stage.objects.select_for_update().get(pk=target_stage.pk)
+        config = _assert_target_config(locked_target)
+        _assert_seed_source(config)
+        # Further preflight + compute + writes land in subsequent tasks.
+        raise NotImplementedError  # pragma: no cover — removed next task
+
+
+def _assert_target_config(target):
+    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        raise AutoSeedError(
+            f"Auto-seed v1 supports single_elim targets only "
+            f"(stage {target.name!r} has stage_type={target.stage_type!r})."
+        )
+    config = getattr(target, "soccer_config", None)
+    if config is None:
+        raise AutoSeedError(f"Stage {target.name!r} has no SoccerStageConfig.")
+    if config.se_bracket_size is None:
+        raise AutoSeedError(f"Stage {target.name!r} has no se_bracket_size configured.")
+    return config
+
+
+def _assert_seed_source(config):
+    if config.seed_source_stage_id is None:
+        raise AutoSeedError(
+            f"Stage {config.stage.name!r} has no seed_source_stage set; "
+            f"configure one before auto-seeding."
+        )
+    return config.seed_source_stage
