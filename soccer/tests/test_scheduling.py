@@ -1616,3 +1616,89 @@ class TestAutoplaceReRunSemantics:
         assert report2.placed_count == 1
         final.refresh_from_db()
         assert final.scheduled_start is not None
+
+
+@pytest.mark.django_db
+class TestAutoplaceCrossStageRefOccupancy:
+    def test_ref_busy_on_other_stage_at_time_T_is_excluded_at_time_T(self):
+        """A ref already assigned to stage A's match at 9:00-9:25 must
+        not be offered for stage B's 9:00 match. The scheduler picks a
+        different free ref instead. Pins that _build_preload's
+        ref_occupancy correctly spans all stages in the tournament."""
+        import zoneinfo
+
+        from soccer.tests.factories import MatchRefereeFactory
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage_a = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        stage_b = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=2)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage_a, rr_legs=1)
+        SoccerStageConfig.objects.create(stage=stage_b, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        # Two venues so stage_b can place at 9:00 even while stage_a
+        # holds v1 at 9:00-9:25.
+        v1 = CoreVenueFactory(tournament=tournament, name="Field 1")
+        v2 = CoreVenueFactory(tournament=tournament, name="Field 2")
+        for v in (v1, v2):
+            VenueAvailabilityFactory(
+                venue=v,
+                date=tournament.start_date,
+                starts_at=datetime.time(9, 0),
+                ends_at=datetime.time(12, 0),
+            )
+
+        # Two refs. refs[0] will be busy at 9:00 (assigned to stage_a).
+        # refs[1] is free.
+        ref_busy = RefereeFactory(tournament=tournament, last_name="Busy")
+        ref_free = RefereeFactory(tournament=tournament, last_name="Free")
+        for ref in (ref_busy, ref_free):
+            RefereeLeagueEligibilityFactory(referee=ref, league=league)
+            RefereeAvailabilityFactory(
+                referee=ref,
+                starts_at=day_start - datetime.timedelta(hours=1),
+                ends_at=day_start + datetime.timedelta(hours=5),
+            )
+
+        teams = [TeamFactory(league=league) for _ in range(4)]
+
+        # Pre-existing stage_a match at 9:00 on v1, with ref_busy assigned.
+        m_a = MatchFactory(
+            stage=stage_a,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=day_start,
+            venue=v1,
+            duration=datetime.timedelta(minutes=25),
+        )
+        MatchRefereeFactory(match=m_a, referee=ref_busy)
+
+        # stage_b match unplaced.
+        m_b = MatchFactory(
+            stage=stage_b,
+            sequence=1,
+            home_team=teams[2],
+            away_team=teams[3],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report = scheduling.autoplace_stage(stage_b, n_referees_per_match=1)
+
+        # m_b should be placed at 9:00 on v2 (earliest candidate).
+        assert report.placed_count == 1
+        m_b.refresh_from_db()
+        assert m_b.scheduled_start == day_start
+        assert m_b.venue == v2
+
+        # And the picked ref must be ref_free, NOT ref_busy — because
+        # ref_busy was already assigned to m_a at the same interval.
+        picked = MatchReferee.objects.get(match=m_b).referee
+        assert picked == ref_free
