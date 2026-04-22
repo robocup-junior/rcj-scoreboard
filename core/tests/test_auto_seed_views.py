@@ -293,8 +293,13 @@ class TestTieAtCutConfirmTemplate:
         m.away_points = None
         m.save()
 
-        # Confirm POST — service commits with confirmed=1.
-        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
+        # Second POST with the stale tied-set IDs. The tie was
+        # resolved between POSTs, so the service sees no tie at all
+        # and commits regardless of what the confirm fields say.
+        resp2 = client.post(
+            _populate_url(target),
+            {"confirmed_tied_ids": [str(a.pk), str(c.pk)]},
+        )
 
         assert resp2.status_code == 302
         assert target.entries.count() == 2
@@ -333,14 +338,14 @@ class TestTieAtCutConfirmTemplate:
 
 
 class TestConfirmRerun:
-    def test_confirm_after_source_flip_reshows_modal(self, client):
-        """Source state shifted between first POST and confirm POST.
-        The host confirmed the OLD tied set ({A,B,C}) but the
-        current standings produce a different tied set ({A,B,C} at
-        ranks 2-4 with Delta clearly qualifying at rank 1, so the
-        tied run shape is also different). The binding protects
-        against silent commit: the service re-raises and the
-        template re-renders with the current tied teams.
+    def test_confirm_after_source_flip_commits_when_tied_set_unchanged(self, client):
+        """Source state shifted between first POST and confirm POST
+        (a new team joined and clearly qualifies at rank 1) but the
+        tied-team ID *set* is unchanged: still {A,B,C}. The host's
+        confirmation is therefore still valid and the service
+        commits the current top-N. The companion test
+        test_confirm_with_mismatched_tied_set_reshows_modal covers
+        the re-render path.
         """
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)

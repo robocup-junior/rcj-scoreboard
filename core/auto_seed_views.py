@@ -32,12 +32,12 @@ def _parse_confirmed_tied_ids(post):
         return None
     parsed = set()
     for value in raw:
-        if not isinstance(value, str):
+        # getlist() always returns ``str``, so only ValueError can
+        # fire from int(). Non-int payload is adversarial; drop it.
+        try:
+            parsed.add(int(value))
+        except ValueError:
             continue
-        stripped = value.strip()
-        if not stripped.isdigit():
-            continue
-        parsed.add(int(stripped))
     return frozenset(parsed)
 
 
@@ -46,8 +46,10 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
     configured source stage's standings.
 
     POST-only. First POST may raise ``AutoSeedTieAtCut`` and
-    render the confirm template; a second POST with ``confirmed=1``
-    re-runs the service and commits.
+    render the confirm template; a second POST carrying
+    ``confirmed_tied_ids`` (one per tied team) re-runs the
+    service, which commits only if the confirmed set still
+    matches the currently-computed tied set.
     """
 
     http_method_names = ["post", "options"]

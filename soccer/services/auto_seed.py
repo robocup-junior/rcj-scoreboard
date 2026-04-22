@@ -161,11 +161,9 @@ def auto_seed_from_source(
         # rank-ascending order (rank 1 first). Auto-seed slices
         # rows[:n] to pick the top-N qualifiers, so a future
         # refactor that returns rows in a different order would
-        # silently mis-seed brackets. Cheap guard against that.
-        assert [row.rank for row in rows] == list(range(1, len(rows) + 1)), (
-            "standings.compute() returned rows out of rank order; "
-            "auto-seed depends on rank-ascending order for top-N slicing."
-        )
+        # silently mis-seed brackets. Explicit raise (not assert)
+        # so the guard still fires under Python -O.
+        _assert_rank_ascending(rows)
         n = config.se_bracket_size
         a = len(rows)
         if a < n:
@@ -237,6 +235,17 @@ def _replace_target_entries(target, top_rows):
     ]
     StageEntry.objects.bulk_create(to_create)
     return list(target.entries.select_related("team").order_by("seed", "id"))
+
+
+def _assert_rank_ascending(rows):
+    expected = list(range(1, len(rows) + 1))
+    actual = [row.rank for row in rows]
+    if actual != expected:
+        raise AutoSeedError(
+            "standings.compute() returned rows out of rank order "
+            "(expected 1..N, got something else). Auto-seed refuses "
+            "to seed a bracket from an unordered standings list."
+        )
 
 
 def _assert_rows_match_target_league(target, top_rows):
