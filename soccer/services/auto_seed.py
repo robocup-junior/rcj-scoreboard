@@ -181,9 +181,18 @@ def _replace_target_entries(target, top_rows):
     (Task 4 preflight) and no pipeline-status entries. ``bulk_create``
     is used per spec §2.4 — per-row audit granularity is not wanted
     on the wholesale reset.
+
+    Because ``bulk_create`` bypasses ``StageEntry.clean()``, we
+    re-validate the only cross-table invariant that matters for
+    seeding: ``team.league == target.league``. Normal source data
+    cannot violate it (the source is same-league per
+    ``_assert_source_invariants`` and StageEntry.clean enforces
+    team-league alignment on insert), but raw admin/SQL paths
+    can, so the guard is fail-closed rather than trusting.
     """
     from core.models import StageEntry
 
+    _assert_rows_match_target_league(target, top_rows)
     target.entries.all().delete()
     to_create = [
         StageEntry(
@@ -196,6 +205,16 @@ def _replace_target_entries(target, top_rows):
     ]
     StageEntry.objects.bulk_create(to_create)
     return list(target.entries.select_related("team").order_by("seed", "id"))
+
+
+def _assert_rows_match_target_league(target, top_rows):
+    offenders = [row.team for row in top_rows if row.team.league_id != target.league_id]
+    if offenders:
+        names = ", ".join(t.name for t in offenders)
+        raise AutoSeedError(
+            f"Refusing to seed: source contains team(s) from a different "
+            f"league than target ({names}). Inspect source StageEntry rows."
+        )
 
 
 def _assert_target_config(target):

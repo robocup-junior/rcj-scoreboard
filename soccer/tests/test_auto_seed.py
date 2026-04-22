@@ -504,6 +504,28 @@ class TestTieAtCutGate:
 
 
 @pytest.mark.django_db(transaction=True)
+class TestCrossLeagueGuard:
+    def test_refuses_source_entry_with_foreign_league_team(self):
+        """bulk_create bypasses StageEntry.clean, so the service has
+        to re-check the team-league invariant itself; otherwise an
+        admin-inserted foreign-league source entry would propagate."""
+        source, teams = _scored_source(n_teams=4)
+        # Re-point one source entry's team to a foreign league via raw
+        # UPDATE — mimics a corrupt admin action that bypassed clean().
+        foreign_league = LeagueFactory()
+        foreign_team = TeamFactory(league=foreign_league, name="Foreign")
+        source.entries.filter(team=teams[0]).update(team=foreign_team)
+
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        with pytest.raises(AutoSeedError, match="different league"):
+            auto_seed_from_source(target)
+
+        # No writes on the target — the guard fires before delete+insert.
+        assert target.entries.count() == 0
+
+
+@pytest.mark.django_db(transaction=True)
 class TestIdempotentRerun:
     def test_rerun_after_source_result_flip(self):
         source, teams = _scored_source(n_teams=4)
