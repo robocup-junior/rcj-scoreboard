@@ -461,3 +461,60 @@ class TestResultsEntryJS:
             content_type="application/json",
         )
         assert response.status_code == 403
+
+
+class TestRapidEntryIntegration:
+    def test_ten_rows_in_sequence(self, client):
+        tournament, first = _tournament_with_match()
+        league = first.stage.league
+        stage = first.stage
+        matches = [first] + [
+            MatchFactory(
+                stage=stage,
+                home_team=TeamFactory(league=league),
+                away_team=TeamFactory(league=league),
+                status=Match.Status.SCHEDULED,
+            )
+            for _ in range(9)
+        ]
+        editor = _editor(tournament)
+        client.force_login(editor)
+        for m in matches:
+            url = reverse(
+                "soccer:match_result_json",
+                kwargs={"slug": tournament.slug, "code": m.code},
+            )
+            r = _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": m.version})
+            assert r.status_code == 200, (m.code, r.status_code, r.content)
+            assert r.json()["ok"] is True
+
+        for m in matches:
+            m.refresh_from_db()
+            assert m.status == Match.Status.COMPLETED
+            assert m.home_goals == 1
+            assert m.away_goals == 0
+
+    def test_grid_hides_matches_after_completion(self, client):
+        tournament, match = _tournament_with_match()
+        # Pin scheduled_start to today so default date=today keeps it visible.
+        today = _today_in(tournament)
+        Match.objects.filter(pk=match.pk).update(
+            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        pre = client.get(grid_url)
+        assert match.code.encode() in pre.content
+
+        json_url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        _post_json(
+            client,
+            json_url,
+            {"home_goals": 2, "away_goals": 1, "version": match.version},
+        )
+        post = client.get(grid_url)
+        assert match.code.encode() not in post.content
