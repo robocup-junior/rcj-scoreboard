@@ -63,7 +63,7 @@ class MatchResultForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         instance: Match = self.instance
-        allowed = Match._ALLOWED_NEXT_STATUS[instance.status] - {
+        allowed = Match.allowed_next_statuses(instance.status) - {
             Match.Status.WITHDRAWN_FORFEIT,
         }
         # Preserve Match.Status enum order for stable UI rendering.

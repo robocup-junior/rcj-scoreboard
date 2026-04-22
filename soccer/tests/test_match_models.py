@@ -1054,3 +1054,25 @@ class TestSEDrawValidation:
         match.save()
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
+
+
+# ------------------------------------------------------------------ accessor
+
+
+def test_allowed_next_statuses_scheduled():
+    """SCHEDULED may transition to all five statuses per the spec map."""
+    expected = frozenset(
+        {
+            Match.Status.SCHEDULED,
+            Match.Status.COMPLETED,
+            Match.Status.FORFEITED,
+            Match.Status.WITHDRAWN_FORFEIT,
+            Match.Status.CANCELLED,
+        }
+    )
+    assert Match.allowed_next_statuses(Match.Status.SCHEDULED) == expected
+
+
+def test_allowed_next_statuses_unknown_returns_empty_frozenset():
+    """Unknown / unmapped statuses return frozenset() — no KeyError."""
+    assert Match.allowed_next_statuses("bogus") == frozenset()

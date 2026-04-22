@@ -597,6 +597,17 @@ class Match(models.Model):
         Status.CANCELLED: frozenset({Status.CANCELLED}),
     }
 
+    @classmethod
+    def allowed_next_statuses(cls, current_status):
+        """Return the set of statuses a match in ``current_status`` may transition to.
+
+        Fail-soft: unknown current statuses (e.g. an enum member added
+        without a map entry) return an empty frozenset. The model's
+        own save() path keeps using the internal map directly for
+        zero-overhead access; this is the external-caller contract.
+        """
+        return cls._ALLOWED_NEXT_STATUS.get(current_status, frozenset())
+
     # Fields that save() may auto-fill and therefore must join any
     # caller-supplied ``update_fields`` list so the writes are not
     # silently dropped. ``updated_at`` is included because Django's
