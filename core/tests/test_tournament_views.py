@@ -657,63 +657,11 @@ class TestTournamentDeleteView:
 
 
 # ---------------------------------------------------------------------------
-# TestDashboardResultsEntryStopgap  (#27 Task 12)
+# TestDashboardJumpToMatch  (#27 Task 12 — code-jump form in grid header)
 # ---------------------------------------------------------------------------
 
 
-class TestDashboardResultsEntryStopgap:
-    def test_editor_sees_recent_scheduled_matches(self, client):
-        from core.tests.factories import (
-            LeagueFactory,
-            StageFactory,
-            TeamFactory,
-            TournamentFactory,
-            TournamentMembershipFactory,
-            UserFactory,
-        )
-        from soccer.tests.factories import MatchFactory
-
-        tournament = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league)
-        home = TeamFactory(league=league)
-        away = TeamFactory(league=league)
-        match = MatchFactory(
-            stage=stage,
-            home_team=home,
-            away_team=away,
-        )
-        editor = UserFactory()
-        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
-        client.force_login(editor)
-        response = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-        assert response.status_code == 200
-        assert match.code.encode() in response.content
-
-    def test_non_editor_does_not_see_panel(self, client):
-        from core.tests.factories import (
-            LeagueFactory,
-            StageFactory,
-            TeamFactory,
-            TournamentFactory,
-        )
-        from soccer.tests.factories import MatchFactory
-
-        tournament = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league)
-        home = TeamFactory(league=league)
-        away = TeamFactory(league=league)
-        MatchFactory(
-            stage=stage,
-            home_team=home,
-            away_team=away,
-        )
-        # Anonymous visitor on a public tournament.
-        response = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
-        assert response.status_code == 200
-        assert b"Enter a result" not in response.content
-
+class TestDashboardJumpToMatch:
     def test_jump_to_existing_code_redirects_to_edit(self, client):
         from core.tests.factories import (
             LeagueFactory,
@@ -766,3 +714,41 @@ class TestDashboardResultsEntryStopgap:
             "tournament:dashboard",
             kwargs={"slug": tournament.slug},
         )
+
+
+# ---------------------------------------------------------------------------
+# TestDashboardResultsEntryCTA  (#28 Task 11)
+# ---------------------------------------------------------------------------
+
+
+class TestDashboardResultsEntryCTA:
+    def test_editor_sees_cta(self, client):
+        from core.tests.factories import (
+            TournamentFactory,
+            TournamentMembershipFactory,
+            UserFactory,
+        )
+
+        tournament = TournamentFactory(is_public=True)
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        expected_href = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        assert expected_href.encode() in response.content
+
+    def test_viewer_does_not_see_cta(self, client):
+        from core.tests.factories import (
+            TournamentFactory,
+            UserFactory,
+        )
+
+        tournament = TournamentFactory(is_public=True)
+        # A plain authenticated user with no membership is a read-only viewer.
+        viewer = UserFactory()
+        client.force_login(viewer)
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        expected_href = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        assert expected_href.encode() not in response.content

@@ -34,7 +34,6 @@ from core.forms import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.scopes import can_edit_tournament, can_enter_results
-from soccer.models import Match
 
 
 class NavItem(NamedTuple):
@@ -125,18 +124,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["nav_items"] = _nav_items(self.tournament)
-        if can_enter_results(self.request.user, self.tournament):
-            ctx["recent_scheduled_matches"] = list(
-                Match.objects.filter(
-                    stage__league__tournament=self.tournament,
-                    status=Match.Status.SCHEDULED,
-                )
-                .select_related("home_team", "away_team", "stage__league")
-                .order_by("scheduled_start", "stage__order", "sequence")[:10]
-            )
-            ctx["results_entry_enabled"] = True
-        else:
-            ctx["results_entry_enabled"] = False
+        ctx["can_enter_results"] = can_enter_results(self.request.user, self.tournament)
         return ctx
 
 
