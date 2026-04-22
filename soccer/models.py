@@ -1369,12 +1369,6 @@ class MatchReferee(models.Model):
     template) will be wired once those models land.
     """
 
-    # 25-minute fallback matches ScheduleTemplate.default_match_duration
-    # in spec §5.2. When ScheduleTemplate (#19) and
-    # LeagueScheduleOverrides (#41) land, replace this constant with a
-    # resolver that walks match.duration → league override → template.
-    _DEFAULT_EFFECTIVE_DURATION = datetime.timedelta(minutes=25)
-
     class Role(models.TextChoices):
         MAIN = "main", "Main"
         ASSISTANT = "assistant", "Assistant"
@@ -1505,9 +1499,9 @@ class MatchReferee(models.Model):
         # ``is None`` rather than truthiness — ``timedelta(0)`` is
         # falsy and would otherwise silently promote a zero-duration
         # match to the 25-minute default, masking the bad data.
-        effective_duration = (
-            match.duration if match.duration is not None else self._DEFAULT_EFFECTIVE_DURATION
-        )
+        from soccer.scheduling import effective_match_duration
+
+        effective_duration = effective_match_duration(match)
         match_end = match.scheduled_start + effective_duration
         covering = RefereeAvailability.objects.filter(
             referee=referee,
@@ -1617,8 +1611,8 @@ class ScheduleTemplate(models.Model):
     and by the data-migration back-fill for pre-existing tournaments.
     The ``DEFAULT_*`` class attributes are the single source of truth
     shared with future resolvers (#41 league overrides, #26
-    auto-placement) and the twin fallback in
-    ``MatchReferee._DEFAULT_EFFECTIVE_DURATION`` (spec §5.2).
+    auto-placement) and the :func:`soccer.scheduling.effective_match_duration`
+    resolver consumed by :meth:`MatchReferee.clean` (spec §5.2).
     """
 
     DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
