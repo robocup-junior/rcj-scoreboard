@@ -701,6 +701,13 @@ class TestAutoplaceUnplacedReasons:
         assert u.detail["required"] == 1
         assert u.detail["attempted_venue_id"] == venue.id
         assert "attempted_start_iso" in u.detail
+        # InsufficientRefereesDetail TypedDict schema: exactly these four keys.
+        assert set(u.detail.keys()) == {
+            "available",
+            "required",
+            "attempted_start_iso",
+            "attempted_venue_id",
+        }
         # Match was NOT persisted at the attempted slot.
         match.refresh_from_db()
         assert match.scheduled_start is None

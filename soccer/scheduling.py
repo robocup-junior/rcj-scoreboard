@@ -25,7 +25,7 @@ import datetime
 import enum
 import zoneinfo
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from django.db import transaction
 
@@ -59,6 +59,18 @@ class UnplacedReason(enum.Enum):
     INSUFFICIENT_REFEREES = "insufficient_referees"
 
 
+class InsufficientRefereesDetail(TypedDict):
+    """Detail payload when UnplacedReason.INSUFFICIENT_REFEREES fires.
+
+    See spec §10 report shape. Other reasons carry an empty detail dict.
+    """
+
+    available: int
+    required: int
+    attempted_start_iso: str
+    attempted_venue_id: int
+
+
 @dataclass(frozen=True)
 class Unplaced:
     """A single match the algorithm could not place. See spec §10 for
@@ -66,7 +78,7 @@ class Unplaced:
 
     match: Match
     reason: UnplacedReason
-    detail: dict = field(default_factory=dict)
+    detail: dict | InsufficientRefereesDetail = field(default_factory=dict)
 
 
 @dataclass
@@ -566,16 +578,17 @@ def autoplace_stage(
             start, venue = candidates[0]
             assignments = _pick_referees(match, start, state, n_referees_per_match)
             if len(assignments) < n_referees_per_match:
+                detail: InsufficientRefereesDetail = {
+                    "available": len(assignments),
+                    "required": n_referees_per_match,
+                    "attempted_start_iso": start.isoformat(),
+                    "attempted_venue_id": venue.id,
+                }
                 unplaced.append(
                     Unplaced(
                         match=match,
                         reason=UnplacedReason.INSUFFICIENT_REFEREES,
-                        detail={
-                            "available": len(assignments),
-                            "required": n_referees_per_match,
-                            "attempted_start_iso": start.isoformat(),
-                            "attempted_venue_id": venue.id,
-                        },
+                        detail=detail,
                     )
                 )
                 continue
