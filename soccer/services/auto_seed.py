@@ -141,6 +141,15 @@ def auto_seed_from_source(
         _assert_source_complete(locked_source)
         _lock_source_entries(locked_source)
         rows = standings.compute(locked_source)
+        # standings.compute() is documented to return rows in
+        # rank-ascending order (rank 1 first). Auto-seed slices
+        # rows[:n] to pick the top-N qualifiers, so a future
+        # refactor that returns rows in a different order would
+        # silently mis-seed brackets. Cheap guard against that.
+        assert [row.rank for row in rows] == list(range(1, len(rows) + 1)), (
+            "standings.compute() returned rows out of rank order; "
+            "auto-seed depends on rank-ascending order for top-N slicing."
+        )
         n = config.se_bracket_size
         a = len(rows)
         if a < n:

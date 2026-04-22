@@ -5,15 +5,17 @@ Mutating views use ``HostRequiredMixin``; read views use
 URL tampering (entry pk under the wrong stage, stage pk under the
 wrong league) 404s instead of silently editing the wrong row.
 
-The "Populate from source stage standings" button is deliberately NOT
-shipped here — that belongs to #25 (which needs fixture generation
-from #20-#23). See ``docs/superpowers/specs/
-2026-04-19-stageentry-management-design.md`` §1 + §12 for the handoff.
+The "Populate from source stage standings" button rendered on the
+entries list is wired up in ``StageEntryListView.get_context_data``
+via ``_populate_gate``; the POST handler itself lives in
+``core/auto_seed_views.py`` and calls
+``soccer.services.auto_seed.auto_seed_from_source``. The button
+here is template chrome only — no mutation goes through this file
+for that flow.
 
-Match-conversion on withdraw (§5.1 forfeit/cancel policy) is similarly
-deferred to #16 once ``Match`` exists. Withdraw here is a pure status
-flip; already-played matches keep their results because there are no
-matches.
+Match-conversion on withdraw (§5.1 forfeit/cancel policy) is
+deferred to #16 once match-editing tooling exists. Withdraw here is
+a pure status flip; already-played matches keep their results.
 """
 
 from django.contrib import messages
