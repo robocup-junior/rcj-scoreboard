@@ -90,24 +90,9 @@ class TestSourceInvariantsPreflight:
         with pytest.raises(AutoSeedError, match="same league"):
             auto_seed_from_source(target)
 
-    def test_refuses_source_order_after_or_equal_to_target(self):
-        # Test source.order > target.order (also covers >= via clean() validation)
-        league = LeagueFactory()
-        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league, order=5)
-        source = StageFactory(league=league, order=10)
-        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        from soccer.models import SoccerStageConfig
-
-        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
-
-        with pytest.raises(AutoSeedError, match="before"):
-            auto_seed_from_source(target)
-
-    def test_refuses_source_order_after_target_v2(self):
-        # Another test variant: source.order at target.order + 1
-        league = LeagueFactory()
-        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league, order=3)
-        source = StageFactory(league=league, order=4)
+    def test_refuses_source_order_after_target(self):
+        source = StageFactory(order=10)
+        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=source.league, order=5)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
         from soccer.models import SoccerStageConfig
 
