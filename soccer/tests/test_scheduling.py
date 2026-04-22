@@ -529,6 +529,124 @@ class TestCheckRefereeEligibility:
 
 
 @pytest.mark.django_db
+class TestRefereeFastPathParity:
+    """Every branch of :func:`check_referee_eligibility` must agree with
+    the in-memory :func:`_ref_eligible_for_slot` fast path used by the
+    greedy loop. If they drift, scheduling silently accepts (or
+    rejects) assignments that ``MatchReferee.clean`` would reject
+    later — exactly the class of bug the mirror comment on
+    ``check_referee_eligibility`` warns about."""
+
+    def _fresh(self):
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        return tournament, league, stage
+
+    def _scheduled_match(self, stage):
+        tournament = stage.league.tournament
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        return MatchFactory(
+            stage=stage,
+            scheduled_start=start,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+    def _scenario_ok(self):
+        tournament, league, stage = self._fresh()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=match.scheduled_start - datetime.timedelta(hours=1),
+            ends_at=end + datetime.timedelta(hours=1),
+        )
+        return stage, match, ref, []
+
+    def _scenario_inactive(self):
+        stage, match, ref, occ = self._scenario_ok()
+        ref.active = False
+        ref.save()
+        return stage, match, ref, occ
+
+    def _scenario_no_league(self):
+        tournament, _league, stage = self._fresh()
+        match = self._scheduled_match(stage)
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        ref = RefereeFactory(tournament=tournament)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=match.scheduled_start - datetime.timedelta(hours=1),
+            ends_at=end + datetime.timedelta(hours=1),
+        )
+        return stage, match, ref, []
+
+    def _scenario_no_availability(self):
+        tournament, league, stage = self._fresh()
+        match = self._scheduled_match(stage)
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        return stage, match, ref, []
+
+    def _scenario_team_conflict(self):
+        stage, match, ref, occ = self._scenario_ok()
+        RefereeTeamConflictFactory(referee=ref, team=match.home_team)
+        return stage, match, ref, occ
+
+    def _scenario_double_booked(self):
+        stage, match, ref, _occ = self._scenario_ok()
+        end = match.scheduled_start + datetime.timedelta(minutes=25)
+        return stage, match, ref, [(match.scheduled_start, end)]
+
+    @pytest.mark.parametrize(
+        "scenario",
+        [
+            "_scenario_ok",
+            "_scenario_inactive",
+            "_scenario_no_league",
+            "_scenario_no_availability",
+            "_scenario_team_conflict",
+            "_scenario_double_booked",
+        ],
+    )
+    def test_db_primitive_agrees_with_fast_path(self, scenario):
+        stage, match, ref, extra_occ = getattr(self, scenario)()
+        duration = datetime.timedelta(minutes=25)
+        start = match.scheduled_start
+
+        db_result = scheduling.check_referee_eligibility(
+            referee=ref,
+            match=match,
+            start=start,
+            match_duration=duration,
+            ref_occupancy=extra_occ,
+        )
+        # Build the state from the real DB snapshot so preload paths
+        # populate ref_eligible_league_ids / ref_availability /
+        # ref_team_conflicts exactly as the scheduler would see them.
+        state = scheduling._build_preload(stage)
+        # The parity test drives _ref_eligible_for_slot directly, so we
+        # need to inject the extra (double-book) occupancy the DB-side
+        # call received via ref_occupancy=.
+        if extra_occ:
+            state.ref_occupancy.setdefault(ref.id, []).extend(extra_occ)
+        fast_result = scheduling._ref_eligible_for_slot(
+            ref=ref,
+            match=match,
+            start=start,
+            match_duration=duration,
+            state=state,
+        )
+        assert fast_result is db_result.ok, (
+            f"parity broke on scenario {scenario}: "
+            f"db={db_result.ok} (reason={db_result.reason}) fast={fast_result}"
+        )
+
+
+@pytest.mark.django_db
 class TestAutoplaceHappyPath:
     def test_places_three_matches_on_two_venues_with_two_refs(self):
         tournament = TournamentFactory()

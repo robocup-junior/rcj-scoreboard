@@ -107,6 +107,13 @@ class SchedulingState:
     ref_occupancy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]]
     ref_match_count: dict[int, int]
     active_referees: list
+    # Preloaded referee relations. Populated once by _build_preload and
+    # read by _ref_eligible_for_slot to keep per-(ref, match) eligibility
+    # checks O(1) in memory rather than three DB round-trips under the
+    # SELECT FOR UPDATE locks.
+    ref_eligible_league_ids: dict[int, set[int]]
+    ref_availability: dict[int, list[tuple[datetime.datetime, datetime.datetime]]]
+    ref_team_conflicts: dict[int, set[int]]
 
     def add_placement(
         self,
@@ -326,6 +333,8 @@ def _build_preload(stage):
         Match,
         MatchReferee,
         Referee,
+        RefereeLeagueEligibility,
+        RefereeTeamConflict,
         VenueAvailability,  # noqa: F401 — prefetch target
     )
 
@@ -376,6 +385,30 @@ def _build_preload(stage):
 
     active_referees = list(Referee.objects.filter(tournament=tournament, active=True))
 
+    # Preload referee relations once so _ref_eligible_for_slot can answer
+    # in memory from the state dict rather than round-tripping under the
+    # SELECT FOR UPDATE locks. Filter by tournament so we don't pay for
+    # other tournaments' referees.
+    ref_eligible_league_ids: dict[int, set[int]] = {}
+    for elig in RefereeLeagueEligibility.objects.filter(
+        referee__tournament=tournament,
+    ).values("referee_id", "league_id"):
+        ref_eligible_league_ids.setdefault(elig["referee_id"], set()).add(elig["league_id"])
+
+    ref_availability: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = {}
+    from soccer.models import RefereeAvailability as RefereeAvailabilityModel
+
+    for ra in RefereeAvailabilityModel.objects.filter(
+        referee__tournament=tournament,
+    ).values("referee_id", "starts_at", "ends_at"):
+        ref_availability.setdefault(ra["referee_id"], []).append((ra["starts_at"], ra["ends_at"]))
+
+    ref_team_conflicts: dict[int, set[int]] = {}
+    for conflict in RefereeTeamConflict.objects.filter(
+        referee__tournament=tournament,
+    ).values("referee_id", "team_id"):
+        ref_team_conflicts.setdefault(conflict["referee_id"], set()).add(conflict["team_id"])
+
     return SchedulingState(
         tournament=tournament,
         template=template,
@@ -386,6 +419,9 @@ def _build_preload(stage):
         ref_occupancy=ref_occupancy,
         ref_match_count=ref_match_count,
         active_referees=active_referees,
+        ref_eligible_league_ids=ref_eligible_league_ids,
+        ref_availability=ref_availability,
+        ref_team_conflicts=ref_team_conflicts,
     )
 
 
@@ -421,6 +457,40 @@ def _iter_candidates_for_match(match, state: SchedulingState):
     return candidates
 
 
+def _ref_eligible_for_slot(
+    *,
+    ref: Referee,
+    match: Match,
+    start: datetime.datetime,
+    match_duration: datetime.timedelta,
+    state: SchedulingState,
+) -> bool:
+    """Pre-loaded fast path — mirrors :func:`check_referee_eligibility`
+    but reads from :class:`SchedulingState` instead of the DB. Used
+    inside the greedy loop to keep lock-held DB traffic down.
+
+    Full parity tested against ``check_referee_eligibility`` in
+    ``TestRefereeFastPathParity``.
+    """
+    if not ref.active:
+        return False
+    if match.stage.league_id not in state.ref_eligible_league_ids.get(ref.id, set()):
+        return False
+    end = start + match_duration
+    windows = state.ref_availability.get(ref.id, [])
+    if not any(ws <= start and we >= end for ws, we in windows):
+        return False
+    conflicts = state.ref_team_conflicts.get(ref.id, set())
+    for tid in (match.home_team_id, match.away_team_id):
+        if tid is not None and tid in conflicts:
+            return False
+    for rs, re_ in state.ref_occupancy.get(ref.id, []):
+        if end <= rs or start >= re_:
+            continue
+        return False
+    return True
+
+
 def _pick_referees(
     match,
     start,
@@ -438,14 +508,13 @@ def _pick_referees(
     duration = effective_match_duration(match)
     eligible = []
     for ref in state.active_referees:
-        result = check_referee_eligibility(
-            referee=ref,
+        if _ref_eligible_for_slot(
+            ref=ref,
             match=match,
             start=start,
             match_duration=duration,
-            ref_occupancy=state.ref_occupancy.get(ref.id, []),
-        )
-        if result.ok:
+            state=state,
+        ):
             eligible.append(ref)
 
     eligible.sort(
