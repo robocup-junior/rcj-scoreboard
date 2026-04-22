@@ -120,6 +120,31 @@ def check_venue_slot(
     return SlotCheckResult(ok=True)
 
 
+def check_team_availability(
+    *,
+    match_duration: datetime.timedelta,
+    start: datetime.datetime,
+    home_team_occupancy: list[tuple[datetime.datetime, datetime.datetime]],
+    away_team_occupancy: list[tuple[datetime.datetime, datetime.datetime]],
+) -> SlotCheckResult:
+    """Check whether both teams are free during ``[start, start + match_duration]``.
+
+    Spec §5.3 step 5: team overlap uses the bare game interval, NOT the
+    break-padded venue interval. Umbrella §9.6 excludes "rest between a
+    team's matches" as a hard constraint.
+    """
+    end = start + match_duration
+    for ts, te in home_team_occupancy:
+        if end <= ts or start >= te:
+            continue
+        return SlotCheckResult(ok=False, reason="home_team_overlap")
+    for ts, te in away_team_occupancy:
+        if end <= ts or start >= te:
+            continue
+        return SlotCheckResult(ok=False, reason="away_team_overlap")
+    return SlotCheckResult(ok=True)
+
+
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
     """Round an aware datetime up to the next whole minute.
 

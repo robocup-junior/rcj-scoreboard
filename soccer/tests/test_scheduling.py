@@ -337,3 +337,44 @@ class TestCheckVenueSlot:
             break_between_matches=datetime.timedelta(minutes=5),
         )
         assert result.ok is True
+
+
+class TestCheckTeamAvailability:
+    def test_ok_when_both_teams_free(self):
+        result = scheduling.check_team_availability(
+            match_duration=datetime.timedelta(minutes=25),
+            start=_dt(9),
+            home_team_occupancy=[],
+            away_team_occupancy=[],
+        )
+        assert result.ok is True
+
+    def test_rejects_on_home_team_overlap(self):
+        result = scheduling.check_team_availability(
+            match_duration=datetime.timedelta(minutes=25),
+            start=_dt(9),
+            home_team_occupancy=[(_dt(9), _dt(9, 25))],
+            away_team_occupancy=[],
+        )
+        assert result.ok is False
+        assert result.reason == "home_team_overlap"
+
+    def test_rejects_on_away_team_overlap(self):
+        result = scheduling.check_team_availability(
+            match_duration=datetime.timedelta(minutes=25),
+            start=_dt(9),
+            home_team_occupancy=[],
+            away_team_occupancy=[(_dt(9, 10), _dt(9, 35))],
+        )
+        assert result.ok is False
+        assert result.reason == "away_team_overlap"
+
+    def test_accepts_back_to_back_no_break(self):
+        # Team overlap uses BARE interval, no break padding.
+        result = scheduling.check_team_availability(
+            match_duration=datetime.timedelta(minutes=25),
+            start=_dt(9, 25),
+            home_team_occupancy=[(_dt(9), _dt(9, 25))],
+            away_team_occupancy=[],
+        )
+        assert result.ok is True  # touches but does not overlap
