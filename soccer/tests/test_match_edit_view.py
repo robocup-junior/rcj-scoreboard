@@ -329,6 +329,14 @@ class TestMatchEditPostHappy:
         latest = entries.first()
         assert latest.action == LogEntry.Action.UPDATE
         assert latest.actor == editor
+        # The diff should include version and updated_at (fields that
+        # every CAS write materially changes) as well as semantic
+        # changes (status, goals, etc.). Previously these were omitted,
+        # requiring force_log=True to paper over empty diffs.
+        changes = latest.changes_dict
+        assert "version" in changes
+        assert "updated_at" in changes
+        assert "status" in changes  # scheduled → completed
 
     def test_placeholder_resolver_failure_does_not_rollback_feeder(self, client):
         """CRITICAL: if resolve_downstream_placeholders raises a

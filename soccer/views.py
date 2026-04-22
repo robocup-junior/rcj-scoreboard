@@ -244,7 +244,10 @@ class MatchEditView(EditorRequiredMixin, View):
                 status=200,
             )
 
-        # Snapshot the mutable fields before the CAS for the auditlog diff.
+        # Snapshot the mutable fields before the CAS for the auditlog
+        # diff. version and updated_at are included explicitly: they
+        # change on every CAS write and previously were omitted, which
+        # required force_log=True to paper over empty diffs.
         _diff_fields = [
             "status",
             "home_goals",
@@ -254,6 +257,8 @@ class MatchEditView(EditorRequiredMixin, View):
             "comment",
             "reported_by_id",
             "reported_at",
+            "version",
+            "updated_at",
         ]
         pre_cas = {f: getattr(match, f) for f in _diff_fields}
 
@@ -267,6 +272,8 @@ class MatchEditView(EditorRequiredMixin, View):
                 match.refresh_from_db()
                 # Emit auditlog entry explicitly: QuerySet.update() bypasses
                 # Match.save() and therefore the auditlog pre_save signal.
+                # version and updated_at always differ post-CAS so the
+                # changes dict is never empty — force_log is not needed.
                 changes = {
                     f: [str(pre_cas[f]), str(getattr(match, f))]
                     for f in _diff_fields
@@ -276,8 +283,7 @@ class MatchEditView(EditorRequiredMixin, View):
                     match,
                     action=LogEntry.Action.UPDATE,
                     actor=request.user,
-                    changes=changes or None,
-                    force_log=True,
+                    changes=changes,
                 )
                 committed = True
 
