@@ -7,6 +7,7 @@ import datetime
 import zoneinfo
 
 import pytest
+from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.utils import timezone as dj_timezone
 
@@ -1098,9 +1099,6 @@ class TestAutoplaceResetMode:
         assert terminal.scheduled_start == original_start
         assert terminal.venue_id == original_venue_id
         assert terminal.status == terminal_status
-
-
-from auditlog.models import LogEntry  # noqa: E402
 
 
 @pytest.mark.django_db
