@@ -271,7 +271,7 @@ class TestTieAtCutConfirmTemplate:
     def test_confirm_post_commits(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, _ = _source_with_cut_tie(league)
+        source, (a, _b, c) = _source_with_cut_tie(league)
         target = _se_target_with_source(
             tournament=t,
             league=league,
@@ -280,11 +280,24 @@ class TestTieAtCutConfirmTemplate:
         )
         client.force_login(_make_host(t))
 
-        resp = client.post(_populate_url(target), {"confirmed": "1"})
+        # First POST — tie-at-cut modal shown, no writes.
+        resp1 = client.post(_populate_url(target))
+        assert resp1.status_code == 200
 
-        assert resp.status_code == 302
+        # Resolve the tie: give C a loss (change C vs A from 1-0 to 0-2).
+        # Now A > B > C in ranking; cut at position 2 is clean.
+        m = Match.objects.get(stage=source, home_team=c, away_team=a)
+        m.home_goals = 0
+        m.away_goals = 2
+        m.home_points = None
+        m.away_points = None
+        m.save()
+
+        # Confirm POST — service commits with confirmed=1.
+        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
+
+        assert resp2.status_code == 302
         assert target.entries.count() == 2
-        # Fallback orders Alpha (start=1) before Bravo (start=2).
         assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
             "Alpha",
             "Bravo",
@@ -317,3 +330,82 @@ class TestTieAtCutConfirmTemplate:
         # out of the tied run of three.
         assert content.count("target-yes") == 2
         assert content.count("target-no") == 1
+
+
+class TestConfirmRerun:
+    def test_confirm_after_source_flip_reshows_modal(self, client):
+        """Source state shifted between first POST and confirm POST;
+        new tie still exists but with a different team → template
+        re-renders with the new tied set."""
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, (a, b, c) = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        # First POST — tie-at-cut modal shown, no writes.
+        resp1 = client.post(_populate_url(target))
+        assert resp1.status_code == 200
+
+        # Introduce a new team 'D' with start_number=0 that beats
+        # everyone — now D clearly qualifies, the tie shifts to
+        # deciding rank 2 between the original three.
+        d = TeamFactory(league=league, name="Delta", start_number=0)
+        StageEntryFactory(stage=source, team=d)
+        reporter = UserFactory()
+        for opponent in (a, b, c):
+            m = MatchFactory(stage=source, home_team=d, away_team=opponent)
+            m.status = Match.Status.COMPLETED
+            m.home_goals = 3
+            m.away_goals = 0
+            m.reported_by = reporter
+            m.reported_at = timezone.now()
+            m.save()
+
+        # Confirm POST — service re-runs; new cut still tied (A/B/C
+        # all tied at rank 2-4) so modal re-renders rather than commits.
+        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
+        assert resp2.status_code == 200
+        assert b"Delta" not in resp2.content  # Delta qualifies cleanly
+        assert target.entries.count() == 0
+
+    def test_confirm_after_source_resolve_commits_silently(self, client):
+        """Source tie resolved itself between first POST and confirm
+        POST; service commits without re-rendering."""
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, (a, _b, c) = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp1 = client.post(_populate_url(target))
+        assert resp1.status_code == 200
+
+        # Break the tie: flip C vs A from C-win 1:0 to A-win 2:0.
+        # Now A beats both B and C (6 pts), while B beats C and loses
+        # to A (3 pts), and C loses to both (0 pts). Clear ranking: A, B, C.
+        m = Match.objects.get(stage=source, home_team=c, away_team=a)
+        m.home_goals = 0
+        m.away_goals = 2
+        # Clear persisted points so Match.save() recalculates from goals.
+        m.home_points = None
+        m.away_points = None
+        m.save()
+
+        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
+        assert resp2.status_code == 302
+        assert target.entries.count() == 2
+        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
+            "Alpha",
+            "Bravo",
+        ]
