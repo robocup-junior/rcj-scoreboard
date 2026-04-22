@@ -11,9 +11,9 @@
       <div class="text-muted text-uppercase small">Home</div>
       <div class="h5 mb-2">{{ match.home_team.name|default:match.home_placeholder }}</div>
       <div class="input-group input-group-lg match-stepper">
-        <button type="button" class="btn btn-outline-secondary js-stepper-dec" data-target="id_home_goals" aria-label="Decrease">−</button>
+        <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
         {{ form.home_goals }}
-        <button type="button" class="btn btn-outline-secondary js-stepper-inc" data-target="id_home_goals" aria-label="Increase">+</button>
+        <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
       </div>
       {% if form.home_goals.errors %}<div class="invalid-feedback d-block">{{ form.home_goals.errors.0 }}</div>{% endif %}
     </div>
@@ -23,9 +23,9 @@
       <div class="text-muted text-uppercase small">Away</div>
       <div class="h5 mb-2">{{ match.away_team.name|default:match.away_placeholder }}</div>
       <div class="input-group input-group-lg match-stepper">
-        <button type="button" class="btn btn-outline-secondary js-stepper-dec" data-target="id_away_goals" aria-label="Decrease">−</button>
+        <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
         {{ form.away_goals }}
-        <button type="button" class="btn btn-outline-secondary js-stepper-inc" data-target="id_away_goals" aria-label="Increase">+</button>
+        <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
       </div>
       {% if form.away_goals.errors %}<div class="invalid-feedback d-block">{{ form.away_goals.errors.0 }}</div>{% endif %}
     </div>

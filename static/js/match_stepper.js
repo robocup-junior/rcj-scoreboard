@@ -1,18 +1,22 @@
 /**
- * Hooks up +/- buttons on match result entry forms (#27).
+ * Match result entry form enhancers (#27).
  *
- * Expected markup:
- *   <div class="input-group match-stepper">
- *     <button class="js-stepper-dec" data-target="id_home_goals">−</button>
- *     <input id="id_home_goals" class="match-stepper-input" min="0">
- *     <button class="js-stepper-inc" data-target="id_home_goals">+</button>
- *   </div>
+ * - `.match-stepper` with `.js-stepper-dec` / `.js-stepper-inc`
+ *   buttons and a sibling `.match-stepper-input` number input: the
+ *   buttons increment / decrement the input, clamp at 0, dispatch a
+ *   `change` event.
+ * - `.match-edit-forfeit[data-depends-on][data-show-when]`: shown
+ *   only when the referenced select equals the `data-show-when`
+ *   value.
  *
- * Works without the script too — the number input is always usable.
+ * Both enhancements are progressive — the form remains fully usable
+ * without this script.
  */
 (function () {
-  function adjust(inputId, delta) {
-    var input = document.getElementById(inputId);
+  function adjustStepper(button, delta) {
+    var container = button.closest(".match-stepper");
+    if (!container) return;
+    var input = container.querySelector(".match-stepper-input");
     if (!input) return;
     var current = parseInt(input.value, 10);
     if (isNaN(current)) current = 0;
@@ -22,57 +26,35 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function wireStepper(container) {
-    container.querySelectorAll(".js-stepper-dec").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        adjust(btn.dataset.target, -1);
-      });
-    });
-    container.querySelectorAll(".js-stepper-inc").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        adjust(btn.dataset.target, +1);
-      });
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      wireStepper(document);
-    });
-  } else {
-    wireStepper(document);
-  }
-})();
-
-/**
- * Toggle the forfeit-side radio group on based on status select.
- *
- * Element: <div class="match-edit-forfeit" data-depends-on="id_status" data-show-when="forfeited">
- *
- * Without JS the block is always visible — acceptable because the
- * form's clean() ignores forfeit_side on non-forfeit submits.
- */
-(function () {
-  function syncVisibility(container, select) {
+  function syncForfeitVisibility(container, select) {
     var expected = container.dataset.showWhen;
     container.style.display = select.value === expected ? "" : "none";
   }
 
-  function wireToggle() {
+  function init() {
+    document.querySelectorAll(".js-stepper-dec").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        adjustStepper(btn, -1);
+      });
+    });
+    document.querySelectorAll(".js-stepper-inc").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        adjustStepper(btn, +1);
+      });
+    });
     document.querySelectorAll(".match-edit-forfeit").forEach(function (container) {
-      var selectId = container.dataset.dependsOn;
-      var select = document.getElementById(selectId);
+      var select = document.getElementById(container.dataset.dependsOn);
       if (!select) return;
-      syncVisibility(container, select);
+      syncForfeitVisibility(container, select);
       select.addEventListener("change", function () {
-        syncVisibility(container, select);
+        syncForfeitVisibility(container, select);
       });
     });
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", wireToggle);
+    document.addEventListener("DOMContentLoaded", init);
   } else {
-    wireToggle();
+    init();
   }
 })();
