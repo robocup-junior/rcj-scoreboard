@@ -3,6 +3,12 @@
  * list, Enter-moves-to-next-row. Vanilla JS, no dependencies. The
  * ".match-stepper" +/- buttons are handled by match_stepper.js;
  * this module only concerns itself with the row submit lifecycle.
+ *
+ * Hardening rules: every value that came from the network or the DOM
+ * is inserted with `textContent` or as an attribute set on a node we
+ * built ourselves — we never compose HTML strings with user/server
+ * data. That keeps escaping rules in one place (the browser) instead
+ * of spread across template literals.
  */
 (function () {
   "use strict";
@@ -14,11 +20,29 @@
     return m ? decodeURIComponent(m[1]) : "";
   }
 
-  function fillStatus(row, html) {
+  function statusCell(row) {
     var tr = row.closest("tr");
-    if (!tr) return;
-    var cell = tr.querySelector(".mre-status");
-    if (cell) cell.innerHTML = html;
+    return tr ? tr.querySelector(".mre-status") : null;
+  }
+
+  function clearStatus(cell) {
+    while (cell && cell.firstChild) cell.removeChild(cell.firstChild);
+  }
+
+  function setStatusNodes(row /* , ...nodes */) {
+    var cell = statusCell(row);
+    if (!cell) return;
+    clearStatus(cell);
+    for (var i = 1; i < arguments.length; i++) {
+      cell.appendChild(arguments[i]);
+    }
+  }
+
+  function setStatusError(row, message) {
+    var div = document.createElement("div");
+    div.className = "mre-error";
+    div.textContent = message;
+    setStatusNodes(row, div);
   }
 
   function disableRow(row) {
@@ -27,33 +51,72 @@
     });
   }
 
-  function prependGhost(code, homeGoals, awayGoals, editUrl, propagationFailed) {
-    var list = document.getElementById("mre-ghost");
-    if (!list) return;
+  function lockRow(row, message, href, label) {
+    // Shared shape for the two 409 branches: disable the row and replace
+    // its status cell with `message [link]`. message is plain text;
+    // href is set as a real attribute on a real <a> we created.
+    disableRow(row);
+    var text = document.createTextNode(message + " ");
+    var a = document.createElement("a");
+    a.href = href || "";
+    a.textContent = label;
+    setStatusNodes(row, text, a);
+  }
+
+  function buildGhostItem(payload, editUrl) {
     var li = document.createElement("li");
     li.className = "mre-ghost-item";
-    li.innerHTML =
-      '<span class="lg-code">' + code + "</span> " +
-      '<strong>' + homeGoals + " : " + awayGoals + "</strong> " +
-      '<a href="' + editUrl + '">Edit</a> ' +
-      '<span class="mre-countdown">60s</span>' +
-      (propagationFailed
-        ? ' <span class="mre-warn">&#9888; downstream propagation failed</span>'
-        : "");
-    list.insertBefore(li, list.firstChild);
+
+    var code = document.createElement("span");
+    code.className = "lg-code";
+    code.textContent = payload.code;
+
+    var score = document.createElement("strong");
+    score.textContent = payload.home_goals + " : " + payload.away_goals;
+
+    var edit = document.createElement("a");
+    edit.href = editUrl;
+    edit.textContent = "Edit";
+
+    var countdown = document.createElement("span");
+    countdown.className = "mre-countdown";
+    countdown.textContent = "60s";
+
+    li.appendChild(code);
+    li.appendChild(document.createTextNode(" "));
+    li.appendChild(score);
+    li.appendChild(document.createTextNode(" "));
+    li.appendChild(edit);
+    li.appendChild(document.createTextNode(" "));
+    li.appendChild(countdown);
+
+    if (payload.propagation_failed) {
+      var warn = document.createElement("span");
+      warn.className = "mre-warn";
+      warn.textContent = " ⚠ downstream propagation failed";
+      li.appendChild(warn);
+    }
+    return { li: li, countdown: countdown };
+  }
+
+  function prependGhost(payload, editUrl) {
+    var list = document.getElementById("mre-ghost");
+    if (!list) return;
+    var built = buildGhostItem(payload, editUrl);
+    list.insertBefore(built.li, list.firstChild);
+
     var seconds = 60;
-    var countdown = li.querySelector(".mre-countdown");
     var tick = setInterval(function () {
       seconds -= 1;
-      if (countdown) countdown.textContent = seconds + "s";
+      built.countdown.textContent = seconds + "s";
       if (seconds <= 0) {
         clearInterval(tick);
-        if (li.parentNode) li.parentNode.removeChild(li);
+        if (built.li.parentNode) built.li.parentNode.removeChild(built.li);
       }
     }, 1000);
     setTimeout(function () {
       clearInterval(tick);
-      if (li.parentNode) li.parentNode.removeChild(li);
+      if (built.li.parentNode) built.li.parentNode.removeChild(built.li);
     }, 60000);
   }
 
@@ -72,12 +135,17 @@
   }
 
   function renderFieldErrors(row, errors) {
-    var lines = Object.keys(errors).map(function (field) {
-      return field + ": " + errors[field].join(", ");
+    var cell = statusCell(row);
+    if (!cell) return;
+    clearStatus(cell);
+    Object.keys(errors).forEach(function (field) {
+      var div = document.createElement("div");
+      div.className = "mre-error";
+      var msgs = errors[field];
+      var joined = Array.isArray(msgs) ? msgs.join(", ") : String(msgs);
+      div.textContent = field + ": " + joined;
+      cell.appendChild(div);
     });
-    fillStatus(row, lines.map(function (l) {
-      return '<div class="mre-error">' + l + "</div>";
-    }).join(""));
     var first = Object.keys(errors)[0];
     if (first) {
       var input = row.querySelector('[name="' + first + '"]');
@@ -85,43 +153,57 @@
     }
   }
 
+  function isObject(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+  }
+
   function handleResponse(row, status, body) {
-    if (status === 200 && body && body.ok) {
+    // Defensive: anything other than a plain object body is treated as
+    // a misbehaving response (HTML error page, null, array, etc.). We
+    // never trust shape — every branch checks before dereferencing.
+    if (!isObject(body)) {
+      setStatusError(row, "Unexpected response from server.");
+      return;
+    }
+    if (status === 200 && body.ok === true) {
       var editUrl = row.dataset.editUrl;
       var tr = row.closest("tr");
-      prependGhost(
-        body.code,
-        body.home_goals,
-        body.away_goals,
-        editUrl,
-        !!body.propagation_failed
-      );
+      prependGhost(body, editUrl);
       focusNextRow(row);
       if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
       return;
     }
-    if (status === 409 && body && body.reason === "conflict") {
-      disableRow(row);
-      fillStatus(row,
-        "&#9888; Updated elsewhere. " +
-        '<a href="' + body.edit_url + '">Resolve</a>.');
+    if (status === 409 && body.reason === "conflict") {
+      lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
       return;
     }
-    if (status === 409 && body && body.reason === "terminal") {
-      disableRow(row);
-      fillStatus(row,
-        "Match is terminal. " +
-        '<a href="' + body.edit_url + '">Open</a>.');
+    if (status === 409 && body.reason === "terminal") {
+      lockRow(row, "Match is terminal.", body.edit_url, "Open");
       return;
     }
-    if (status === 422 && body && body.errors) {
+    if (status === 422 && isObject(body.errors)) {
       renderFieldErrors(row, body.errors);
       return;
     }
-    fillStatus(row, '<div class="mre-error">Unexpected response.</div>');
+    setStatusError(row, "Unexpected response (" + status + ").");
   }
 
   function submitRow(row) {
+    // In-flight guard: a double-click on Save or a held-down Enter must
+    // not enqueue two POSTs. We mark the row, disable submit buttons,
+    // and clear both in finally regardless of outcome.
+    if (row.dataset.inflight === "1") return;
+    row.dataset.inflight = "1";
+    var submitButtons = row.querySelectorAll("button[type='submit']");
+    submitButtons.forEach(function (b) { b.disabled = true; });
+
+    function release() {
+      // The success path detaches the row; release only if it survives.
+      if (!row.isConnected) return;
+      row.dataset.inflight = "0";
+      submitButtons.forEach(function (b) { b.disabled = false; });
+    }
+
     var url = row.dataset.submitUrl;
     var hg = row.querySelector('[name="home_goals"]').value;
     var ag = row.querySelector('[name="away_goals"]').value;
@@ -150,9 +232,9 @@
       })
       .then(function (r) { handleResponse(row, r.status, r.body); })
       .catch(function () {
-        fillStatus(row,
-          '<div class="mre-error">Network error — try again.</div>');
-      });
+        setStatusError(row, "Network error — try again.");
+      })
+      .finally(release);
   }
 
   function wire() {
