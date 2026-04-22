@@ -1104,3 +1104,49 @@ class TestOptimisticLockRace:
         # First write wins.
         assert match.home_goals == 1
         assert match.version == v0 + 1
+
+
+class TestVersionParsing:
+    """Pin that _parse_submitted_version handles malformed input safely.
+
+    A bogus version string (``"abc"``, empty, missing) must never 500.
+    The implementation catches both ``TypeError`` and ``ValueError``
+    from ``int(raw)`` and returns ``None``. (Python 3.14's ast accepts
+    the legacy comma-separated ``except A, B:`` form as equivalent to
+    the parenthesised tuple form — verified via disassembly and
+    runtime test — so the two are interchangeable at the syntax level;
+    this test pins the user-visible behaviour regardless of which
+    spelling the source uses.)
+    """
+
+    def test_post_with_non_numeric_version_does_not_500(self, client):
+        """Non-numeric version must not 500. Treated as 'unknown
+        version' → version mismatch → conflict page (or terminal
+        redirect / happy commit in benign cases).
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.post(
+            url,
+            {
+                "version": "not-a-number",
+                "status": "completed",
+                "home_goals": "1",
+                "away_goals": "0",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        # Previously this would 500 because ValueError wasn't caught.
+        # Now _parse_submitted_version returns None, which fails the
+        # None != match.version check, so the terminal-check path
+        # runs; since the match is scheduled (not terminal), the form
+        # validates normally. A None != 0 still counts as stale in
+        # our logic, so we render the conflict page. Either outcome
+        # (conflict or happy commit) is acceptable — but NOT 500.
+        assert response.status_code != 500
