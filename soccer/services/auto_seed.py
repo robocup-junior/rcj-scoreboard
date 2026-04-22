@@ -75,10 +75,11 @@ class ConfirmedCutSnapshot(NamedTuple):
     The service proceeds past the tie-at-cut gate only when every
     field matches the currently-computed values: the cut position
     (``N``), the set of team IDs in the tied run, AND the set of
-    team IDs that will qualify (top-N). Pinning all three closes
-    the Round-2-identified footgun where the same tied set could
-    represent a different qualifying decision (e.g. a new top-1
-    team entered between modal render and confirm POST).
+    team IDs that will qualify (top-N). The qualifying-IDs field
+    matters because the same tied set can represent a different
+    qualifying decision (e.g. a new top-1 team entering between
+    modal render and confirm POST leaves the tied set unchanged
+    but shifts who qualifies).
 
     Hashable and equality-comparable by value — frozenset members
     make the comparison order-independent.
@@ -156,16 +157,16 @@ def auto_seed_from_source(
     re-renders with the current state. ``None`` means "no
     confirmation provided" — the service raises on any tie.
 
-    Binding all three fields (not just tied IDs) closes the
-    Round-2-identified gap where the same tied set could represent
-    a different qualifying decision: e.g. the host confirmed a
-    seed for {A,B} out of {A,B,C} tied at N=2, but Delta entered
-    before the confirm POST, qualified at rank 1 alone, and the
-    tied set stayed {A,B,C} at ranks 2-4 — now Delta+A qualify
-    and the host never agreed to that. The snapshot comparison
-    detects the shift because the qualifying-IDs field changed.
-    Still no server-stored state — hidden form fields are the
-    only round-trip, CSRF protects the post.
+    Binding all three fields (not just tied IDs) is load-bearing
+    because the same tied set can represent a different qualifying
+    decision: e.g. the host confirmed {A,B} out of {A,B,C} tied at
+    N=2, but a new team entered before the confirm POST, qualified
+    at rank 1 alone, and the tied set stayed {A,B,C} at ranks 2-4
+    — now the new team+A qualify and the host never agreed to
+    that. The snapshot comparison detects this via the qualifying-
+    IDs field. Still no server-stored state — the snapshot is
+    round-tripped through a ``django.core.signing``-signed hidden
+    form field, and CSRF protects the form.
 
     See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
     """
