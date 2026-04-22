@@ -181,6 +181,15 @@ def auto_seed_from_source(
         _assert_source_complete(locked_source)
         _lock_source_entries(locked_source)
         _lock_source_matches(locked_source)
+        # Lock every Team referenced by the source entries BEFORE
+        # standings.compute() reads their start_number / seed for
+        # the fallback sort. Without this lock, a concurrent admin
+        # edit of a team's start_number could race between compute
+        # and the bulk_create insert, so the seeded bracket would
+        # reflect a stale fallback ordering. Locked in pk ASC order
+        # to keep concurrent auto-seeds from deadlocking on the
+        # Team table.
+        _lock_source_teams(locked_source)
         rows = standings.compute(locked_source)
         # standings.compute() is documented to return rows in
         # rank-ascending order (rank 1 first). Auto-seed slices
@@ -239,29 +248,28 @@ def _replace_target_entries(target, top_rows):
     seeded rows (rank 1..N), and return them ordered by seed.
 
     Callers have already guaranteed the target has no Match rows
-    (Task 4 preflight) and no pipeline-status entries. ``bulk_create``
-    is used per spec §2.4 — per-row audit granularity is not wanted
-    on the wholesale reset.
+    (Task 4 preflight) and no pipeline-status entries, and have
+    already locked every source Team row via _lock_source_teams
+    so the league invariant we re-check below reads from rows no
+    concurrent admin can mutate inside this transaction.
 
-    Because ``bulk_create`` bypasses ``StageEntry.clean()``, we
-    re-validate the only cross-table invariant that matters for
-    seeding: ``team.league == target.league``. The check is run
-    against ``Team`` rows that have just been locked via
-    ``SELECT FOR UPDATE`` — without the lock, a concurrent
-    admin-driven ``Team.league`` change between the check and the
-    ``bulk_create`` would open a TOCTOU window where a stale check
-    approves a re-parented team. Normal source data cannot
-    violate the invariant (same-league source + StageEntry.clean),
-    but raw admin/SQL paths can, so the guard is fail-closed.
+    ``bulk_create`` is used per spec §2.4 — per-row audit
+    granularity is not wanted on the wholesale reset. Because it
+    bypasses ``StageEntry.clean()``, we re-validate
+    ``team.league == target.league`` from the already-locked Team
+    rows before inserting; normal source data cannot violate this
+    invariant but raw admin/SQL paths can, so the guard is
+    fail-closed.
     """
     from core.models import StageEntry, Team
 
     team_ids = [row.team.pk for row in top_rows]
-    # Lock the top-N Team rows, then re-read league_id from the
-    # authoritative row (not the instance we already have).
-    locked_leagues = dict(
-        Team.objects.select_for_update().filter(pk__in=team_ids).values_list("pk", "league_id")
-    )
+    # No select_for_update() here — _lock_source_teams already
+    # locked every source-entry Team (superset of the top-N) in
+    # pk order before standings.compute() ran. Re-locking here
+    # would risk an inconsistent lock order with that upstream
+    # call and would block readers without any correctness gain.
+    locked_leagues = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "league_id"))
     _assert_locked_teams_match_target_league(target, top_rows, locked_leagues)
     target.entries.all().delete()
     to_create = [
@@ -445,6 +453,34 @@ def _lock_source_matches(source):
     from soccer.models import Match
 
     list(Match.objects.select_for_update().filter(stage=source))
+
+
+def _lock_source_teams(source):
+    """SELECT FOR UPDATE on every Team referenced by source
+    entries, ordered by Team.pk ASC.
+
+    standings.compute() reads Team.start_number / Team.seed for
+    the deterministic fallback (see soccer/standings.py:_fallback_
+    key), so a concurrent admin edit of those fields would mean
+    the computed row order could reflect a snapshot that never
+    existed — and the host confirm-snapshot binding would not
+    catch the drift because it compares qualifying team IDs, not
+    ranking. Locking the Team rows serialises auto-seed against
+    every fallback-relevant admin edit until we commit.
+
+    pk ASC ordering guarantees concurrent auto-seeds acquire
+    Team locks in the same order and therefore cannot deadlock.
+    """
+    from core.models import StageEntry, Team
+
+    team_ids = list(
+        source.entries.filter(status__in=[StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN])
+        .order_by("team_id")
+        .values_list("team_id", flat=True)
+    )
+    if not team_ids:
+        return
+    list(Team.objects.select_for_update().filter(pk__in=team_ids).order_by("pk"))
 
 
 def _supply_short_message(*, n, a):
