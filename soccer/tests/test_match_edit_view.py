@@ -836,6 +836,55 @@ class TestMatchEditConflict:
 
 
 class TestOptimisticLockRace:
+    def test_two_editors_same_version_one_succeeds_one_409s_via_view(self, client):
+        """End-to-end race through the view (not just the ORM
+        primitive): two editors both hold version=v0, both submit
+        completed scores. Exactly one commits (302); the other sees
+        the 409 conflict page with its submission preserved.
+        """
+        tournament, match = _match_for_tournament()
+        editor_a = UserFactory(email="racer-a@example.test")
+        editor_b = UserFactory(email="racer-b@example.test")
+        TournamentMembershipFactory(user=editor_a, tournament=tournament, role="editor")
+        TournamentMembershipFactory(user=editor_b, tournament=tournament, role="editor")
+        starting_version = match.version
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        payload_a = {
+            "version": starting_version,
+            "status": "completed",
+            "home_goals": "3",
+            "away_goals": "1",
+            "forfeit_side": "",
+            "comment": "A submission",
+        }
+        payload_b = {
+            "version": starting_version,
+            "status": "completed",
+            "home_goals": "5",
+            "away_goals": "0",
+            "forfeit_side": "",
+            "comment": "B submission",
+        }
+        # A submits first.
+        client.force_login(editor_a)
+        r_a = client.post(url, payload_a)
+        # Then B (same starting_version).
+        client.force_login(editor_b)
+        r_b = client.post(url, payload_b)
+        assert r_a.status_code == 302
+        assert r_b.status_code == 409
+        match.refresh_from_db()
+        # A's values won.
+        assert match.home_goals == 3
+        assert match.away_goals == 1
+        # B's conflict page preserves B's submission.
+        b_content = r_b.content.decode()
+        assert "B submission" in b_content
+        assert "5" in b_content and "0" in b_content
+
     def test_two_cas_updates_with_same_version_only_one_wins(self, client):
         """Sequential but same-version CAS attempts: first wins, second
         returns zero rows updated — which is the signal the view uses
