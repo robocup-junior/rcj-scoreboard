@@ -197,7 +197,16 @@ class MatchEditView(EditorRequiredMixin, View):
             "forfeit_side": request.POST.get("user_forfeit_side", ""),
             "comment": request.POST.get("user_comment", ""),
         }
-        form = MatchResultForm(rebuilt, instance=match)
+        # strict_choices=False: the status the user originally
+        # submitted may not be in the CURRENT match's allowed
+        # transitions (e.g., user had forfeited selected when the
+        # match was scheduled; another editor then completed it —
+        # forfeited is not in completed's allowed set). The ChoiceField
+        # would reject it before the state machine gets a chance to
+        # produce a useful error. Bypass the choice filter here; the
+        # shadow-instance validation in _commit_payload still enforces
+        # state-machine rules and surfaces the proper error.
+        form = MatchResultForm(rebuilt, instance=match, strict_choices=False)
         if not form.is_valid():
             # The stored submission is somehow invalid — fall through
             # to the 409 render so the editor can fix it.

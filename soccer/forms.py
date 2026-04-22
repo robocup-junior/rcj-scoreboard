@@ -65,15 +65,23 @@ class MatchResultForm(forms.ModelForm):
             "comment": forms.Textarea(attrs={"rows": 3, "maxlength": 2000}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, strict_choices=True, **kwargs):
         super().__init__(*args, **kwargs)
         instance: Match = self.instance
-        allowed = Match.allowed_next_statuses(instance.status) - {
-            Match.Status.WITHDRAWN_FORFEIT,
-        }
-        # Preserve Match.Status enum order for stable UI rendering.
-        ordered = [s for s in Match.Status if s in allowed]
-        self.fields["status"].choices = [(s.value, s.label) for s in ordered]
+        if strict_choices:
+            allowed = Match.allowed_next_statuses(instance.status) - {
+                Match.Status.WITHDRAWN_FORFEIT,
+            }
+            # Preserve Match.Status enum order for stable UI rendering.
+            ordered = [s for s in Match.Status if s in allowed]
+            self.fields["status"].choices = [(s.value, s.label) for s in ordered]
+        else:
+            # Unfiltered — the caller is the keep_mine path and
+            # validates against the state machine via the shadow
+            # invariant check in _commit_payload.
+            self.fields["status"].choices = [
+                (s.value, s.label) for s in Match.Status if s != Match.Status.WITHDRAWN_FORFEIT
+            ]
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
         self.fields["version"].initial = instance.version

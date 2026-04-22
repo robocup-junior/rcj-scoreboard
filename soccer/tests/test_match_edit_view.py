@@ -971,6 +971,51 @@ class TestMatchEditConflict:
         assert response.status_code == 409
         assert b"wanted to cancel" in response.content
 
+    def test_keep_mine_illegal_transition_surfaces_state_machine_error(self, client):
+        """keep_mine must not be silently blocked by ChoiceField.
+        If the state machine forbids the original user's status
+        (e.g. user=forfeited vs current=completed), the shadow
+        validation must surface the clear state-machine error —
+        not a ChoiceField 'Select a valid choice' error.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        # Other editor completes the match.
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=4,
+            away_goals=1,
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            version=match.version + 1,
+        )
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version + 1,
+                "status": "",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "",
+                "user_status": "forfeited",
+                "user_home_goals": "0",
+                "user_away_goals": "0",
+                "user_forfeit_side": "home",
+                "user_comment": "",
+                "resolution": "keep_mine",
+            },
+        )
+        # State-machine error — not a ChoiceField error.
+        assert response.status_code == 200  # re-render with error
+        content = response.content.decode().lower()
+        # Should reference the illegal transition, not "select a valid choice".
+        assert "transition" in content or "reopen" in content
+        assert "select a valid choice" not in content
+
 
 class TestOptimisticLockRace:
     def test_two_editors_same_version_one_succeeds_one_409s_via_view(self, client):
