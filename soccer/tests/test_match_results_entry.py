@@ -316,3 +316,74 @@ class TestJSONTerminal:
         assert body["ok"] is False
         assert body["reason"] == "terminal"
         assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
+
+
+class TestJSONInvalid:
+    @pytest.mark.parametrize(
+        "body,expected_field",
+        [
+            ({"home_goals": -1, "away_goals": 0, "version": 0}, "home_goals"),
+            ({"home_goals": 0, "away_goals": "x", "version": 0}, "away_goals"),
+            ({"home_goals": 0, "away_goals": 0}, "version"),
+            ({"home_goals": None, "away_goals": 0, "version": 0}, "home_goals"),
+        ],
+    )
+    def test_invalid_input_returns_422(self, client, body, expected_field):
+        tournament, match = _tournament_with_match()
+        body = dict(body)
+        # Patch "version" to the real value where the case provides one so
+        # the test isolates the specific field we care about.
+        if body.get("version") == 0 and "version" in body:
+            body["version"] = match.version
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(client, url, body)
+        assert response.status_code == 422
+        payload = response.json()
+        assert payload["ok"] is False
+        assert payload["reason"] == "invalid"
+        assert expected_field in payload["errors"]
+
+    def test_malformed_json_returns_422(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.post(url, data="not json", content_type="application/json")
+        assert response.status_code == 422
+        assert response.json()["reason"] == "invalid"
+
+
+class TestJSONPropagation:
+    def test_propagation_failure_still_commits(self, client, monkeypatch):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError("downstream exploded")
+
+        import soccer.views as views_module
+
+        monkeypatch.setattr(views_module, "resolve_downstream_placeholders", _boom)
+
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 2, "away_goals": 2, "version": match.version}
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ok"] is True
+        assert body["propagation_failed"] is True
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED

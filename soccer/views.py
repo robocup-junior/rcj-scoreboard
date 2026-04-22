@@ -645,8 +645,16 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 status=409,
             )
 
-        # Best-effort downstream propagation (implemented in Task 8).
         propagation_failed = False
+        try:
+            with transaction.atomic():
+                resolve_downstream_placeholders(match, actor=request.user)
+        except Exception:
+            logger.exception(
+                "Downstream placeholder resolution failed for feeder %s",
+                match.code,
+            )
+            propagation_failed = True
 
         return JsonResponse(
             {
