@@ -729,3 +729,43 @@ class TestMatchEditConflict:
         assert match.status == Match.Status.COMPLETED
         # Check the warning was logged.
         assert any("Unknown resolution value" in record.message for record in caplog.records)
+
+
+class TestOptimisticLockRace:
+    def test_two_cas_updates_with_same_version_only_one_wins(self, client):
+        """Sequential but same-version CAS attempts: first wins, second
+        returns zero rows updated — which is the signal the view uses
+        to render the 409. No real threading needed; the contract is
+        'filter(pk, version=v).update() returns 0 when v is stale'."""
+        tournament, match = _match_for_tournament()
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        v0 = match.version
+
+        first = Match.objects.filter(pk=match.pk, version=v0).update(
+            home_goals=1,
+            away_goals=0,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            version=v0 + 1,
+        )
+        second = Match.objects.filter(pk=match.pk, version=v0).update(
+            home_goals=2,
+            away_goals=0,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            version=v0 + 1,
+        )
+        assert first == 1
+        assert second == 0
+
+        match.refresh_from_db()
+        # First write wins.
+        assert match.home_goals == 1
+        assert match.version == v0 + 1
