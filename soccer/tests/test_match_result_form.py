@@ -157,3 +157,22 @@ class TestMatchResultFormClean:
         form = self._bound(match, status="scheduled", comment="  hi  ")
         assert form.is_valid(), form.errors
         assert form.cleaned_data["comment"] == "hi"
+
+    def test_is_valid_does_not_require_model_invariants_like_reported_by(self):
+        """Pin the _post_clean override: the form can validate a
+        status=completed submission without reported_by/reported_at,
+        because the view sets those fields on the CAS payload — not
+        the form. If this test fails, the _post_clean override was
+        removed and the form regressed to ModelForm's default
+        behaviour.
+        """
+        match = _build_match()  # scheduled, no reported_by
+        form = self._bound(match, status="completed", home_goals=2, away_goals=1)
+        assert form.is_valid(), form.errors
+
+    def test_save_is_forbidden(self):
+        match = _build_match()
+        form = self._bound(match, status="completed", home_goals=2, away_goals=1)
+        assert form.is_valid()
+        with pytest.raises(NotImplementedError, match="compare-and-swap"):
+            form.save()
