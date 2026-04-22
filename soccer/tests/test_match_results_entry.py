@@ -110,6 +110,21 @@ class TestGridGet:
         assert completed.code.encode() not in response.content
 
 
+class TestGridJumpForm:
+    def test_grid_renders_jump_form(self, client):
+        # The "Jump to match code" form lives in the grid header (#28
+        # rehoming). It posts to soccer:dashboard_jump_to_match (the URL
+        # name is a backwards-compat artefact; the form's home is the grid).
+        tournament, _ = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        action = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
+        assert f'action="{action}"'.encode() in response.content
+        assert b'name="code"' in response.content
+
+
 class TestGridPermissions:
     def test_anonymous_public_redirects_to_login(self, client):
         tournament, _ = _tournament_with_match(public=True)

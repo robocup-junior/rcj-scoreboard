@@ -710,8 +710,10 @@ class TestDashboardJumpToMatch:
             {"code": "NOPE#1:01"},
         )
         assert response.status_code == 302
+        # The jump form lives in the results-entry grid header (#28); a typo
+        # bounces the user back there, not all the way to the dashboard.
         assert response["Location"] == reverse(
-            "tournament:dashboard",
+            "soccer:results_entry",
             kwargs={"slug": tournament.slug},
         )
 

@@ -6,6 +6,18 @@
 {% block content %}
 <h1>Enter results</h1>
 
+<form method="post"
+      action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}"
+      class="mre-jump panel p-2 mb-3 d-flex gap-2">
+  {% csrf_token %}
+  <label for="mre-jump-code" class="form-label mb-0 align-self-center">
+    Jump to match code
+  </label>
+  <input id="mre-jump-code" name="code" autocomplete="off"
+         class="form-control" placeholder="e.g. L030#1:01">
+  <button type="submit" class="btn btn-secondary">Open</button>
+</form>
+
 <noscript>
   <div class="alert alert-warning">
     This page needs JavaScript for inline entry. Open each match via its

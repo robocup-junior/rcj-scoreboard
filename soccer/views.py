@@ -426,18 +426,22 @@ class MatchEditView(EditorRequiredMixin, View):
 
 
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
-    """POST target for the dashboard's "Enter a result" code lookup.
+    """POST target for the results-entry grid's "Jump to match code" form.
 
     Redirects to the match edit view when the code resolves in this
-    tournament; flashes an error and returns to the dashboard
-    otherwise. Avoids leaking match existence across tournaments.
+    tournament; flashes an error and returns to the grid otherwise.
+    Avoids leaking match existence across tournaments.
+
+    The view name still says "dashboard" for backwards compatibility with
+    the URL-name; the form moved into the grid header in #28.
     """
 
     def post(self, request, *args, **kwargs):
         code = (request.POST.get("code") or "").strip()
+        grid_url = redirect("soccer:results_entry", slug=self.tournament.slug)
         if not code:
             messages.error(request, "Enter a match code.")
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
+            return grid_url
         exists = Match.objects.filter(
             stage__league__tournament=self.tournament,
             code=code,
@@ -447,7 +451,7 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
                 request,
                 f"No match with code {code!r} in this tournament.",
             )
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
+            return grid_url
         return redirect("soccer:match_edit", slug=self.tournament.slug, code=code)
 
 
