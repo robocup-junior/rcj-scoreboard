@@ -349,9 +349,9 @@ def _build_preload(stage):
         Match,
         MatchReferee,
         Referee,
+        RefereeAvailability,
         RefereeLeagueEligibility,
         RefereeTeamConflict,
-        VenueAvailability,  # noqa: F401 — prefetch target
     )
 
     tournament = stage.league.tournament
@@ -412,9 +412,7 @@ def _build_preload(stage):
         ref_eligible_league_ids.setdefault(elig["referee_id"], set()).add(elig["league_id"])
 
     ref_availability: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = {}
-    from soccer.models import RefereeAvailability as RefereeAvailabilityModel
-
-    for ra in RefereeAvailabilityModel.objects.filter(
+    for ra in RefereeAvailability.objects.filter(
         referee__tournament=tournament,
     ).values("referee_id", "starts_at", "ends_at"):
         ref_availability.setdefault(ra["referee_id"], []).append((ra["starts_at"], ra["ends_at"]))
@@ -607,7 +605,19 @@ def autoplace_stage(
 
     See spec §5 (algorithm), §7 (locking), §10 (report shape).
     """
-    from soccer.models import ScheduleTemplate
+    # Local imports grouped here to keep soccer.scheduling ↔ soccer.models
+    # cycle-free: scheduling.py needs runtime access to several models,
+    # but soccer.models imports effective_match_duration from us (via
+    # MatchReferee.clean). The TYPE_CHECKING block at the top exposes the
+    # same names for static analysis.
+    from core.models import Stage
+    from soccer.models import (
+        Match,
+        MatchReferee,
+        RefereeAvailability,
+        ScheduleTemplate,
+        VenueAvailability,
+    )
 
     if n_referees_per_match < 1:
         raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
@@ -634,9 +644,6 @@ def autoplace_stage(
         ) from exc
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
-
-    from core.models import Stage
-    from soccer.models import Match, MatchReferee, RefereeAvailability, VenueAvailability
 
     logger.info(
         "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s",
