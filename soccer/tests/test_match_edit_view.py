@@ -525,3 +525,55 @@ class TestMatchEditConflict:
         match.refresh_from_db()
         assert match.home_goals == 7
         assert match.version == current_version + 1
+
+    def test_409_banner_does_not_name_current_user_when_auditlog_empty(self, client):
+        """If auditlog is empty and match.reported_by == current user,
+        the banner must fall through to "another editor" — not
+        contradict itself by naming the viewer as the other editor.
+        """
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        # Simulate: another actor wrote, advanced version, and
+        # happened to set reported_by to this same editor (e.g.
+        # a host's CAS on their behalf). Use .update() to bypass
+        # auditlog signals, then delete any existing auditlog entries
+        # (the factory emits a "Created" entry) to exercise the
+        # empty-auditlog fallback ladder.
+        Match.objects.filter(pk=match.pk).update(
+            version=match.version + 1,
+            home_goals=1,
+            away_goals=0,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+        )
+        ct = ContentType.objects.get_for_model(Match)
+        LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).delete()
+
+        client.force_login(editor)
+        response = client.post(
+            self._url(tournament, match),
+            {
+                # Stale version → 409.
+                "version": match.version,
+                "status": "completed",
+                "home_goals": "2",
+                "away_goals": "2",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 409
+        content = response.content.decode()
+        # The banner and "Current (from …)" column must use the generic
+        # fallback — NOT the current user's email.  Note: the base
+        # template renders request.user.email in the nav avatar, so we
+        # check the specific banner phrases rather than the full page.
+        assert "updated by <strong>another editor</strong>" in content
+        assert "Current (from another editor)" in content
+        assert "updated by <strong>" + editor.email not in content

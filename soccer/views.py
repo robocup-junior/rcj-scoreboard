@@ -136,7 +136,7 @@ class MatchEditView(EditorRequiredMixin, View):
             }
         )
 
-        other_editor, other_timestamp = self._last_editor_info(current)
+        other_editor, other_timestamp = self._last_editor_info(current, request.user)
 
         context = {
             "tournament": self.tournament,
@@ -156,12 +156,17 @@ class MatchEditView(EditorRequiredMixin, View):
         }
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
-    def _last_editor_info(self, match):
-        """Return (editor_email, timestamp) for the banner.
+    def _last_editor_info(self, match, current_user):
+        """Return (editor_email, timestamp) for the conflict banner.
 
         Prefers the most recent django-auditlog entry on this row. If
-        auditlog is unavailable or empty (edge case), falls back to
-        (match.reported_by.email, match.updated_at).
+        auditlog is empty (edge case — e.g. CAS-only writes that
+        bypassed the signal), falls back to
+        (match.reported_by.email, match.updated_at), but ONLY when
+        reported_by is not the current viewer — otherwise the banner
+        would say "updated by you" on a page that exists precisely
+        because someone else updated it. Ultimate fallback is a
+        generic "another editor" string.
         """
         ct = ContentType.objects.get_for_model(Match)
         entry = (
@@ -172,7 +177,7 @@ class MatchEditView(EditorRequiredMixin, View):
         )
         if entry and entry.actor:
             return entry.actor.email, entry.timestamp
-        if match.reported_by:
+        if match.reported_by and match.reported_by != current_user:
             return match.reported_by.email, match.updated_at
         return "another editor", match.updated_at
 
