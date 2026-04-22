@@ -429,3 +429,99 @@ class TestMatchEditPostValidation:
         assert b"duplicate code would violate uniqueness" in response.content
         match.refresh_from_db()
         assert match.status == Match.Status.SCHEDULED
+
+
+class TestMatchEditConflict:
+    def _url(self, tournament, match):
+        return reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_stale_submit_renders_409_with_both_values(self, client):
+        tournament, match = _match_for_tournament()
+        editor_a = UserFactory(email="alice@example.test")
+        editor_b = UserFactory(email="bob@example.test")
+        TournamentMembershipFactory(user=editor_a, tournament=tournament, role="editor")
+        TournamentMembershipFactory(user=editor_b, tournament=tournament, role="editor")
+        starting_version = match.version
+
+        # A commits first (v0 → v1).
+        client.force_login(editor_a)
+        client.post(
+            self._url(tournament, match),
+            {
+                "version": starting_version,
+                "status": "completed",
+                "home_goals": "5",
+                "away_goals": "2",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        match.refresh_from_db()
+        assert match.home_goals == 5
+        assert match.version == starting_version + 1
+
+        # B still holds v0 locally, submits — must 409.
+        client.force_login(editor_b)
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": starting_version,
+                "status": "completed",
+                "home_goals": "6",
+                "away_goals": "3",
+                "forfeit_side": "",
+                "comment": "B thinks 6:3",
+            },
+        )
+        assert response.status_code == 409
+        content = response.content.decode()
+        # Banner mentions Alice.
+        assert "alice@example.test" in content
+        # Current column shows Alice's numbers.
+        assert "5" in content and "2" in content
+        # User's submission preserved in form inputs (Bob's numbers).
+        assert "6" in content and "3" in content
+        # Hidden version now carries v1 so a resubmit lines up.
+        assert f'value="{starting_version + 1}"' in content
+        # Hidden user_* fields preserve the submission verbatim for
+        # keep_mine.
+        assert 'name="user_home_goals"' in content
+        assert 'name="user_status"' in content
+
+    def test_let_me_decide_normal_submit_succeeds(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        # Manually bump version to simulate another write happening.
+        Match.objects.filter(pk=match.pk).update(
+            version=match.version + 1,
+            home_goals=4,
+            away_goals=1,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+        )
+        current_version = match.version + 1
+
+        # Editor submits "manual" with the new version and merged values.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": current_version,
+                "status": "completed",
+                "home_goals": "7",
+                "away_goals": "2",
+                "forfeit_side": "",
+                "comment": "merged",
+                "resolution": "manual",
+            },
+        )
+        assert response.status_code == 302  # success
+        match.refresh_from_db()
+        assert match.home_goals == 7
+        assert match.version == current_version + 1

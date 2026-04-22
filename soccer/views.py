@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 
+from auditlog.models import LogEntry
 from django.contrib import messages
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models import F
 from django.http import Http404
@@ -105,13 +107,74 @@ class MatchEditView(EditorRequiredMixin, View):
                 messages.success(request, f"Result saved for {match.code}.")
                 return redirect("tournament:dashboard", slug=self.tournament.slug)
 
-        # Zero-row update: conflict path — implemented in Task 7.
-        return render(
-            request,
-            "soccer/match_edit.html",
-            {"tournament": self.tournament, "match": match, "form": form},
-            status=409,
+        return self._render_conflict(request, match, form.cleaned_data)
+
+    def _render_conflict(self, request, match, user_submission):
+        """Render the 409 template preserving the user's submission.
+
+        Values the user typed survive in two places:
+
+        1. The editable form below the banner (pre-filled with their
+           values) — so "Let me decide" is a no-click workflow: the
+           user edits whichever field and submits normally.
+        2. Verbatim ``user_<field>`` hidden inputs — the server reads
+           these when the user clicks "Keep mine" so stepper nudges
+           in the editable form cannot drift the value.
+        """
+        current = Match.objects.select_related("reported_by").get(pk=match.pk)
+        form = MatchResultForm(instance=current)
+        # Override initial values with the user's submission so their
+        # typed-in numbers survive.
+        form.initial.update(
+            {
+                "status": user_submission.get("status"),
+                "home_goals": user_submission.get("home_goals"),
+                "away_goals": user_submission.get("away_goals"),
+                "forfeit_side": user_submission.get("forfeit_side", ""),
+                "comment": user_submission.get("comment", ""),
+                "version": current.version,
+            }
         )
+
+        other_editor, other_timestamp = self._last_editor_info(current)
+
+        context = {
+            "tournament": self.tournament,
+            "match": current,
+            "form": form,
+            "current_values": {
+                "status": current.get_status_display(),
+                "home_goals": current.home_goals,
+                "away_goals": current.away_goals,
+                "home_points": current.home_points,
+                "away_points": current.away_points,
+                "comment": current.comment,
+            },
+            "user_submission": user_submission,
+            "other_editor": other_editor,
+            "other_timestamp": other_timestamp,
+        }
+        return render(request, "soccer/match_edit_conflict.html", context, status=409)
+
+    def _last_editor_info(self, match):
+        """Return (editor_email, timestamp) for the banner.
+
+        Prefers the most recent django-auditlog entry on this row. If
+        auditlog is unavailable or empty (edge case), falls back to
+        (match.reported_by.email, match.updated_at).
+        """
+        ct = ContentType.objects.get_for_model(Match)
+        entry = (
+            LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk))
+            .select_related("actor")
+            .order_by("-timestamp")
+            .first()
+        )
+        if entry and entry.actor:
+            return entry.actor.email, entry.timestamp
+        if match.reported_by:
+            return match.reported_by.email, match.updated_at
+        return "another editor", match.updated_at
 
     def _build_payload(self, cleaned, match, user):
         """Translate cleaned form data into a Match.update(**kwargs) dict.
