@@ -181,3 +181,44 @@ class TestTargetStatePreflight:
 
         with pytest.raises(AutoSeedError, match="eliminated"):
             auto_seed_from_source(target)
+
+
+@pytest.mark.django_db
+class TestSourceIncompletePreflight:
+    def test_refuses_when_source_has_scheduled_match(self):
+        source = _make_source_with_two_teams()
+        MatchFactory(stage=source)  # scheduled, not completed
+        target = _se_target_with_source(source=source)
+
+        with pytest.raises(AutoSeedError, match="scheduled"):
+            auto_seed_from_source(target)
+
+    def test_allows_source_with_only_completed_matches(self):
+        source = _make_source_with_two_teams()
+        # Give both source teams a completed H2H so the preflight
+        # passes; deeper behaviour is exercised in later tasks.
+        entries = list(source.entries.all())
+        m = MatchFactory(stage=source, home_team=entries[0].team, away_team=entries[1].team)
+        m.status = Match.Status.COMPLETED
+        m.home_goals = 3
+        m.away_goals = 1
+        m.reported_by = UserFactory()
+        m.reported_at = timezone.now()
+        m.save()
+        target = _se_target_with_source(source=source)
+
+        # Still short-circuits with NotImplementedError in this task;
+        # when the full pipeline lands this becomes a happy-path check.
+        with pytest.raises(NotImplementedError):
+            auto_seed_from_source(target)
+
+    def test_allows_source_with_cancelled_or_forfeited_matches(self):
+        source = _make_source_with_two_teams()
+        entries = list(source.entries.all())
+        m = MatchFactory(stage=source, home_team=entries[0].team, away_team=entries[1].team)
+        m.status = Match.Status.CANCELLED
+        m.save()
+        target = _se_target_with_source(source=source)
+
+        with pytest.raises(NotImplementedError):
+            auto_seed_from_source(target)

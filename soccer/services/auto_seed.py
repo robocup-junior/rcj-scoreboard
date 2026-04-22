@@ -82,6 +82,7 @@ def auto_seed_from_source(
         _assert_source_invariants(locked_target, locked_source)
         _assert_target_no_matches(locked_target)
         _assert_target_no_pipeline_entries(locked_target)
+        _assert_source_complete(locked_source)
         raise NotImplementedError  # pragma: no cover — removed next task
 
 
@@ -167,4 +168,15 @@ def _assert_target_no_pipeline_entries(target):
         raise AutoSeedError(
             f"Target stage {target.name!r} has entries with pipeline "
             f"status(es) [{statuses}]; auto-seed refuses to replace them."
+        )
+
+
+def _assert_source_complete(source):
+    from soccer.models import Match
+
+    n = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+    if n:
+        raise AutoSeedError(
+            f"Source stage {source.name!r} has {n} scheduled match(es); "
+            f"finish or cancel them before seeding."
         )
