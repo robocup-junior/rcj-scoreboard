@@ -640,10 +640,6 @@ class TestMatchEditConflict:
         assert "6" in content and "3" in content
         # Hidden version now carries v1 so a resubmit lines up.
         assert f'value="{starting_version + 1}"' in content
-        # Hidden user_* fields preserve the submission verbatim for
-        # keep_mine.
-        assert 'name="user_home_goals"' in content
-        assert 'name="user_status"' in content
 
     def test_let_me_decide_normal_submit_succeeds(self, client):
         tournament, match = _match_for_tournament()
@@ -749,28 +745,21 @@ class TestMatchEditConflict:
         )
         current_version = match.version + 1
 
-        # Editor clicks "Keep mine" — server must use the user_* hidden
-        # values and the new version.
+        # Editor clicks "Keep mine" — visible form IS the source of truth.
         response = client.post(
             self._url(tournament, match),
             {
                 "version": current_version,
-                "status": "scheduled",
-                "home_goals": "",
-                "away_goals": "",
+                "status": "completed",
+                "home_goals": "9",
+                "away_goals": "0",
                 "forfeit_side": "",
-                "comment": "",
-                "user_status": "completed",
-                "user_home_goals": "9",
-                "user_away_goals": "0",
-                "user_forfeit_side": "",
-                "user_comment": "my call",
+                "comment": "my call",
                 "resolution": "keep_mine",
             },
         )
         assert response.status_code == 302
         match.refresh_from_db()
-        # The user's values (9:0) win, not the editable-form values.
         assert match.home_goals == 9
         assert match.away_goals == 0
         assert match.comment == "my call"
@@ -842,16 +831,11 @@ class TestMatchEditConflict:
             self._url(tournament, match),
             {
                 "version": current_version,
-                "status": "",
-                "home_goals": "",
-                "away_goals": "",
+                "status": "completed",
+                "home_goals": "3",
+                "away_goals": "3",  # tie — invalid for single_elim
                 "forfeit_side": "",
                 "comment": "",
-                "user_status": "completed",
-                "user_home_goals": "3",
-                "user_away_goals": "3",  # tie
-                "user_forfeit_side": "",
-                "user_comment": "",
                 "resolution": "keep_mine",
             },
         )
@@ -1016,16 +1000,11 @@ class TestMatchEditConflict:
             self._url(tournament, match),
             {
                 "version": match.version + 1,
-                "status": "",
-                "home_goals": "",
-                "away_goals": "",
-                "forfeit_side": "",
+                "status": "forfeited",
+                "home_goals": "0",
+                "away_goals": "0",
+                "forfeit_side": "home",
                 "comment": "",
-                "user_status": "forfeited",
-                "user_home_goals": "0",
-                "user_away_goals": "0",
-                "user_forfeit_side": "home",
-                "user_comment": "",
                 "resolution": "keep_mine",
             },
         )

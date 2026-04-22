@@ -52,12 +52,6 @@
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}
-    {# Verbatim record of the user's submission — read on keep_mine. #}
-    <input type="hidden" name="user_status" value="{{ user_submission.status }}">
-    <input type="hidden" name="user_home_goals" value="{{ user_submission.home_goals|default_if_none:'' }}">
-    <input type="hidden" name="user_away_goals" value="{{ user_submission.away_goals|default_if_none:'' }}">
-    <input type="hidden" name="user_forfeit_side" value="{{ user_submission.forfeit_side|default:'' }}">
-    <input type="hidden" name="user_comment" value="{{ user_submission.comment|default:'' }}">
 
     <div class="mb-3 d-flex flex-wrap gap-2">
       <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">

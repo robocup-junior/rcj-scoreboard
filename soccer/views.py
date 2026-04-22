@@ -143,14 +143,12 @@ class MatchEditView(EditorRequiredMixin, View):
     def _render_conflict(self, request, match, user_submission):
         """Render the 409 template preserving the user's submission.
 
-        Values the user typed survive in two places:
-
-        1. The editable form below the banner (pre-filled with their
-           values) — so "Let me decide" is a no-click workflow: the
-           user edits whichever field and submits normally.
-        2. Verbatim ``user_<field>`` hidden inputs — the server reads
-           these when the user clicks "Keep mine" so stepper nudges
-           in the editable form cannot drift the value.
+        The user's typed values survive in the editable form (pre-filled
+        with their values) below the banner — so "Let me decide" is a
+        no-click workflow: the user edits whichever field and submits
+        normally. The "Keep mine" button submits the same visible form
+        with ``resolution=keep_mine``; there are no redundant hidden
+        user_<field> inputs.
         """
         current = Match.objects.select_related("reported_by").get(pk=match.pk)
         form = MatchResultForm(instance=current)
@@ -188,44 +186,25 @@ class MatchEditView(EditorRequiredMixin, View):
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
     def _handle_keep_mine(self, request, match):
-        """Resubmit using the verbatim ``user_<field>`` hidden values
-        from the conflict page, with the current server version.
+        """Resubmit the visible conflict form with strict_choices=False.
 
-        This path lets the editor choose to overwrite what the other
-        editor wrote without having to re-type anything. A still-racy
-        write (third editor bumps version between render and click)
-        re-enters the 409 flow — correct.
+        The conflict template pre-fills the editable form with the
+        user's submitted values, so the browser's POST already
+        carries them. We skip MatchResultForm's usual status-choice
+        filter (which would reject transitions that were valid
+        against the pre-conflict state but are now illegal) and rely
+        on the shadow-instance validation in _commit_payload to
+        enforce the state machine.
+
+        A still-racy write (third editor bumps version between
+        render and click) re-enters the 409 flow — correct.
         """
-        rebuilt = {
-            "version": request.POST.get("version", ""),
-            "status": request.POST.get("user_status", ""),
-            "home_goals": request.POST.get("user_home_goals", ""),
-            "away_goals": request.POST.get("user_away_goals", ""),
-            "forfeit_side": request.POST.get("user_forfeit_side", ""),
-            "comment": request.POST.get("user_comment", ""),
-        }
-        # strict_choices=False: the status the user originally
-        # submitted may not be in the CURRENT match's allowed
-        # transitions (e.g., user had forfeited selected when the
-        # match was scheduled; another editor then completed it —
-        # forfeited is not in completed's allowed set). The ChoiceField
-        # would reject it before the state machine gets a chance to
-        # produce a useful error. Bypass the choice filter here; the
-        # shadow-instance validation in _commit_payload still enforces
-        # state-machine rules and surfaces the proper error.
-        form = MatchResultForm(rebuilt, instance=match, strict_choices=False)
+        form = MatchResultForm(request.POST, instance=match, strict_choices=False)
         if not form.is_valid():
-            # The stored submission is somehow invalid — fall through
-            # to the 409 render so the editor can fix it.
-            return self._render_conflict(
-                request,
-                match,
-                {
-                    k: rebuilt[k]
-                    for k in ["status", "home_goals", "away_goals", "forfeit_side", "comment"]
-                },
-            )
-
+            # User's visible submission is invalid on its own (e.g.,
+            # missing goals). Re-render the conflict page so they
+            # can fix it and resubmit.
+            return self._render_conflict(request, match, _raw_user_submission(request.POST))
         return self._commit_payload(request, match, form)
 
     def _commit_payload(self, request, match, form):
