@@ -413,8 +413,32 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
 
 
 class MatchResultsEntryView(EditorRequiredMixin, View):
+    """Editor cockpit — table of scheduled matches with inline submit forms.
+
+    The view itself only assembles the queryset + filter choices; the
+    per-row submit happens via POST to MatchResultJSONView and is
+    intercepted by static/js/match_results_entry.js. Matches with
+    unresolved placeholders (home_team_id / away_team_id is NULL) are
+    rendered inert — the template hides the form wrapper and shows
+    an "Open" link to the full edit view.
+    """
+
     def get(self, request, *args, **kwargs):
-        raise NotImplementedError
+        rows = list(
+            Match.objects.filter(
+                stage__league__tournament=self.tournament,
+                status=Match.Status.SCHEDULED,
+            )
+            .select_related("home_team", "away_team", "venue", "stage__league")
+            .order_by("scheduled_start", "stage__order", "sequence")
+        )
+        for m in rows:
+            m.is_submittable = bool(m.home_team_id and m.away_team_id)
+        return render(
+            request,
+            "soccer/match_results_entry.html",
+            {"tournament": self.tournament, "rows": rows},
+        )
 
 
 class MatchResultJSONView(EditorRequiredMixin, View):

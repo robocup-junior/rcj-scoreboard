@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block main_head %}
+  <h1>Enter results</h1>
+{% endblock %}
+
+{% block content %}
+<noscript>
+  <div class="alert alert-warning">
+    This page needs JavaScript for inline entry. Open each match via its
+    match code page to submit a result.
+  </div>
+</noscript>
+
+<table class="table table-sm mre-table">
+  <thead>
+    <tr>
+      <th scope="col">Code</th>
+      <th scope="col">League</th>
+      <th scope="col">Home</th>
+      <th scope="col">Score</th>
+      <th scope="col">Away</th>
+      <th scope="col">When / where</th>
+      <th scope="col">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for m in rows %}
+      <tr class="mre-tr">
+        <th scope="row"><span class="lg-code">{{ m.code }}</span></th>
+        <td><small>{{ m.stage.league.abbrev }}</small></td>
+        {% if m.is_submittable %}
+          <td>{{ m.home_team.name }}</td>
+          <td>
+            <form class="mre-row"
+                  data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug code=m.code %}"
+                  data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">
+              <div class="input-group input-group-lg match-stepper">
+                <button type="button" class="btn btn-outline-secondary js-stepper-dec">−</button>
+                <input type="number" inputmode="numeric" min="0" name="home_goals"
+                       class="form-control match-stepper-input" required>
+                <button type="button" class="btn btn-outline-secondary js-stepper-inc">+</button>
+              </div>
+              <span class="mre-sep">:</span>
+              <div class="input-group input-group-lg match-stepper">
+                <button type="button" class="btn btn-outline-secondary js-stepper-dec">−</button>
+                <input type="number" inputmode="numeric" min="0" name="away_goals"
+                       class="form-control match-stepper-input" required>
+                <button type="button" class="btn btn-outline-secondary js-stepper-inc">+</button>
+              </div>
+              <input type="hidden" name="version" value="{{ m.version }}">
+              <button type="submit" class="btn btn-primary">Save</button>
+            </form>
+          </td>
+          <td>{{ m.away_team.name }}</td>
+        {% else %}
+          <td class="text-muted">{{ m.home_placeholder|default:"—" }}</td>
+          <td class="text-muted">—</td>
+          <td class="text-muted">{{ m.away_placeholder|default:"—" }}</td>
+        {% endif %}
+        <td>
+          <small class="text-muted">
+            {{ m.scheduled_start|date:"H:i"|default:"TBA" }}
+            · {{ m.venue.name|default:"—" }}
+          </small>
+        </td>
+        <td class="mre-status" role="status">
+          {% if not m.is_submittable %}
+            <a href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr>
+        <td colspan="7" class="text-muted text-center">
+          No scheduled matches match these filters.
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<ul id="mre-ghost" class="mre-ghost" aria-live="polite"></ul>
+
+<script src="{% static 'js/match_stepper.js' %}" defer></script>
+<script src="{% static 'js/match_results_entry.js' %}" defer></script>
+{% endblock %}

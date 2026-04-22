@@ -57,3 +57,38 @@ class TestResultsEntryURLs:
         )
         expected = f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/result.json"
         assert url == expected
+
+
+class TestGridGet:
+    def test_editor_sees_scheduled_match(self, client):
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        assert response.status_code == 200
+        assert match.code.encode() in response.content
+        # Row carries submit URL + hidden version.
+        submit_url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        assert f'data-submit-url="{submit_url}"'.encode() in response.content
+        assert b'name="version"' in response.content
+
+    def test_non_scheduled_matches_excluded(self, client):
+        tournament, scheduled = _tournament_with_match()
+        league = scheduled.stage.league
+        completed = MatchFactory(
+            stage=scheduled.stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+        )
+        Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url)
+        assert scheduled.code.encode() in response.content
+        assert completed.code.encode() not in response.content
