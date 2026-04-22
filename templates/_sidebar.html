@@ -37,16 +37,6 @@
     {% endif %}
   {% endfor %}
 
-  <div class="side-sep"></div>
-  <div class="side-section">Other tournaments</div>
-  {% for t in nav_tournaments %}
-    {% if t.slug != tournament.slug %}
-      <a class="side-item nested" href="{% url 'tournament:dashboard' slug=t.slug %}">
-        {{ t.name }}
-      </a>
-    {% endif %}
-  {% endfor %}
-
 {% else %}
   {# ─── Top-level sidebar (home / account pages) ─── #}
   <div class="side-section">Tournaments</div>
