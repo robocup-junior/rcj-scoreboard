@@ -444,7 +444,17 @@ def autoplace_stage(
     if not stage.league.tournament.schedule_template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
 
-    from soccer.models import Match
+    from soccer.models import Match, MatchReferee
+
+    if mode == "reset":
+        MatchReferee.objects.filter(
+            match__stage=stage, match__status=Match.Status.SCHEDULED
+        ).delete()
+        Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
+            scheduled_start=None, venue=None
+        )
+    elif mode != "fill":
+        raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
 
     state = _build_preload(stage)
     unplaced: list[Unplaced] = []

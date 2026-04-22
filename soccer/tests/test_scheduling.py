@@ -8,6 +8,7 @@ import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.utils import timezone as dj_timezone
 
 from core.tests.factories import (
     LeagueFactory,
@@ -942,3 +943,158 @@ class TestAutoplaceBreakAndByes:
         # Bye is not in the pending list (status=completed); no entry at all.
         assert report.placed_count == 0
         assert report.unplaced == []
+
+
+@pytest.mark.django_db
+class TestAutoplaceResetMode:
+    def _make_terminal_match(self, stage, status, *, when, venue, refs=()):
+        """Create a match pre-populated into a terminal state with venue
+        + scheduled_start. Used to verify reset preserves terminal rows."""
+        tournament = stage.league.tournament
+        league = stage.league
+        team_home = TeamFactory(league=league)
+        team_away = TeamFactory(league=league)
+
+        match = MatchFactory(
+            stage=stage,
+            home_team=team_home,
+            away_team=team_away,
+            scheduled_start=when,
+            venue=venue,
+            duration=datetime.timedelta(minutes=25),
+        )
+        # Drive into the terminal state.
+        if status == "completed":
+            match.status = "completed"
+            match.home_goals = 3
+            match.away_goals = 1
+            match.reported_by_id = None
+            # reported_by is required for completed; factory-adjacent.
+            from core.tests.factories import UserFactory
+
+            match.reported_by = UserFactory()
+            match.reported_at = dj_timezone.now()
+            match.save()
+        elif status == "forfeited":
+            match.status = "forfeited"
+            match.home_goals = 0
+            match.away_goals = 0
+            match.home_points = tournament.points_win
+            match.away_points = 0
+            from core.tests.factories import UserFactory
+
+            match.reported_by = UserFactory()
+            match.reported_at = dj_timezone.now()
+            match.save()
+        elif status == "cancelled":
+            match.status = "cancelled"
+            match.save()
+        elif status == "withdrawn_forfeit":
+            match.status = "withdrawn_forfeit"
+            match.home_goals = 0
+            match.away_goals = 0
+            match.home_points = tournament.points_win
+            match.away_points = 0
+            from core.tests.factories import UserFactory
+
+            match.reported_by = UserFactory()
+            match.reported_at = dj_timezone.now()
+            match.save()
+        return match
+
+    def test_reset_clears_scheduled_match_state_and_refs(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        t_a = TeamFactory(league=league)
+        t_b = TeamFactory(league=league)
+        # Pre-scheduled match with ref assigned.
+        from soccer.tests.factories import MatchRefereeFactory
+
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=t_a,
+            away_team=t_b,
+            scheduled_start=day_start,
+            venue=venue,
+            duration=datetime.timedelta(minutes=25),
+        )
+        MatchRefereeFactory(match=match, referee=ref)
+
+        # Now reset: should clear scheduled_start/venue AND remove
+        # MatchReferee rows, then re-place.
+        report = scheduling.autoplace_stage(stage, mode="reset")
+        assert report.placed_count == 1
+        match.refresh_from_db()
+        # Re-placed — same slot is valid, so same slot.
+        assert match.scheduled_start is not None
+        assert match.venue is not None
+        assert MatchReferee.objects.filter(match=match).count() == 1
+
+    @pytest.mark.parametrize(
+        "terminal_status",
+        [
+            "completed",
+            "forfeited",
+            "cancelled",
+            "withdrawn_forfeit",
+        ],
+    )
+    def test_reset_preserves_terminal_matches(self, terminal_status):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+
+        terminal = self._make_terminal_match(
+            stage,
+            terminal_status,
+            when=day_start,
+            venue=venue,
+        )
+        original_start = terminal.scheduled_start
+        original_venue_id = terminal.venue_id
+
+        scheduling.autoplace_stage(stage, mode="reset")
+        terminal.refresh_from_db()
+        assert terminal.scheduled_start == original_start
+        assert terminal.venue_id == original_venue_id
+        assert terminal.status == terminal_status
