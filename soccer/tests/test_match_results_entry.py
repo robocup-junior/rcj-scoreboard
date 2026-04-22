@@ -290,6 +290,47 @@ class TestGridFilters:
         response = client.get(url, {"date": "all"})
         assert a.code.encode() in response.content
 
+    def test_invalid_tournament_timezone_falls_back_to_utc(self, client):
+        # A corrupted tournament.timezone (e.g. via direct DB edit or
+        # fixture import) must not 500 the grid; we log + render against
+        # UTC so editors keep working while a host fixes the value.
+        # Probe BOTH halves of the contract: the page returns 200 and the
+        # default-date filter is computed in UTC (not Django's TIME_ZONE).
+        # We compare against UTC-today so the test does not need to freeze
+        # time and remains stable across DST boundaries.
+        tournament = TournamentFactory(is_public=True)
+        # Bypass the model validator with a raw .update() so an invalid
+        # IANA string actually lands in the row (full_clean would reject it).
+        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        utc_today = _tz.now().astimezone(_dt.UTC).date()
+        utc_tomorrow = utc_today + _dt.timedelta(days=1)
+        match_today_utc = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=_dt.datetime.combine(utc_today, _dt.time(12, 0), tzinfo=_dt.UTC),
+        )
+        match_tomorrow_utc = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+            scheduled_start=_dt.datetime.combine(utc_tomorrow, _dt.time(12, 0), tzinfo=_dt.UTC),
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        # No date= param → default-date filter must compute UTC-today since
+        # the tournament's tz is unparseable. UTC-today appears, UTC-tomorrow
+        # does not.
+        response = client.get(url)
+        assert response.status_code == 200
+        assert match_today_utc.code.encode() in response.content
+        assert match_tomorrow_utc.code.encode() not in response.content
+
 
 def _post_json(client, url, body):
     # Django's test client sets csrftoken automatically when enforce_csrf_checks
@@ -379,35 +420,6 @@ class TestJSONShadowValidation:
         body = response.json()
         assert body["reason"] == "invalid"
         assert "__all__" in body["errors"]
-
-    @pytest.mark.parametrize(
-        "completed_status",
-        [Match.Status.COMPLETED, Match.Status.FORFEITED],
-    )
-    def test_already_completed_or_forfeited_returns_409(self, client, completed_status):
-        # The grid only renders status=SCHEDULED rows, but the JSON URL is
-        # reachable directly. Anything past the SCHEDULED state must be
-        # refused — corrections go through /edit/'s richer UX.
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        Match.objects.filter(pk=match.pk).update(
-            status=completed_status,
-            home_goals=1,
-            away_goals=1,
-            reported_by=editor,
-        )
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 5, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 409
-        assert response.json()["reason"] == "terminal"
-        match.refresh_from_db()
-        assert match.home_goals == 1  # unchanged
 
     def test_single_elim_tie_rejected(self, client):
         # Model invariant: SE matches must not end in a tie. /edit/ enforces
@@ -530,49 +542,6 @@ class TestJSONInputHardening:
         assert "comment" in response.json()["errors"]
 
 
-class TestGridTimezoneFallback:
-    def test_invalid_tournament_timezone_falls_back_to_utc(self, client):
-        # A corrupted tournament.timezone (e.g. via direct DB edit or
-        # fixture import) must not 500 the grid; we log + render against
-        # UTC so editors keep working while a host fixes the value.
-        # Probe BOTH halves of the contract: the page returns 200 and the
-        # default-date filter is computed in UTC (not Django's TIME_ZONE).
-        # We compare against UTC-today so the test does not need to freeze
-        # time and remains stable across DST boundaries.
-        tournament = TournamentFactory(is_public=True)
-        # Bypass the model validator with a raw .update() so an invalid
-        # IANA string actually lands in the row (full_clean would reject it).
-        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league)
-        utc_today = _tz.now().astimezone(_dt.UTC).date()
-        utc_tomorrow = utc_today + _dt.timedelta(days=1)
-        match_today_utc = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_dt.datetime.combine(utc_today, _dt.time(12, 0), tzinfo=_dt.UTC),
-        )
-        match_tomorrow_utc = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_dt.datetime.combine(utc_tomorrow, _dt.time(12, 0), tzinfo=_dt.UTC),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        # No date= param → default-date filter must compute UTC-today since
-        # the tournament's tz is unparseable. UTC-today appears, UTC-tomorrow
-        # does not.
-        response = client.get(url)
-        assert response.status_code == 200
-        assert match_today_utc.code.encode() in response.content
-        assert match_tomorrow_utc.code.encode() not in response.content
-
-
 class TestJSONConflict:
     def test_stale_version_while_scheduled_returns_409_conflict(self, client):
         # Build a same-status, version-bumped state by hand so we exercise
@@ -624,6 +593,35 @@ class TestJSONTerminal:
         assert body["ok"] is False
         assert body["reason"] == "terminal"
         assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
+
+    @pytest.mark.parametrize(
+        "completed_status",
+        [Match.Status.COMPLETED, Match.Status.FORFEITED],
+    )
+    def test_already_completed_or_forfeited_returns_409(self, client, completed_status):
+        # The grid only renders status=SCHEDULED rows, but the JSON URL is
+        # reachable directly. Anything past the SCHEDULED state must be
+        # refused — corrections go through /edit/'s richer UX.
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        Match.objects.filter(pk=match.pk).update(
+            status=completed_status,
+            home_goals=1,
+            away_goals=1,
+            reported_by=editor,
+        )
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client, url, {"home_goals": 5, "away_goals": 0, "version": match.version}
+        )
+        assert response.status_code == 409
+        assert response.json()["reason"] == "terminal"
+        match.refresh_from_db()
+        assert match.home_goals == 1  # unchanged
 
 
 class TestJSONInvalid:
