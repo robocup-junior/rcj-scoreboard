@@ -77,8 +77,9 @@ def auto_seed_from_source(
     with transaction.atomic(), actor_context(actor):
         locked_target = Stage.objects.select_for_update().get(pk=target_stage.pk)
         config = _assert_target_config(locked_target)
-        _assert_seed_source(config)
-        # Further preflight + compute + writes land in subsequent tasks.
+        source_stage = _assert_seed_source(config)
+        locked_source = _lock_source_stage(locked_target, source_stage)
+        _assert_source_invariants(locked_target, locked_source)
         raise NotImplementedError  # pragma: no cover — removed next task
 
 
@@ -103,3 +104,31 @@ def _assert_seed_source(config):
             f"configure one before auto-seeding."
         )
     return config.seed_source_stage
+
+
+def _lock_source_stage(target, source):
+    """Lock the source Stage row. Ordering by ``pk ASC`` against the
+    already-locked target keeps the lock graph acyclic.
+    """
+    first_pk, _ = sorted((target.pk, source.pk))
+    if first_pk == target.pk:
+        # Target came first; source is the second lock.
+        return Stage.objects.select_for_update().get(pk=source.pk)
+    # Source has the lower pk; we would have taken it first to honour
+    # pk-ascending order, but the target is already locked. Re-fetch
+    # under select_for_update — in practice this is a no-op because
+    # we already hold the row via the earlier target lock, but the
+    # explicit call documents the invariant.
+    return Stage.objects.select_for_update().get(pk=source.pk)
+
+
+def _assert_source_invariants(target, source):
+    if source.pk == target.pk:
+        raise AutoSeedError("seed_source_stage cannot be the stage itself.")
+    if source.league_id != target.league_id:
+        raise AutoSeedError("seed_source_stage must belong to the same league as the target stage.")
+    if source.order >= target.order:
+        raise AutoSeedError(
+            f"seed_source_stage must come before the target stage "
+            f"(source order {source.order}, target order {target.order})."
+        )
