@@ -230,3 +230,110 @@ class TestEarliestValidStart:
         got_a = scheduling._earliest_valid_start(venue_occupancy_in_window=venue_a, **kwargs)
         got_b = scheduling._earliest_valid_start(venue_occupancy_in_window=venue_b, **kwargs)
         assert got_a == got_b
+
+
+class TestCheckVenueSlot:
+    """Pure-function tests. Spec §6b."""
+
+    def test_ok_when_inside_window_and_no_occupancy(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],  # universal
+            start=_dt(9),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is True
+        assert result.reason is None
+
+    def test_rejects_when_start_outside_any_window(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],
+            start=_dt(13),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is False
+        assert result.reason == "outside_window"
+
+    def test_rejects_when_match_end_exceeds_window(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],
+            start=_dt(11, 40),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is False
+        assert result.reason == "outside_window"  # 11:40 + 25 = 12:05 > 12:00
+
+    def test_rejects_on_venue_occupancy_overlap(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],
+            start=_dt(9, 10),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[(_dt(9), _dt(9, 25))],  # blocks 9:10
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is False
+        assert result.reason == "venue_occupied"
+
+    def test_rejects_on_break_violation_after_prior_match(self):
+        # Prior match ends at 9:25; break is 5 min; must start >= 9:30.
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],
+            start=_dt(9, 27),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[(_dt(9), _dt(9, 25))],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is False
+        assert result.reason == "venue_occupied"
+
+    def test_accepts_exactly_on_break_boundary(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=1,
+            venue_league_ids=[],
+            start=_dt(9, 30),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[(_dt(9), _dt(9, 25))],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is True
+
+    def test_rejects_when_league_filter_excludes_match_league(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=7,
+            venue_league_ids=[1, 2, 3],  # league 7 not in list
+            start=_dt(9),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is False
+        assert result.reason == "league_mismatch"
+
+    def test_accepts_when_venue_leagues_empty_universal(self):
+        result = scheduling.check_venue_slot(
+            match_duration=datetime.timedelta(minutes=25),
+            match_league_id=7,
+            venue_league_ids=[],  # universal
+            start=_dt(9),
+            availability_windows=[(_dt(9), _dt(12))],
+            venue_occupancy=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert result.ok is True

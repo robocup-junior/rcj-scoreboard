@@ -71,6 +71,55 @@ class AutoplaceReport:
     unplaced: list[Unplaced]
 
 
+@dataclass(frozen=True)
+class SlotCheckResult:
+    """Return type for the reusable slot-check primitives.
+
+    ``ok`` is True on pass. ``reason`` is one of a small set of string
+    codes on fail — never a free-form message. UI consumers map the
+    code to display text. See spec §6b.
+    """
+
+    ok: bool
+    reason: str | None = None
+
+
+def check_venue_slot(
+    *,
+    match_duration: datetime.timedelta,
+    match_league_id: int,
+    venue_league_ids: list[int],
+    start: datetime.datetime,
+    availability_windows: list[tuple[datetime.datetime, datetime.datetime]],
+    venue_occupancy: list[tuple[datetime.datetime, datetime.datetime]],
+    break_between_matches: datetime.timedelta,
+) -> SlotCheckResult:
+    """Check whether ``start`` on this venue is a legal slot for a match
+    of ``match_duration``.
+
+    Enforces umbrella spec §9.2 bullets 1 (window), 2 (venue overlap +
+    break), 4 (venue league filter; empty ``venue_league_ids`` means
+    universal). Does NOT check team overlap — use
+    :func:`check_team_availability` for that.
+    """
+    if venue_league_ids and match_league_id not in venue_league_ids:
+        return SlotCheckResult(ok=False, reason="league_mismatch")
+
+    end = start + match_duration
+    in_window = any(ws <= start and end <= we for ws, we in availability_windows)
+    if not in_window:
+        return SlotCheckResult(ok=False, reason="outside_window")
+
+    for vs, ve in venue_occupancy:
+        if end + break_between_matches <= vs:
+            continue
+        if start >= ve + break_between_matches:
+            continue
+        return SlotCheckResult(ok=False, reason="venue_occupied")
+
+    return SlotCheckResult(ok=True)
+
+
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
     """Round an aware datetime up to the next whole minute.
 
