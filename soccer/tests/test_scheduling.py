@@ -591,3 +591,115 @@ class TestAutoplaceHappyPath:
             assert m.scheduled_start is not None
             assert m.venue is not None
             assert MatchReferee.objects.filter(match=m).count() == 1
+
+
+@pytest.mark.django_db
+class TestAutoplaceUnplacedReasons:
+    def _setup_minimal(self):
+        """Returns (tournament, league, stage, venue, ref, day_start) with one
+        9:00-12:00 window on the venue and a fully-eligible ref."""
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        return tournament, league, stage, venue, ref, day_start
+
+    def test_teams_not_resolved(self):
+        _, league, stage, _venue, _ref, _day_start = self._setup_minimal()
+        team = TeamFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=team,
+            away_team=None,  # placeholder
+            home_placeholder="",
+            away_placeholder="Winner of QF1",
+            scheduled_start=None,
+            venue=None,
+        )
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 0
+        assert len(report.unplaced) == 1
+        u = report.unplaced[0]
+        assert u.match == match
+        assert u.reason == scheduling.UnplacedReason.TEAMS_NOT_RESOLVED
+        assert u.detail == {}
+
+    def test_no_valid_slot_when_window_too_short(self):
+        tournament, league, stage, _venue, _ref, _ds = self._setup_minimal()
+        # Override: swap the 3-hour window for a 10-minute one.
+        from soccer.models import VenueAvailability
+
+        VenueAvailability.objects.filter(venue__tournament=tournament).delete()
+        VenueAvailabilityFactory(
+            venue=_venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(9, 10),
+        )
+        team_a = TeamFactory(league=league)
+        team_b = TeamFactory(league=league)
+        MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=team_a,
+            away_team=team_b,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 0
+        assert report.unplaced[0].reason == scheduling.UnplacedReason.NO_VALID_SLOT
+        assert report.unplaced[0].detail == {}
+
+    def test_insufficient_referees(self):
+        _tournament, league, stage, venue, ref, _day_start = self._setup_minimal()
+        # Remove the ref's league eligibility so no refs are eligible.
+        ref.league_eligibilities.all().delete()
+        team_a = TeamFactory(league=league)
+        team_b = TeamFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=team_a,
+            away_team=team_b,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        report = scheduling.autoplace_stage(stage)
+        assert report.placed_count == 0
+        u = report.unplaced[0]
+        assert u.reason == scheduling.UnplacedReason.INSUFFICIENT_REFEREES
+        assert u.detail["available"] == 0
+        assert u.detail["required"] == 1
+        assert u.detail["attempted_venue_id"] == venue.id
+        assert "attempted_start_iso" in u.detail
+        # Match was NOT persisted at the attempted slot.
+        match.refresh_from_db()
+        assert match.scheduled_start is None
+        assert match.venue is None
