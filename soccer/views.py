@@ -6,7 +6,6 @@ import copy
 import datetime
 import json
 import logging
-from urllib.parse import unquote
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -555,11 +554,12 @@ class MatchResultJSONView(EditorRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self._get_match()
-        edit_url = unquote(
-            reverse(
-                "soccer:match_edit",
-                kwargs={"slug": self.tournament.slug, "code": match.code},
-            )
+        # Keep ``edit_url`` percent-encoded: match codes embed "#", which is a
+        # fragment delimiter in URLs — unquoting would produce a link whose
+        # tail the browser treats as a fragment.
+        edit_url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": self.tournament.slug, "code": match.code},
         )
 
         body = self._parse_body(request)

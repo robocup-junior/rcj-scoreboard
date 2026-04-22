@@ -290,7 +290,7 @@ class TestJSONConflict:
         body = response.json()
         assert body["ok"] is False
         assert body["reason"] == "conflict"
-        assert body["edit_url"].endswith(f"/matches/{match.code}/edit/")
+        assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
         assert body["current"]["version"] == match.version + 1
         # Refusal did not change the DB.
         match.refresh_from_db()
