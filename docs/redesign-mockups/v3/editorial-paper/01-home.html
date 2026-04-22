@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · RCJ Scoreboard · Editorial Paper v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fbfaf4;
+    --paper-2:#f5f3e9;
+    --edge:#ece9d9;
+    --edge-2:#d9d5c0;
+    --ink:#1a1916;
+    --ink-2:#44413a;
+    --mute:#8a8678;
+    --accent:#b4452a;
+    --accent-soft:#efd9cb;
+    --ok:#4f7a4d;
+    --warn:#c48a1a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'IBM Plex Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.5}
+  body{min-height:100vh}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Fraunces',serif;font-variation-settings:"opsz" 48,"SOFT" 0;letter-spacing:-.015em}
+  .mono{font-family:'IBM Plex Mono',monospace}
+
+  .app{display:grid;grid-template-columns:280px 1fr;min-height:100vh}
+
+  /* SIDEBAR */
+  .side{background:var(--paper-2);border-right:1px solid var(--edge);padding:18px 14px;font-size:14px;position:sticky;top:0;max-height:100vh;overflow:auto}
+  .ws{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;margin-bottom:14px;cursor:pointer}
+  .ws:hover{background:var(--edge)}
+  .ws .icon{width:26px;height:26px;border-radius:6px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-family:'Fraunces';font-weight:600;font-size:14px}
+  .ws .name{font-weight:500;line-height:1.15}
+  .ws .name small{display:block;color:var(--mute);font-weight:400;font-size:11.5px;margin-top:1px}
+  .ws .chev{margin-left:auto;color:var(--mute)}
+  .search{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;background:var(--paper);border:1px solid var(--edge);color:var(--mute);margin-bottom:18px}
+  .search .k{margin-left:auto;font-family:'IBM Plex Mono';font-size:11px;background:var(--paper-2);border:1px solid var(--edge);padding:1px 5px;border-radius:3px}
+  .side-group{color:var(--mute);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;padding:14px 8px 6px}
+  .side-item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;color:var(--ink-2);cursor:pointer;position:relative}
+  .side-item:hover{background:var(--edge)}
+  .side-item.active{background:#ebe7d2;color:var(--ink)}
+  .side-item .tw{width:14px;display:inline-grid;place-items:center;color:var(--mute);font-size:10px}
+  .side-item .em{width:18px;display:inline-grid;place-items:center}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'IBM Plex Mono';font-size:11px}
+  .side-item.nest{padding-left:24px}
+  .side-item.nest-2{padding-left:40px;color:var(--ink-2)}
+  .side-add{display:flex;align-items:center;gap:6px;padding:4px 8px;color:var(--mute);border-radius:6px;cursor:pointer;font-size:13px}
+  .side-add:hover{background:var(--edge);color:var(--ink)}
+  .side-foot{position:sticky;bottom:0;padding-top:12px;margin-top:12px;border-top:1px dashed var(--edge-2);font-size:12px;color:var(--mute)}
+
+  /* MAIN */
+  .main{padding:22px 32px 120px}
+  .top-actions{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin-bottom:28px}
+  .top-actions .bc{display:flex;align-items:center;gap:6px}
+  .top-actions .spacer{flex:1}
+  .pill-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;border:1px solid var(--edge-2);background:var(--paper);color:var(--ink-2);font-size:13px;cursor:pointer}
+  .pill-btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .pill-btn:hover{border-color:var(--ink-2)}
+
+  .doc{max-width:920px;margin:0 auto}
+
+  /* HEADER */
+  h1.title{font-family:'Fraunces';font-variation-settings:"opsz" 144,"SOFT" 50;font-weight:500;font-size:56px;letter-spacing:-.03em;margin:10px 0 6px;line-height:1.02}
+  h1.title .ed{color:var(--mute);font-weight:300;font-style:italic}
+  .subline{color:var(--mute);font-size:14px;margin-bottom:22px;display:flex;gap:14px;flex-wrap:wrap}
+  .subline b{color:var(--ink-2);font-weight:500}
+  .subline .dot{color:var(--edge-2)}
+
+  blockquote.lede{
+    border-left:3px solid var(--accent);padding:2px 0 2px 18px;margin:6px 0 26px;
+    font-family:'Fraunces';font-variation-settings:"opsz" 24;font-weight:400;font-size:19px;
+    line-height:1.5;color:var(--ink-2);font-style:italic;max-width:68ch
+  }
+  blockquote.lede em{color:var(--ink);font-style:italic}
+
+  h2.h{font-family:'Fraunces';font-variation-settings:"opsz" 48,"SOFT" 30;font-size:26px;font-weight:500;letter-spacing:-.02em;margin:28px 0 10px;display:flex;align-items:baseline;gap:10px}
+  h2.h .slash{color:var(--mute);font-style:italic;font-weight:300}
+  h2.h .meta{margin-left:auto;font-family:'IBM Plex Mono';font-size:12px;color:var(--mute);letter-spacing:0;font-weight:400}
+
+  /* TAGS */
+  .tag{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;background:var(--paper-2);border:1px solid var(--edge);font-size:12.5px;color:var(--ink-2)}
+  .tag.green{background:#e7efdf;border-color:#cedcc0;color:#3a5f36}
+  .tag.amber{background:#f7ead0;border-color:#e3d2aa;color:#6b4f0f}
+  .tag.sky{background:#dfe9f5;border-color:#bfd1e8;color:#1f4270}
+  .tag.plum{background:#e8daed;border-color:#cfb7d7;color:#5a2e65}
+  .tag.muted{background:transparent;color:var(--mute)}
+  .tag.live{background:#f6dfd4;border-color:#e4c0ad;color:#7a2b16}
+  .tag.live .d{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;box-shadow:0 0 0 3px rgba(180,69,42,.18);animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+
+  /* DATABASE VIEW */
+  .db{border:1px solid var(--edge);border-radius:10px;background:#fffefa;overflow:hidden;margin-bottom:8px}
+  .db-head{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--edge);color:var(--mute);font-size:13px}
+  .db-head .view{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:4px;background:var(--paper-2);border:1px solid var(--edge);color:var(--ink-2);font-size:12.5px;cursor:pointer}
+  .db-head .view.active{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .db-head .mini{margin-left:auto;font-family:'IBM Plex Mono';font-size:11.5px}
+  .db table{width:100%;border-collapse:collapse;font-size:14px}
+  .db th,.db td{border-right:1px solid var(--edge);border-bottom:1px solid var(--edge);padding:10px 12px;text-align:left;vertical-align:middle}
+  .db th:last-child,.db td:last-child{border-right:none}
+  .db tbody tr:last-child td{border-bottom:none}
+  .db th{color:var(--mute);font-size:11.5px;letter-spacing:.04em;font-weight:500;background:var(--paper-2);text-transform:uppercase}
+  .db td .m{color:var(--mute);font-family:'IBM Plex Mono';font-size:12px}
+  .db td .nm{font-weight:500;color:var(--ink)}
+  .db td .s{font-family:'IBM Plex Mono';font-weight:500;font-size:13px}
+  .db td.right{text-align:right}
+  .db tr:hover td{background:#fefdf3}
+  .db .live-row td{background:#fbeee4 !important}
+  .db .live-row td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+  .db .archived td{color:var(--mute)}
+  .db .archived td .nm{color:var(--mute);font-weight:500}
+  .newrow td{color:var(--mute);cursor:pointer;background:#fffdf2}
+  .newrow:hover td{color:var(--ink);background:#fefbee}
+  .dot-live{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px rgba(180,69,42,.18);display:inline-block;margin-right:8px;animation:pulse 1.4s infinite;vertical-align:middle}
+  .dot-ready{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:8px;vertical-align:middle}
+  .dot-done{width:8px;height:8px;border-radius:50%;background:var(--mute);display:inline-block;margin-right:8px;vertical-align:middle}
+
+  .empty{color:var(--mute);font-style:italic;padding:24px;text-align:center;border:1px dashed var(--edge-2);border-radius:10px}
+  .hint{color:var(--mute);font-size:13px;font-style:italic;margin-top:44px;text-align:center}
+  .hint .mono{font-family:'IBM Plex Mono';font-style:normal}
+
+  @media(max-width:900px){
+    .app{grid-template-columns:1fr}
+    .side{position:relative;max-height:none}
+    h1.title{font-size:40px}
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="side" aria-label="Primary navigation">
+    <div class="ws">
+      <div class="icon">M</div>
+      <div class="name">Marek's workspace<small>Host · organizer.dev</small></div>
+      <div class="chev">⌄</div>
+    </div>
+    <div class="search" role="search">
+      <span>⌕</span><span>Search tournaments, teams…</span><span class="k">⌘K</span>
+    </div>
+
+    <div class="side-item active"><span class="em">🏠</span> Home</div>
+    <div class="side-item"><span class="em">📥</span> Inbox <span class="count">2</span></div>
+    <div class="side-item"><span class="em">⎙</span> My matches <span class="count">3</span></div>
+
+    <div class="side-group">Tournaments</div>
+    <div class="side-item"><span class="tw">▸</span><span class="em">🏆</span> <b>Bonn Open 2026</b><span class="count">live</span></div>
+    <div class="side-item"><span class="tw">▸</span><span class="em">🗄</span> Frankfurt Winter 2025</div>
+
+    <div class="side-group">Workspaces</div>
+    <div class="side-item"><span class="em">👤</span> Marek's workspace</div>
+    <div class="side-add"><span>+</span> Join a workspace</div>
+
+    <div class="side-group">Private</div>
+    <div class="side-item"><span class="em">📓</span> Host notebook</div>
+
+    <div class="side-foot">
+      <div>marek@organizer.dev</div>
+      <div>Signed in · v2.4.0</div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="top-actions">
+      <nav class="bc" aria-label="Breadcrumb">
+        <span style="color:var(--ink)">Home</span>
+      </nav>
+      <div class="spacer"></div>
+      <span class="mono" style="font-size:12px">Signed in as marek@organizer.dev</span>
+      <button class="pill-btn">Share</button>
+      <button class="pill-btn" aria-label="More">⋯</button>
+      <a class="pill-btn primary" href="#">+ Create tournament</a>
+    </div>
+
+    <div class="doc">
+      <h1 class="title serif">Welcome back, Marek <span class="ed">— your tournaments</span></h1>
+      <div class="subline">
+        <span><b>RCJ Scoreboard</b></span><span class="dot">·</span>
+        <span>host of <b>1 tournament</b></span><span class="dot">·</span>
+        <span>region admin · <b>Central Europe</b></span><span class="dot">·</span>
+        <span><span class="mono" style="color:var(--ink-2)">marek@organizer.dev</span></span>
+      </div>
+
+      <blockquote class="lede serif">
+        <em>Tournaments you can view.</em> A tournament is a living document — edit dates and fields in place, drag stages to reorder, import team rosters from CSV. Sign in with another workspace to see private events, or browse any public tournament at <span class="mono" style="font-style:normal;color:var(--ink-2)">/t/&lt;slug&gt;/</span>.
+      </blockquote>
+
+      <!-- VISIBLE TOURNAMENTS -->
+      <h2 class="h serif"><span class="slash">§</span> Visible tournaments <span class="meta">2 rows · sorted by start date ↓</span></h2>
+      <div class="db">
+        <div class="db-head">
+          <span class="view active">⎏ Table</span>
+          <span class="view">⋮⋮ Board</span>
+          <span class="view">▦ Calendar</span>
+          <span class="mini">filter: visible to me · group: none</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Tournament</th>
+              <th>Slug</th>
+              <th>Dates</th>
+              <th>Region</th>
+              <th>Visibility</th>
+              <th class="right">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="live-row">
+              <td>
+                <a href="02-tournament-dashboard.html"><span class="nm">Bonn Open 2026</span></a>
+                <div class="m" style="margin-top:2px">Three-day RCJ qualifier · 3 leagues</div>
+              </td>
+              <td><span class="mono" style="color:var(--ink-2);font-size:12.5px">bonn-open-2026</span></td>
+              <td><span class="s">22 May → 24 May 2026</span></td>
+              <td><span class="tag sky">Central Europe</span></td>
+              <td><span class="tag green">Public</span></td>
+              <td class="right"><span class="dot-live"></span><b style="color:var(--accent)">In progress</b></td>
+            </tr>
+            <tr class="archived">
+              <td>
+                <a href="#"><span class="nm">Frankfurt Winter 2025</span></a>
+                <div class="m" style="margin-top:2px">2-day indoor · 2 leagues · archived</div>
+              </td>
+              <td><span class="mono" style="color:var(--mute);font-size:12.5px">frankfurt-winter-2025</span></td>
+              <td><span class="s">06 Dec → 07 Dec 2025</span></td>
+              <td><span class="tag sky">Central Europe</span></td>
+              <td><span class="tag">Private</span></td>
+              <td class="right"><span class="dot-done"></span>Archived</td>
+            </tr>
+            <tr class="newrow">
+              <td colspan="6">+ Create tournament <span class="m" style="margin-left:8px">— you are a region admin</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- JUMP-INS -->
+      <h2 class="h serif"><span class="slash">§</span> Jump back in <span class="meta">recent pages · last 7 days</span></h2>
+      <div class="db">
+        <div class="db-head">
+          <span class="view active">⎏ Table</span>
+          <span class="mini">auto · from your activity</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th>Tournament</th>
+              <th>Last edited</th>
+              <th class="right">You did</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="04-stage-entry-list.html"><span class="nm">Entries — Round-robin Groups</span></a></td>
+              <td><span class="m">Bonn Open 2026 · SCC</span></td>
+              <td><span class="s">2m ago</span></td>
+              <td class="right">froze seeds</td>
+            </tr>
+            <tr>
+              <td><a href="03-league-detail.html"><span class="nm">Soccer Lightweight</span></a></td>
+              <td><span class="m">Bonn Open 2026</span></td>
+              <td><span class="s">11m ago</span></td>
+              <td class="right">reordered stages</td>
+            </tr>
+            <tr>
+              <td><a href="05-team-import-preview.html"><span class="nm">Preview import — SCC</span></a></td>
+              <td><span class="m">Bonn Open 2026</span></td>
+              <td><span class="s">17m ago</span></td>
+              <td class="right">uploaded <span class="mono" style="font-size:12px">teams.csv</span></td>
+            </tr>
+            <tr>
+              <td><a href="02-tournament-dashboard.html"><span class="nm">Bonn Open 2026</span></a></td>
+              <td><span class="m">cover</span></td>
+              <td><span class="s">1h ago</span></td>
+              <td class="right">edited description</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="hint">
+        Type <span class="mono">/</span> to insert a tournament block · press <span class="mono">⌘K</span> to jump to a page · <span class="mono">N</span> new tournament
+      </p>
+    </div>
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Match · BAR vs SEO · Referee Console · RCJ/field-engineer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1115; --bg-2:#171a20; --bg-3:#1e222a;
+    --line:#262b34; --line-2:#333a46;
+    --ink:#e9ecef; --mute:#8892a0; --dim:#b6bdc7;
+    --orange:#ff8a1e; --cyan:#4dd0e1; --green:#6bd98b;
+    --red:#ff6b6b; --amber:#ffc74a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  body{min-height:100vh}
+  .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+
+  /* topbar */
+  .bar{display:flex;align-items:center;height:44px;border-bottom:1px solid var(--line);padding:0 14px;background:var(--bg)}
+  .brand{display:flex;align-items:center;gap:10px;padding-right:14px;border-right:1px solid var(--line);height:100%}
+  .brand .sq{width:12px;height:12px;background:var(--orange);box-shadow:0 0 10px rgba(255,138,30,.5)}
+  .brand b{font-weight:600}
+  .brand .tag{color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px}
+  .crumbs{display:flex;align-items:center;gap:8px;padding-left:14px;font-family:'JetBrains Mono';font-size:12px;color:var(--dim)}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs .cur{color:var(--ink)}
+  .bar-spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);padding:2px 9px;border-radius:2px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim)}
+  .pill .d{width:6px;height:6px;border-radius:50%;background:var(--mute)}
+  .pill.live{color:var(--green);border-color:rgba(107,217,139,.35);background:rgba(107,217,139,.08)}
+  .pill.live .d{background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 1.3s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .pill.rec{color:var(--red);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08)}
+  .pill.rec .d{background:var(--red);animation:pulse 1s infinite}
+
+  /* layout */
+  .grid{display:grid;grid-template-columns:1fr 320px;min-height:calc(100vh - 44px)}
+  .main{padding:0 0 0 0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+  .side{background:var(--bg-2)}
+
+  /* scoreboard */
+  .sb{display:grid;grid-template-columns:1fr auto 1fr;gap:0;border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--bg-2),var(--bg))}
+  .team{padding:22px 24px;display:flex;flex-direction:column;gap:8px}
+  .team.a{border-right:1px solid var(--line)}
+  .team.b{border-left:1px solid var(--line);align-items:flex-end;text-align:right}
+  .team .side-label{font-family:'JetBrains Mono';font-size:10.5px;letter-spacing:.14em;color:var(--mute);text-transform:uppercase}
+  .team .name{font-size:22px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+  .team.b .name{flex-direction:row-reverse}
+  .team .flag{font-size:24px}
+  .team .sub{color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px}
+  .team .strip{display:flex;gap:14px;margin-top:6px;font-family:'JetBrains Mono';font-size:11px;color:var(--dim)}
+  .team.b .strip{flex-direction:row-reverse}
+  .team .strip span b{color:var(--ink);font-weight:600;margin-right:4px}
+
+  .score-col{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 28px;min-width:260px;background:var(--bg)}
+  .score{font-family:'JetBrains Mono';font-size:84px;font-weight:700;letter-spacing:-.04em;line-height:1;display:flex;gap:14px;align-items:baseline}
+  .score .dash{color:var(--mute);font-size:60px}
+  .score .h{color:var(--orange)}
+  .score .a{color:var(--cyan)}
+  .score-meta{margin-top:10px;display:flex;gap:8px;align-items:center}
+  .timer-wrap{margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:4px}
+  .timer{font-family:'JetBrains Mono';font-size:28px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+  .timer.warn{color:var(--amber)}
+  .timer-bar{width:220px;height:4px;background:var(--line);position:relative;overflow:hidden}
+  .timer-bar .fill{position:absolute;top:0;left:0;bottom:0;background:var(--orange);width:62%}
+  .timer-label{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);letter-spacing:.12em;text-transform:uppercase}
+
+  /* control grid */
+  .ctrl{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+  .btn{background:var(--bg-2);padding:18px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;transition:background .12s}
+  .btn:hover{background:var(--bg-3)}
+  .btn .k{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);letter-spacing:.1em;text-transform:uppercase}
+  .btn .v{font-family:'IBM Plex Sans';font-weight:600;font-size:14px;letter-spacing:.02em}
+  .btn .kbd{font-family:'JetBrains Mono';font-size:10px;color:var(--mute);border:1px solid var(--line-2);padding:1px 5px;margin-top:2px}
+  .btn.goal-h{background:rgba(255,138,30,.10)}
+  .btn.goal-h:hover{background:rgba(255,138,30,.18)}
+  .btn.goal-h .v{color:var(--orange)}
+  .btn.goal-a{background:rgba(77,208,225,.10)}
+  .btn.goal-a:hover{background:rgba(77,208,225,.18)}
+  .btn.goal-a .v{color:var(--cyan)}
+  .btn.foul .v{color:var(--amber)}
+  .btn.to .v{color:var(--dim)}
+  .btn.pause .v{color:var(--red)}
+
+  /* sections */
+  .panes{display:grid;grid-template-columns:1fr 1fr;gap:0}
+  .pane{padding:16px 18px;border-right:1px solid var(--line)}
+  .pane:last-child{border-right:0}
+  .ph{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .ph .t{font-family:'JetBrains Mono';font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;font-weight:600}
+  .ph .r{flex:1;height:1px;background:var(--line)}
+  .ph .m{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute)}
+
+  /* stats */
+  .stat-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:7px 0;font-family:'JetBrains Mono';font-size:12px}
+  .stat-row .lbl{text-align:center;color:var(--mute);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+  .stat-row .l{text-align:right;color:var(--orange);font-weight:600;font-size:14px}
+  .stat-row .r{text-align:left;color:var(--cyan);font-weight:600;font-size:14px}
+  .meter{display:grid;grid-template-columns:1fr 40px 1fr;align-items:center;gap:8px;padding:4px 0}
+  .meter .bl,.meter .br{height:4px;background:var(--line);position:relative;overflow:hidden}
+  .meter .bl{justify-self:end}
+  .meter .bl .f{position:absolute;top:0;right:0;bottom:0;background:var(--orange)}
+  .meter .br .f{position:absolute;top:0;left:0;bottom:0;background:var(--cyan)}
+  .meter .lbl{text-align:center;color:var(--mute);font-family:'JetBrains Mono';font-size:10.5px;text-transform:uppercase;letter-spacing:.1em}
+
+  /* foul counter */
+  .foul-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .foul-cell{background:var(--bg-2);border:1px solid var(--line);padding:10px 12px;border-left:3px solid var(--orange)}
+  .foul-cell.a{border-left-color:var(--cyan)}
+  .foul-cell .lbl{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+  .foul-cell .v{font-family:'JetBrains Mono';font-size:26px;font-weight:600;letter-spacing:-.01em}
+  .foul-cell .v.warn{color:var(--amber)}
+  .foul-cell .trend{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);margin-top:2px}
+
+  /* event log */
+  .log{display:flex;flex-direction:column;font-family:'JetBrains Mono';font-size:12px}
+  .ev{display:grid;grid-template-columns:58px 20px 1fr auto;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);align-items:center}
+  .ev:last-child{border-bottom:0}
+  .ev .ts{color:var(--mute);font-size:11px}
+  .ev .i{font-size:11px}
+  .ev .i.g{color:var(--green)}
+  .ev .i.o{color:var(--orange)}
+  .ev .i.c{color:var(--cyan)}
+  .ev .i.a{color:var(--amber)}
+  .ev .i.r{color:var(--red)}
+  .ev .txt{color:var(--dim);font-size:12px}
+  .ev .side{color:var(--mute);font-size:10.5px;text-transform:uppercase;letter-spacing:.1em}
+
+  /* right rail */
+  .side h3{font-family:'JetBrains Mono';font-size:11px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;font-weight:600;padding:14px 16px 8px}
+  .kv{padding:0 16px 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px}
+  .kv dt{color:var(--mute);font-family:'JetBrains Mono';font-size:11px}
+  .kv dd{color:var(--ink);text-align:right;font-family:'JetBrains Mono';font-size:12px}
+  .kv dd .pill{display:inline-block;padding:1px 6px;border:1px solid var(--line-2);font-size:10px;background:var(--bg)}
+  .side .sec{padding:0 16px 16px;border-bottom:1px solid var(--line)}
+  .side .sec .t{font-family:'JetBrains Mono';font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.14em;margin-top:14px;margin-bottom:8px;font-weight:600}
+  .shortcut{display:flex;justify-content:space-between;font-family:'JetBrains Mono';font-size:11.5px;color:var(--dim);padding:4px 0}
+  .shortcut .k{color:var(--mute)}
+  .shortcut kbd{font-family:'JetBrains Mono';border:1px solid var(--line-2);background:var(--bg);padding:1px 6px;font-size:10.5px;color:var(--dim);margin-left:4px}
+
+  .next-match{background:var(--bg);border:1px solid var(--line);padding:10px 12px;margin:12px 16px;border-left:2px solid var(--cyan)}
+  .next-match .lb{font-family:'JetBrains Mono';font-size:10px;color:var(--mute);letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px}
+  .next-match .t{font-size:13px;font-weight:500;margin-bottom:4px}
+  .next-match .m{font-family:'JetBrains Mono';font-size:11px;color:var(--cyan)}
+
+  /* footer status strip */
+  .status-strip{height:28px;border-top:1px solid var(--line);background:var(--bg);display:flex;align-items:center;font-family:'JetBrains Mono';font-size:11px;color:var(--mute);padding:0 12px}
+  .status-strip .cell{padding:0 10px;border-right:1px solid var(--line);display:flex;align-items:center;gap:6px;height:100%}
+  .status-strip .cell:last-child{margin-left:auto;border:0}
+  .status-strip .ok{color:var(--green)}
+
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="brand"><span class="sq"></span><b>RCJ</b><span class="tag">/field-engineer</span></div>
+  <div class="crumbs">
+    <a>bonn-open-2026</a><span class="sep">/</span>
+    <a>SCO</a><span class="sep">/</span>
+    <a>swiss-rd-3</a><span class="sep">/</span>
+    <span class="cur">match #0247</span>
+  </div>
+  <div class="bar-spacer"></div>
+  <span class="pill live" style="margin-right:6px"><span class="d"></span>LIVE · Q2</span>
+  <span class="pill rec" style="margin-right:6px"><span class="d"></span>REC</span>
+  <span class="pill">field_a · ws 18ms</span>
+</div>
+
+<div class="grid">
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- scoreboard -->
+    <div class="sb">
+      <div class="team a">
+        <div class="side-label">HOME</div>
+        <div class="name"><span class="flag">🇪🇸</span>Barcelona Gears</div>
+        <div class="sub">BAR · seed 4 · SCO · record 2W-0D-1L</div>
+        <div class="strip">
+          <span><b>shots</b>9</span>
+          <span><b>on-target</b>4</span>
+          <span><b>fouls</b>2</span>
+        </div>
+      </div>
+
+      <div class="score-col">
+        <div class="score"><span class="h">1</span><span class="dash">:</span><span class="a">1</span></div>
+        <div class="score-meta">
+          <span class="pill">swiss rd 3</span>
+          <span class="pill">match #0247</span>
+        </div>
+        <div class="timer-wrap">
+          <div class="timer-label">Q2 · REMAINING</div>
+          <div class="timer mono">03:45</div>
+          <div class="timer-bar"><div class="fill"></div></div>
+        </div>
+      </div>
+
+      <div class="team b">
+        <div class="side-label">AWAY</div>
+        <div class="name">Seoul Rockets<span class="flag">🇰🇷</span></div>
+        <div class="sub">SEO · seed 7 · SCO · record 2W-1D-0L</div>
+        <div class="strip">
+          <span><b>shots</b>7</span>
+          <span><b>on-target</b>3</span>
+          <span><b>fouls</b>3</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- control row -->
+    <div class="ctrl">
+      <div class="btn goal-h">
+        <div class="k">home</div>
+        <div class="v">+ GOAL</div>
+        <div class="kbd">H</div>
+      </div>
+      <div class="btn goal-a">
+        <div class="k">away</div>
+        <div class="v">+ GOAL</div>
+        <div class="kbd">A</div>
+      </div>
+      <div class="btn foul">
+        <div class="k">home</div>
+        <div class="v">FOUL</div>
+        <div class="kbd">F</div>
+      </div>
+      <div class="btn foul">
+        <div class="k">away</div>
+        <div class="v">FOUL</div>
+        <div class="kbd">⇧F</div>
+      </div>
+      <div class="btn to">
+        <div class="k">clock</div>
+        <div class="v">TIMEOUT</div>
+        <div class="kbd">T</div>
+      </div>
+      <div class="btn pause">
+        <div class="k">match</div>
+        <div class="v">PAUSE</div>
+        <div class="kbd">␣</div>
+      </div>
+    </div>
+
+    <!-- stats + fouls -->
+    <div class="panes">
+
+      <div class="pane">
+        <div class="ph">
+          <span class="t">head-to-head · live</span>
+          <span class="r"></span>
+          <span class="m">updated 14:07:41</span>
+        </div>
+
+        <div class="stat-row">
+          <span class="l">9</span>
+          <span class="lbl">shots</span>
+          <span class="r">7</span>
+        </div>
+        <div class="meter">
+          <div class="bl"><div class="f" style="width:56%"></div></div>
+          <span class="lbl">56 · 44</span>
+          <div class="br"><div class="f" style="width:44%"></div></div>
+        </div>
+
+        <div class="stat-row">
+          <span class="l">4</span>
+          <span class="lbl">on-target</span>
+          <span class="r">3</span>
+        </div>
+        <div class="meter">
+          <div class="bl"><div class="f" style="width:57%"></div></div>
+          <span class="lbl">57 · 43</span>
+          <div class="br"><div class="f" style="width:43%"></div></div>
+        </div>
+
+        <div class="stat-row">
+          <span class="l">2</span>
+          <span class="lbl">fouls</span>
+          <span class="r" style="color:var(--amber)">3</span>
+        </div>
+        <div class="meter">
+          <div class="bl"><div class="f" style="width:40%"></div></div>
+          <span class="lbl">40 · 60</span>
+          <div class="br"><div class="f" style="width:60%;background:var(--amber)"></div></div>
+        </div>
+
+        <div class="stat-row">
+          <span class="l">1</span>
+          <span class="lbl">timeouts</span>
+          <span class="r">0</span>
+        </div>
+        <div class="meter">
+          <div class="bl"><div class="f" style="width:100%"></div></div>
+          <span class="lbl">1 · 0</span>
+          <div class="br"><div class="f" style="width:0%"></div></div>
+        </div>
+
+        <div class="stat-row">
+          <span class="l">62%</span>
+          <span class="lbl">possession</span>
+          <span class="r">38%</span>
+        </div>
+        <div class="meter">
+          <div class="bl"><div class="f" style="width:62%"></div></div>
+          <span class="lbl">62 · 38</span>
+          <div class="br"><div class="f" style="width:38%"></div></div>
+        </div>
+      </div>
+
+      <div class="pane">
+        <div class="ph">
+          <span class="t">foul counters</span>
+          <span class="r"></span>
+          <span class="m">threshold: 5</span>
+        </div>
+        <div class="foul-grid">
+          <div class="foul-cell">
+            <div class="lbl">HOME · BAR</div>
+            <div class="v">2<span style="color:var(--mute);font-size:14px">/5</span></div>
+            <div class="trend">last: #7 · holding · 05:18</div>
+          </div>
+          <div class="foul-cell a">
+            <div class="lbl">AWAY · SEO</div>
+            <div class="v warn">3<span style="color:var(--mute);font-size:14px">/5</span></div>
+            <div class="trend">last: #4 · push · 02:44</div>
+          </div>
+        </div>
+
+        <div class="ph" style="margin-top:16px">
+          <span class="t">quarter breakdown</span>
+          <span class="r"></span>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-family:'JetBrains Mono';font-size:12px">
+          <thead>
+            <tr>
+              <th style="text-align:left;color:var(--mute);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase">qtr</th>
+              <th style="text-align:right;color:var(--orange);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase">BAR</th>
+              <th style="text-align:right;color:var(--cyan);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase">SEO</th>
+              <th style="text-align:right;color:var(--mute);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase">fouls</th>
+              <th style="text-align:right;color:var(--mute);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase">dur</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td style="padding:6px 0;color:var(--dim)">Q1</td><td style="text-align:right;padding:6px 0">1</td><td style="text-align:right;padding:6px 0">0</td><td style="text-align:right;padding:6px 0;color:var(--mute)">1 · 2</td><td style="text-align:right;padding:6px 0;color:var(--mute)">5:00</td></tr>
+            <tr style="background:rgba(255,138,30,.05)"><td style="padding:6px 0;color:var(--orange)">Q2 <span style="color:var(--mute)">· live</span></td><td style="text-align:right;padding:6px 0">0</td><td style="text-align:right;padding:6px 0">1</td><td style="text-align:right;padding:6px 0;color:var(--mute)">1 · 1</td><td style="text-align:right;padding:6px 0;color:var(--mute)">1:15</td></tr>
+          </tbody>
+        </table>
+
+      </div>
+    </div>
+
+    <!-- event log -->
+    <div class="pane" style="border-right:0;border-top:1px solid var(--line)">
+      <div class="ph">
+        <span class="t">event log · match stream</span>
+        <span class="r"></span>
+        <span class="m">12 events · tail -f</span>
+      </div>
+      <div class="log">
+        <div class="ev">
+          <span class="ts">14:06:12</span>
+          <span class="i c">●</span>
+          <span class="txt"><b style="color:var(--cyan)">GOAL</b> — Seoul Rockets #11 equaliser · assist #7 · distance 2.1m</span>
+          <span class="side">AWAY</span>
+        </div>
+        <div class="ev">
+          <span class="ts">14:04:58</span>
+          <span class="i a">●</span>
+          <span class="txt">foul — Barcelona Gears #7 · holding · location mid-third</span>
+          <span class="side">HOME</span>
+        </div>
+        <div class="ev">
+          <span class="ts">14:03:30</span>
+          <span class="i">●</span>
+          <span class="txt">Q2 started · clock 05:00 remaining</span>
+          <span class="side">SYS</span>
+        </div>
+        <div class="ev">
+          <span class="ts">14:01:04</span>
+          <span class="i">●</span>
+          <span class="txt">Q1 ended · 1–0 · duration 5:00 · stoppage 0:12</span>
+          <span class="side">SYS</span>
+        </div>
+        <div class="ev">
+          <span class="ts">13:58:22</span>
+          <span class="i a">●</span>
+          <span class="txt">foul — Seoul Rockets #4 · push · caution logged</span>
+          <span class="side">AWAY</span>
+        </div>
+        <div class="ev">
+          <span class="ts">13:57:41</span>
+          <span class="i a">●</span>
+          <span class="txt">foul — Seoul Rockets #2 · no-contact</span>
+          <span class="side">AWAY</span>
+        </div>
+        <div class="ev">
+          <span class="ts">13:55:31</span>
+          <span class="i o">●</span>
+          <span class="txt"><b style="color:var(--orange)">GOAL</b> — Barcelona Gears #9 opener · shot from top-right · 1–0</span>
+          <span class="side">HOME</span>
+        </div>
+        <div class="ev">
+          <span class="ts">13:53:08</span>
+          <span class="i">●</span>
+          <span class="txt">home timeout used · 0:30 · 1 remaining</span>
+          <span class="side">HOME</span>
+        </div>
+        <div class="ev">
+          <span class="ts">13:52:00</span>
+          <span class="i g">●</span>
+          <span class="txt">match started · kickoff · ref: A. Schmidt · scorer: D. Park</span>
+          <span class="side">SYS</span>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- RIGHT RAIL -->
+  <aside class="side">
+    <h3>match · #0247</h3>
+    <dl class="kv">
+      <dt>stage</dt><dd>SCO swiss rd 3</dd>
+      <dt>venue</dt><dd>field_a</dd>
+      <dt>format</dt><dd>2 × 5:00</dd>
+      <dt>referee</dt><dd>A. Schmidt <span class="pill">cert</span></dd>
+      <dt>scorer</dt><dd>D. Park</dd>
+      <dt>started</dt><dd>13:52:00</dd>
+      <dt>etag</dt><dd style="color:var(--mute)">m-0247-r2f3</dd>
+    </dl>
+
+    <div class="sec">
+      <div class="t">quick actions</div>
+      <div class="shortcut"><span>undo last event</span><kbd>⌘Z</kbd></div>
+      <div class="shortcut"><span>edit score</span><kbd>E</kbd></div>
+      <div class="shortcut"><span>add note</span><kbd>N</kbd></div>
+      <div class="shortcut"><span>dispute flag</span><kbd>D</kbd></div>
+      <div class="shortcut"><span>open replay</span><kbd>R</kbd></div>
+      <div class="shortcut"><span>end quarter</span><kbd>⌘↵</kbd></div>
+      <div class="shortcut"><span>prev / next match</span><kbd>J</kbd><kbd>K</kbd></div>
+    </div>
+
+    <div class="sec">
+      <div class="t">referee notes</div>
+      <div style="font-family:'JetBrains Mono';font-size:11.5px;color:var(--dim);line-height:1.6;padding:4px 0">
+        Q1 clean · minor holding calls only.<br>
+        SEO playing high line post-equaliser.<br>
+        Watch BAR #7 — already 1 caution.
+      </div>
+    </div>
+
+    <div class="next-match">
+      <div class="lb">next on field_a</div>
+      <div class="t">Seoul Rockets vs Warsaw Volta</div>
+      <div class="m">14:30 · SCO rd 4 · T-00:23:18</div>
+    </div>
+
+  </aside>
+</div>
+
+<div class="status-strip">
+  <div class="cell"><span class="ok">● online</span></div>
+  <div class="cell">scorer.bonn-open-2026.rcj.org</div>
+  <div class="cell">marek@organizer.dev · HOST</div>
+  <div class="cell">ws · 18ms · REC ●</div>
+  <div class="cell">unsaved: 0</div>
+  <div class="cell">autosave: 14:06:12</div>
+  <div class="cell"><kbd style="border:1px solid var(--line-2);padding:0 5px;background:var(--bg-2)">⌘K</kbd> search · <kbd style="border:1px solid var(--line-2);padding:0 5px;background:var(--bg-2)">?</kbd> help</div>
+</div>
+
+</body>
+</html>

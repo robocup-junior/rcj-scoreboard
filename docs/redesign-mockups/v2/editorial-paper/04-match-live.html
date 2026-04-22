@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barcelona vs Seoul · Live Match · Bonn Open 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fbfaf4;
+    --paper-2:#f5f3e9;
+    --edge:#ece9d9;
+    --edge-2:#d9d5c0;
+    --ink:#1a1916;
+    --ink-2:#44413a;
+    --mute:#8a8678;
+    --accent:#b4452a;
+    --accent-soft:#efd9cb;
+    --ok:#4f7a4d;
+    --warn:#c48a1a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'IBM Plex Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.5}
+  body{min-height:100vh}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Fraunces',serif;font-variation-settings:"opsz" 48,"SOFT" 0;letter-spacing:-.015em}
+  .mono{font-family:'IBM Plex Mono',monospace}
+
+  .app{display:grid;grid-template-columns:280px 1fr;min-height:100vh}
+
+  /* SIDEBAR */
+  .side{background:var(--paper-2);border-right:1px solid var(--edge);padding:18px 14px;font-size:14px;position:sticky;top:0;max-height:100vh;overflow:auto}
+  .ws{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;margin-bottom:14px;cursor:pointer}
+  .ws:hover{background:var(--edge)}
+  .ws .icon{width:26px;height:26px;border-radius:6px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-family:'Fraunces';font-weight:600;font-size:14px}
+  .ws .name{font-weight:500;line-height:1.15}
+  .ws .name small{display:block;color:var(--mute);font-weight:400;font-size:11.5px;margin-top:1px}
+  .ws .chev{margin-left:auto;color:var(--mute)}
+  .search{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;background:var(--paper);border:1px solid var(--edge);color:var(--mute);margin-bottom:18px}
+  .search .k{margin-left:auto;font-family:'IBM Plex Mono';font-size:11px;background:var(--paper-2);border:1px solid var(--edge);padding:1px 5px;border-radius:3px}
+  .side-group{color:var(--mute);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;padding:14px 8px 6px}
+  .side-item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;color:var(--ink-2);cursor:pointer;position:relative}
+  .side-item:hover{background:var(--edge)}
+  .side-item.active{background:#ebe7d2;color:var(--ink)}
+  .side-item .tw{width:14px;display:inline-grid;place-items:center;color:var(--mute);font-size:10px}
+  .side-item .em{width:18px;display:inline-grid;place-items:center}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'IBM Plex Mono';font-size:11px}
+  .side-item.nest{padding-left:24px}
+  .side-item.nest-2{padding-left:40px;color:var(--ink-2)}
+  .side-item.nest-3{padding-left:56px;color:var(--mute);font-size:13.5px}
+  .side-add{display:flex;align-items:center;gap:6px;padding:4px 8px;color:var(--mute);border-radius:6px;cursor:pointer;font-size:13px}
+  .side-foot{position:sticky;bottom:0;padding-top:12px;margin-top:12px;border-top:1px dashed var(--edge-2);font-size:12px;color:var(--mute)}
+
+  /* MAIN */
+  .main{padding:22px 32px 120px}
+  .top-actions{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin-bottom:22px}
+  .top-actions .bc{display:flex;align-items:center;gap:6px}
+  .top-actions .bc a:hover{color:var(--ink);text-decoration:underline}
+  .top-actions .spacer{flex:1}
+  .pill-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;border:1px solid var(--edge-2);background:var(--paper);color:var(--ink-2);font-size:13px;cursor:pointer}
+  .pill-btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .pill-btn.live{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+  .pill-btn:hover{border-color:var(--ink-2)}
+
+  .doc{max-width:900px;margin:0 auto}
+
+  /* LIVE eyebrow */
+  .live-eye{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-family:'IBM Plex Mono';font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.1em}
+  .live-eye .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(180,69,42,.22);animation:pulse 1.4s infinite}
+  .live-eye b{color:var(--accent);letter-spacing:.1em}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+
+  h1.title{font-family:'Fraunces';font-variation-settings:"opsz" 144,"SOFT" 50;font-weight:500;font-size:52px;letter-spacing:-.03em;margin:2px 0 4px;line-height:1.04}
+  h1.title em{font-style:italic;color:var(--mute);font-weight:300}
+
+  .subline{color:var(--mute);font-size:14px;margin-bottom:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .subline b{color:var(--ink-2);font-weight:500}
+  .subline .dot{color:var(--edge-2)}
+
+  .pills{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:22px}
+  .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:4px;background:var(--paper-2);border:1px solid var(--edge);font-size:12.5px;color:var(--ink-2)}
+  .tag.live{background:#f6dfd4;border-color:#e4c0ad;color:#7a2b16}
+  .tag.live .d{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;box-shadow:0 0 0 3px rgba(180,69,42,.18);animation:pulse 1.4s infinite}
+  .tag.green{background:#e7efdf;border-color:#cedcc0;color:#3a5f36}
+  .tag.amber{background:#f7ead0;border-color:#e3d2aa;color:#6b4f0f}
+  .tag.sky{background:#dfe9f5;border-color:#bfd1e8;color:#1f4270}
+
+  /* LIVE SCORE BLOCK */
+  .score-block{
+    position:relative;border:1px solid var(--edge);border-radius:14px;background:#fffefa;
+    padding:28px 28px 24px;margin-bottom:22px;overflow:hidden
+  }
+  .score-block::before{content:"";position:absolute;inset:0;background:
+    radial-gradient(420px 180px at 10% 110%, rgba(180,69,42,.10), transparent 65%),
+    radial-gradient(360px 200px at 95% -20%, rgba(79,122,77,.08), transparent 65%);pointer-events:none}
+  .sb-head{display:flex;align-items:center;justify-content:space-between;gap:14px;font-family:'IBM Plex Mono';font-size:12px;color:var(--mute);margin-bottom:14px}
+  .sb-head .left{display:flex;align-items:center;gap:8px}
+  .sb-head .tname{color:var(--accent);font-weight:500;letter-spacing:.08em}
+  .sb-head .right{display:flex;align-items:center;gap:12px}
+
+  .sb-body{display:grid;grid-template-columns:1fr auto 1fr;gap:24px;align-items:center}
+  .sb-team{display:flex;flex-direction:column;gap:4px;position:relative}
+  .sb-team.away{text-align:right;align-items:flex-end}
+  .sb-team .flag{font-size:36px;line-height:1}
+  .sb-team .nm{font-family:'Fraunces';font-weight:500;font-size:28px;letter-spacing:-.02em;line-height:1.1}
+  .sb-team .nm em{color:var(--mute);font-style:italic;font-weight:300;font-size:18px}
+  .sb-team .sub{color:var(--mute);font-family:'IBM Plex Mono';font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+  .sb-team .mini-btns{display:flex;gap:6px;margin-top:10px}
+  .sb-team.away .mini-btns{justify-content:flex-end}
+  .mini-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--edge-2);border-radius:6px;background:#fffefa;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
+  .mini-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .mini-btn .k{font-family:'IBM Plex Mono';font-size:10.5px;color:var(--mute);border:1px solid var(--edge);padding:0 4px;border-radius:3px;background:var(--paper-2)}
+
+  .sb-score{display:flex;align-items:baseline;gap:14px;font-family:'Fraunces';font-variation-settings:"opsz" 144,"SOFT" 40;font-weight:500;font-size:100px;letter-spacing:-.04em;color:var(--ink);line-height:1}
+  .sb-score .dash{color:var(--mute);font-weight:300;font-style:italic}
+
+  .sb-clock{display:flex;justify-content:space-between;align-items:center;margin-top:22px;padding-top:16px;border-top:1px dashed var(--edge-2)}
+  .sb-clock .q{font-family:'IBM Plex Mono';font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase}
+  .sb-clock .q b{color:var(--accent);font-weight:600}
+  .sb-clock .time{font-family:'IBM Plex Mono';font-weight:500;font-size:34px;color:var(--ink);letter-spacing:-.02em}
+  .sb-clock .controls{display:flex;gap:6px}
+  .ctrl{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--edge-2);background:#fffefa;color:var(--ink-2);border-radius:7px;font-size:13px;cursor:pointer}
+  .ctrl:hover{border-color:var(--ink-2);color:var(--ink)}
+  .ctrl .k{font-family:'IBM Plex Mono';font-size:10.5px;color:var(--mute);border:1px solid var(--edge);padding:0 5px;border-radius:3px;background:var(--paper-2)}
+  .ctrl.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .ctrl.primary:hover{background:#000}
+  .ctrl.warn{color:var(--accent);border-color:#e4c0ad}
+  .ctrl.warn:hover{background:var(--accent-soft)}
+
+  /* PROPERTIES (smaller) */
+  h2.h{font-family:'Fraunces';font-variation-settings:"opsz" 48,"SOFT" 30;font-size:24px;font-weight:500;letter-spacing:-.02em;margin:28px 0 10px;display:flex;align-items:baseline;gap:10px}
+  h2.h .slash{color:var(--mute);font-style:italic;font-weight:300}
+  h2.h .meta{margin-left:auto;font-family:'IBM Plex Mono';font-size:12px;color:var(--mute);font-weight:400}
+
+  .props{border:1px solid var(--edge);border-radius:10px;background:#fffefa;overflow:hidden;margin-bottom:10px}
+  .props .row{display:grid;grid-template-columns:140px 1fr;gap:12px;padding:8px 14px;border-bottom:1px solid var(--edge);align-items:center}
+  .props .row:last-child{border-bottom:none}
+  .props .k{color:var(--mute);font-size:13px;display:flex;align-items:center;gap:8px}
+  .props .v{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .link{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+
+  /* EVENT LOG BLOCK */
+  .log{border:1px solid var(--edge);border-radius:10px;background:#fffefa;overflow:hidden}
+  .log-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--edge);background:#fffcf3;color:var(--mute);font-size:13px}
+  .log-head .view{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:4px;background:var(--paper-2);border:1px solid var(--edge);color:var(--ink-2);font-size:12.5px}
+  .log-head .view.active{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .log-head .mini{margin-left:auto;font-family:'IBM Plex Mono';font-size:11.5px}
+
+  .add-event{display:grid;grid-template-columns:84px 1fr auto;gap:10px;padding:12px 14px;border-bottom:1px solid var(--edge);align-items:center;background:#fefcf2}
+  .add-event .clock-now{font-family:'IBM Plex Mono';font-size:13px;color:var(--accent);font-weight:500;padding:5px 8px;background:var(--accent-soft);border:1px solid #e4c0ad;border-radius:5px;text-align:center}
+  .add-event .kinds{display:flex;gap:5px;flex-wrap:wrap}
+  .kind{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--edge-2);border-radius:999px;background:var(--paper);cursor:pointer;font-size:12.5px;color:var(--ink-2)}
+  .kind:hover{border-color:var(--accent);color:var(--accent)}
+  .kind.sel{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .kind .k{font-family:'IBM Plex Mono';font-size:10.5px;opacity:.7;margin-left:3px}
+  .add-event .submit{padding:6px 12px;background:var(--ink);color:var(--paper);border-radius:6px;font-size:12.5px;cursor:pointer;border:1px solid var(--ink)}
+
+  .events{list-style:none}
+  .events li{display:grid;grid-template-columns:84px 20px 1fr auto;gap:12px;padding:10px 14px;border-bottom:1px solid var(--edge);align-items:center;font-size:13.5px}
+  .events li:last-child{border-bottom:none}
+  .events li:hover{background:var(--paper-2)}
+  .events .t{font-family:'IBM Plex Mono';color:var(--mute);font-size:12px}
+  .events .i{font-family:'Fraunces';font-style:italic;font-weight:500;text-align:center;font-size:15px}
+  .events .i.goal{color:var(--accent)}
+  .events .i.foul{color:var(--warn)}
+  .events .i.to{color:var(--ok)}
+  .events .body b{color:var(--ink);font-weight:600}
+  .events .body em{color:var(--mute);font-style:normal;font-family:'IBM Plex Mono';font-size:12px}
+  .events .side{font-family:'IBM Plex Mono';font-size:11.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+  .events .you{display:inline-block;margin-left:6px;font-family:'IBM Plex Mono';font-size:10.5px;color:var(--accent);background:var(--accent-soft);border:1px solid #e4c0ad;padding:0 5px;border-radius:3px}
+
+  .presence{display:flex;align-items:center;gap:6px;padding:8px 14px;font-size:12.5px;color:var(--mute);border-top:1px dashed var(--edge-2);font-family:'IBM Plex Mono'}
+  .avs{display:inline-flex;margin-right:2px}
+  .avs span{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--paper);margin-left:-4px;background:var(--ink);color:var(--paper);display:inline-grid;place-items:center;font-family:'Fraunces';font-weight:600;font-size:9.5px}
+  .avs span:first-child{margin-left:0;background:#b4452a}
+  .avs span:nth-child(2){background:#4f7a4d}
+  .avs span:nth-child(3){background:#235167}
+
+  .hint{color:var(--mute);font-size:13px;font-style:italic;margin-top:32px;text-align:center}
+  .hint .mono{font-family:'IBM Plex Mono';font-style:normal}
+
+  @media(max-width:900px){
+    .app{grid-template-columns:1fr}
+    .side{position:relative;max-height:none}
+    .sb-body{grid-template-columns:1fr}
+    .sb-team.away{text-align:left;align-items:flex-start}
+    .sb-team.away .mini-btns{justify-content:flex-start}
+    .sb-score{justify-content:center}
+    h1.title{font-size:36px}
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="side">
+    <div class="ws">
+      <div class="icon">M</div>
+      <div class="name">Marek's workspace<small>Host · organizer.dev</small></div>
+      <div class="chev">⌄</div>
+    </div>
+    <div class="search">
+      <span>⌕</span><span>Search…</span><span class="k">⌘K</span>
+    </div>
+
+    <div class="side-item"><span class="em">🏠</span> Home</div>
+    <div class="side-item"><span class="em">📥</span> Inbox <span class="count">2</span></div>
+
+    <div class="side-group">Tournaments</div>
+    <div class="side-item"><span class="tw">▾</span><span class="em">🏆</span> Bonn Open 2026</div>
+    <div class="side-item nest"><span class="tw">▸</span><span class="em">⚽</span> Soccer Lightweight</div>
+    <div class="side-item nest"><span class="tw">▾</span><span class="em">⚽</span> Soccer Open</div>
+    <div class="side-item nest-2"><span class="tw">▾</span>Swiss Rounds</div>
+    <div class="side-item nest-3">· Round 1</div>
+    <div class="side-item nest-3">· Round 2</div>
+    <div class="side-item nest-3" style="color:var(--accent)"><b>· Round 3</b></div>
+    <div class="side-item active" style="padding-left:72px;color:var(--ink)"><span class="em">🔴</span><b>#147 live</b></div>
+    <div class="side-item nest-3">· Round 4</div>
+    <div class="side-item nest-3">· Round 5</div>
+    <div class="side-item nest-2">Top-8 Bracket</div>
+    <div class="side-item nest"><span class="tw">▸</span><span class="em">🚑</span> Rescue Line</div>
+    <div class="side-item nest"><span class="tw">▸</span><span class="em">📍</span> Venues & fields</div>
+
+    <div class="side-group">Private</div>
+    <div class="side-item"><span class="em">📓</span> Host notebook</div>
+    <div class="side-foot">
+      <div>marek@organizer.dev</div>
+      <div>Autosaving · last event 14:16:38</div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="top-actions">
+      <div class="bc">
+        <a href="01-home.html">Home</a>
+        <span>/</span>
+        <a href="02-tournament-dashboard.html">Bonn Open 2026</a>
+        <span>/</span>
+        <a href="#">Soccer Open</a>
+        <span>/</span>
+        <a href="#">Swiss Rd 3</a>
+        <span>/</span>
+        <span style="color:var(--ink)">Match #147</span>
+      </div>
+      <div class="spacer"></div>
+      <span class="mono" style="font-size:12px">3 collaborators · autosaved</span>
+      <button class="pill-btn">⌘⇧E Flag event</button>
+      <button class="pill-btn primary">End half ⏎</button>
+      <button class="pill-btn live">● End match</button>
+    </div>
+
+    <div class="doc">
+
+      <div class="live-eye">
+        <span class="dot"></span>
+        <b>Live match report</b>
+        <span>·</span>
+        <span>match #147</span>
+        <span>·</span>
+        <span>SCO / swiss-rd-3</span>
+        <span>·</span>
+        <span>being written by referee + scorer · every change persists</span>
+      </div>
+
+      <h1 class="title serif">
+        Barcelona Gears <em>vs</em> Seoul Rockets
+      </h1>
+      <div class="subline">
+        <span><b>Soccer Open · Swiss Round 3</b></span><span class="dot">·</span>
+        <span>Field A · Beethovenhalle</span><span class="dot">·</span>
+        <span>kicked off <b>14:15:04</b> · local time</span>
+      </div>
+
+      <div class="pills">
+        <span class="tag live"><span class="d"></span>Live · Q2</span>
+        <span class="tag">Referee: Anna Schmidt</span>
+        <span class="tag">Scorer: Marek Šuppa</span>
+        <span class="tag sky">2 × 10 min halves</span>
+        <span class="tag amber">injury time: referee discretion</span>
+        <span class="tag green">goal-line sensor: ok</span>
+      </div>
+
+      <!-- LIVE SCORE BLOCK -->
+      <div class="score-block">
+        <div class="sb-head">
+          <div class="left">
+            <span style="color:var(--accent)">●</span>
+            <span class="tname">LIVE</span>
+            <span>·</span>
+            <span>auto-publishing to standings</span>
+          </div>
+          <div class="right">
+            <span>match-id <span class="mono" style="color:var(--ink-2)">m_bon147</span></span>
+            <span>·</span>
+            <span>socket 18ms</span>
+          </div>
+        </div>
+
+        <div class="sb-body">
+          <div class="sb-team home">
+            <div class="flag">🇪🇸</div>
+            <div class="nm">Barcelona Gears <em>— home</em></div>
+            <div class="sub">seed #4 · 2W 1D · GF 7 GA 5</div>
+            <div class="mini-btns">
+              <button class="mini-btn">+ goal <span class="k">H</span></button>
+              <button class="mini-btn">− undo <span class="k">⌘Z</span></button>
+              <button class="mini-btn">⚑ foul</button>
+            </div>
+          </div>
+
+          <div class="sb-score">
+            <span>1</span><span class="dash">—</span><span>1</span>
+          </div>
+
+          <div class="sb-team away">
+            <div class="flag">🇰🇷</div>
+            <div class="nm"><em>away —</em> Seoul Rockets</div>
+            <div class="sub">seed #2 · 3W · GF 10 GA 2</div>
+            <div class="mini-btns">
+              <button class="mini-btn">⚑ foul</button>
+              <button class="mini-btn">− undo <span class="k">⌘⇧Z</span></button>
+              <button class="mini-btn">+ goal <span class="k">A</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-clock">
+          <div class="q">Quarter <b>Q2</b> of 2 · half 2 of 2</div>
+          <div class="time">03:45</div>
+          <div class="controls">
+            <button class="ctrl"><span class="k">⏸</span> Pause clock</button>
+            <button class="ctrl warn"><span class="k">T</span> Timeout</button>
+            <button class="ctrl primary">End half <span class="k">⌘↵</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PROPERTIES -->
+      <h2 class="h serif"><span class="slash">§</span> Match properties <span class="meta">click any value to edit</span></h2>
+      <div class="props">
+        <div class="row"><div class="k">◇ Stage</div><div class="v"><a class="link">Soccer Open · Swiss Round 3</a></div></div>
+        <div class="row"><div class="k">📍 Field</div><div class="v"><span class="tag">Field A</span> <span style="color:var(--mute);font-size:12.5px">· Beethovenhalle · pitch 4×6m</span></div></div>
+        <div class="row"><div class="k">🧑‍⚖️ Referee</div><div class="v"><span class="tag">Anna Schmidt</span> <span style="color:var(--mute);font-size:12.5px">· head ref · signed-in on iPad</span></div></div>
+        <div class="row"><div class="k">✍ Scorer</div><div class="v"><span class="tag">Marek Šuppa</span> <span style="color:var(--accent);font-size:12px;font-family:'IBM Plex Mono'">· you</span></div></div>
+        <div class="row"><div class="k">⏱ Kick-off</div><div class="v"><span class="mono" style="font-size:13px">14:15:04 · Europe/Berlin</span></div></div>
+        <div class="row"><div class="k">📏 Format</div><div class="v">2 × 10 min halves · 3-min break · sudden-death if tied after regulation</div></div>
+        <div class="row"><div class="k">🔜 Next match</div><div class="v"><a class="link">#148 · 14:30 · Seoul Rockets vs Warsaw Volta · Field A</a></div></div>
+      </div>
+
+      <!-- EVENT LOG -->
+      <h2 class="h serif"><span class="slash">§</span> Event log <span class="meta">7 events · auto-indexed</span></h2>
+      <div class="log">
+        <div class="log-head">
+          <span class="view active">⎏ Timeline</span>
+          <span class="view">⋮ Compact</span>
+          <span class="view">📝 Referee note</span>
+          <span class="mini">grouped by half · newest first</span>
+        </div>
+
+        <div class="add-event">
+          <div class="clock-now">Q2 · 03:45</div>
+          <div class="kinds">
+            <span class="kind sel">⚽ Goal <span class="k">G</span></span>
+            <span class="kind">⚑ Foul <span class="k">F</span></span>
+            <span class="kind">⏱ Timeout <span class="k">T</span></span>
+            <span class="kind">🟨 Card</span>
+            <span class="kind">🔄 Substitution</span>
+            <span class="kind">📝 Note</span>
+          </div>
+          <button class="submit">Add event ↵</button>
+        </div>
+
+        <ul class="events">
+          <li>
+            <span class="t">Q2 · 04:12</span>
+            <span class="i goal">⚽</span>
+            <span class="body"><b>Goal · Seoul Rockets</b> · #9 T. Kim · long-range shot, deflected off post <em>· attr. by ref. Schmidt</em></span>
+            <span class="side">AWAY ↑ 1</span>
+          </li>
+          <li>
+            <span class="t">Q2 · 06:38</span>
+            <span class="i foul">⚑</span>
+            <span class="body"><b>Foul · Barcelona Gears</b> · #3 L. Ruiz · pushing in midfield (warning)</span>
+            <span class="side">WARN</span>
+          </li>
+          <li>
+            <span class="t">Q2 · 08:00</span>
+            <span class="i">▶</span>
+            <span class="body"><b>Half 2 started</b> · score carried over: 1–1</span>
+            <span class="side">CLOCK</span>
+          </li>
+          <li>
+            <span class="t">Q1 · 00:00</span>
+            <span class="i">⏸</span>
+            <span class="body"><b>Half 1 ended</b> · score 1–1 · 2-min injury time added</span>
+            <span class="side">CLOCK</span>
+          </li>
+          <li>
+            <span class="t">Q1 · 01:48</span>
+            <span class="i goal">⚽</span>
+            <span class="body"><b>Goal · Barcelona Gears</b> · #10 M. Serra · volley from 18m, clean hit <em>· you recorded at 14:19:16</em> <span class="you">you</span></span>
+            <span class="side">HOME ↑ 1</span>
+          </li>
+          <li>
+            <span class="t">Q1 · 03:22</span>
+            <span class="i goal">⚽</span>
+            <span class="body"><b>Goal · Seoul Rockets</b> · #7 J. Park · counter-attack, right corner</span>
+            <span class="side">AWAY ↑ 1</span>
+          </li>
+          <li>
+            <span class="t">Q1 · 05:54</span>
+            <span class="i to">⏱</span>
+            <span class="body"><b>Timeout · Barcelona Gears</b> · 1 of 2 used · coach strategy</span>
+            <span class="side">TIMEOUT</span>
+          </li>
+          <li>
+            <span class="t">Q1 · 10:00</span>
+            <span class="i">▶</span>
+            <span class="body"><b>Match started</b> · kick-off Barcelona · coin toss archived <em>· event m_bon147:e001</em></span>
+            <span class="side">CLOCK</span>
+          </li>
+        </ul>
+
+        <div class="presence">
+          <div class="avs"><span>AS</span><span>MŠ</span><span>TW</span></div>
+          Anna (ref), Marek (scorer), Tobias (observer) viewing · 3 edits in last 60s · realtime CRDT
+        </div>
+      </div>
+
+      <p class="hint">Shortcuts: <span class="mono">H</span>/<span class="mono">A</span> goal · <span class="mono">F</span> foul · <span class="mono">T</span> timeout · <span class="mono">⌘Z</span> undo · <span class="mono">⌘⇧E</span> flag for review</p>
+
+    </div>
+  </main>
+</div>
+</body>
+</html>

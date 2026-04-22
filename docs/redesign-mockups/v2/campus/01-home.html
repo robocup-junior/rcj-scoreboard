@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCJ Scoreboard · Home · Campus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fffcf5;
+    --surface:#ffffff;
+    --surface-2:#fbf5e9;
+    --edge:#efe7d3;
+    --edge-2:#e2d7bb;
+    --ink:#1a1c1a;
+    --ink-2:#41463f;
+    --mute:#6b6f68;
+    --sage:#6fa87d;
+    --butter:#e6c45a;
+    --coral:#e56b4d;
+    --sky:#88c0d0;
+    --lavender:#b5a7d3;
+    --shadow-sm:0 1px 0 rgba(255,255,255,.9) inset, 0 2px 6px -2px rgba(60,50,20,.08);
+    --shadow-md:0 1px 0 rgba(255,255,255,.9) inset, 0 18px 36px -24px rgba(60,50,20,.22);
+    --shadow-lg:0 1px 0 rgba(255,255,255,.9) inset, 0 30px 60px -32px rgba(60,50,20,.35);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'Inter Tight',ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.55}
+  body{min-height:100vh;padding:24px 32px 80px;max-width:1320px;margin:0 auto}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Instrument Serif',serif;font-weight:400;letter-spacing:-.005em;line-height:1.05}
+  .mono{font-family:'JetBrains Mono',monospace;letter-spacing:-.01em}
+  button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit}
+
+  /* ---------- TOP NAV ---------- */
+  header.nav{
+    display:flex;align-items:center;gap:18px;
+    padding:10px 14px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--edge);
+    box-shadow:var(--shadow-sm);position:sticky;top:20px;z-index:20;
+  }
+  .logo{
+    width:40px;height:40px;border-radius:14px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--coral),#f0875c);color:#fffcf5;
+    font-family:'Instrument Serif',serif;font-size:22px;font-style:italic;
+    box-shadow:0 6px 14px -6px rgba(229,107,77,.6)
+  }
+  .brand{display:flex;flex-direction:column;line-height:1.1}
+  .brand b{font-weight:600;font-size:15.5px;letter-spacing:-.01em}
+  .brand span{color:var(--mute);font-size:12px}
+  nav.tabs{display:flex;gap:2px;margin-left:6px}
+  nav.tabs a{padding:9px 16px;border-radius:999px;color:var(--ink-2);font-weight:500;font-size:14px}
+  nav.tabs a.active{background:var(--ink);color:var(--paper)}
+  nav.tabs a:hover:not(.active){background:var(--surface-2)}
+  .nav-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .search{
+    display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
+    background:var(--surface-2);border:1px solid var(--edge);color:var(--mute);font-size:13.5px;
+    min-width:240px
+  }
+  .search kbd{font-family:'JetBrains Mono';font-size:11px;padding:1px 6px;border:1px solid var(--edge-2);background:#fff;border-radius:4px;color:var(--ink-2);margin-left:auto}
+  .avatar{
+    width:40px;height:40px;border-radius:50%;
+    background:linear-gradient(135deg,#f5dfa8,#e6a87a);
+    color:#5a3a1a;display:grid;place-items:center;
+    font-weight:600;font-size:14px;border:2px solid #fff;box-shadow:var(--shadow-sm)
+  }
+
+  /* ---------- HERO WELCOME ---------- */
+  .welcome{margin-top:40px;display:flex;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap}
+  .welcome h1{font-family:'Instrument Serif',serif;font-weight:400;font-size:72px;letter-spacing:-.015em;line-height:1}
+  .welcome h1 em{color:var(--coral);font-style:italic}
+  .welcome .lede{color:var(--ink-2);max-width:440px;font-size:16px;line-height:1.55;margin-top:14px}
+  .dayline{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:13px;margin-top:18px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 4px rgba(229,107,77,.16)}
+
+  /* ---------- SECTION TITLES ---------- */
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:56px 0 18px}
+  .sec-title{font-family:'Instrument Serif',serif;font-size:36px;font-weight:400;letter-spacing:-.01em}
+  .sec-link{color:var(--mute);font-size:14px}
+  .sec-link:hover{color:var(--ink)}
+
+  /* ---------- TOURNAMENT CARDS ---------- */
+  .tourns{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
+  .t-featured{
+    position:relative;overflow:hidden;
+    border-radius:24px;padding:36px 36px 30px;color:#fff;
+    background:
+      radial-gradient(ellipse at top right, rgba(255,255,255,.28), transparent 55%),
+      linear-gradient(135deg, #e07757 0%, #d9643f 55%, #b8502f 100%);
+    box-shadow:var(--shadow-lg);
+    min-height:340px;display:flex;flex-direction:column
+  }
+  .t-featured::after{
+    content:"";position:absolute;right:-100px;bottom:-120px;width:380px;height:380px;border-radius:50%;
+    background:radial-gradient(circle,rgba(255,248,230,.25),transparent 60%);pointer-events:none
+  }
+  .t-featured .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
+    background:rgba(255,255,255,.18);backdrop-filter:blur(10px);
+    font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+    align-self:flex-start
+  }
+  .t-featured .eyebrow::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .t-featured h2{font-family:'Instrument Serif',serif;font-size:64px;font-weight:400;letter-spacing:-.015em;line-height:1;margin-top:16px}
+  .t-featured h2 em{font-style:italic;opacity:.92}
+  .t-featured .when{margin-top:14px;font-size:15.5px;opacity:.9;display:flex;gap:16px;flex-wrap:wrap}
+  .t-featured .when span{display:inline-flex;align-items:center;gap:8px}
+  .t-featured .when svg{opacity:.7}
+  .t-metrics{margin-top:auto;padding-top:28px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .t-metric .n{font-family:'Instrument Serif',serif;font-size:36px;font-weight:400;line-height:1}
+  .t-metric .l{font-size:12px;opacity:.75;letter-spacing:.04em;text-transform:uppercase;margin-top:4px}
+  .t-featured .open-btn{
+    position:absolute;right:28px;top:28px;
+    padding:10px 18px;border-radius:999px;
+    background:rgba(255,255,255,.94);color:var(--coral);
+    font-weight:600;font-size:13.5px;
+    box-shadow:0 10px 24px -10px rgba(0,0,0,.25);
+    display:inline-flex;align-items:center;gap:8px
+  }
+
+  .t-side{display:flex;flex-direction:column;gap:20px}
+  .t-new{
+    border-radius:20px;padding:26px;background:var(--surface);border:1px dashed var(--edge-2);
+    display:flex;flex-direction:column;gap:10px;min-height:160px;justify-content:center;
+    text-align:left;transition:border-color .2s,background .2s
+  }
+  .t-new:hover{border-color:var(--sage);background:#f3fbf4}
+  .t-new .ic{
+    width:40px;height:40px;border-radius:12px;background:var(--surface-2);
+    display:grid;place-items:center;color:var(--sage);font-size:22px;font-family:'Instrument Serif',serif
+  }
+  .t-new h3{font-family:'Instrument Serif',serif;font-size:26px;font-weight:400}
+  .t-new p{color:var(--mute);font-size:13.5px;line-height:1.45}
+
+  .t-past{
+    border-radius:20px;padding:22px;background:var(--surface-2);border:1px solid var(--edge);
+    display:flex;flex-direction:column;gap:10px
+  }
+  .t-past h4{font-size:12.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+  .t-past ul{list-style:none;display:flex;flex-direction:column;gap:10px}
+  .t-past li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;border-bottom:1px dashed var(--edge)}
+  .t-past li:last-child{border-bottom:0}
+  .t-past li b{font-weight:500;font-size:14.5px}
+  .t-past li .dt{font-family:'JetBrains Mono';font-size:11.5px;color:var(--mute)}
+  .t-past .explore{margin-top:4px;color:var(--ink-2);font-size:13.5px;border-top:1px solid var(--edge);padding-top:12px;display:flex;justify-content:space-between}
+  .t-past .explore a{color:var(--coral);font-weight:500}
+
+  /* ---------- ACTIVITY STRIP ---------- */
+  .activity{
+    margin-top:36px;border-radius:20px;background:var(--surface);
+    border:1px solid var(--edge);padding:22px 26px;display:flex;gap:30px;align-items:center;flex-wrap:wrap;
+    box-shadow:var(--shadow-sm)
+  }
+  .activity h3{font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);font-weight:600}
+  .activity .item{display:flex;align-items:baseline;gap:8px}
+  .activity .item b{font-family:'Instrument Serif',serif;font-size:28px;font-weight:400;color:var(--ink)}
+  .activity .item span{font-size:13.5px;color:var(--mute)}
+  .activity .tag{
+    font-size:12px;padding:3px 10px;border-radius:999px;
+    background:#effbf0;color:#3f7a4e;font-weight:500
+  }
+
+  /* ---------- EVENTS GRID ---------- */
+  .events{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .ev{
+    border-radius:18px;padding:22px;background:var(--surface);border:1px solid var(--edge);
+    display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden;
+    transition:transform .2s, box-shadow .2s;min-height:180px
+  }
+  .ev:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
+  .ev .badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;color:var(--mute)}
+  .ev .badge::before{content:"";width:7px;height:7px;border-radius:3px}
+  .ev.sage .badge::before{background:var(--sage)}
+  .ev.butter .badge::before{background:var(--butter)}
+  .ev.lavender .badge::before{background:var(--lavender)}
+  .ev h4{font-family:'Instrument Serif',serif;font-size:28px;font-weight:400;letter-spacing:-.01em}
+  .ev p{color:var(--mute);font-size:13.5px}
+  .ev .foot{margin-top:auto;display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+  .ev .cta{font-weight:500;color:var(--ink-2)}
+
+  /* ---------- FOOTER ---------- */
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--edge);display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+  footer .mono{font-size:11.5px}
+
+  @media(max-width:960px){
+    .tourns{grid-template-columns:1fr}
+    .events{grid-template-columns:1fr}
+    .welcome h1{font-size:48px}
+    .search{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="logo">rc</div>
+  <div class="brand"><b>RCJ Scoreboard</b><span>Host workspace</span></div>
+  <nav class="tabs">
+    <a class="active" href="#">Home</a>
+    <a href="#">Tournaments</a>
+    <a href="#">Teams</a>
+    <a href="#">People</a>
+    <a href="#">Help</a>
+  </nav>
+  <div class="nav-right">
+    <div class="search"><span>Search anything</span><kbd>⌘ K</kbd></div>
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+</header>
+
+<section class="welcome">
+  <div>
+    <div class="dayline"><span class="dot"></span><span>Thursday · 23 May 2026 · Europe/Berlin</span></div>
+    <h1 class="serif">Good morning, <em>Marek</em>.<br>Day 2 is running smoothly.</h1>
+    <p class="lede">Bonn Open 2026 is halfway through — 18 matches played, 24 to go. Anna is on Field A right now; everything else is on schedule.</p>
+  </div>
+</section>
+
+<div class="sec-head">
+  <div class="sec-title">Your tournaments</div>
+  <a class="sec-link" href="#">View all 7 →</a>
+</div>
+
+<section class="tourns">
+  <article class="t-featured">
+    <span class="eyebrow">Live · Day 2 of 3</span>
+    <a class="open-btn" href="#">Open dashboard →</a>
+    <h2 class="serif">Bonn Open <em>2026</em></h2>
+    <div class="when">
+      <span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        22–24 May 2026
+      </span>
+      <span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>
+        Bonn · Central Europe
+      </span>
+      <span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Europe/Berlin
+      </span>
+    </div>
+    <div class="t-metrics">
+      <div class="t-metric"><div class="n">58</div><div class="l">teams</div></div>
+      <div class="t-metric"><div class="n">3</div><div class="l">leagues</div></div>
+      <div class="t-metric"><div class="n">18/42</div><div class="l">matches</div></div>
+      <div class="t-metric"><div class="n">5</div><div class="l">venues</div></div>
+    </div>
+  </article>
+
+  <div class="t-side">
+    <a class="t-new" href="#">
+      <div class="ic">+</div>
+      <h3 class="serif">Start a new tournament</h3>
+      <p>Set up leagues, invite teams, publish the schedule in about ten minutes.</p>
+    </a>
+    <div class="t-past">
+      <h4>Recent &amp; past</h4>
+      <ul>
+        <li><b>Munich Spring Cup 2026</b><span class="dt">04 · 2026</span></li>
+        <li><b>Leipzig Rescue Invitational</b><span class="dt">02 · 2026</span></li>
+        <li><b>Stuttgart Winter Jam</b><span class="dt">12 · 2025</span></li>
+      </ul>
+      <div class="explore">
+        <span>Exploring?</span>
+        <a href="#">Browse public tournaments →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="activity">
+  <h3>Today at Bonn</h3>
+  <div class="item"><b>18</b><span>matches played</span></div>
+  <div class="item"><b>24</b><span>still to go</span></div>
+  <div class="item"><b>58</b><span>teams on-site</span></div>
+  <div class="item"><b>5 / 5</b><span>venues live</span></div>
+  <span class="tag" style="margin-left:auto">● All systems green</span>
+</div>
+
+<div class="sec-head">
+  <div class="sec-title">Happening across your events</div>
+  <a class="sec-link" href="#">Filter by league →</a>
+</div>
+
+<section class="events">
+  <a class="ev sage" href="#">
+    <span class="badge">SCC · Soccer Lightweight</span>
+    <h4 class="serif">Group stage in progress</h4>
+    <p>24 teams across 3 groups — group A decides in two matches.</p>
+    <div class="foot"><span>12 / 18 matches</span><span class="cta">Open →</span></div>
+  </a>
+  <a class="ev butter" href="#">
+    <span class="badge">RES · Rescue Line</span>
+    <h4 class="serif">Round-robin, round 2</h4>
+    <p>Next run: Sydney Surge at 14:45 in the Rescue Arena.</p>
+    <div class="foot"><span>4 / 9 runs</span><span class="cta">Open →</span></div>
+  </a>
+  <a class="ev lavender" href="#">
+    <span class="badge">SCO · Soccer Open</span>
+    <h4 class="serif">Swiss round 3 live</h4>
+    <p>Barcelona Gears and Seoul Rockets tied at 1–1 on Field A.</p>
+    <div class="foot"><span>Round 3 of 5</span><span class="cta">Open →</span></div>
+  </a>
+</section>
+
+<footer>
+  <span>Signed in as Marek Šuppa · marek@organizer.dev · Host of Bonn Open 2026</span>
+  <span class="mono">campus · v2 · 01 · home</span>
+</footer>
+
+</body>
+</html>

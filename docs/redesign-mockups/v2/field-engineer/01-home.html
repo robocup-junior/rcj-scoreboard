@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wallboard · RCJ/field-engineer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1115; --bg-2:#171a20; --bg-3:#1e222a;
+    --line:#262b34; --line-2:#333a46;
+    --ink:#e9ecef; --mute:#8892a0; --dim:#b6bdc7;
+    --orange:#ff8a1e; --cyan:#4dd0e1; --green:#6bd98b;
+    --red:#ff6b6b; --amber:#ffc74a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  body{min-height:100vh}
+  a{color:inherit;text-decoration:none}
+  .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+
+  /* top bar */
+  .bar{display:flex;align-items:center;height:44px;border-bottom:1px solid var(--line);padding:0 14px;background:var(--bg)}
+  .brand{display:flex;align-items:center;gap:10px;padding-right:14px;border-right:1px solid var(--line);height:100%}
+  .brand .sq{width:12px;height:12px;background:var(--orange);box-shadow:0 0 10px rgba(255,138,30,.5)}
+  .brand b{font-weight:600}
+  .brand .tag{color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px}
+  .navs{display:flex;gap:0;padding-left:14px;height:100%}
+  .navs a{display:flex;align-items:center;padding:0 14px;color:var(--mute);font-family:'JetBrains Mono';font-size:12px;border-right:1px solid transparent;height:100%;letter-spacing:.04em;text-transform:uppercase}
+  .navs a:hover{color:var(--ink)}
+  .navs a.cur{color:var(--ink);background:var(--bg-2);border-right:1px solid var(--line);border-left:1px solid var(--line)}
+  .navs a.cur::before{content:"";display:inline-block;width:5px;height:5px;background:var(--orange);margin-right:8px;box-shadow:0 0 6px var(--orange)}
+  .bar-spacer{flex:1}
+  .clock{display:flex;align-items:center;gap:14px;font-family:'JetBrains Mono';font-size:12px;color:var(--dim);border-left:1px solid var(--line);padding-left:14px;height:100%}
+  .clock .big{color:var(--ink);font-size:14px}
+  .clock .pulse{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .userchip{display:flex;align-items:center;gap:8px;margin-left:14px;padding-left:14px;border-left:1px solid var(--line);height:100%}
+  .userchip .avt{width:24px;height:24px;background:linear-gradient(135deg,var(--orange),#d35400);display:grid;place-items:center;font-weight:700;color:#0f1115;font-size:11px}
+  .userchip .who{font-size:12px;color:var(--dim);font-family:'JetBrains Mono'}
+
+  /* page head */
+  .page{padding:20px 22px 0}
+  .page-head{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+  .page-head h1{font-size:22px;font-weight:600;letter-spacing:-.01em}
+  .page-head h1 .sub{color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px;font-weight:400;margin-left:12px;letter-spacing:.02em;text-transform:uppercase}
+  .page-head .right{display:flex;gap:8px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line-2);background:var(--bg-2);color:var(--ink);font-family:'JetBrains Mono';font-size:12px;cursor:pointer}
+  .btn.primary{border-color:var(--orange);background:rgba(255,138,30,.1);color:var(--orange)}
+  .btn .kbd{font-size:10.5px;color:var(--mute);border:1px solid var(--line-2);padding:0 5px;margin-left:4px}
+
+  /* strip of global KPIs */
+  .strip{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border:1px solid var(--line);background:var(--bg-2);margin-bottom:20px}
+  .cell{padding:14px 18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+  .cell:last-child{border-right:0}
+  .cell .k{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);letter-spacing:.12em;text-transform:uppercase}
+  .cell .v{font-family:'JetBrains Mono';font-size:24px;font-weight:600;letter-spacing:-.01em}
+  .cell .v.o{color:var(--orange)}
+  .cell .v.c{color:var(--cyan)}
+  .cell .v.g{color:var(--green)}
+  .cell .sub{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute)}
+  .spark{display:flex;align-items:flex-end;gap:1.5px;height:24px;margin-top:2px}
+  .spark i{flex:1;background:var(--cyan);opacity:.75}
+  .spark i.hi{background:var(--orange);opacity:1}
+  .spark i.d{background:var(--line-2);opacity:.7}
+
+  /* tournaments grid */
+  .sec-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+  .sec-head .t{font-family:'JetBrains Mono';font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;font-weight:600}
+  .sec-head .r{flex:1;height:1px;background:var(--line)}
+  .sec-head .m{font-family:'JetBrains Mono';font-size:11px;color:var(--mute)}
+
+  .tournaments{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:12px;margin-bottom:24px}
+  .torn{background:var(--bg-2);border:1px solid var(--line);padding:16px;position:relative;display:flex;flex-direction:column;gap:12px;min-height:270px}
+  .torn.dim{opacity:.55;background:var(--bg);border-style:dashed;border-color:var(--line-2)}
+  .torn .hd{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .torn .hd .ttl h2{font-size:17px;font-weight:600;letter-spacing:-.005em;margin-bottom:4px}
+  .torn .hd .ttl .sub{color:var(--mute);font-family:'JetBrains Mono';font-size:11px}
+  .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);padding:2px 8px;border-radius:2px;font-family:'JetBrains Mono';font-size:10.5px;color:var(--dim)}
+  .pill .d{width:6px;height:6px;border-radius:50%;background:var(--mute)}
+  .pill.live{color:var(--green);border-color:rgba(107,217,139,.35);background:rgba(107,217,139,.08)}
+  .pill.live .d{background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 1.4s infinite}
+  .pill.soon{color:var(--cyan);border-color:rgba(77,208,225,.35)}
+  .pill.soon .d{background:var(--cyan)}
+  .pill.past{color:var(--mute)}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .kpi{border:1px solid var(--line);padding:8px 10px;background:var(--bg)}
+  .kpi .k{font-family:'JetBrains Mono';font-size:10px;color:var(--mute);letter-spacing:.1em;text-transform:uppercase}
+  .kpi .v{font-family:'JetBrains Mono';font-size:18px;font-weight:600;margin-top:3px}
+  .kpi .v.o{color:var(--orange)}
+  .kpi .v.c{color:var(--cyan)}
+  .kpi .v.g{color:var(--green)}
+  .kpi .bar{height:3px;background:var(--line);margin-top:6px;position:relative;overflow:hidden}
+  .kpi .bar .f{position:absolute;top:0;left:0;bottom:0;background:var(--cyan)}
+  .kpi .bar .f.o{background:var(--orange)}
+  .kpi .bar .f.g{background:var(--green)}
+
+  .torn .foot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:10px;border-top:1px solid var(--line);font-family:'JetBrains Mono';font-size:11px;color:var(--mute)}
+  .torn .foot .cta{color:var(--orange)}
+  .torn.dim .foot .cta{color:var(--mute)}
+
+  .torn .venues{display:flex;gap:6px;flex-wrap:wrap}
+  .v-pill{font-family:'JetBrains Mono';font-size:10.5px;padding:3px 7px;border:1px solid var(--line);display:inline-flex;align-items:center;gap:5px;color:var(--dim)}
+  .v-pill .d{width:5px;height:5px;border-radius:50%;background:var(--mute)}
+  .v-pill.on .d{background:var(--green);box-shadow:0 0 5px var(--green)}
+  .v-pill.on{color:var(--green)}
+  .v-pill.warn .d{background:var(--amber)}
+  .v-pill.warn{color:var(--amber)}
+
+  /* recent & upcoming two-col */
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px}
+  .panel{background:var(--bg-2);border:1px solid var(--line);padding:12px 14px}
+  .panel .ph{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .panel .ph .t{font-family:'JetBrains Mono';font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;font-weight:600}
+  .panel .ph .r{flex:1;height:1px;background:var(--line)}
+  .panel .ph .m{font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute)}
+
+  table.dense{width:100%;border-collapse:collapse;font-family:'JetBrains Mono';font-size:12px}
+  table.dense th{color:var(--mute);font-weight:500;padding:6px 0;border-bottom:1px solid var(--line);text-align:left;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+  table.dense td{padding:6px 0;border-bottom:1px dashed var(--line)}
+  table.dense tr:last-child td{border-bottom:0}
+  table.dense tr:nth-child(even) td{background:rgba(0,0,0,.15)}
+  td.num{text-align:right;font-family:'JetBrains Mono';color:var(--ink)}
+  td.mut{color:var(--mute)}
+  td.g{color:var(--green)}
+  td.o{color:var(--orange)}
+  td.c{color:var(--cyan)}
+
+  /* footer status strip */
+  .status-strip{height:28px;border-top:1px solid var(--line);background:var(--bg);display:flex;align-items:center;font-family:'JetBrains Mono';font-size:11px;color:var(--mute);padding:0 12px;margin-top:auto}
+  .status-strip .cell{padding:0 10px;border-right:1px solid var(--line);display:flex;align-items:center;gap:6px;height:100%}
+  .status-strip .cell:last-child{margin-left:auto;border:0}
+  .status-strip .ok{color:var(--green)}
+  body{display:flex;flex-direction:column}
+
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="brand"><span class="sq"></span><b>RCJ</b><span class="tag">/field-engineer</span></div>
+  <div class="navs">
+    <a class="cur" href="#">wallboard</a>
+    <a href="#">tournaments</a>
+    <a href="#">teams</a>
+    <a href="#">referees</a>
+    <a href="#">settings</a>
+  </div>
+  <div class="bar-spacer"></div>
+  <div class="clock">
+    <span class="pulse"></span>
+    <span class="big mono">14:07:42</span>
+    <span>CEST · UTC+02</span>
+  </div>
+  <div class="userchip">
+    <div class="avt">MŠ</div>
+    <div class="who">marek · HOST</div>
+  </div>
+</div>
+
+<div class="page">
+
+  <div class="page-head">
+    <h1>Wallboard <span class="sub">· all visible tournaments</span></h1>
+    <div class="right">
+      <button class="btn">filter<span class="kbd">F</span></button>
+      <button class="btn">export<span class="kbd">⌘E</span></button>
+      <button class="btn primary">+ new tournament<span class="kbd">N</span></button>
+    </div>
+  </div>
+
+  <!-- global strip -->
+  <div class="strip">
+    <div class="cell">
+      <span class="k">tournaments visible</span>
+      <span class="v">3</span>
+      <span class="sub">1 live · 2 archived</span>
+    </div>
+    <div class="cell">
+      <span class="k">matches today · throughput</span>
+      <span class="v o">34</span>
+      <div class="spark">
+        <i class="d" style="height:18%"></i><i class="d" style="height:26%"></i><i class="d" style="height:40%"></i>
+        <i style="height:55%"></i><i style="height:62%"></i><i style="height:48%"></i>
+        <i style="height:70%"></i><i style="height:88%"></i><i style="height:76%"></i>
+        <i style="height:82%"></i><i style="height:64%"></i><i style="height:72%"></i>
+        <i style="height:92%"></i><i class="hi" style="height:100%"></i>
+        <i class="d" style="height:40%"></i><i class="d" style="height:26%"></i>
+      </div>
+    </div>
+    <div class="cell">
+      <span class="k">active / queued</span>
+      <span class="v c">1 / 12</span>
+      <span class="sub">capacity 5 venues · 20% util</span>
+    </div>
+    <div class="cell">
+      <span class="k">alerts</span>
+      <span class="v" style="color:var(--amber)">2</span>
+      <span class="sub">1 warn · 1 info</span>
+    </div>
+    <div class="cell">
+      <span class="k">system</span>
+      <span class="v g">● NOMINAL</span>
+      <span class="sub">ws 18ms · uptime 26h 41m</span>
+    </div>
+  </div>
+
+  <!-- tournaments -->
+  <div class="sec-head">
+    <span class="t">tournaments</span>
+    <span class="r"></span>
+    <span class="m">sorted by status · live first</span>
+  </div>
+
+  <div class="tournaments">
+
+    <!-- MAIN: Bonn Open 2026 -->
+    <div class="torn">
+      <div class="hd">
+        <div class="ttl">
+          <h2>Bonn Open 2026</h2>
+          <div class="sub">bonn-open-2026 · 22–24 may · Europe/Berlin · central-europe</div>
+        </div>
+        <span class="pill live"><span class="d"></span>LIVE · DAY 2/3</span>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="k">active</div>
+          <div class="v o">1</div>
+          <div class="bar"><div class="f o" style="width:100%"></div></div>
+        </div>
+        <div class="kpi">
+          <div class="k">queued</div>
+          <div class="v c">12</div>
+          <div class="bar"><div class="f" style="width:48%"></div></div>
+        </div>
+        <div class="kpi">
+          <div class="k">venues on</div>
+          <div class="v g">5/5</div>
+          <div class="bar"><div class="f g" style="width:100%"></div></div>
+        </div>
+        <div class="kpi">
+          <div class="k">completed</div>
+          <div class="v">34/78</div>
+          <div class="bar"><div class="f" style="width:43%;background:var(--dim)"></div></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sub" style="font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);margin-bottom:6px;letter-spacing:.12em;text-transform:uppercase">venues · health</div>
+        <div class="venues">
+          <span class="v-pill on"><span class="d"></span>field_a · LIVE</span>
+          <span class="v-pill on"><span class="d"></span>field_b · idle</span>
+          <span class="v-pill warn"><span class="d"></span>field_c · drift</span>
+          <span class="v-pill on"><span class="d"></span>field_d · idle</span>
+          <span class="v-pill on"><span class="d"></span>rescue_arena · reset</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="sub" style="font-family:'JetBrains Mono';font-size:10.5px;color:var(--mute);margin-bottom:6px;letter-spacing:.12em;text-transform:uppercase">throughput · 60min window</div>
+        <div class="spark" style="height:28px">
+          <i style="height:30%"></i><i style="height:50%"></i><i style="height:60%"></i><i style="height:72%"></i>
+          <i style="height:55%"></i><i style="height:82%"></i><i style="height:66%"></i><i style="height:90%"></i>
+          <i style="height:78%"></i><i style="height:88%"></i><i style="height:94%"></i><i style="height:70%"></i>
+          <i class="hi" style="height:100%"></i>
+        </div>
+      </div>
+
+      <div class="foot">
+        <span>3 leagues · SCC · SCO · RES</span>
+        <span class="cta">open control room →</span>
+      </div>
+    </div>
+
+    <!-- DIM: archived -->
+    <div class="torn dim">
+      <div class="hd">
+        <div class="ttl">
+          <h2>Frankfurt Regional 2025</h2>
+          <div class="sub">frankfurt-reg-2025 · 14–16 nov · archived</div>
+        </div>
+        <span class="pill past"><span class="d"></span>ARCHIVED</span>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">teams</div><div class="v">42</div></div>
+        <div class="kpi"><div class="k">matches</div><div class="v">118</div></div>
+        <div class="kpi"><div class="k">venues</div><div class="v">4</div></div>
+        <div class="kpi"><div class="k">days</div><div class="v">3</div></div>
+      </div>
+      <div style="color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px;line-height:1.6">
+        Read-only · results frozen 17-nov-2025.<br>
+        Final: Rheingold DE 3–2 Stockholm Sparks SE.
+      </div>
+      <div class="foot">
+        <span>2 leagues · SCC · RES</span>
+        <span class="cta">open archive →</span>
+      </div>
+    </div>
+
+    <!-- DIM: draft -->
+    <div class="torn dim">
+      <div class="hd">
+        <div class="ttl">
+          <h2>Vienna Spring 2026</h2>
+          <div class="sub">vienna-spring-2026 · 12–14 sep · draft</div>
+        </div>
+        <span class="pill soon"><span class="d"></span>DRAFT · T-143d</span>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">teams</div><div class="v">— </div></div>
+        <div class="kpi"><div class="k">matches</div><div class="v">—</div></div>
+        <div class="kpi"><div class="k">venues</div><div class="v">2</div></div>
+        <div class="kpi"><div class="k">days</div><div class="v">3</div></div>
+      </div>
+      <div style="color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px;line-height:1.6">
+        Not yet published · team registration<br>
+        opens <span style="color:var(--dim)">15-jun-2026</span>.
+      </div>
+      <div class="foot">
+        <span>planned: SCO only</span>
+        <span class="cta">configure →</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- two-col panels -->
+  <div class="two">
+
+    <div class="panel">
+      <div class="ph">
+        <span class="t">recent results · bonn open 2026</span>
+        <span class="r"></span>
+        <span class="m">last 5 · auto</span>
+      </div>
+      <table class="dense">
+        <thead>
+          <tr><th>#</th><th>league</th><th>fixture</th><th style="text-align:right">score</th><th style="text-align:right">when</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="mut">#0246</td><td class="o">SCC</td><td>Rheingold vs Tokyo Bolts <span class="mut">· grp B</span></td><td class="num g">2 – 1</td><td class="num mut">13:58</td></tr>
+          <tr><td class="mut">#0245</td><td class="o">SCC</td><td>Helsinki Hex vs Warsaw Volta <span class="mut">· grp A</span></td><td class="num">0 – 0</td><td class="num mut">13:52</td></tr>
+          <tr><td class="mut">#0244</td><td class="c">SCO</td><td>Stockholm Sparks vs Mumbai Mechs <span class="mut">· rd 2</span></td><td class="num g">3 – 2</td><td class="num mut">13:48</td></tr>
+          <tr><td class="mut">#0243</td><td class="c">SCO</td><td>Lyon Libra vs Vienna Vector <span class="mut">· rd 2</span></td><td class="num">1 – 1</td><td class="num mut">13:44</td></tr>
+          <tr><td class="mut">#0242</td><td class="g">RES</td><td>Berlin Binary vs Cape Town Circuit</td><td class="num g">4 – 0</td><td class="num mut">13:40</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="ph">
+        <span class="t">upcoming · next 3</span>
+        <span class="r"></span>
+        <span class="m">local time</span>
+      </div>
+      <table class="dense">
+        <thead>
+          <tr><th>when</th><th>venue</th><th>league</th><th>fixture</th><th style="text-align:right">t-minus</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="num">14:20</td><td class="mut">field_b</td><td class="o">SCC</td><td>Tokyo Bolts 🇯🇵 vs 🇬🇷 Athens Alpha</td><td class="num c">00:13:18</td></tr>
+          <tr><td class="num">14:30</td><td class="mut">field_a</td><td class="c">SCO</td><td>Seoul Rockets 🇰🇷 vs 🇵🇱 Warsaw Volta</td><td class="num c">00:23:18</td></tr>
+          <tr><td class="num">14:45</td><td class="mut">rescue_arena</td><td class="g">RES</td><td>Sydney Surge 🇦🇺 · run #2</td><td class="num c">00:38:11</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-family:'JetBrains Mono';font-size:11px;color:var(--mute);display:flex;justify-content:space-between">
+        <span>auto-next in: <span style="color:var(--cyan)">13m 18s</span></span>
+        <span>scheduling mode: <span style="color:var(--green)">auto</span></span>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<div class="status-strip">
+  <div class="cell"><span class="ok">● online</span></div>
+  <div class="cell">wallboard.rcj.org</div>
+  <div class="cell">marek@organizer.dev · HOST</div>
+  <div class="cell">ws · 18ms</div>
+  <div class="cell">3 tournaments · 1 live</div>
+  <div class="cell"><span style="border:1px solid var(--line-2);padding:0 5px;background:var(--bg-2)">⌘K</span> search · <span style="border:1px solid var(--line-2);padding:0 5px;background:var(--bg-2)">?</span> help</div>
+</div>
+
+</body>
+</html>

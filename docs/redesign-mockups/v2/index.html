@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCJ Scoreboard · Redesign v2 — 5 directions × 5 screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#faf8f3;
+    --panel:#ffffff;
+    --panel-2:#f5f2ea;
+    --line:#e4dfd0;
+    --line-2:#d4ceba;
+    --ink:#1a1a1a;
+    --ink-2:#3a3a3a;
+    --mute:#7a7567;
+    --accent:#b4452a;
+    --accent-soft:#efd9cb;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  body{min-height:100vh;padding:40px 32px 120px}
+  .mono{font-family:'JetBrains Mono',monospace}
+  .serif{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400}
+  a{color:inherit;text-decoration:none}
+
+  /* HEADER */
+  header{max-width:1480px;margin:0 auto 40px;display:flex;align-items:flex-end;justify-content:space-between;gap:40px;flex-wrap:wrap;padding-bottom:28px;border-bottom:1px solid var(--line)}
+  header h1{font-family:'Instrument Serif',serif;font-weight:400;font-size:54px;letter-spacing:-.015em;line-height:1.05}
+  header h1 em{color:var(--accent);font-style:italic}
+  header .sub{color:var(--mute);max-width:620px;line-height:1.55;font-size:15px;margin-top:14px}
+  header .meta{color:var(--mute);font-size:12px;text-align:right;font-family:'JetBrains Mono';line-height:1.8}
+  header .meta b{color:var(--ink)}
+
+  /* NAV CHIPS */
+  .nav-chips{max-width:1480px;margin:0 auto 44px;display:flex;flex-wrap:wrap;gap:8px;font-family:'JetBrains Mono';font-size:12px}
+  .nav-chips a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink-2);transition:all .15s ease}
+  .nav-chips a:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .nav-chips .label{padding:6px 0 6px 4px;color:var(--mute);margin-right:6px}
+
+  /* SECTIONS */
+  .section{max-width:1480px;margin:0 auto 52px;scroll-margin-top:20px}
+  .section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;margin-bottom:20px;padding-bottom:14px;border-bottom:1px dashed var(--line-2)}
+  .section-title{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+  .section-num{font-family:'JetBrains Mono';font-size:12px;color:var(--mute);letter-spacing:.08em}
+  .section-name{font-family:'Instrument Serif',serif;font-style:italic;font-size:40px;letter-spacing:-.01em;line-height:1}
+  .section-tag{color:var(--mute);font-size:14px;line-height:1.5;max-width:640px;text-align:right;flex:1;min-width:260px}
+  .section-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .section-badges span{font-family:'JetBrains Mono';font-size:10.5px;letter-spacing:.04em;color:var(--mute);padding:2px 8px;border:1px solid var(--line);border-radius:3px;background:var(--panel)}
+
+  /* GRID OF 5 SCREENS */
+  .screens{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+  .screen{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    overflow:hidden;display:flex;flex-direction:column;position:relative;
+    transition:transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  }
+  .screen:hover{transform:translateY(-2px);border-color:var(--line-2);box-shadow:0 8px 24px -12px rgba(0,0,0,.12)}
+  .screen a.open{position:absolute;inset:0;z-index:3}
+  .thumb{position:relative;aspect-ratio:16/10;overflow:hidden;background:#000;border-bottom:1px solid var(--line)}
+  .thumb iframe{
+    width:1600px;height:1000px;border:0;pointer-events:none;
+    transform-origin:0 0;transform:scale(.18);
+    position:absolute;top:0;left:0;
+  }
+  .screen .label{padding:9px 12px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12.5px}
+  .screen .label .n{font-family:'JetBrains Mono';color:var(--accent);font-size:11px;flex:0 0 auto}
+  .screen .label .t{color:var(--ink-2);font-weight:500;line-height:1.3}
+  .screen.missing{opacity:.55;background:var(--panel-2)}
+  .screen.missing .thumb{background:var(--panel-2);display:flex;align-items:center;justify-content:center;color:var(--mute);font-family:'JetBrains Mono';font-size:11px;letter-spacing:.05em;text-transform:uppercase}
+  .screen.missing .thumb::before{content:"not built yet"}
+  .screen.missing .thumb iframe{display:none}
+
+  /* V1 LINK */
+  .v1-ref{max-width:1480px;margin:0 auto 32px;padding:18px 22px;background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2);line-height:1.55}
+  .v1-ref .tag{font-family:'JetBrains Mono';font-size:11px;color:var(--accent);border:1px solid var(--accent-soft);background:var(--accent-soft);padding:3px 8px;border-radius:4px;flex:0 0 auto}
+  .v1-ref a.go{margin-left:auto;font-family:'JetBrains Mono';font-size:12px;color:var(--accent);border-bottom:1px solid var(--accent-soft);padding-bottom:2px}
+  .v1-ref a.go:hover{border-bottom-color:var(--accent)}
+
+  /* FOOTER */
+  footer{max-width:1480px;margin:64px auto 0;padding-top:24px;border-top:1px solid var(--line);color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
+
+  @media(max-width:1200px){
+    .screens{grid-template-columns:repeat(3,1fr)}
+  }
+  @media(max-width:760px){
+    .screens{grid-template-columns:repeat(2,1fr)}
+    header h1{font-size:40px}
+    .section-name{font-size:30px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>RCJ Scoreboard · <em>redesign v2</em></h1>
+    <p class="sub">Five directions, five representative screens each. Same Bonn Open 2026 fake data across every tile so you can compare apples-to-apples: how each direction handles a busy stage-entry list vs a live match vs a public standings page. Click any thumbnail to open the full mockup.</p>
+  </div>
+  <div class="meta">
+    <div><b>/docs/redesign-mockups/v2/</b></div>
+    <div>5 directions · 5 screens each</div>
+    <div>25 of 25 built · <span style="color:var(--accent)">pick one</span></div>
+  </div>
+</header>
+
+<nav class="nav-chips">
+  <span class="label">jump to:</span>
+  <a href="#ops-console">01 · Ops Console</a>
+  <a href="#editorial-paper">02 · Editorial Paper</a>
+  <a href="#field-engineer">03 · Field Engineer</a>
+  <a href="#campus">04 · Campus</a>
+  <a href="#stadium">05 · Stadium</a>
+  <span class="label" style="margin-left:auto">also:</span>
+  <a href="../index.html">← v1 (original 5)</a>
+</nav>
+
+<div class="v1-ref">
+  <span class="tag">context</span>
+  <span>The earlier <a href="../index.html" style="color:var(--accent);border-bottom:1px solid var(--accent-soft)">v1 mockups</a> covered one hero screen per direction. This v2 set covers 5 screens per direction — home, tournament dashboard, the dense stage-entry list, a live match, and a public standings view — so you can judge how each aesthetic holds up across the whole internal workflow, not just the marquee page.</span>
+  <a class="go" href="../index.html">open v1 →</a>
+</div>
+
+<!-- ═════════════════════════════  01  Ops Console  ═════════════════════════════ -->
+<section class="section" id="ops-console">
+  <div class="section-head">
+    <div class="section-title">
+      <span class="section-num">01</span>
+      <h2 class="section-name">Ops Console</h2>
+    </div>
+    <p class="section-tag">Linear / Vercel / Raycast. Dense, keyboard-first, monochrome with a single mint accent and a ⌘K palette. Built for the organizer running eight hours of matches — throughput over beauty.</p>
+  </div>
+  <div class="section-badges" style="margin-bottom:16px">
+    <span>dark</span><span>geist</span><span>keyboard</span><span>organizer-first</span>
+  </div>
+  <div class="screens">
+    <article class="screen"><a class="open" href="ops-console/01-home.html"></a>
+      <div class="thumb"><iframe src="ops-console/01-home.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">01</span><span class="t">Home</span></div>
+    </article>
+    <article class="screen"><a class="open" href="ops-console/02-tournament-dashboard.html"></a>
+      <div class="thumb"><iframe src="ops-console/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div>
+    </article>
+    <article class="screen"><a class="open" href="ops-console/03-stage-entry-list.html"></a>
+      <div class="thumb"><iframe src="ops-console/03-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">03</span><span class="t">Stage-entry list</span></div>
+    </article>
+    <article class="screen"><a class="open" href="ops-console/04-match-live.html"></a>
+      <div class="thumb"><iframe src="ops-console/04-match-live.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">04</span><span class="t">Match · live</span></div>
+    </article>
+    <article class="screen"><a class="open" href="ops-console/05-public-standings.html"></a>
+      <div class="thumb"><iframe src="ops-console/05-public-standings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">05</span><span class="t">Public standings</span></div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════════════════════  02  Editorial Paper  ═════════════════════════════ -->
+<section class="section" id="editorial-paper">
+  <div class="section-head">
+    <div class="section-title">
+      <span class="section-num">02</span>
+      <h2 class="section-name">Editorial Paper</h2>
+    </div>
+    <p class="section-tag">Notion × Craft × a good editorial magazine. Cream paper, Fraunces serif, inline-editable document blocks. The tournament is a living playbook: leagues are pages, stages are sub-pages, matches are blocks.</p>
+  </div>
+  <div class="section-badges" style="margin-bottom:16px">
+    <span>paper</span><span>fraunces</span><span>inline-edit</span><span>host-first</span>
+  </div>
+  <div class="screens">
+    <article class="screen"><a class="open" href="editorial-paper/01-home.html"></a>
+      <div class="thumb"><iframe src="editorial-paper/01-home.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">01</span><span class="t">Home</span></div>
+    </article>
+    <article class="screen"><a class="open" href="editorial-paper/02-tournament-dashboard.html"></a>
+      <div class="thumb"><iframe src="editorial-paper/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div>
+    </article>
+    <article class="screen"><a class="open" href="editorial-paper/03-stage-entry-list.html"></a>
+      <div class="thumb"><iframe src="editorial-paper/03-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">03</span><span class="t">Stage-entry list</span></div>
+    </article>
+    <article class="screen"><a class="open" href="editorial-paper/04-match-live.html"></a>
+      <div class="thumb"><iframe src="editorial-paper/04-match-live.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">04</span><span class="t">Match · live</span></div>
+    </article>
+    <article class="screen"><a class="open" href="editorial-paper/05-public-standings.html"></a>
+      <div class="thumb"><iframe src="editorial-paper/05-public-standings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">05</span><span class="t">Public standings</span></div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════════════════════  03  Field Engineer  ═════════════════════════════ -->
+<section class="section" id="field-engineer">
+  <div class="section-head">
+    <div class="section-title">
+      <span class="section-num">03</span>
+      <h2 class="section-name">Field Engineer</h2>
+    </div>
+    <p class="section-tag">Industrial control-room. Think F1 timing tower × Grafana × Bloomberg terminal — but cleaner. Charcoal + orange + cyan, multi-pane telemetry, sparklines on every metric. Fitting for a robotics event.</p>
+  </div>
+  <div class="section-badges" style="margin-bottom:16px">
+    <span>charcoal</span><span>plex+jetbrains</span><span>telemetry</span><span>multi-pane</span>
+  </div>
+  <div class="screens">
+    <article class="screen"><a class="open" href="field-engineer/01-home.html"></a>
+      <div class="thumb"><iframe src="field-engineer/01-home.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">01</span><span class="t">Home</span></div>
+    </article>
+    <article class="screen"><a class="open" href="field-engineer/02-tournament-dashboard.html"></a>
+      <div class="thumb"><iframe src="field-engineer/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div>
+    </article>
+    <article class="screen"><a class="open" href="field-engineer/03-stage-entry-list.html"></a>
+      <div class="thumb"><iframe src="field-engineer/03-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">03</span><span class="t">Stage-entry list</span></div>
+    </article>
+    <article class="screen"><a class="open" href="field-engineer/04-match-live.html"></a>
+      <div class="thumb"><iframe src="field-engineer/04-match-live.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">04</span><span class="t">Match · live</span></div>
+    </article>
+    <article class="screen"><a class="open" href="field-engineer/05-public-standings.html"></a>
+      <div class="thumb"><iframe src="field-engineer/05-public-standings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">05</span><span class="t">Public standings</span></div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════════════════════  04  Campus  ═════════════════════════════ -->
+<section class="section" id="campus">
+  <div class="section-head">
+    <div class="section-title">
+      <span class="section-num">04</span>
+      <h2 class="section-name">Campus</h2>
+    </div>
+    <p class="section-tag">Warm, friendly, international. Generous rounding, soft pastels, per-league colour coding, legible Inter. Credible-warm (Framer, Vercel) — not childish. For the audience it actually serves: students up to 19, globally, many non-native English speakers.</p>
+  </div>
+  <div class="section-badges" style="margin-bottom:16px">
+    <span>warm</span><span>instrument+inter</span><span>colour-coded</span><span>student-first</span>
+  </div>
+  <div class="screens">
+    <article class="screen"><a class="open" href="campus/01-home.html"></a>
+      <div class="thumb"><iframe src="campus/01-home.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">01</span><span class="t">Home</span></div>
+    </article>
+    <article class="screen"><a class="open" href="campus/02-tournament-dashboard.html"></a>
+      <div class="thumb"><iframe src="campus/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div>
+    </article>
+    <article class="screen"><a class="open" href="campus/03-stage-entry-list.html"></a>
+      <div class="thumb"><iframe src="campus/03-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">03</span><span class="t">Stage-entry list</span></div>
+    </article>
+    <article class="screen"><a class="open" href="campus/04-match-live.html"></a>
+      <div class="thumb"><iframe src="campus/04-match-live.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">04</span><span class="t">Match · live</span></div>
+    </article>
+    <article class="screen"><a class="open" href="campus/05-public-standings.html"></a>
+      <div class="thumb"><iframe src="campus/05-public-standings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">05</span><span class="t">Public standings</span></div>
+    </article>
+  </div>
+</section>
+
+<!-- ═════════════════════════════  05  Stadium  ═════════════════════════════ -->
+<section class="section" id="stadium">
+  <div class="section-head">
+    <div class="section-title">
+      <span class="section-num">05</span>
+      <h2 class="section-name">Stadium</h2>
+    </div>
+    <p class="section-tag">Venue-projection first. Pitch-black, Anton display type, team-coloured score blocks. A dual-UI: big-screen + a scorekeeper driver panel overlay. Narrow by design — shines on match-live; deliberately honest about struggling elsewhere.</p>
+  </div>
+  <div class="section-badges" style="margin-bottom:16px">
+    <span>black</span><span>anton</span><span>dual-ui</span><span>venue-first</span>
+  </div>
+  <div class="screens">
+    <article class="screen"><a class="open" href="stadium/01-home.html"></a>
+      <div class="thumb"><iframe src="stadium/01-home.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">01</span><span class="t">Home</span></div>
+    </article>
+    <article class="screen"><a class="open" href="stadium/02-tournament-dashboard.html"></a>
+      <div class="thumb"><iframe src="stadium/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div>
+    </article>
+    <article class="screen"><a class="open" href="stadium/03-stage-entry-list.html"></a>
+      <div class="thumb"><iframe src="stadium/03-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">03</span><span class="t">Stage-entry list</span></div>
+    </article>
+    <article class="screen"><a class="open" href="stadium/04-match-live.html"></a>
+      <div class="thumb"><iframe src="stadium/04-match-live.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">04</span><span class="t">Match · live</span></div>
+    </article>
+    <article class="screen"><a class="open" href="stadium/05-public-standings.html"></a>
+      <div class="thumb"><iframe src="stadium/05-public-standings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="label"><span class="n">05</span><span class="t">Public standings</span></div>
+    </article>
+  </div>
+</section>
+
+<footer>
+  <span>mockups · static html · no wiring · Django app lives behind these</span>
+  <span>shared fake data: Bonn Open 2026 · 3 leagues · 16 sample teams</span>
+</footer>
+
+</body>
+</html>

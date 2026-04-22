@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live match · Referee · Campus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fffcf5;--surface:#ffffff;--surface-2:#fbf5e9;
+    --edge:#efe7d3;--edge-2:#e2d7bb;
+    --ink:#1a1c1a;--ink-2:#41463f;--mute:#6b6f68;
+    --sage:#6fa87d;--butter:#e6c45a;--coral:#e56b4d;
+    --sky:#88c0d0;--lavender:#b5a7d3;
+    --shadow-sm:0 1px 0 rgba(255,255,255,.9) inset,0 2px 6px -2px rgba(60,50,20,.08);
+    --shadow-md:0 1px 0 rgba(255,255,255,.9) inset,0 18px 36px -24px rgba(60,50,20,.22);
+    --shadow-lg:0 1px 0 rgba(255,255,255,.9) inset,0 30px 60px -32px rgba(60,50,20,.35);
+
+    --home:#c62828;
+    --home-light:#e57373;
+    --home-wash:#fbe0e0;
+    --away:#5e35b1;
+    --away-light:#9575cd;
+    --away-wash:#e9e4f4;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.55}
+  body{min-height:100vh;padding:24px 32px 60px;max-width:1320px;margin:0 auto}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Instrument Serif',serif;font-weight:400;letter-spacing:-.005em;line-height:1}
+  .mono{font-family:'JetBrains Mono',monospace}
+  button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit}
+
+  header.nav{display:flex;align-items:center;gap:18px;padding:10px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--edge);box-shadow:var(--shadow-sm)}
+  .logo{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--coral),#f0875c);color:#fffcf5;font-family:'Instrument Serif',serif;font-size:22px;font-style:italic;box-shadow:0 6px 14px -6px rgba(229,107,77,.6)}
+  .brand{display:flex;flex-direction:column;line-height:1.1}
+  .brand b{font-weight:600;font-size:15.5px;letter-spacing:-.01em}
+  .brand span{color:var(--mute);font-size:12px}
+  .nav-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .ref-chip{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);font-size:13px;color:var(--ink-2)}
+  .ref-dot{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6fa87d,#8dc39b);display:grid;place-items:center;color:#fff;font-weight:600;font-size:11.5px}
+  .backlink{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;font-size:13px;color:var(--mute);border:1px solid var(--edge)}
+  .backlink:hover{color:var(--ink);border-color:var(--ink-2)}
+
+  .match-context{
+    margin-top:20px;padding:14px 22px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--edge);
+    display:flex;align-items:center;gap:24px;font-size:13.5px;color:var(--ink-2);flex-wrap:wrap
+  }
+  .mc-item{display:flex;align-items:center;gap:8px}
+  .mc-item b{font-weight:600;color:var(--ink)}
+  .mc-dot{width:7px;height:7px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 4px rgba(229,107,77,.18)}
+  .mc-pill{padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:500;background:#fbe7de;color:#a8432c}
+
+  /* SCORE CARD */
+  .card{
+    margin-top:18px;border-radius:28px;background:var(--surface);border:1px solid var(--edge);
+    box-shadow:var(--shadow-lg);overflow:hidden;position:relative
+  }
+  .teams{display:grid;grid-template-columns:1fr 1fr}
+  .side{padding:34px 36px 28px;position:relative;overflow:hidden}
+  .side.home{background:linear-gradient(135deg,var(--home-wash),#fcecec)}
+  .side.away{background:linear-gradient(135deg,var(--away-wash),#f2eefa)}
+  .side::after{content:"";position:absolute;width:280px;height:280px;border-radius:50%;opacity:.35;pointer-events:none}
+  .side.home::after{background:radial-gradient(circle,rgba(198,40,40,.35),transparent 60%);left:-80px;top:-100px}
+  .side.away::after{background:radial-gradient(circle,rgba(94,53,177,.3),transparent 60%);right:-80px;top:-100px}
+
+  .side .row1{display:flex;align-items:center;gap:16px}
+  .ta{
+    width:72px;height:72px;border-radius:22px;display:grid;place-items:center;
+    font-family:'Instrument Serif',serif;font-size:30px;color:#fff;font-weight:400
+  }
+  .home .ta{background:linear-gradient(135deg,var(--home),var(--home-light));box-shadow:0 12px 24px -12px rgba(198,40,40,.6)}
+  .away .ta{background:linear-gradient(135deg,var(--away),var(--away-light));box-shadow:0 12px 24px -12px rgba(94,53,177,.6)}
+  .tn{font-family:'Instrument Serif',serif;font-size:40px;font-weight:400;line-height:1;letter-spacing:-.015em}
+  .meta-row{display:flex;align-items:center;gap:10px;margin-top:8px;color:var(--ink-2);font-size:13.5px}
+  .flag{width:20px;height:14px;border-radius:2px;display:inline-block;border:1px solid rgba(0,0,0,.1)}
+  .f-es{background:linear-gradient(to bottom,#c60b1e 25%,#ffc400 25%,#ffc400 75%,#c60b1e 75%)}
+  .f-kr{background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 4'><circle cx='3' cy='2' r='1' fill='%23cd2e3a'/></svg>") center/cover}
+  .sub-info{color:var(--mute);font-size:12.5px;font-family:'JetBrains Mono'}
+
+  /* SCORE */
+  .scorebox{
+    margin-top:24px;display:flex;align-items:center;justify-content:center;
+    font-family:'Instrument Serif',serif;font-size:180px;font-weight:400;letter-spacing:-.04em;line-height:.9;
+    color:var(--ink);position:relative
+  }
+  .home .scorebox{color:var(--home)}
+  .away .scorebox{color:var(--away)}
+
+  /* GOAL BUTTONS */
+  .goal-btns{margin-top:26px;display:flex;gap:12px;justify-content:center}
+  .gb{
+    min-width:78px;height:68px;border-radius:999px;
+    font-family:'Instrument Serif',serif;font-size:32px;font-weight:400;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    background:#fff;border:2px solid transparent;
+    box-shadow:0 8px 18px -8px rgba(60,50,20,.25),0 1px 0 rgba(255,255,255,.9) inset;
+    transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .gb:active{transform:translateY(2px);box-shadow:0 3px 8px -6px rgba(0,0,0,.3)}
+  .home .gb.plus{background:var(--home);color:#fff}
+  .home .gb.minus{background:#fff;color:var(--home);border-color:rgba(198,40,40,.25)}
+  .away .gb.plus{background:var(--away);color:#fff}
+  .away .gb.minus{background:#fff;color:var(--away);border-color:rgba(94,53,177,.25)}
+  .gb.plus{padding:0 26px}
+
+  /* TIMER AREA */
+  .timer-row{
+    border-top:1px solid var(--edge);background:var(--surface-2);
+    padding:22px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:24px
+  }
+  .timer-left,.timer-right{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-2)}
+  .timer-right{align-items:flex-end;text-align:right}
+  .timer-left b,.timer-right b{font-weight:600;color:var(--ink);font-size:15px}
+  .timer-left .mono,.timer-right .mono{color:var(--mute);font-size:12px}
+  .timer-center{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .clock{
+    font-family:'Instrument Serif',serif;font-size:96px;font-weight:400;letter-spacing:-.03em;line-height:.9;
+    color:var(--ink);font-variant-numeric:tabular-nums
+  }
+  .clock .colon{color:var(--coral);display:inline-block;animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .quarter{font-size:12.5px;color:var(--mute);letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+
+  /* CONTROL BAR */
+  .controls{padding:22px 36px;border-top:1px solid var(--edge);background:var(--surface);display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .cbtn{
+    padding:14px 28px;border-radius:999px;font-weight:600;font-size:15px;
+    display:inline-flex;align-items:center;gap:10px;cursor:pointer
+  }
+  .cbtn.primary{background:var(--coral);color:#fff;box-shadow:0 10px 24px -10px rgba(229,107,77,.6)}
+  .cbtn.primary:hover{background:#d55d40}
+  .cbtn.ghost{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--edge)}
+  .cbtn.ghost:hover{border-color:var(--ink);color:var(--ink)}
+  .cbtn.end{background:var(--ink);color:var(--paper)}
+
+  /* LOWER GRID */
+  .lower{margin-top:22px;display:grid;grid-template-columns:1.2fr 1fr;gap:20px}
+  .panel{background:var(--surface);border:1px solid var(--edge);border-radius:22px;padding:22px 24px;box-shadow:var(--shadow-sm)}
+  .panel h3{font-family:'Instrument Serif',serif;font-size:26px;font-weight:400;margin-bottom:14px;display:flex;justify-content:space-between;align-items:baseline}
+  .panel h3 small{font-family:'Inter Tight';font-size:12.5px;color:var(--mute);font-weight:500}
+
+  /* FOUL LIST */
+  .foul{display:grid;grid-template-columns:72px 1fr auto;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--surface-2);margin-bottom:8px}
+  .foul .time{font-family:'JetBrains Mono';font-size:13px;color:var(--ink-2);font-weight:500}
+  .foul .who{display:flex;flex-direction:column;gap:3px}
+  .foul .who b{font-weight:500;font-size:14px}
+  .foul .who span{font-size:12.5px;color:var(--mute)}
+  .foul .tag{padding:4px 10px;border-radius:999px;font-size:11px;font-weight:500;background:#fdf3d6;color:#7a5b10}
+  .foul.home{background:#fdecec}
+  .foul.away{background:#efeaf7}
+
+  .add-foul{margin-top:8px;padding:12px 14px;border-radius:14px;border:1px dashed var(--edge-2);display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--mute);cursor:pointer}
+  .add-foul:hover{border-color:var(--coral);color:var(--coral)}
+
+  /* EVENT LOG */
+  .events{display:flex;flex-direction:column;gap:4px}
+  .ev{display:flex;gap:14px;padding:10px 6px;border-bottom:1px dashed var(--edge)}
+  .ev:last-child{border-bottom:0}
+  .ev .t{font-family:'JetBrains Mono';font-size:12.5px;color:var(--mute);min-width:48px;padding-top:2px}
+  .ev .body{flex:1;font-size:13.5px;color:var(--ink-2);line-height:1.45}
+  .ev .body b{color:var(--ink);font-weight:500}
+  .ev .ic{
+    width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:14px;flex-shrink:0
+  }
+  .ev .ic.goal{background:#fbe7de;color:#a8432c}
+  .ev .ic.foul{background:#fdf3d6;color:#7a5b10}
+  .ev .ic.start{background:#eaf5ed;color:#3f7a4e}
+
+  /* UP NEXT */
+  .upnext{
+    background:linear-gradient(160deg,#fff8ea,#fdf0dc);border:1px solid var(--edge);border-radius:18px;padding:18px;
+    display:flex;align-items:center;gap:14px;margin-top:14px
+  }
+  .upnext .when{font-family:'JetBrains Mono';font-size:12px;color:var(--mute);letter-spacing:.04em}
+  .upnext b{font-family:'Instrument Serif',serif;font-size:20px;font-weight:400;display:block}
+  .upnext a{margin-left:auto;color:var(--coral);font-weight:500;font-size:13.5px}
+
+  @media(max-width:980px){
+    .teams{grid-template-columns:1fr}
+    .lower{grid-template-columns:1fr}
+    .clock{font-size:64px}
+    .scorebox{font-size:120px}
+    .tn{font-size:28px}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="logo">rc</div>
+  <div class="brand"><b>Referee view</b><span>Match #SCO-R3-07</span></div>
+  <div class="nav-right">
+    <a class="backlink" href="02-tournament-dashboard.html">← Back to dashboard</a>
+    <div class="ref-chip"><div class="ref-dot">AS</div><span>Anna Schmidt · referee</span></div>
+  </div>
+</header>
+
+<div class="match-context">
+  <span class="mc-item"><span class="mc-dot"></span><b>Live</b> · Field A</span>
+  <span class="mc-item">Soccer Open <span class="mc-pill">SCO · Swiss Rd 3</span></span>
+  <span class="mc-item mono">Thu 23 May · 14:05 CET</span>
+  <span class="mc-item" style="margin-left:auto">Autosave on · connected</span>
+</div>
+
+<div class="card">
+  <div class="teams">
+    <!-- HOME -->
+    <div class="side home">
+      <div class="row1">
+        <div class="ta">BG</div>
+        <div>
+          <div class="tn serif">Barcelona<br>Gears</div>
+          <div class="meta-row"><span class="flag f-es"></span> Barcelona, Spain · seed #3</div>
+        </div>
+      </div>
+      <div class="scorebox">1</div>
+      <div class="goal-btns">
+        <button class="gb minus" aria-label="Remove goal">–</button>
+        <button class="gb plus" aria-label="Add goal">+</button>
+      </div>
+      <div class="sub-info" style="text-align:center;margin-top:14px">Last goal at 04:12 Q1 · assist #7</div>
+    </div>
+    <!-- AWAY -->
+    <div class="side away">
+      <div class="row1" style="flex-direction:row-reverse;text-align:right">
+        <div class="ta">SR</div>
+        <div>
+          <div class="tn serif">Seoul<br>Rockets</div>
+          <div class="meta-row" style="justify-content:flex-end">seed #5 · Seoul, Korea <span class="flag f-kr"></span></div>
+        </div>
+      </div>
+      <div class="scorebox">1</div>
+      <div class="goal-btns">
+        <button class="gb minus" aria-label="Remove goal">–</button>
+        <button class="gb plus" aria-label="Add goal">+</button>
+      </div>
+      <div class="sub-info" style="text-align:center;margin-top:14px">Last goal at 06:02 Q2 · unassisted</div>
+    </div>
+  </div>
+
+  <div class="timer-row">
+    <div class="timer-left">
+      <b>Q2 · second half</b>
+      <span class="mono">elapsed 06:15 · total 10:00</span>
+    </div>
+    <div class="timer-center">
+      <div class="clock"><span>03</span><span class="colon">:</span><span>45</span></div>
+      <div class="quarter">Time remaining · Q2</div>
+    </div>
+    <div class="timer-right">
+      <b>After Q2 → full time</b>
+      <span class="mono">extra time if tied in bracket</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="cbtn primary">⏸ Pause match</button>
+    <button class="cbtn ghost">+ Add foul</button>
+    <button class="cbtn ghost">⤺ Undo last</button>
+    <button class="cbtn ghost">🪙 Coin toss</button>
+    <button class="cbtn end">End match</button>
+  </div>
+</div>
+
+<section class="lower">
+
+  <div class="panel">
+    <h3 class="serif">Foul log <small>4 fouls · 2 each side</small></h3>
+
+    <div class="foul away">
+      <span class="time">06:48 Q2</span>
+      <div class="who"><b>Seoul Rockets</b><span>Robot #2 · outside-box contact</span></div>
+      <span class="tag">Minor</span>
+    </div>
+    <div class="foul home">
+      <span class="time">05:12 Q2</span>
+      <div class="who"><b>Barcelona Gears</b><span>Robot #1 · goalie area violation</span></div>
+      <span class="tag">Minor</span>
+    </div>
+    <div class="foul home">
+      <span class="time">08:30 Q1</span>
+      <div class="who"><b>Barcelona Gears</b><span>Robot #3 · pushing after whistle</span></div>
+      <span class="tag">Minor</span>
+    </div>
+    <div class="foul away">
+      <span class="time">03:21 Q1</span>
+      <div class="who"><b>Seoul Rockets</b><span>Robot #1 · lack of progress</span></div>
+      <span class="tag">Minor</span>
+    </div>
+
+    <button class="add-foul">+ Log a foul — who, what, when. We'll timestamp it.</button>
+  </div>
+
+  <div class="panel">
+    <h3 class="serif">Match events <small>chronological</small></h3>
+
+    <div class="events">
+      <div class="ev">
+        <span class="t">06:48</span>
+        <div class="ic foul">!</div>
+        <div class="body"><b>Foul</b> · Seoul Rockets #2 · outside-box contact. Minor.</div>
+      </div>
+      <div class="ev">
+        <span class="t">06:02</span>
+        <div class="ic goal">⚽</div>
+        <div class="body"><b>Goal</b> · Seoul Rockets levels 1–1. Unassisted.</div>
+      </div>
+      <div class="ev">
+        <span class="t">05:12</span>
+        <div class="ic foul">!</div>
+        <div class="body"><b>Foul</b> · Barcelona Gears #1 · goalie area. Minor.</div>
+      </div>
+      <div class="ev">
+        <span class="t">00:00</span>
+        <div class="ic start">▶</div>
+        <div class="body"><b>Q2 kickoff</b> · Seoul Rockets restart.</div>
+      </div>
+      <div class="ev">
+        <span class="t">—</span>
+        <div class="ic start">⏸</div>
+        <div class="body"><b>Half-time</b> · 2-minute break.</div>
+      </div>
+      <div class="ev">
+        <span class="t">04:12</span>
+        <div class="ic goal">⚽</div>
+        <div class="body"><b>Goal</b> · Barcelona Gears opens 1–0. Assist #7.</div>
+      </div>
+    </div>
+
+    <div class="upnext">
+      <div>
+        <span class="when">UP NEXT · FIELD A · 14:30</span>
+        <b>Seoul Rockets vs Warsaw Volta</b>
+      </div>
+      <a href="#">Open →</a>
+    </div>
+  </div>
+
+</section>
+
+</body>
+</html>

@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rcj/console · SCO Swiss standings · public</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0a0b; --bg-2:#111114; --bg-3:#16171a;
+    --line:#1f2024; --line-2:#2a2c31;
+    --ink:#ededef; --mute:#6e7076; --dim:#9b9da3;
+    --mint:#4ade80; --amber:#fbbf24; --rose:#fb7185; --sky:#7dd3fc;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Geist',ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:13.5px;line-height:1.45}
+  body{min-height:100vh;overflow:hidden}
+  a{color:inherit;text-decoration:none}
+  .mono{font-family:'Geist Mono',ui-monospace,monospace}
+
+  .app{display:grid;grid-template-columns:220px 1fr;grid-template-rows:40px 1fr 28px;height:100vh}
+  .topbar{grid-column:1/-1;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--line);background:var(--bg);z-index:10}
+  .statusbar{grid-column:1/-1;display:flex;align-items:center;padding:0 12px;border-top:1px solid var(--line);background:var(--bg);color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .sidebar{border-right:1px solid var(--line);background:var(--bg);overflow-y:auto}
+  .main{overflow-y:auto;background:var(--bg)}
+
+  /* TOPBAR */
+  .brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);height:100%}
+  .brand-dot{width:10px;height:10px;border-radius:2px;background:var(--mint);box-shadow:0 0 12px rgba(74,222,128,.45)}
+  .brand-name{font-weight:600}
+  .brand-slash{color:var(--mute)}
+  .crumbs{display:flex;align-items:center;gap:6px;margin-left:14px;color:var(--dim);font-family:'Geist Mono';font-size:12px}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs a{color:var(--dim)}
+  .crumbs .cur{color:var(--ink)}
+  .topbar-spacer{flex:1}
+  .readonly{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11px;color:var(--sky);border:1px solid rgba(125,211,252,.35);background:rgba(125,211,252,.05);padding:2px 8px;border-radius:3px;letter-spacing:.04em;margin-right:10px}
+  .kbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--bg-2);padding:6px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:240px;cursor:pointer}
+  .kbar .kbd{border:1px solid var(--line-2);padding:1px 6px;border-radius:3px;font-size:10.5px;color:var(--dim);background:#1a1b1f}
+  .guest{display:flex;align-items:center;gap:8px;margin-left:14px;font-family:'Geist Mono';font-size:12px;color:var(--dim);border:1px solid var(--line-2);padding:3px 10px;border-radius:5px;background:var(--bg-2);cursor:pointer}
+  .guest .g-ico{width:18px;height:18px;border-radius:50%;background:var(--bg-3);border:1px solid var(--line-2);display:grid;place-items:center;color:var(--mute);font-size:10px}
+
+  /* SIDEBAR (public — trimmed, no hosting section) */
+  .side-section{padding:14px 12px 6px;color:var(--mute);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:500}
+  .side-item{display:flex;align-items:center;gap:8px;padding:5px 12px;color:var(--dim);cursor:pointer;position:relative}
+  .side-item:hover{color:var(--ink);background:var(--bg-2)}
+  .side-item.active{color:var(--ink);background:var(--bg-2)}
+  .side-item.active::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:2px;background:var(--mint)}
+  .side-item .icon{width:14px;color:var(--mute);flex:0 0 auto;font-size:11px}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .side-item.nested{padding-left:28px;font-size:13px}
+  .side-item .dot{width:6px;height:6px;border-radius:50%}
+  .dot.live{background:var(--mint);box-shadow:0 0 6px var(--mint);animation:pulse 1.2s infinite}
+  .dot.soon{background:var(--amber)}
+  .dot.done{background:var(--mute)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .sign-in{margin:14px 12px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--bg-2);font-size:12.5px;color:var(--dim)}
+  .sign-in b{color:var(--ink);display:block;margin-bottom:4px}
+  .sign-in .btn-sm{margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid rgba(74,222,128,.35);background:rgba(74,222,128,.06);color:var(--mint);border-radius:4px;font-family:'Geist Mono';font-size:11.5px;cursor:pointer}
+
+  /* MAIN */
+  .main-head{padding:20px 28px 16px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+  .main-title h1{font-size:20px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11px;padding:2px 8px;border-radius:3px;border:1px solid var(--line-2);color:var(--dim);background:var(--bg-2);letter-spacing:.02em}
+  .pill.live{color:var(--mint);border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.06)}
+  .main-title .sub{color:var(--mute);font-family:'Geist Mono';font-size:12px;margin-top:4px}
+  .actions{display:flex;gap:6px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line-2);background:var(--bg-2);color:var(--ink);border-radius:5px;font-size:12.5px;cursor:pointer;font-family:'Geist Mono'}
+  .btn:hover{border-color:#3a3d44}
+  .btn .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10px;color:var(--mute);background:#1a1b1f}
+
+  .tabs{display:flex;gap:0;padding:0 28px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .tab{padding:10px 14px;color:var(--mute);font-size:13px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab:hover{color:var(--ink)}
+  .tab.active{color:var(--ink);border-bottom-color:var(--mint)}
+
+  /* SCHEDULE STRIP */
+  .sched{display:grid;grid-template-columns:140px 1fr;gap:0;border-bottom:1px solid var(--line)}
+  .sched .lbl{padding:14px 20px 14px 28px;color:var(--mute);font-family:'Geist Mono';font-size:11px;letter-spacing:.08em;text-transform:uppercase;border-right:1px solid var(--line);display:flex;align-items:center}
+  .sched .tiles{display:flex;overflow-x:auto;padding:10px 14px 10px 0}
+  .tile{min-width:240px;padding:10px 14px;border:1px solid var(--line);border-radius:6px;margin-right:8px;background:var(--bg-2);font-family:'Geist Mono';font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
+  .tile.live{border-color:rgba(74,222,128,.4);background:rgba(74,222,128,.05)}
+  .tile .t{display:flex;justify-content:space-between;align-items:center}
+  .tile .t .time{color:var(--ink);font-size:12.5px}
+  .tile .t .f{color:var(--mute)}
+  .tile .m{color:var(--ink);font-size:13px;font-family:'Geist',sans-serif}
+  .tile .score{color:var(--mint);font-size:12px;display:flex;justify-content:space-between}
+  .tile .status{color:var(--amber)}
+  .tile.live .status{color:var(--mint)}
+  .tile.done .status{color:var(--mute)}
+
+  /* SECTIONS */
+  .section-head{padding:16px 28px 8px;color:var(--mute);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;display:flex;align-items:center;gap:10px}
+  .section-head::after{content:"";flex:1;height:1px;background:var(--line)}
+  .section-head .count{font-family:'Geist Mono';font-size:11px;color:var(--mute);letter-spacing:0;text-transform:none}
+
+  /* STANDINGS TABLE */
+  .std{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+  .std colgroup col.r{width:50px}
+  .std colgroup col.t{width:auto}
+  .std colgroup col.n{width:46px}
+  .std colgroup col.p{width:64px}
+  .std colgroup col.form{width:140px}
+  .std th{text-align:right;color:var(--mute);font-weight:500;font-family:'Geist Mono';font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .std th:nth-child(2){text-align:left}
+  .std th.form{text-align:left}
+  .std td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:right;font-family:'Geist Mono';font-size:13px;color:var(--dim)}
+  .std td.team{text-align:left;font-family:'Geist',sans-serif;color:var(--ink);font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:10px}
+  .std td.team .flag{width:22px;height:14px;border-radius:2px;background:var(--bg-3);border:1px solid var(--line-2);display:grid;place-items:center;font-size:9px;color:var(--dim);font-family:'Geist Mono'}
+  .std td.team .slug{color:var(--mute);font-family:'Geist Mono';font-size:11px;font-weight:400;margin-left:2px}
+  .std td.rank{color:var(--mute);font-size:13px;text-align:center}
+  .std td.rank .up{color:var(--mint)}
+  .std td.rank .dn{color:var(--rose)}
+  .std td.pts{color:var(--ink);font-weight:600}
+  .std tr:hover td{background:var(--bg-2)}
+  .std tr.qual td{background:rgba(74,222,128,.03)}
+  .std tr.qual td.rank{color:var(--mint)}
+  .std tr.qual td:first-child{box-shadow:inset 2px 0 0 var(--mint)}
+  .form-row{display:flex;gap:3px;justify-content:flex-start}
+  .form-row span{width:18px;height:18px;border-radius:3px;display:grid;place-items:center;font-size:10px;font-family:'Geist Mono';font-weight:600}
+  .form-row .w{background:rgba(74,222,128,.12);color:var(--mint);border:1px solid rgba(74,222,128,.25)}
+  .form-row .d{background:rgba(251,191,36,.1);color:var(--amber);border:1px solid rgba(251,191,36,.25)}
+  .form-row .l{background:rgba(251,113,133,.08);color:var(--rose);border:1px solid rgba(251,113,133,.2)}
+  .form-row .n{background:var(--bg-3);color:var(--mute);border:1px solid var(--line-2)}
+
+  .legend{padding:12px 28px;border-top:1px solid var(--line);display:flex;gap:18px;color:var(--mute);font-family:'Geist Mono';font-size:11.5px;flex-wrap:wrap}
+  .legend .i{display:flex;align-items:center;gap:6px}
+  .legend .sw{width:10px;height:10px;border-radius:2px}
+  .legend .sw.qual{background:rgba(74,222,128,.25);border:1px solid rgba(74,222,128,.4)}
+  .legend .sw.w{background:rgba(74,222,128,.15)}
+  .legend .sw.d{background:rgba(251,191,36,.15)}
+  .legend .sw.l{background:rgba(251,113,133,.15)}
+
+  /* Swiss rounds meta */
+  .rounds{display:flex;gap:6px;padding:8px 28px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .rounds .r{font-family:'Geist Mono';font-size:11px;color:var(--mute);border:1px solid var(--line-2);padding:2px 8px;border-radius:3px}
+  .rounds .r.done{color:var(--dim)}
+  .rounds .r.live{color:var(--mint);border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.06)}
+
+  /* STATUSBAR */
+  .sb-cell{padding:0 10px;border-right:1px solid var(--line);display:flex;align-items:center;gap:6px}
+  .sb-cell:last-child{border:none;margin-left:auto}
+  .sb-ok{color:var(--mint)}
+  .sb-kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:2px;color:var(--dim);font-size:10.5px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR (public / read-only) -->
+  <div class="topbar">
+    <div class="brand"><span class="brand-dot"></span> <span class="brand-name">rcj</span><span class="brand-slash">/</span><span class="mono" style="color:var(--mute)">console</span></div>
+    <div class="crumbs">
+      <a href="#">bonn-open-2026</a><span class="sep">›</span>
+      <a href="#">sco</a><span class="sep">›</span>
+      <a href="#">swiss</a><span class="sep">›</span>
+      <span class="cur">standings</span>
+    </div>
+    <div class="topbar-spacer"></div>
+    <span class="readonly" aria-label="Public read-only view">⎚ public · read-only</span>
+    <div class="kbar">
+      <span>⌘</span><span>Search teams, matches…</span><span style="flex:1"></span>
+      <span class="kbd">⌘</span><span class="kbd">K</span>
+    </div>
+    <div class="guest" title="Not signed in">
+      <span class="g-ico">⎘</span><span>Guest</span><span style="color:var(--mute)">· sign in</span>
+    </div>
+  </div>
+
+  <!-- SIDEBAR (public, trimmed) -->
+  <aside class="sidebar">
+    <div class="side-section">Bonn Open 2026</div>
+    <div class="side-item"><span class="icon">⌂</span> Overview</div>
+    <div class="side-item"><span class="icon">▤</span> Schedule</div>
+    <div class="side-item"><span class="icon">◍</span> Teams</div>
+    <div class="side-item"><span class="icon">⚑</span> Venues</div>
+
+    <div class="side-section">Leagues</div>
+    <div class="side-item nested"><span class="dot done"></span> SCC · Lightweight</div>
+    <div class="side-item nested active"><span class="dot live"></span> SCO · Open</div>
+    <div class="side-item nested"><span class="dot live"></span> RES · Rescue Line</div>
+
+    <div class="side-section">SCO · Open</div>
+    <div class="side-item"><span class="icon">▲</span> Standings</div>
+    <div class="side-item"><span class="icon">▦</span> Schedule</div>
+    <div class="side-item"><span class="icon">◍</span> Teams <span class="count">16</span></div>
+    <div class="side-item"><span class="icon">◧</span> Bracket <span class="count">upcoming</span></div>
+
+    <div class="sign-in">
+      <b>You're viewing as guest</b>
+      Standings refresh automatically every 15s. Sign in to save views, follow teams, and see organizer tools.
+      <span class="btn-sm">Sign in → <span style="color:var(--mute)">⌘L</span></span>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-head">
+      <div class="main-title">
+        <h1>
+          SCO · Swiss Standings
+          <span class="pill live">● round 3 of 5 · live</span>
+          <span class="pill">16 teams</span>
+        </h1>
+        <div class="sub">sco/swiss · top 8 advance to bracket · last update 02s ago · next round posts at 14:30</div>
+      </div>
+      <div class="actions">
+        <button class="btn">Share link <span class="kbd">⌘⇧C</span></button>
+        <button class="btn">Export CSV</button>
+        <button class="btn">Subscribe</button>
+      </div>
+    </div>
+    <div class="tabs">
+      <div class="tab active">Standings</div>
+      <div class="tab">Schedule</div>
+      <div class="tab">Bracket <span style="color:var(--mute);font-family:'Geist Mono';font-size:10px;margin-left:4px">· soon</span></div>
+      <div class="tab">Teams</div>
+    </div>
+
+    <!-- Swiss rounds meta -->
+    <div class="rounds">
+      <span class="r done">R1 · final</span>
+      <span class="r done">R2 · final</span>
+      <span class="r live">● R3 · live · 4/8 matches complete</span>
+      <span class="r">R4 · 14:30</span>
+      <span class="r">R5 · 16:00</span>
+      <span style="flex:1"></span>
+      <span class="r" style="color:var(--sky);border-color:rgba(125,211,252,.3);background:rgba(125,211,252,.05)">top 8 advance</span>
+    </div>
+
+    <!-- Schedule strip -->
+    <div class="sched">
+      <div class="lbl">Schedule · near</div>
+      <div class="tiles">
+        <div class="tile live">
+          <div class="t"><span class="time mono">13:30 · live</span><span class="f">Field A</span></div>
+          <div class="m">Barcelona Gears ES — Seoul Rockets KR</div>
+          <div class="score"><span>1 — 1</span><span class="status">● Q2 · 03:45</span></div>
+        </div>
+        <div class="tile">
+          <div class="t"><span class="time mono">14:30</span><span class="f">Field A</span></div>
+          <div class="m">Seoul Rockets KR — Warsaw Volta PL</div>
+          <div class="score"><span style="color:var(--mute)">— / —</span><span class="status">queued · R4</span></div>
+        </div>
+        <div class="tile">
+          <div class="t"><span class="time mono">15:15</span><span class="f">Field B</span></div>
+          <div class="m">Stockholm Sparks SE — Lyon Libra FR</div>
+          <div class="score"><span style="color:var(--mute)">— / —</span><span class="status">queued · R4</span></div>
+        </div>
+        <div class="tile done">
+          <div class="t"><span class="time mono">13:10 · final</span><span class="f">Field B</span></div>
+          <div class="m">Stockholm Sparks SE — Mumbai Mechs IN</div>
+          <div class="score"><span>3 — 2</span><span class="status">R2</span></div>
+        </div>
+        <div class="tile done">
+          <div class="t"><span class="time mono">12:55 · final</span><span class="f">Field A</span></div>
+          <div class="m">Lyon Libra FR — Vienna Vector AT</div>
+          <div class="score"><span>1 — 1</span><span class="status">R2</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head">Standings after round 2 (live updates from round 3) <span class="count">· sort: pts desc, gd desc, gf desc, h2h</span></div>
+
+    <table class="std" aria-label="SCO Swiss standings">
+      <colgroup>
+        <col class="r"><col class="t"><col class="n"><col class="n"><col class="n"><col class="n"><col class="n"><col class="n"><col class="n"><col class="p"><col class="form">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>TEAM</th>
+          <th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th>
+          <th>PTS</th>
+          <th class="form">FORM</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="qual">
+          <td class="rank">1 <span class="up">▲</span></td>
+          <td class="team"><span class="flag">SE</span><span>Stockholm Sparks</span><span class="slug">stockholm-sparks</span></td>
+          <td>2</td><td>2</td><td>0</td><td>0</td><td>6</td><td>2</td><td>+4</td>
+          <td class="pts">6</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="w">W</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">2 <span class="up">▲</span></td>
+          <td class="team"><span class="flag">FR</span><span>Lyon Libra</span><span class="slug">lyon-libra</span></td>
+          <td>2</td><td>1</td><td>1</td><td>0</td><td>4</td><td>2</td><td>+2</td>
+          <td class="pts">4</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">3 <span class="up">▲</span></td>
+          <td class="team"><span class="flag">AT</span><span>Vienna Vector</span><span class="slug">vienna-vector</span></td>
+          <td>2</td><td>1</td><td>1</td><td>0</td><td>3</td><td>2</td><td>+1</td>
+          <td class="pts">4</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">4</td>
+          <td class="team"><span class="flag">ES</span><span>Barcelona Gears</span><span class="slug">barcelona-gears</span></td>
+          <td>2</td><td>1</td><td>1</td><td>0</td><td>3</td><td>2</td><td>+1</td>
+          <td class="pts">4</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="d">D</span><span class="n" style="color:var(--mint)">●</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">5 <span class="up">▲</span></td>
+          <td class="team"><span class="flag">KR</span><span>Seoul Rockets</span><span class="slug">seoul-rockets</span></td>
+          <td>2</td><td>1</td><td>0</td><td>1</td><td>4</td><td>3</td><td>+1</td>
+          <td class="pts">3</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="l">L</span><span class="n" style="color:var(--mint)">●</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">6</td>
+          <td class="team"><span class="flag">PL</span><span>Warsaw Volta</span><span class="slug">warsaw-volta</span></td>
+          <td>2</td><td>1</td><td>0</td><td>1</td><td>3</td><td>3</td><td>0</td>
+          <td class="pts">3</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="w">W</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">7 <span class="up">▲</span></td>
+          <td class="team"><span class="flag">CA</span><span>Toronto Quanta</span><span class="slug">toronto-quanta</span></td>
+          <td>2</td><td>1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>−1</td>
+          <td class="pts">3</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="w">W</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr class="qual">
+          <td class="rank">8 <span class="dn">▼</span></td>
+          <td class="team"><span class="flag">IN</span><span>Mumbai Mechs</span><span class="slug">mumbai-mechs</span></td>
+          <td>2</td><td>1</td><td>0</td><td>1</td><td>4</td><td>4</td><td>0</td>
+          <td class="pts">3</td>
+          <td class="form"><div class="form-row"><span class="w">W</span><span class="l">L</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">9 <span class="dn">▼</span></td>
+          <td class="team"><span class="flag">AU</span><span>Sydney Surge</span><span class="slug">sydney-surge</span></td>
+          <td>2</td><td>0</td><td>2</td><td>0</td><td>2</td><td>2</td><td>0</td>
+          <td class="pts">2</td>
+          <td class="form"><div class="form-row"><span class="d">D</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">10</td>
+          <td class="team"><span class="flag">FI</span><span>Helsinki Hex</span><span class="slug">helsinki-hex</span></td>
+          <td>2</td><td>0</td><td>2</td><td>0</td><td>1</td><td>1</td><td>0</td>
+          <td class="pts">2</td>
+          <td class="form"><div class="form-row"><span class="d">D</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">11</td>
+          <td class="team"><span class="flag">JP</span><span>Tokyo Bolts</span><span class="slug">tokyo-bolts</span></td>
+          <td>2</td><td>0</td><td>1</td><td>1</td><td>1</td><td>2</td><td>−1</td>
+          <td class="pts">1</td>
+          <td class="form"><div class="form-row"><span class="d">D</span><span class="l">L</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">12</td>
+          <td class="team"><span class="flag">DE</span><span>Rheingold</span><span class="slug">rheingold</span></td>
+          <td>2</td><td>0</td><td>1</td><td>1</td><td>2</td><td>3</td><td>−1</td>
+          <td class="pts">1</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">13</td>
+          <td class="team"><span class="flag">GR</span><span>Athens Alpha</span><span class="slug">athens-alpha</span></td>
+          <td>2</td><td>0</td><td>1</td><td>1</td><td>1</td><td>3</td><td>−2</td>
+          <td class="pts">1</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="d">D</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">14 <span class="dn">▼</span></td>
+          <td class="team"><span class="flag">DE</span><span>Berlin Binary</span><span class="slug">berlin-binary</span></td>
+          <td>2</td><td>0</td><td>0</td><td>2</td><td>2</td><td>5</td><td>−3</td>
+          <td class="pts">0</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="l">L</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">15</td>
+          <td class="team"><span class="flag">SG</span><span>Singapore Synapse</span><span class="slug">singapore-synapse</span></td>
+          <td>2</td><td>0</td><td>0</td><td>2</td><td>1</td><td>4</td><td>−3</td>
+          <td class="pts">0</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="l">L</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+        <tr>
+          <td class="rank">16</td>
+          <td class="team"><span class="flag">ZA</span><span>Cape Town Circuit</span><span class="slug">cape-town-circuit</span></td>
+          <td>2</td><td>0</td><td>0</td><td>2</td><td>0</td><td>4</td><td>−4</td>
+          <td class="pts">0</td>
+          <td class="form"><div class="form-row"><span class="l">L</span><span class="l">L</span><span class="n">·</span><span class="n">·</span><span class="n">·</span></div></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="legend">
+      <div class="i"><span class="sw qual"></span> qualifies for top-8 bracket (ranks 1–8)</div>
+      <div class="i"><span class="sw w"></span> W · win (3 pts)</div>
+      <div class="i"><span class="sw d"></span> D · draw (1 pt)</div>
+      <div class="i"><span class="sw l"></span> L · loss (0 pts)</div>
+      <div class="i" style="margin-left:auto">tiebreakers: Pts → GD → GF → head-to-head → opp avg pts</div>
+    </div>
+  </main>
+
+  <!-- STATUSBAR (public: no referee / organizer cells) -->
+  <div class="statusbar">
+    <div class="sb-cell"><span class="sb-ok">● online</span></div>
+    <div class="sb-cell">bonn-open-2026 · sco · swiss</div>
+    <div class="sb-cell mono">live: Barcelona 1–1 Seoul · Q2 3:45 · Field A</div>
+    <div class="sb-cell mono">next round: 14:30 · 8 matches</div>
+    <div class="sb-cell">viewing as guest</div>
+    <div class="sb-cell">auto-refresh 15s</div>
+    <div class="sb-cell"><span class="sb-kbd">⌘K</span> search · <span class="sb-kbd">⌘L</span> sign in</div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soccer Open · Standings · Bonn Open 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#000; --near-black:#0a0a0a; --line:#1a1a1a;
+    --ink:#ffffff; --mute:#7a7a7a; --dim:#a9a9a9;
+    --accent-amber:#ffc300; --accent-red:#ff3b30; --accent-green:#30d158;
+    --DE:#111; --JP:#c8102e; --SE:#006aa7; --ES:#aa151b; --KR:#003478;
+    --CA:#d52b1e; --FI:#003580; --GR:#0d5eaf; --IN:#ff9933; --AU:#012169;
+    --PL:#dc143c; --FR:#0055a4; --AT:#ed2939; --ZA:#007a4d; --SG:#ef3340;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--black);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;min-height:100vh;overflow-x:hidden}
+  .anton{font-family:'Anton',sans-serif;letter-spacing:-.01em;text-transform:uppercase;line-height:.85}
+  .mono{font-family:'JetBrains Mono',monospace}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:100;background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+
+  .page{min-height:100vh;display:flex;flex-direction:column}
+
+  .topline{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:16px 36px;border-bottom:1px solid var(--line);
+    font-family:'Inter Tight';font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--mute);
+  }
+  .topline .brand{color:var(--ink);font-weight:600;display:flex;gap:12px;align-items:center}
+  .topline .brand .sq{width:10px;height:10px;background:var(--accent-amber)}
+  .topline .right{display:flex;gap:20px;align-items:center}
+  .topline .mono{color:#fff}
+
+  /* header */
+  .head{
+    padding:44px 48px 32px;display:flex;justify-content:space-between;align-items:flex-end;
+    border-bottom:1px solid var(--line);position:relative;overflow:hidden;
+  }
+  .head::before{
+    content:"SCO";position:absolute;right:-30px;top:-100px;
+    font-family:'Anton';font-size:460px;color:#0c0c0c;letter-spacing:-.04em;line-height:1;pointer-events:none
+  }
+  .head h1{font-family:'Anton';font-size:clamp(80px,10vw,160px);letter-spacing:-.01em;line-height:.82;text-transform:uppercase;position:relative;z-index:1}
+  .head h1 .lg{color:var(--accent-amber)}
+  .head h1 .sub{display:block;color:var(--dim);font-size:52%;letter-spacing:0}
+  .head .meta{position:relative;z-index:1;text-align:right;font-family:'JetBrains Mono';font-size:12px;color:var(--mute);line-height:1.8}
+  .head .meta b{color:var(--ink);font-weight:600}
+  .head .meta .big{font-family:'Anton';font-size:64px;color:var(--accent-amber);letter-spacing:-.02em;line-height:.9}
+
+  /* table */
+  .wrap{flex:1;padding:20px 48px 0}
+  table{width:100%;border-collapse:collapse}
+  thead th{
+    text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);
+    font-family:'Inter Tight';font-size:11px;letter-spacing:.3em;color:var(--mute);text-transform:uppercase;font-weight:500;
+  }
+  thead th.num{text-align:right}
+  tbody td{padding:18px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+  tbody tr:hover{background:#0a0a0a}
+  tbody tr.q1{background:linear-gradient(90deg,rgba(255,195,0,.07),transparent 60%)}
+  tbody tr.q2{background:linear-gradient(90deg,rgba(255,195,0,.04),transparent 60%)}
+
+  .pos{font-family:'Anton';font-size:88px;letter-spacing:-.04em;line-height:.8;width:120px;color:var(--ink)}
+  .pos.gold{color:var(--accent-amber)}
+  .pos.dim{color:#3a3a3a}
+
+  .team-cell{display:flex;gap:18px;align-items:center}
+  .team-cell .chip{width:8px;height:54px}
+  .team-cell .nm{font-family:'Anton';font-size:52px;letter-spacing:.01em;text-transform:uppercase;line-height:.9}
+  .team-cell .cc{font-family:'Inter Tight';font-size:11px;letter-spacing:.3em;color:var(--mute);text-transform:uppercase;margin-top:6px;font-weight:500}
+  .team-cell .cc b{color:var(--ink)}
+
+  .num{font-family:'JetBrains Mono';font-weight:600;font-size:26px;text-align:right;color:var(--ink)}
+  .num.mu{color:var(--mute)}
+  .pts{font-family:'Anton';font-size:48px;letter-spacing:-.02em;color:var(--accent-amber);text-align:right}
+  .form{display:flex;gap:4px;justify-content:flex-end}
+  .form span{width:14px;height:14px;display:inline-block}
+  .form .w{background:var(--accent-green)}
+  .form .d{background:var(--mute)}
+  .form .l{background:var(--accent-red)}
+
+  .legend{
+    padding:14px 48px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+    display:flex;gap:30px;
+    font-family:'Inter Tight';font-size:11px;letter-spacing:.24em;color:var(--mute);text-transform:uppercase
+  }
+  .legend .dot{width:14px;height:14px;display:inline-block;margin-right:8px;vertical-align:middle}
+  .legend b{color:var(--ink);font-weight:600}
+
+  /* NEXT UP ticker */
+  .nextup{
+    margin-top:auto;background:var(--accent-amber);color:#000;overflow:hidden;white-space:nowrap;
+    padding:20px 0;border-top:1px solid var(--line);
+  }
+  .nextup .track{display:inline-block;animation:tick 36s linear infinite;padding-left:30px}
+  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .nx{display:inline-flex;gap:16px;align-items:center;font-family:'Anton';font-size:42px;letter-spacing:.02em;text-transform:uppercase;margin-right:60px;vertical-align:middle}
+  .nx .lbl{background:#000;color:var(--accent-amber);padding:4px 12px;font-size:22px;letter-spacing:.1em;display:inline-flex;align-items:center}
+  .nx .t{font-family:'JetBrains Mono';font-weight:700;font-size:32px;letter-spacing:-.02em}
+  .nx .sep{font-family:'Anton';font-size:42px;color:rgba(0,0,0,.3)}
+
+  @media(max-width:1000px){
+    .pos{font-size:56px;width:68px}
+    .team-cell .nm{font-size:32px}
+    .pts{font-size:32px}
+    .num{font-size:18px}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="topline">
+    <div class="brand"><span class="sq"></span> Bonn Open 2026 · Public Standings</div>
+    <div class="right">
+      <span>Day <b style="color:#fff">1</b> of 3</span>
+      <span>Updated <b style="color:#fff">14:10 CET</b></span>
+      <span class="mono">Auto-refresh 30s</span>
+    </div>
+  </header>
+
+  <section class="head">
+    <h1 class="anton">
+      <span class="lg">Soccer Open</span><br>
+      <span class="sub">Standings · Swiss Rd 3 of 5</span>
+    </h1>
+    <div class="meta">
+      <div class="big anton">16</div>
+      <div>Teams · Swiss format</div>
+      <div>Matches played <b>24 / 40</b></div>
+      <div>Top <b>8</b> advance to bracket</div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:140px">Rank</th>
+          <th>Team</th>
+          <th class="num">P</th>
+          <th class="num">W</th>
+          <th class="num">D</th>
+          <th class="num">L</th>
+          <th class="num">GF</th>
+          <th class="num">GA</th>
+          <th class="num">GD</th>
+          <th class="num" style="width:140px">Form</th>
+          <th class="num" style="width:130px">Pts</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="q1">
+          <td><span class="pos anton gold">1</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--KR)"></span>
+              <div>
+                <div class="nm anton">Seoul Rockets</div>
+                <div class="cc">KR · Seoul · Seed <b>05</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">2</td><td class="num">1</td><td class="num mu">0</td>
+          <td class="num">7</td><td class="num mu">2</td><td class="num">+5</td>
+          <td><div class="form"><span class="w"></span><span class="w"></span><span class="d"></span></div></td>
+          <td class="pts anton">7</td>
+        </tr>
+        <tr class="q1">
+          <td><span class="pos anton gold">2</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--PL)"></span>
+              <div>
+                <div class="nm anton">Warsaw Volta</div>
+                <div class="cc">PL · Warsaw · Seed <b>03</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">2</td><td class="num">0</td><td class="num mu">1</td>
+          <td class="num">6</td><td class="num mu">3</td><td class="num">+3</td>
+          <td><div class="form"><span class="w"></span><span class="l"></span><span class="w"></span></div></td>
+          <td class="pts anton">6</td>
+        </tr>
+        <tr class="q1">
+          <td><span class="pos anton gold">3</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--JP)"></span>
+              <div>
+                <div class="nm anton">Tokyo Bolts</div>
+                <div class="cc">JP · Tokyo · Seed <b>01</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">2</td><td class="num">0</td><td class="num mu">1</td>
+          <td class="num">5</td><td class="num mu">3</td><td class="num">+2</td>
+          <td><div class="form"><span class="w"></span><span class="w"></span><span class="l"></span></div></td>
+          <td class="pts anton">6</td>
+        </tr>
+        <tr class="q2">
+          <td><span class="pos anton">4</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--ES)"></span>
+              <div>
+                <div class="nm anton">Barcelona Gears</div>
+                <div class="cc">ES · Barcelona · Seed <b>02</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">1</td><td class="num">1</td><td class="num mu">1</td>
+          <td class="num">4</td><td class="num mu">3</td><td class="num">+1</td>
+          <td><div class="form"><span class="l"></span><span class="w"></span><span class="d"></span></div></td>
+          <td class="pts anton">4</td>
+        </tr>
+        <tr class="q2">
+          <td><span class="pos anton">5</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--DE);outline:1px solid #444"></span>
+              <div>
+                <div class="nm anton">Berlin Binary</div>
+                <div class="cc">DE · Berlin · Seed <b>08</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">1</td><td class="num">1</td><td class="num mu">1</td>
+          <td class="num">5</td><td class="num mu">4</td><td class="num">+1</td>
+          <td><div class="form"><span class="w"></span><span class="d"></span><span class="l"></span></div></td>
+          <td class="pts anton">4</td>
+        </tr>
+        <tr class="q2">
+          <td><span class="pos anton">6</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--FI)"></span>
+              <div>
+                <div class="nm anton">Helsinki Hex</div>
+                <div class="cc">FI · Espoo · Seed <b>06</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">1</td><td class="num">1</td><td class="num mu">1</td>
+          <td class="num">3</td><td class="num mu">3</td><td class="num mu">0</td>
+          <td><div class="form"><span class="d"></span><span class="w"></span><span class="l"></span></div></td>
+          <td class="pts anton">4</td>
+        </tr>
+        <tr class="q2">
+          <td><span class="pos anton">7</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--FR)"></span>
+              <div>
+                <div class="nm anton">Lyon Libra</div>
+                <div class="cc">FR · Lyon · Seed <b>07</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">1</td><td class="num">1</td><td class="num mu">1</td>
+          <td class="num mu">3</td><td class="num mu">4</td><td class="num mu">-1</td>
+          <td><div class="form"><span class="l"></span><span class="d"></span><span class="w"></span></div></td>
+          <td class="pts anton">4</td>
+        </tr>
+        <tr class="q2">
+          <td><span class="pos anton">8</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--AT)"></span>
+              <div>
+                <div class="nm anton">Vienna Vector</div>
+                <div class="cc">AT · Vienna · Seed <b>10</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num">1</td><td class="num">0</td><td class="num mu">2</td>
+          <td class="num mu">3</td><td class="num mu">5</td><td class="num mu">-2</td>
+          <td><div class="form"><span class="l"></span><span class="w"></span><span class="l"></span></div></td>
+          <td class="pts anton">3</td>
+        </tr>
+        <tr>
+          <td><span class="pos anton dim">9</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--ZA)"></span>
+              <div>
+                <div class="nm anton">Cape Town Circuit</div>
+                <div class="cc">ZA · Cape Town · Seed <b>14</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num mu">0</td><td class="num">2</td><td class="num mu">1</td>
+          <td class="num mu">2</td><td class="num mu">6</td><td class="num mu">-4</td>
+          <td><div class="form"><span class="d"></span><span class="l"></span><span class="d"></span></div></td>
+          <td class="pts anton" style="color:#4a4a4a">2</td>
+        </tr>
+        <tr>
+          <td><span class="pos anton dim">10</span></td>
+          <td>
+            <div class="team-cell">
+              <span class="chip" style="background:var(--IN)"></span>
+              <div>
+                <div class="nm anton">Mumbai Mechs</div>
+                <div class="cc">IN · Mumbai · Seed <b>12</b></div>
+              </div>
+            </div>
+          </td>
+          <td class="num">3</td><td class="num mu">0</td><td class="num">1</td><td class="num mu">2</td>
+          <td class="num mu">2</td><td class="num mu">7</td><td class="num mu">-5</td>
+          <td><div class="form"><span class="l"></span><span class="l"></span><span class="d"></span></div></td>
+          <td class="pts anton" style="color:#4a4a4a">1</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:rgba(255,195,0,.3);outline:1px solid var(--accent-amber)"></span><b>Top 3</b> — guaranteed bracket</span>
+    <span><span class="dot" style="background:rgba(255,195,0,.12);outline:1px solid #3a2f00"></span><b>Top 8</b> — bracket qualification</span>
+    <span><span class="dot" style="background:var(--accent-green)"></span>Win</span>
+    <span><span class="dot" style="background:var(--mute)"></span>Draw</span>
+    <span><span class="dot" style="background:var(--accent-red)"></span>Loss</span>
+  </div>
+
+  <div class="nextup" aria-label="Next up">
+    <div class="track">
+      <span class="nx"><span class="lbl">Next Up</span></span>
+      <span class="nx"><span class="t">14:20</span> Field B · Tokyo Bolts vs Athens Alpha</span>
+      <span class="nx sep">·</span>
+      <span class="nx"><span class="t">14:30</span> Field A · Seoul Rockets vs Warsaw Volta</span>
+      <span class="nx sep">·</span>
+      <span class="nx"><span class="t">14:45</span> Rescue Arena · Sydney Surge run #2</span>
+      <span class="nx sep">·</span>
+      <span class="nx"><span class="lbl">Next Up</span></span>
+      <span class="nx"><span class="t">14:20</span> Field B · Tokyo Bolts vs Athens Alpha</span>
+      <span class="nx sep">·</span>
+      <span class="nx"><span class="t">14:30</span> Field A · Seoul Rockets vs Warsaw Volta</span>
+      <span class="nx sep">·</span>
+      <span class="nx"><span class="t">14:45</span> Rescue Arena · Sydney Surge run #2</span>
+      <span class="nx sep">·</span>
+    </div>
+  </div>
+</div>
+</body>
+</html>

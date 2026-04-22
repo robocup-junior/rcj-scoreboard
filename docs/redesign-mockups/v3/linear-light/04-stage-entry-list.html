@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rcj · SCC · Round-robin Groups · Entries</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f8f5f1; --surface:#ffffff; --surface-2:#f0ebe7;
+    --line:#e8e2dc; --line-2:#d4cdd2;
+    --ink:#2c1a10; --ink-2:#5c5250; --mute:#9b9290; --dim:#b8b0ac;
+    --accent:#f26223; --accent-soft:#fdf2f0;
+    --emphasis:#4d0b18; --emphasis-soft:#f5e8e8;
+    --ok:#15803d; --ok-soft:#e7f4ea;
+    --warn:#8a5a00; --warn-soft:#fbefd2;
+    --danger:#4d0b18; --danger-soft:#f5e8e8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:13.5px;line-height:1.45}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .mono{font-family:'Geist Mono',ui-monospace,monospace}
+
+  .app{display:grid;grid-template-columns:232px 1fr;grid-template-rows:44px 1fr;height:100vh}
+  .topbar{grid-column:1/-1;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);background:var(--surface);z-index:10}
+  .sidebar{border-right:1px solid var(--line);background:var(--surface);overflow-y:auto}
+  .main{overflow-y:auto;background:var(--bg)}
+
+  .brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);height:100%}
+  .brand-mark{width:18px;height:18px;border-radius:4px;background:var(--accent);display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px}
+  .brand-name{font-weight:600;letter-spacing:-.01em}
+  .brand-slash{color:var(--mute)}
+  .crumbs{display:flex;align-items:center;gap:6px;margin-left:14px;color:var(--ink-2);font-family:'Geist Mono';font-size:12px}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs .cur{color:var(--ink)}
+  .crumbs a{color:var(--mute)}
+  .spacer{flex:1}
+  .kbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface-2);padding:5px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:280px;cursor:pointer}
+  .kbar .kbd{border:1px solid var(--line-2);padding:1px 5px;border-radius:3px;font-size:10.5px;color:var(--ink-2);background:var(--surface)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#f26223,#f47d47);margin-left:12px;font-size:11px;color:#fff;display:grid;place-items:center;font-weight:600}
+
+  .side-section{padding:14px 14px 6px;color:var(--mute);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:500}
+  .side-item{display:flex;align-items:center;gap:8px;padding:6px 14px;color:var(--ink-2);cursor:pointer;position:relative;font-size:13px}
+  .side-item:hover{color:var(--ink);background:var(--surface-2)}
+  .side-item.active{color:var(--ink);background:var(--accent-soft);font-weight:500}
+  .side-item.active::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:2px;background:var(--accent);border-radius:2px}
+  .side-item .icon{width:14px;color:var(--mute);flex:0 0 auto;font-size:12px}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .side-item.nested{padding-left:30px;font-size:12.5px}
+  .side-item.nested-2{padding-left:48px;font-size:12px;color:var(--mute)}
+  .side-sep{height:1px;background:var(--line);margin:8px 12px}
+
+  .main-head{padding:20px 28px 10px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+  .eyebrow{color:var(--mute);font-family:'Geist Mono';font-size:11.5px;letter-spacing:.04em}
+  .main-head h1{font-size:20px;font-weight:600;letter-spacing:-.015em;margin-top:2px;display:flex;align-items:center;gap:10px}
+  .main-head .sub{color:var(--mute);margin-top:6px;font-family:'Geist Mono';font-size:12.5px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:6px;font-size:12.5px;cursor:pointer;font-family:'Inter'}
+  .btn:hover{border-color:var(--ink-2);background:var(--surface-2)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#d9531a;border-color:#d9531a}
+  .btn.warn{color:var(--warn);border-color:rgba(138,90,0,.35)}
+  .btn.warn:hover{background:var(--warn-soft)}
+  .btn.danger{color:var(--danger);border-color:rgba(77,11,24,.35)}
+  .btn.danger:hover{background:var(--danger-soft)}
+  .btn.sm{padding:3px 8px;font-size:11.5px}
+  .btn .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10.5px;color:var(--mute);background:var(--surface-2);font-family:'Geist Mono'}
+  .btn.primary .kbd{border-color:rgba(255,255,255,.3);color:rgba(255,255,255,.85);background:rgba(255,255,255,.12)}
+
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--surface)}
+  .pill.ok{color:var(--ok);border-color:rgba(21,128,61,.3);background:var(--ok-soft)}
+  .pill.accent{color:var(--accent);border-color:rgba(242,98,35,.3);background:var(--accent-soft)}
+  .pill.mute{color:var(--mute);border-color:var(--line-2);background:var(--surface-2)}
+  .pill.warn{color:var(--warn);border-color:rgba(138,90,0,.3);background:var(--warn-soft)}
+  .pill.danger{color:var(--danger);border-color:rgba(77,11,24,.3);background:var(--danger-soft)}
+  .lg-code{font-family:'Geist Mono';font-weight:700;color:var(--accent);background:var(--accent-soft);padding:3px 10px;border-radius:4px;font-size:13px;letter-spacing:.04em;border:1px solid rgba(242,98,35,.25)}
+
+  /* FROZEN ALERT */
+  .alert{margin:4px 28px 14px;padding:12px 14px;border:1px solid rgba(138,90,0,.35);background:var(--warn-soft);border-radius:6px;display:flex;align-items:flex-start;gap:12px;font-size:13px;color:var(--ink-2)}
+  .alert .ic{flex:0 0 auto;color:var(--warn);font-size:16px;line-height:1.2;margin-top:1px}
+  .alert .body{flex:1;line-height:1.55}
+  .alert .body strong{color:var(--ink);font-weight:600}
+  .alert .body em{color:var(--ink);font-style:normal;background:var(--surface);border:1px solid var(--line-2);padding:1px 5px;border-radius:3px;font-family:'Geist Mono';font-size:12px}
+  .alert .action{flex:0 0 auto}
+
+  /* META ROW */
+  .meta-row{display:flex;gap:8px;padding:0 28px 14px;align-items:center;flex-wrap:wrap}
+
+  /* TOOLBAR */
+  .toolbar{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surface);border-radius:8px 8px 0 0}
+  .toolbar.with-select{background:var(--accent-soft);border-color:rgba(242,98,35,.3)}
+  .search{flex:1;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface-2);padding:5px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:220px}
+  .search .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10.5px;color:var(--ink-2);background:var(--surface)}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--line-2);padding:3px 9px;border-radius:999px;color:var(--mute);font-size:12px;cursor:pointer}
+  .chip.on{border-style:solid;border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+
+  /* ENTRIES TABLE */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin:0 28px 20px;overflow:hidden}
+  .tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .tbl th{text-align:left;color:var(--mute);font-weight:500;font-family:'Geist Mono';font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:1}
+  .tbl td{padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .tbl th.num, .tbl td.num{text-align:right;font-family:'Geist Mono'}
+  .tbl th.actions, .tbl td.actions{text-align:right}
+  .tbl td.actions .btn{margin-left:4px}
+  .tbl tr.group-head td{background:var(--surface-2);padding:7px 12px;color:var(--ink-2);font-family:'Geist Mono';font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;border-bottom:1px solid var(--line);border-top:1px solid var(--line)}
+  .tbl tr.group-head td .muted{color:var(--mute);font-weight:400;margin-left:6px;text-transform:none;letter-spacing:0}
+  .tbl tr:hover:not(.group-head) td{background:var(--surface-2)}
+  .tbl tr.withdrawn td{color:var(--mute)}
+  .tbl tr.withdrawn td .team-name{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--dim)}
+  .team-name{font-weight:500;color:var(--ink)}
+  .country{font-family:'Geist Mono';font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;gap:5px}
+  .country .flag{width:20px;height:14px;border-radius:2px;background:var(--surface-2);border:1px solid var(--line-2);display:inline-grid;place-items:center;font-size:9px;color:var(--mute)}
+  .chk{width:14px;height:14px;border:1.5px solid var(--line-2);border-radius:3px;display:inline-block;background:var(--surface);cursor:pointer;vertical-align:middle}
+  .chk.on{background:var(--accent);border-color:var(--accent);position:relative}
+  .chk.on::after{content:"";position:absolute;left:3px;top:0;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+
+  /* KB HINT ROW */
+  .kb-row{display:flex;gap:16px;font-family:'Geist Mono';font-size:11.5px;color:var(--mute);padding:10px 14px;border-top:1px solid var(--line);background:var(--surface-2)}
+  .kb-row .k{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;background:var(--surface);color:var(--ink-2);margin-right:4px}
+  .kb-row .k.dim{opacity:.45}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-mark">R</span>
+      <span class="brand-name">rcj</span>
+      <span class="brand-slash mono">/</span>
+      <span class="mono" style="color:var(--mute)">scoreboard</span>
+    </div>
+    <div class="crumbs">
+      <a href="01-home.html">Home</a><span class="sep">/</span>
+      <a href="02-tournament-dashboard.html">Bonn Open 2026</a><span class="sep">/</span>
+      <a href="03-league-detail.html">SCC</a><span class="sep">/</span>
+      <a href="#">Stages</a><span class="sep">/</span>
+      <span class="cur">Round-robin Groups</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="kbar">
+      <span>⌘</span><span>Jump to stage, team, match…</span>
+      <span style="flex:1"></span>
+      <span class="kbd">⌘</span><span class="kbd">K</span>
+    </div>
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="side-section">Bonn Open 2026</div>
+    <div class="side-item"><span class="icon">◈</span> Dashboard</div>
+    <div class="side-item"><span class="icon">◎</span> Leagues <span class="count">3</span></div>
+
+    <div class="side-section">Leagues</div>
+    <div class="side-item nested">▾ SCC · Soccer Lightweight</div>
+    <div class="side-item nested-2">Seeding</div>
+    <div class="side-item nested-2 active" style="color:var(--ink);background:var(--accent-soft);font-weight:500">Round-robin Groups</div>
+    <div class="side-item nested-2">Knockouts</div>
+    <div class="side-item nested">▸ SCO · Soccer Open</div>
+    <div class="side-item nested">▸ RES · Rescue Line</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">SCC resources</div>
+    <div class="side-item"><span class="icon">◍</span> Teams <span class="count">24</span></div>
+    <div class="side-item"><span class="icon">▢</span> Venues <span class="count">4</span></div>
+    <div class="side-item"><span class="icon">◇</span> Matches</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">Account</div>
+    <div class="side-item"><span class="icon">◉</span> Marek Šuppa · host</div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-head">
+      <div>
+        <div class="eyebrow">stage · pk=12 · round_robin · open</div>
+        <h1>
+          Entries — Round-robin Groups
+          <span class="pill warn" title="Fixtures have been generated">❄ frozen</span>
+        </h1>
+        <div class="sub">
+          <a style="color:var(--mute)" href="03-league-detail.html">← SCC</a> ·
+          league_app=<span style="color:var(--ink-2)">soccer</span> ·
+          config: <span style="color:var(--ink-2)">rr_legs=1</span> ·
+          seed source: <span style="color:var(--ink-2)">Seeding</span>
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn warn" href="#">Unfreeze… <span class="kbd">U</span></a>
+      </div>
+    </div>
+
+    <!-- FROZEN ALERT -->
+    <div class="alert" role="alert">
+      <div class="ic">❄</div>
+      <div class="body">
+        <strong>Stage is frozen.</strong>
+        Fixtures have been generated. Use <em>Withdraw</em> on individual entries;
+        <em>Add</em> and hard-delete are unavailable until you unfreeze.
+      </div>
+      <div class="action">
+        <a class="btn warn sm" href="#">Unfreeze…</a>
+      </div>
+    </div>
+
+    <!-- META / ACTIONS ROW — frozen state: no "Add team", no "Copy all teams" -->
+    <div class="meta-row">
+      <form method="post" action="#" style="margin:0">
+        <button type="submit" class="btn">Populate from Seeding standings</button>
+      </form>
+      <span class="pill mute">24 entries</span>
+      <span class="pill ok">22 active</span>
+      <span class="pill danger">2 withdrawn</span>
+      <span style="flex:1"></span>
+      <span class="mono" style="color:var(--mute);font-size:11.5px">sort: stage, group, seed, id</span>
+    </div>
+
+    <!-- ENTRIES PANEL -->
+    <div class="panel">
+
+      <!-- Bulk-action bar (2 selected) -->
+      <div class="toolbar with-select">
+        <span class="chk on" aria-checked="true"></span>
+        <span style="font-family:'Geist Mono';font-size:12px;color:var(--accent);font-weight:500">2 selected</span>
+        <button class="btn sm warn">Withdraw selected <span class="kbd">W</span></button>
+        <button class="btn sm">Edit group…</button>
+        <button class="btn sm">Edit seed…</button>
+        <span style="flex:1"></span>
+        <button class="btn sm" title="Clear selection">Clear <span class="kbd">Esc</span></button>
+      </div>
+
+      <!-- Table -->
+      <table class="tbl" aria-label="Stage entries">
+        <thead>
+          <tr>
+            <th style="width:26px"><span class="chk on" aria-label="Select all"></span></th>
+            <th>Team</th>
+            <th>Country</th>
+            <th class="num">Group</th>
+            <th class="num">Seed</th>
+            <th>Status</th>
+            <th class="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+
+          <!-- GROUP A -->
+          <tr class="group-head"><td colspan="7">Group A <span class="muted">· 8 teams · 1 round-robin leg</span></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Rheingold</span></td><td><span class="country"><span class="flag">DE</span>DE</span></td><td class="num">A</td><td class="num">1</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Tokyo Bolts</span></td><td><span class="country"><span class="flag">JP</span>JP</span></td><td class="num">A</td><td class="num">2</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Stockholm Sparks</span></td><td><span class="country"><span class="flag">SE</span>SE</span></td><td class="num">A</td><td class="num">3</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Barcelona Gears</span></td><td><span class="country"><span class="flag">ES</span>ES</span></td><td class="num">A</td><td class="num">4</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Seoul Rockets</span></td><td><span class="country"><span class="flag">KR</span>KR</span></td><td class="num">A</td><td class="num">5</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Toronto Quanta</span></td><td><span class="country"><span class="flag">CA</span>CA</span></td><td class="num">A</td><td class="num">6</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Helsinki Hex</span></td><td><span class="country"><span class="flag">FI</span>FI</span></td><td class="num">A</td><td class="num">7</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Athens Alpha</span></td><td><span class="country"><span class="flag">GR</span>GR</span></td><td class="num">A</td><td class="num">8</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+
+          <!-- GROUP B -->
+          <tr class="group-head"><td colspan="7">Group B <span class="muted">· 8 teams</span></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Mumbai Mechs</span></td><td><span class="country"><span class="flag">IN</span>IN</span></td><td class="num">B</td><td class="num">9</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Sydney Surge</span></td><td><span class="country"><span class="flag">AU</span>AU</span></td><td class="num">B</td><td class="num">10</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Warsaw Volta</span></td><td><span class="country"><span class="flag">PL</span>PL</span></td><td class="num">B</td><td class="num">11</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Lyon Libra</span></td><td><span class="country"><span class="flag">FR</span>FR</span></td><td class="num">B</td><td class="num">12</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Berlin Binary</span></td><td><span class="country"><span class="flag">DE</span>DE</span></td><td class="num">B</td><td class="num">13</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Vienna Vector</span></td><td><span class="country"><span class="flag">AT</span>AT</span></td><td class="num">B</td><td class="num">14</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Cape Town Circuit</span></td><td><span class="country"><span class="flag">ZA</span>ZA</span></td><td class="num">B</td><td class="num">15</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Singapore Synapse</span></td><td><span class="country"><span class="flag">SG</span>SG</span></td><td class="num">B</td><td class="num">16</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+
+          <!-- GROUP C (has 2 withdrawn, both checked in bulk-action state above) -->
+          <tr class="group-head"><td colspan="7">Group C <span class="muted">· 8 teams · 2 withdrawn</span></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Lisbon Lumen</span></td><td><span class="country"><span class="flag">PT</span>PT</span></td><td class="num">C</td><td class="num">17</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr class="withdrawn"><td><span class="chk on"></span></td><td><span class="team-name">Oslo Orbit</span></td><td><span class="country"><span class="flag">NO</span>NO</span></td><td class="num">C</td><td class="num">18</td><td><span class="pill danger">withdrawn</span></td><td class="actions"><form method="post" action="#" style="display:inline;margin:0"><button class="btn sm" type="submit" style="color:var(--ok);border-color:rgba(21,128,61,.35)">Re-activate</button></form></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Dublin Delta</span></td><td><span class="country"><span class="flag">IE</span>IE</span></td><td class="num">C</td><td class="num">19</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Prague Prism</span></td><td><span class="country"><span class="flag">CZ</span>CZ</span></td><td class="num">C</td><td class="num">20</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Madrid Matrix</span></td><td><span class="country"><span class="flag">ES</span>ES</span></td><td class="num">C</td><td class="num">21</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr class="withdrawn"><td><span class="chk on"></span></td><td><span class="team-name">Rio Robotix</span></td><td><span class="country"><span class="flag">BR</span>BR</span></td><td class="num">C</td><td class="num">22</td><td><span class="pill danger">withdrawn</span></td><td class="actions"><form method="post" action="#" style="display:inline;margin:0"><button class="btn sm" type="submit" style="color:var(--ok);border-color:rgba(21,128,61,.35)">Re-activate</button></form></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Cairo Codex</span></td><td><span class="country"><span class="flag">EG</span>EG</span></td><td class="num">C</td><td class="num">23</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+          <tr><td><span class="chk"></span></td><td><span class="team-name">Bangkok Byte</span></td><td><span class="country"><span class="flag">TH</span>TH</span></td><td class="num">C</td><td class="num">24</td><td><span class="pill ok">active</span></td><td class="actions"><a class="btn sm warn">Withdraw</a></td></tr>
+
+        </tbody>
+      </table>
+
+      <!-- KB HINTS -->
+      <div class="kb-row">
+        <span><span class="k dim">N</span> add team <span style="color:var(--dim)">(disabled · frozen)</span></span>
+        <span><span class="k">/</span> filter</span>
+        <span><span class="k">W</span> withdraw selected</span>
+        <span><span class="k">U</span> unfreeze</span>
+        <span><span class="k">Esc</span> clear selection</span>
+        <span style="flex:1"></span>
+        <span>can_edit = true · is_frozen = true</span>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

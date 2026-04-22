@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rcj · bonn-open-2026 · dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f8f5f1; --surface:#ffffff; --surface-2:#f0ebe7;
+    --line:#e8e2dc; --line-2:#d4cdd2;
+    --ink:#2c1a10; --ink-2:#5c5250; --mute:#9b9290; --dim:#b8b0ac;
+    --accent:#f26223; --accent-soft:#fdf2f0;
+    --emphasis:#4d0b18; --emphasis-soft:#f5e8e8;
+    --ok:#15803d; --ok-soft:#e7f4ea;
+    --warn:#8a5a00; --warn-soft:#fbefd2;
+    --danger:#4d0b18; --danger-soft:#f5e8e8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:13.5px;line-height:1.45}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .mono{font-family:'Geist Mono',ui-monospace,monospace}
+
+  .app{display:grid;grid-template-columns:232px 1fr;grid-template-rows:44px 1fr;height:100vh}
+  .topbar{grid-column:1/-1;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);background:var(--surface);z-index:10}
+  .sidebar{border-right:1px solid var(--line);background:var(--surface);overflow-y:auto}
+  .main{overflow-y:auto;background:var(--bg)}
+
+  .brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);height:100%}
+  .brand-mark{width:18px;height:18px;border-radius:4px;background:var(--accent);display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px}
+  .brand-name{font-weight:600;letter-spacing:-.01em}
+  .brand-slash{color:var(--mute)}
+  .crumbs{display:flex;align-items:center;gap:6px;margin-left:14px;color:var(--ink-2);font-family:'Geist Mono';font-size:12px}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs .cur{color:var(--ink)}
+  .crumbs a{color:var(--mute)}
+  .spacer{flex:1}
+  .kbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface-2);padding:5px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:280px;cursor:pointer}
+  .kbar .kbd{border:1px solid var(--line-2);padding:1px 5px;border-radius:3px;font-size:10.5px;color:var(--ink-2);background:var(--surface)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#f26223,#f47d47);margin-left:12px;font-size:11px;color:#fff;display:grid;place-items:center;font-weight:600}
+
+  /* SIDEBAR */
+  .side-section{padding:14px 14px 6px;color:var(--mute);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:500}
+  .side-item{display:flex;align-items:center;gap:8px;padding:6px 14px;color:var(--ink-2);cursor:pointer;position:relative;font-size:13px}
+  .side-item:hover{color:var(--ink);background:var(--surface-2)}
+  .side-item.active{color:var(--ink);background:var(--accent-soft);font-weight:500}
+  .side-item.active::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:2px;background:var(--accent);border-radius:2px}
+  .side-item .icon{width:14px;color:var(--mute);flex:0 0 auto;font-size:12px}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .side-item.nested{padding-left:30px;font-size:12.5px}
+  .side-item.nested-2{padding-left:48px;font-size:12px;color:var(--mute)}
+  .side-sep{height:1px;background:var(--line);margin:8px 12px}
+
+  /* MAIN */
+  .main-head{padding:22px 28px 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+  .eyebrow{color:var(--mute);font-family:'Geist Mono';font-size:11.5px;letter-spacing:.04em}
+  .main-head h1{font-size:22px;font-weight:600;letter-spacing:-.015em;margin-top:2px;display:flex;align-items:center;gap:10px}
+  .main-head .sub{color:var(--mute);margin-top:6px;font-size:13px;max-width:640px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:6px;font-size:12.5px;cursor:pointer;font-family:'Inter'}
+  .btn:hover{border-color:var(--ink-2);background:var(--surface-2)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#d9531a;border-color:#d9531a}
+  .btn.danger{color:var(--danger);border-color:rgba(77,11,24,.35)}
+  .btn.danger:hover{background:var(--danger-soft)}
+  .btn .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10.5px;color:var(--mute);background:var(--surface-2);font-family:'Geist Mono'}
+
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--surface)}
+  .pill.ok{color:var(--ok);border-color:rgba(21,128,61,.3);background:var(--ok-soft)}
+  .pill.accent{color:var(--accent);border-color:rgba(242,98,35,.3);background:var(--accent-soft)}
+
+  /* GRID */
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;padding:0 28px 28px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .card-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+  .card-title{font-weight:600;font-size:13px}
+  .card-title .muted{color:var(--mute);font-weight:400;margin-left:6px}
+  .card-body{padding:14px 16px}
+  .card-body.padless{padding:0}
+
+  /* KV list */
+  .kv{display:grid;grid-template-columns:140px 1fr;gap:8px 16px;font-size:13px}
+  .kv dt{color:var(--mute);font-family:'Geist Mono';font-size:12px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv dd{color:var(--ink);padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv dt:last-of-type, .kv dd:last-of-type{border-bottom:none}
+  .kv .code{font-family:'Geist Mono';font-size:12.5px;color:var(--ink-2)}
+
+  .desc{color:var(--ink-2);font-size:13px;line-height:1.55;padding:14px 16px;border-top:1px solid var(--line)}
+
+  /* League rows */
+  .lg-row{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+  .lg-row:last-child{border-bottom:none}
+  .lg-row:hover{background:var(--surface-2)}
+  .lg-code{font-family:'Geist Mono';font-weight:600;color:var(--accent);background:var(--accent-soft);padding:2px 8px;border-radius:4px;font-size:12px;letter-spacing:.04em}
+  .lg-name{font-weight:500;color:var(--ink)}
+  .lg-meta{color:var(--mute);font-family:'Geist Mono';font-size:12px;margin-left:auto;display:flex;gap:14px;align-items:center}
+  .lg-open{color:var(--accent);font-size:12.5px}
+
+  .quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:14px 16px}
+  .stat{padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+  .stat .label{color:var(--mute);font-family:'Geist Mono';font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  .stat .value{font-weight:600;font-size:18px;margin-top:4px;letter-spacing:-.01em}
+  .stat .trend{color:var(--mute);font-size:11.5px;margin-top:2px;font-family:'Geist Mono'}
+
+  .kb-row{display:flex;gap:16px;font-family:'Geist Mono';font-size:11.5px;color:var(--mute);padding:10px 16px;border-top:1px solid var(--line);background:var(--surface-2)}
+  .kb-row .k{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;background:var(--surface);color:var(--ink-2);margin-right:4px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-mark">R</span>
+      <span class="brand-name">rcj</span>
+      <span class="brand-slash mono">/</span>
+      <span class="mono" style="color:var(--mute)">scoreboard</span>
+    </div>
+    <div class="crumbs">
+      <a href="01-home.html">Home</a><span class="sep">/</span>
+      <span class="cur">Bonn Open 2026</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="kbar">
+      <span>⌘</span><span>Jump to league, stage, team…</span>
+      <span style="flex:1"></span>
+      <span class="kbd">⌘</span><span class="kbd">K</span>
+    </div>
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="side-section">Workspace</div>
+    <div class="side-item"><span class="icon">⌂</span> Home</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">Bonn Open 2026</div>
+    <div class="side-item active"><span class="icon">◈</span> Dashboard</div>
+    <div class="side-item"><span class="icon">◎</span> Leagues <span class="count">3</span></div>
+    <div class="side-item"><span class="icon">◍</span> Teams <span class="count">58</span></div>
+    <div class="side-item"><span class="icon">◇</span> Schedule</div>
+
+    <div class="side-section">Leagues</div>
+    <div class="side-item nested">▸ SCC · Soccer Lightweight</div>
+    <div class="side-item nested-2">Seeding</div>
+    <div class="side-item nested-2">Round-robin Groups</div>
+    <div class="side-item nested-2">Knockouts</div>
+    <div class="side-item nested">▸ SCO · Soccer Open</div>
+    <div class="side-item nested">▸ RES · Rescue Line</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">Account</div>
+    <div class="side-item"><span class="icon">◉</span> Marek Šuppa · host</div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-head">
+      <div>
+        <div class="eyebrow">tournament · <span class="mono">bonn-open-2026</span></div>
+        <h1>
+          Bonn Open 2026
+          <span class="pill ok">● Public</span>
+          <span class="pill accent">host · Marek Šuppa</span>
+        </h1>
+        <div class="sub">
+          RoboCupJunior regional tournament hosted in Bonn, Germany. Three leagues,
+          running 22–24 May 2026 on the Europe/Berlin timezone.
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn" href="#">Edit</a>
+        <a class="btn danger" href="#">Delete</a>
+      </div>
+    </div>
+
+    <div class="grid">
+
+      <!-- PROPERTIES -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">Properties <span class="muted">· tournament settings</span></div>
+          <a href="#" style="font-size:12px">Edit</a>
+        </div>
+        <div class="card-body">
+          <dl class="kv">
+            <dt>Region</dt>            <dd>Central Europe</dd>
+            <dt>Dates</dt>             <dd class="code">2026-05-22 — 2026-05-24</dd>
+            <dt>Timezone</dt>          <dd class="code">Europe/Berlin</dd>
+            <dt>Visibility</dt>        <dd><span class="pill ok">● Public</span></dd>
+            <dt>Scoring</dt>           <dd class="code">win=3 · draw=1 · loss=0</dd>
+            <dt>Third place</dt>       <dd>Yes · has_third_place_match</dd>
+            <dt>Slug</dt>              <dd class="code">bonn-open-2026</dd>
+          </dl>
+        </div>
+        <div class="desc">
+          Regional RoboCupJunior tournament for the Central Europe circuit.
+          Hosted at the University of Bonn physics hall with three leagues
+          running in parallel.
+        </div>
+      </section>
+
+      <!-- QUICK STATS -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">At a glance</div>
+          <span class="pill">3 leagues · 58 teams</span>
+        </div>
+        <div class="quick">
+          <div class="stat"><div class="label">Leagues</div><div class="value">3</div><div class="trend">SCC · SCO · RES</div></div>
+          <div class="stat"><div class="label">Teams</div><div class="value">58</div><div class="trend">+2 today</div></div>
+          <div class="stat"><div class="label">Stages</div><div class="value">7</div><div class="trend">3 frozen</div></div>
+          <div class="stat"><div class="label">Matches</div><div class="value">96</div><div class="trend">24 played</div></div>
+        </div>
+        <div class="kb-row">
+          <span><span class="k">G</span> then <span class="k">L</span> leagues</span>
+          <span><span class="k">G</span> then <span class="k">T</span> teams</span>
+          <span><span class="k">E</span> edit</span>
+        </div>
+      </section>
+
+      <!-- LEAGUES -->
+      <section class="card" style="grid-column:1/-1">
+        <div class="card-head">
+          <div class="card-title">Leagues <span class="muted">· 3</span></div>
+          <a class="btn" href="#">New league <span class="kbd">L</span></a>
+        </div>
+        <div class="card-body padless">
+          <a href="03-league-detail.html" class="lg-row" style="color:inherit">
+            <span class="lg-code">SCC</span>
+            <span class="lg-name">Soccer Lightweight</span>
+            <span class="lg-meta">
+              <span>24 teams</span>
+              <span>3 stages</span>
+              <span class="lg-open">open →</span>
+            </span>
+          </a>
+          <a href="#" class="lg-row" style="color:inherit">
+            <span class="lg-code">SCO</span>
+            <span class="lg-name">Soccer Open</span>
+            <span class="lg-meta">
+              <span>18 teams</span>
+              <span>2 stages</span>
+              <span class="lg-open">open →</span>
+            </span>
+          </a>
+          <a href="#" class="lg-row" style="color:inherit">
+            <span class="lg-code">RES</span>
+            <span class="lg-name">Rescue Line</span>
+            <span class="lg-meta">
+              <span>16 teams</span>
+              <span>2 stages</span>
+              <span class="lg-open">open →</span>
+            </span>
+          </a>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+</body>
+</html>

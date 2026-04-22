@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · RCJ Scoreboard · Campus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fffcf5;--surface:#ffffff;--surface-2:#fbf5e9;
+    --edge:#efe7d3;--edge-2:#e2d7bb;
+    --ink:#1a1c1a;--ink-2:#41463f;--mute:#6b6f68;
+    --sage:#6fa87d;--butter:#e6c45a;--coral:#e56b4d;
+    --sky:#88c0d0;--lavender:#b5a7d3;
+    --shadow-sm:0 1px 0 rgba(255,255,255,.9) inset,0 2px 6px -2px rgba(60,50,20,.08);
+    --shadow-md:0 1px 0 rgba(255,255,255,.9) inset,0 18px 36px -24px rgba(60,50,20,.22);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.55}
+  body{min-height:100vh;padding:24px 32px 80px;max-width:1320px;margin:0 auto}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Instrument Serif',serif;font-weight:400;letter-spacing:-.005em;line-height:1.05}
+  .mono{font-family:'JetBrains Mono',monospace}
+  button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit}
+
+  header.nav{display:flex;align-items:center;gap:18px;padding:10px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--edge);box-shadow:var(--shadow-sm);position:sticky;top:20px;z-index:20}
+  .logo{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--coral),#f0875c);color:#fffcf5;font-family:'Instrument Serif',serif;font-size:22px;font-style:italic;box-shadow:0 6px 14px -6px rgba(229,107,77,.6)}
+  .brand{display:flex;flex-direction:column;line-height:1.1}
+  .brand b{font-weight:600;font-size:15.5px;letter-spacing:-.01em}
+  .brand span{color:var(--mute);font-size:12px}
+  nav.tabs{display:flex;gap:2px;margin-left:6px}
+  nav.tabs a{padding:9px 16px;border-radius:999px;color:var(--ink-2);font-weight:500;font-size:14px}
+  nav.tabs a.active{background:var(--ink);color:var(--paper)}
+  nav.tabs a:hover:not(.active){background:var(--surface-2)}
+  .nav-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#f5dfa8,#e6a87a);color:#5a3a1a;display:grid;place-items:center;font-weight:600;font-size:14px;border:2px solid #fff;box-shadow:var(--shadow-sm)}
+
+  /* WELCOME */
+  .welcome{
+    margin-top:36px;
+    border-radius:28px;padding:40px 44px;
+    background:
+      radial-gradient(ellipse at top right,rgba(229,107,77,.14),transparent 60%),
+      radial-gradient(ellipse at bottom left,rgba(111,168,125,.14),transparent 55%),
+      linear-gradient(135deg,#fff8ea 0%,#fdf0dc 100%);
+    border:1px solid var(--edge);
+    position:relative;overflow:hidden;
+  }
+  .welcome .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;background:#fff;border:1px solid var(--edge);font-size:12px;color:var(--ink-2);font-weight:500}
+  .welcome .eyebrow::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sage);box-shadow:0 0 0 4px rgba(111,168,125,.22)}
+  .welcome h1{font-family:'Instrument Serif',serif;font-size:58px;font-weight:400;letter-spacing:-.015em;line-height:1.02;margin-top:14px}
+  .welcome h1 em{color:var(--coral);font-style:italic}
+  .welcome .sub{margin-top:14px;font-size:17px;color:var(--ink-2);max-width:600px;line-height:1.5}
+  .welcome .sub b{font-weight:600;color:var(--ink)}
+  .welcome .actions{margin-top:26px;display:flex;gap:12px;flex-wrap:wrap}
+  .btn{padding:11px 22px;border-radius:999px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;border:0}
+  .btn-primary{background:var(--ink);color:var(--paper)}
+  .btn-primary:hover{background:#000}
+  .btn-ghost{background:#fff;border:1px solid var(--edge-2);color:var(--ink-2)}
+  .btn-ghost:hover{border-color:var(--ink);color:var(--ink)}
+
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:52px 0 18px}
+  .sec-title{font-family:'Instrument Serif',serif;font-size:34px;font-weight:400;letter-spacing:-.01em}
+  .sec-sub{color:var(--mute);font-size:14px}
+
+  /* TOURNAMENT CARDS */
+  .tourns{display:grid;grid-template-columns:2fr 1fr;gap:20px}
+  .tcard{
+    position:relative;overflow:hidden;border-radius:24px;border:1px solid var(--edge);
+    background:var(--surface);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;
+    transition:transform .2s,box-shadow .2s
+  }
+  .tcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-md)}
+  .tcard .head{
+    padding:28px 28px 18px;position:relative;overflow:hidden;
+    background:
+      radial-gradient(ellipse at top right,rgba(229,107,77,.18),transparent 60%),
+      radial-gradient(ellipse at bottom left,rgba(111,168,125,.2),transparent 55%),
+      linear-gradient(135deg,#fff8ea 0%,#fbe7de 100%);
+    border-bottom:1px solid var(--edge);
+  }
+  .tcard .head .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid var(--edge);font-size:11.5px;color:var(--ink-2);font-weight:500;font-family:'JetBrains Mono'}
+  .tcard h2{font-family:'Instrument Serif',serif;font-size:44px;font-weight:400;letter-spacing:-.015em;line-height:1;margin-top:10px}
+  .tcard h2 em{color:var(--coral);font-style:italic}
+  .tcard .meta{margin-top:14px;display:flex;gap:16px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
+  .tcard .meta .dot{opacity:.4}
+  .tcard .body{padding:20px 28px 24px;display:flex;flex-direction:column;gap:14px;flex:1}
+  .tcard .leagues{display:flex;gap:8px;flex-wrap:wrap}
+  .lchip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--surface-2);border:1px solid var(--edge);font-size:12.5px;font-weight:500;color:var(--ink-2)}
+  .lchip .code{font-family:'JetBrains Mono';font-size:11px;letter-spacing:.08em;font-weight:600}
+  .lchip.sage .code{color:#3f7a4e}
+  .lchip.coral .code{color:#a8432c}
+  .lchip.butter .code{color:#7a5b10}
+  .tcard .foot{padding:14px 28px 22px;display:flex;justify-content:space-between;align-items:center;border-top:1px dashed var(--edge);gap:12px}
+  .tcard .foot .cta{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14px}
+  .pill{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap}
+  .pill.public{background:#eaf5ed;color:#3f7a4e}
+  .pill.private{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--edge)}
+  .pill.archived{background:var(--surface-2);color:var(--mute);border:1px solid var(--edge)}
+
+  .tcard.archived{opacity:.72;filter:saturate(.55)}
+  .tcard.archived .head{
+    background:linear-gradient(135deg,#f5efe0,#ede6d3);
+  }
+  .tcard.archived h2{color:var(--ink-2)}
+  .tcard.archived h2 em{color:var(--mute)}
+
+  /* CREATE CARD */
+  .create-card{
+    border-radius:24px;border:1.5px dashed var(--edge-2);background:repeating-linear-gradient(45deg,var(--paper),var(--paper) 10px,#fcf7ea 10px,#fcf7ea 20px);
+    padding:28px;display:flex;flex-direction:column;gap:14px;min-height:260px;justify-content:center;align-items:center;text-align:center
+  }
+  .create-card .art{
+    width:74px;height:74px;border-radius:22px;display:grid;place-items:center;background:linear-gradient(135deg,#fff,#fbf2d3);border:1px solid var(--edge);font-family:'Instrument Serif',serif;font-size:42px;color:var(--coral);line-height:1
+  }
+  .create-card h3{font-family:'Instrument Serif',serif;font-size:26px;font-weight:400;letter-spacing:-.005em}
+  .create-card p{color:var(--mute);font-size:14px;max-width:220px}
+
+  /* SECONDARY GRID (archived) */
+  .past{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:20px}
+  .past .tcard{min-height:200px}
+  .past .tcard h2{font-size:30px}
+
+  /* HINT */
+  .hint{
+    margin-top:48px;padding:18px 22px;border-radius:16px;background:var(--surface);border:1px dashed var(--edge-2);
+    color:var(--ink-2);font-size:13.5px;display:flex;align-items:center;gap:12px
+  }
+  .hint .ico{width:30px;height:30px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;color:var(--coral)}
+  .hint code{font-family:'JetBrains Mono';background:var(--surface-2);padding:2px 8px;border-radius:6px;font-size:12.5px;border:1px solid var(--edge)}
+
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--edge);display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+  footer .mono{font-size:11.5px}
+
+  @media(max-width:980px){
+    .tourns{grid-template-columns:1fr}
+    .past{grid-template-columns:1fr}
+    .welcome h1{font-size:40px}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="logo">rc</div>
+  <div class="brand"><b>RCJ Scoreboard</b><span>Host workspace</span></div>
+  <nav class="tabs">
+    <a class="active" href="01-home.html">Home</a>
+    <a href="02-tournament-dashboard.html">Tournaments</a>
+    <a href="#">Teams</a>
+    <a href="#">People</a>
+    <a href="#">Help</a>
+  </nav>
+  <div class="nav-right">
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+</header>
+
+<section class="welcome" aria-label="Welcome">
+  <span class="eyebrow">Signed in · marek@organizer.dev</span>
+  <h1 class="serif">Welcome back, <em>Marek</em>.</h1>
+  <p class="sub"><b>One tournament is active this month.</b> Bonn Open 2026 kicks off in five weeks — pick up where you left off, or start something new.</p>
+  <div class="actions">
+    <a class="btn btn-primary" href="02-tournament-dashboard.html">Open Bonn Open 2026 →</a>
+    <a class="btn btn-ghost" href="#">Create a tournament</a>
+  </div>
+</section>
+
+<div class="sec-head">
+  <div>
+    <div class="sec-title">Tournaments you can view</div>
+    <div class="sec-sub">Visible to you as a host or editor.</div>
+  </div>
+  <span class="sec-sub mono">2 visible · 1 archived</span>
+</div>
+
+<section class="tourns" aria-label="Visible tournaments">
+
+  <a class="tcard" href="02-tournament-dashboard.html" aria-label="Open Bonn Open 2026">
+    <div class="head">
+      <span class="eyebrow">FEATURED · bonn-open-2026</span>
+      <h2 class="serif">Bonn Open <em>2026</em></h2>
+      <div class="meta">
+        <span><b>22–24 May 2026</b></span>
+        <span class="dot">·</span>
+        <span>Central Europe</span>
+        <span class="dot">·</span>
+        <span class="mono" style="font-size:12.5px">Europe/Berlin</span>
+        <span class="dot">·</span>
+        <span class="pill public">● Public</span>
+      </div>
+    </div>
+    <div class="body">
+      <p style="color:var(--ink-2);font-size:14.5px;max-width:58ch">
+        Three-day RoboCupJunior qualifier held at the Bonn University Sport Forum. 58 teams across three leagues, hosted by Marek Šuppa.
+      </p>
+      <div class="leagues">
+        <span class="lchip sage"><span class="code">SCC</span> Soccer Lightweight · 24 teams</span>
+        <span class="lchip coral"><span class="code">SCO</span> Soccer Open · 16 teams</span>
+        <span class="lchip butter"><span class="code">RES</span> Rescue Line · 18 teams</span>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="mono" style="font-size:12px;color:var(--mute)">3 leagues · 9 stages · 42 matches planned</span>
+      <span class="cta">Open dashboard →</span>
+    </div>
+  </a>
+
+  <div class="create-card">
+    <div class="art">+</div>
+    <h3 class="serif">Start something new</h3>
+    <p>Create a tournament from scratch. You can add leagues and stages after.</p>
+    <a class="btn btn-primary" href="#">Create a tournament</a>
+    <span class="mono" style="font-size:11px;color:var(--mute)">you have host permissions</span>
+  </div>
+
+</section>
+
+<div class="sec-head">
+  <div>
+    <div class="sec-title">Past &amp; archived</div>
+    <div class="sec-sub">Read-only. Unarchive from settings if you need to edit.</div>
+  </div>
+</div>
+
+<section class="past" aria-label="Archived tournaments">
+  <a class="tcard archived" href="#">
+    <div class="head">
+      <span class="eyebrow">ARCHIVED · prague-fall-2025</span>
+      <h2 class="serif">Prague Fall <em>2025</em></h2>
+      <div class="meta">
+        <span><b>11–13 Oct 2025</b></span>
+        <span class="dot">·</span>
+        <span>Central Europe</span>
+        <span class="dot">·</span>
+        <span class="pill archived">Archived</span>
+      </div>
+    </div>
+    <div class="body">
+      <div class="leagues">
+        <span class="lchip sage"><span class="code">SCC</span> 18 teams</span>
+        <span class="lchip butter"><span class="code">RES</span> 12 teams</span>
+      </div>
+    </div>
+    <div class="foot">
+      <span class="mono" style="font-size:12px;color:var(--mute)">Final results locked</span>
+      <span class="cta">View read-only →</span>
+    </div>
+  </a>
+</section>
+
+<aside class="hint" aria-label="Public link hint">
+  <span class="ico">i</span>
+  <div>
+    Not signed in? Spectators can browse any public tournament directly at
+    <code>/t/&lt;slug&gt;/</code> — no account required.
+  </div>
+</aside>
+
+<footer>
+  <span>Signed in as Marek Šuppa · <span class="mono">marek@organizer.dev</span></span>
+  <span class="mono">campus · v3 · 01 · home</span>
+</footer>
+
+</body>
+</html>

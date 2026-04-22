@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCJ Scoreboard · v3 — 3 lights on real pages</title>
+<style>
+  :root{--bg:#faf8f3;--ink:#1a1a1a;--mute:#7a7567;--line:#e4dfd0;--accent:#b4452a}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif;padding:32px;-webkit-font-smoothing:antialiased}
+  header{max-width:1400px;margin:0 auto 28px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+  h1{font-size:28px;font-weight:600;letter-spacing:-.015em;margin-bottom:6px}
+  h1 em{color:var(--accent);font-style:italic;font-weight:400}
+  .sub{color:var(--mute);font-size:14px;max-width:720px;line-height:1.55}
+  .nav{max-width:1400px;margin:0 auto 24px;font-size:13px;color:var(--mute)}
+  .nav a{color:var(--accent);border-bottom:1px solid transparent;padding-bottom:1px}
+  .nav a:hover{border-bottom-color:var(--accent)}
+  .nav .sep{margin:0 10px;color:var(--line)}
+
+  .section{max-width:1400px;margin:0 auto 36px}
+  .section h2{font-size:20px;font-weight:600;margin-bottom:4px;display:flex;align-items:baseline;gap:10px}
+  .section h2 .n{color:var(--accent);font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px}
+  .section .tag{color:var(--mute);font-size:13px;margin-bottom:14px;line-height:1.5;max-width:720px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .tile{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative;transition:transform .15s,border-color .15s}
+  .tile:hover{transform:translateY(-2px);border-color:#c8c2ac}
+  .tile a{position:absolute;inset:0;z-index:2}
+  .thumb{aspect-ratio:16/10;position:relative;overflow:hidden;background:#000;border-bottom:1px solid var(--line)}
+  .thumb iframe{width:1600px;height:1000px;border:0;pointer-events:none;transform-origin:0 0;transform:scale(.28);position:absolute;top:0;left:0}
+  .label{padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px}
+  .label .n{color:var(--accent);font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px}
+  .label .t{color:#3a3a3a}
+  .todo{display:grid;place-items:center;aspect-ratio:16/10;background:#f0ece0;color:var(--mute);font-size:12px;font-family:ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid var(--line)}
+  footer{max-width:1400px;margin:40px auto 0;padding-top:16px;border-top:1px solid var(--line);color:var(--mute);font-size:12px;font-family:ui-monospace,SFMono-Regular,monospace}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>RCJ Scoreboard · <em>v3</em> — 3 lights × 3 real pages</h1>
+  <p class="sub">Real Django-template content this time: home, tournament dashboard, league detail. Hero screens (stage-entry list, team-import preview) are not yet built — tell me which direction to finish.</p>
+</header>
+
+<nav class="nav">
+  jump: <a href="#editorial-paper">Editorial Paper</a><span class="sep">·</span>
+  <a href="#campus">Campus</a><span class="sep">·</span>
+  <a href="#linear-light">Linear Light</a><span class="sep">·</span>
+  <a href="../index.html">← v1</a><span class="sep">·</span>
+  <a href="../v2/index.html">← v2 (all 5 directions)</a>
+</nav>
+
+<section class="section" id="editorial-paper">
+  <h2><span class="n">01</span> Editorial Paper</h2>
+  <p class="tag">Fraunces serif + cream paper + terracotta accent. Tournament as a living doc; leagues/stages as sub-pages; inline-editable property panels.</p>
+  <div class="grid">
+    <div class="tile"><a href="editorial-paper/01-home.html"></a><div class="thumb"><iframe src="editorial-paper/01-home.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">01</span><span class="t">Home</span></div></div>
+    <div class="tile"><a href="editorial-paper/02-tournament-dashboard.html"></a><div class="thumb"><iframe src="editorial-paper/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div></div>
+    <div class="tile"><a href="editorial-paper/03-league-detail.html"></a><div class="thumb"><iframe src="editorial-paper/03-league-detail.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">03</span><span class="t">League detail</span></div></div>
+  </div>
+</section>
+
+<section class="section" id="campus">
+  <h2><span class="n">02</span> Campus</h2>
+  <p class="tag">Instrument Serif + warm off-white + per-league color coding (sage/coral/butter). Warm but credible — generous rounding, pill buttons, soft tints on state.</p>
+  <div class="grid">
+    <div class="tile"><a href="campus/01-home.html"></a><div class="thumb"><iframe src="campus/01-home.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">01</span><span class="t">Home</span></div></div>
+    <div class="tile"><a href="campus/02-tournament-dashboard.html"></a><div class="thumb"><iframe src="campus/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">02</span><span class="t">Tournament dashboard</span></div></div>
+    <div class="tile"><a href="campus/03-league-detail.html"></a><div class="thumb"><iframe src="campus/03-league-detail.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">03</span><span class="t">League detail</span></div></div>
+  </div>
+</section>
+
+<section class="section" id="linear-light" style="background:#fdf2f0;border:1px solid rgba(242,98,35,.3);border-radius:10px;padding:20px 22px;margin-top:8px">
+  <h2><span class="n">03</span> Linear Light <span style="font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;color:#f26223;border:1px solid rgba(242,98,35,.4);padding:2px 8px;border-radius:4px;margin-left:6px;background:#fff;font-weight:500;letter-spacing:.04em">★ picked · full 5-screen set</span></h2>
+  <p class="tag">Inter + hairline borders + RoboCup warm palette (burgundy <code style="color:#4d0b18;background:#fff;padding:1px 5px;border:1px solid rgba(77,11,24,.25);border-radius:3px;font-family:ui-monospace,monospace">#4D0B18</code> · orange <code style="color:#f26223;background:#fff;padding:1px 5px;border:1px solid rgba(242,98,35,.3);border-radius:3px;font-family:ui-monospace,monospace">#F26223</code> · off-white <code style="color:#2c1a10;background:#fff;padding:1px 5px;border:1px solid #e8e2dc;border-radius:3px;font-family:ui-monospace,monospace">#F8F5F1</code>). Aligned to cms.robocup.org.</p>
+  <div class="grid" style="grid-template-columns:repeat(5,1fr)">
+    <div class="tile"><a href="linear-light/01-home.html"></a><div class="thumb"><iframe src="linear-light/01-home.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">01</span><span class="t">Home</span></div></div>
+    <div class="tile"><a href="linear-light/02-tournament-dashboard.html"></a><div class="thumb"><iframe src="linear-light/02-tournament-dashboard.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">02</span><span class="t">Tournament</span></div></div>
+    <div class="tile"><a href="linear-light/03-league-detail.html"></a><div class="thumb"><iframe src="linear-light/03-league-detail.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">03</span><span class="t">League</span></div></div>
+    <div class="tile"><a href="linear-light/04-stage-entry-list.html"></a><div class="thumb"><iframe src="linear-light/04-stage-entry-list.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">04</span><span class="t">Entries (frozen)</span></div></div>
+    <div class="tile"><a href="linear-light/05-team-import-preview.html"></a><div class="thumb"><iframe src="linear-light/05-team-import-preview.html" scrolling="no" loading="lazy"></iframe></div><div class="label"><span class="n">05</span><span class="t">Import preview</span></div></div>
+  </div>
+</section>
+
+<footer>Linear Light · picked direction · 5 screens complete on real template content. Editorial Paper + Campus kept for reference at 3 screens each.</footer>
+</body>
+</html>

@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCJ Stadium · Venue Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#05060a;
+    --ink:#f4f4f2;
+    --mute:#7a7d88;
+    --line:#1b1d25;
+    --home:#ff304b;
+    --away:#00c2ff;
+    --gold:#ffd51a;
+    --green:#2ee06a;
+    --card:#0d0f15;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#000;color:var(--ink);font-family:'Archivo',system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;overflow-x:hidden}
+  .cond{font-family:'Anton',sans-serif;letter-spacing:-.01em;text-transform:uppercase;line-height:.85}
+  .mono{font-family:'Space Mono',monospace}
+
+  /* PAGE: big stadium view + driver panel */
+  .page{position:relative;min-height:100vh}
+
+  /* STADIUM (projection) */
+  .stadium{
+    position:relative;min-height:100vh;
+    background:
+      radial-gradient(1200px 600px at 20% 0%,rgba(255,48,75,.18),transparent 60%),
+      radial-gradient(1200px 600px at 90% 100%,rgba(0,194,255,.16),transparent 60%),
+      linear-gradient(180deg,#08090f 0%,#03040a 100%);
+    overflow:hidden;
+    padding:48px 64px 200px;
+  }
+  .scanlines{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.02) 0 1px,transparent 1px 3px);pointer-events:none;mix-blend-mode:overlay}
+  .grid{position:absolute;inset:0;background-image:
+    linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);
+    background-size:80px 80px;mask-image:radial-gradient(circle at 50% 60%,black 30%,transparent 80%);pointer-events:none}
+
+  /* venue head */
+  .venue-head{
+    display:flex;align-items:center;justify-content:space-between;
+    font-family:'Archivo';letter-spacing:.3em;text-transform:uppercase;font-size:12px;color:var(--mute);
+    position:relative;z-index:2;
+  }
+  .vh-left{display:flex;gap:24px;align-items:center}
+  .vh-brand{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:700;letter-spacing:.18em}
+  .vh-brand .dot{width:10px;height:10px;background:var(--gold);border-radius:2px}
+  .vh-right{display:flex;gap:24px;align-items:center}
+  .vh-live{display:inline-flex;gap:8px;align-items:center;padding:4px 10px;border:1px solid var(--home);color:var(--home);letter-spacing:.3em;font-weight:700}
+  .vh-live::before{content:"";width:7px;height:7px;background:var(--home);border-radius:50%;animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.2}}
+
+  /* top band */
+  .band{
+    margin-top:30px;display:flex;align-items:stretch;
+    font-family:'Archivo';font-weight:700;letter-spacing:.2em;text-transform:uppercase;font-size:13px;
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+    padding:12px 0;justify-content:space-between;color:var(--mute);
+    position:relative;z-index:2;
+  }
+  .band .item{padding:0 24px;border-right:1px solid var(--line)}
+  .band .item:last-child{border-right:none}
+  .band .item b{color:var(--ink);font-weight:700}
+
+  /* scoreline — the CENTERPIECE */
+  .score-wrap{
+    margin-top:64px;display:grid;grid-template-columns:1fr auto 1fr;gap:40px;align-items:center;
+    position:relative;z-index:2;
+  }
+  .team{position:relative}
+  .team.home .flag{background:var(--home)}
+  .team.away .flag{background:var(--away)}
+  .team.away{text-align:right}
+  .flag{height:8px;width:180px;margin-bottom:24px}
+  .team.away .flag{margin-left:auto}
+  .team .seed{font-family:'Archivo';font-weight:700;letter-spacing:.3em;font-size:14px;color:var(--mute);margin-bottom:18px}
+  .team .name{font-family:'Anton';font-size:128px;letter-spacing:-.015em;line-height:.86;text-transform:uppercase;color:var(--ink)}
+  .team .name .line-2{display:block;color:#bdbeb9}
+  .team .meta{margin-top:16px;font-family:'Archivo';color:var(--mute);font-size:14px;letter-spacing:.22em;text-transform:uppercase}
+  .team .meta b{color:var(--ink)}
+
+  .score-block{text-align:center;min-width:560px}
+  .score{font-family:'Anton';font-size:340px;line-height:.82;letter-spacing:-.04em;display:flex;align-items:center;justify-content:center;gap:24px}
+  .score .home-n{color:var(--home);text-shadow:0 0 80px rgba(255,48,75,.35)}
+  .score .away-n{color:var(--away);text-shadow:0 0 80px rgba(0,194,255,.3)}
+  .score .dash{color:#2b2d37;font-size:200px;line-height:1}
+  .clock{margin-top:22px;display:inline-flex;gap:18px;align-items:baseline;padding:14px 28px;background:#0a0b11;border:1px solid var(--line);border-radius:6px}
+  .clock .t{font-family:'Anton';font-size:72px;letter-spacing:-.02em;color:var(--gold);text-shadow:0 0 24px rgba(255,213,26,.35)}
+  .clock .sep{font-family:'Archivo';font-weight:700;letter-spacing:.3em;color:var(--mute);text-transform:uppercase;font-size:13px}
+  .clock .half{font-family:'Archivo';font-weight:700;color:var(--ink);letter-spacing:.3em;text-transform:uppercase;font-size:13px}
+
+  /* bottom strip (recent events) */
+  .events{
+    position:absolute;left:0;right:0;bottom:0;padding:20px 64px 22px;
+    display:flex;gap:0;border-top:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.75));
+    z-index:2;overflow:hidden;white-space:nowrap;
+  }
+  .events-label{font-family:'Anton';font-size:26px;letter-spacing:.02em;color:var(--gold);margin-right:24px;border-right:1px solid var(--line);padding-right:24px}
+  .ticker-track{display:inline-block;animation:tick 45s linear infinite;padding-left:10px}
+  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .ev{display:inline-flex;gap:10px;align-items:center;font-family:'Archivo';letter-spacing:.12em;text-transform:uppercase;font-size:14px;margin-right:34px;color:#d9d9d3}
+  .ev .m{font-family:'Space Mono';color:var(--mute);font-weight:700}
+  .ev.goal .dot{width:9px;height:9px;border-radius:50%;background:var(--gold)}
+  .ev.foul .dot{width:9px;height:9px;border-radius:50%;background:var(--home)}
+  .ev.sub .dot{width:9px;height:9px;border-radius:50%;background:var(--away)}
+  .sep{color:#2a2c36;margin:0 14px}
+
+  /* corner decorations */
+  .corner{position:absolute;width:80px;height:80px;border:2px solid var(--gold);opacity:.5}
+  .corner.tl{top:22px;left:22px;border-right:none;border-bottom:none}
+  .corner.tr{top:22px;right:22px;border-left:none;border-bottom:none}
+  .corner.bl{bottom:22px;left:22px;border-right:none;border-top:none}
+  .corner.br{bottom:22px;right:22px;border-left:none;border-top:none}
+
+  .field-label{
+    position:absolute;top:20px;left:50%;transform:translateX(-50%);
+    font-family:'Anton';font-size:32px;letter-spacing:.08em;color:var(--gold);
+    display:flex;align-items:center;gap:16px;z-index:3;
+  }
+  .field-label::before,.field-label::after{content:"";width:60px;height:1px;background:var(--gold)}
+
+  /* DRIVER PANEL */
+  .driver-dock{
+    position:fixed;right:28px;bottom:28px;z-index:10;
+    width:360px;
+    border-radius:34px;
+    background:#0f1117;
+    border:1px solid #2a2d37;
+    box-shadow:0 30px 80px rgba(0,0,0,.6), 0 2px 0 rgba(255,255,255,.03) inset;
+    padding:8px;
+  }
+  .driver-frame{
+    border-radius:26px;overflow:hidden;background:#06070b;
+    border:1px solid #1b1d25;
+  }
+  .driver-cam{display:flex;justify-content:center;padding:10px 0 2px}
+  .driver-cam .pill{width:52px;height:10px;border-radius:5px;background:#000}
+  .dd-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 8px;border-bottom:1px solid var(--line);font-family:'Archivo';letter-spacing:.22em;text-transform:uppercase;font-size:10.5px;color:var(--mute)}
+  .dd-head .live{display:inline-flex;gap:6px;align-items:center;color:var(--home)}
+  .dd-head .live::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--home);animation:pulse 1s infinite}
+  .dd-match{padding:12px 14px;border-bottom:1px solid var(--line)}
+  .dd-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0}
+  .dd-row .tn{font-family:'Anton';font-size:22px;letter-spacing:0;text-transform:uppercase}
+  .dd-row.home .tn{color:var(--home)}
+  .dd-row.away .tn{color:var(--away)}
+  .dd-row .s{font-family:'Anton';font-size:48px;line-height:1;letter-spacing:-.02em}
+  .dd-row.home .s{color:var(--home)}
+  .dd-row.away .s{color:var(--away)}
+  .dd-clock{display:flex;justify-content:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+  .dd-clock .t{font-family:'Anton';font-size:42px;color:var(--gold);line-height:1;letter-spacing:-.02em}
+  .dd-clock .lbl{font-family:'Archivo';font-weight:700;letter-spacing:.22em;text-transform:uppercase;font-size:10px;color:var(--mute);align-self:center}
+  .dd-pad{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 14px 10px}
+  .k{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    padding:14px 12px;border-radius:12px;
+    font-family:'Anton';font-size:18px;letter-spacing:.06em;text-transform:uppercase;color:#fff;
+    cursor:pointer;user-select:none;position:relative;
+  }
+  .k.home{background:linear-gradient(180deg,#ff4763,#c4182f);box-shadow:0 10px 0 -6px rgba(255,71,99,.4), 0 4px 0 rgba(0,0,0,.3)}
+  .k.away{background:linear-gradient(180deg,#2ecbff,#0070b0);box-shadow:0 10px 0 -6px rgba(46,203,255,.4), 0 4px 0 rgba(0,0,0,.3)}
+  .k .big{font-size:26px}
+  .k.sub{grid-column:span 2;background:#14161d;color:var(--ink);border:1px solid var(--line);font-size:14px}
+  .k.pause{background:#14161d;border:1px solid var(--line);color:var(--gold);font-size:14px}
+  .k.end{background:#14161d;border:1px solid var(--line);color:var(--green);font-size:14px}
+  .dd-foot{padding:10px 14px 14px;display:flex;justify-content:space-between;font-family:'Space Mono';font-size:11px;color:var(--mute);border-top:1px solid var(--line)}
+  .dd-foot b{color:var(--ink)}
+
+  /* side caption */
+  .caption{
+    position:fixed;left:28px;bottom:28px;z-index:10;max-width:280px;
+    color:var(--mute);font-size:12px;letter-spacing:.02em;line-height:1.5;
+    padding:12px 14px;border:1px dashed #2a2d37;border-radius:10px;background:rgba(10,11,17,.6);backdrop-filter:blur(6px)
+  }
+  .caption b{color:var(--gold);font-family:'Anton';letter-spacing:.06em;text-transform:uppercase;font-size:14px;display:block;margin-bottom:4px}
+
+  @media(max-width:1200px){
+    .team .name{font-size:80px}
+    .score{font-size:220px}
+    .score-block{min-width:auto}
+    .driver-dock{position:static;margin:24px auto;max-width:380px}
+    .caption{position:static;margin:16px auto}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- STADIUM / PROJECTION -->
+  <section class="stadium">
+    <div class="grid"></div>
+    <div class="scanlines"></div>
+    <span class="corner tl"></span><span class="corner tr"></span>
+    <span class="corner bl"></span><span class="corner br"></span>
+
+    <div class="field-label">FIELD 02</div>
+
+    <!-- Top meta -->
+    <div class="venue-head">
+      <div class="vh-left">
+        <span class="vh-brand"><span class="dot"></span> RCJ · Izmir 2026</span>
+        <span>Day 2 / 3</span>
+        <span>Arena · Hall A</span>
+      </div>
+      <div class="vh-right">
+        <span class="mono" style="color:#bdbeb9">14:22:07 · UTC+3</span>
+        <span class="vh-live">ON AIR</span>
+      </div>
+    </div>
+
+    <!-- Band -->
+    <div class="band">
+      <span class="item">Match <b>#047</b></span>
+      <span class="item">Vision League</span>
+      <span class="item">Super Round · Game <b>3 / 5</b></span>
+      <span class="item">Referee <b>R. Ozkan</b></span>
+      <span class="item">Next <b>#048 · 14:50</b></span>
+    </div>
+
+    <!-- SCORE -->
+    <div class="score-wrap">
+      <div class="team home">
+        <div class="flag"></div>
+        <div class="seed">Seed 02 · Osaka, Japan</div>
+        <div class="name cond">Kaiju<br><span class="line-2">Dynamics</span></div>
+        <div class="meta">W <b>4</b> · D <b>1</b> · L <b>0</b> · GD <b>+11</b></div>
+      </div>
+
+      <div class="score-block">
+        <div class="score cond">
+          <span class="home-n">3</span>
+          <span class="dash">–</span>
+          <span class="away-n">2</span>
+        </div>
+        <div class="clock">
+          <span class="half">2ND HALF</span>
+          <span class="sep">▸</span>
+          <span class="t">07:12</span>
+          <span class="sep">/ 10:00</span>
+        </div>
+      </div>
+
+      <div class="team away">
+        <div class="flag"></div>
+        <div class="seed">Seed 05 · Magdeburg, Germany</div>
+        <div class="name cond">Ottobots<br><span class="line-2">04</span></div>
+        <div class="meta">W <b>3</b> · D <b>1</b> · L <b>2</b> · GD <b>+6</b></div>
+      </div>
+    </div>
+
+    <!-- Event ticker -->
+    <div class="events">
+      <div class="events-label cond">MATCH LOG</div>
+      <div class="ticker-track">
+        <span class="ev goal"><span class="dot"></span><span class="m">07:12</span> GOAL — KAIJU DYNAMICS <span style="color:var(--home);font-weight:700">3–2</span></span>
+        <span class="sep">/</span>
+        <span class="ev foul"><span class="dot"></span><span class="m">05:03</span> FOUL — KAIJU #7 · WARNING</span>
+        <span class="sep">/</span>
+        <span class="ev goal"><span class="dot"></span><span class="m">04:11</span> GOAL — KAIJU DYNAMICS <span style="color:var(--home);font-weight:700">2–2</span></span>
+        <span class="sep">/</span>
+        <span class="ev sub"><span class="dot"></span><span class="m">02:30</span> HALF 2 KICK-OFF</span>
+        <span class="sep">/</span>
+        <span class="ev"><span class="m">HT</span> HALF-TIME · KAIJU 1–1 OTTOBOTS</span>
+        <span class="sep">/</span>
+        <!-- duplicate for seamless loop -->
+        <span class="ev goal"><span class="dot"></span><span class="m">07:12</span> GOAL — KAIJU DYNAMICS <span style="color:var(--home);font-weight:700">3–2</span></span>
+        <span class="sep">/</span>
+        <span class="ev foul"><span class="dot"></span><span class="m">05:03</span> FOUL — KAIJU #7 · WARNING</span>
+        <span class="sep">/</span>
+        <span class="ev goal"><span class="dot"></span><span class="m">04:11</span> GOAL — KAIJU DYNAMICS <span style="color:var(--home);font-weight:700">2–2</span></span>
+        <span class="sep">/</span>
+        <span class="ev sub"><span class="dot"></span><span class="m">02:30</span> HALF 2 KICK-OFF</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- DRIVER PANEL (tablet-style) -->
+  <aside class="driver-dock" aria-label="Scorekeeper driver panel">
+    <div class="driver-frame">
+      <div class="driver-cam"><div class="pill"></div></div>
+      <div class="dd-head">
+        <span>Driver · Field 02</span>
+        <span class="live">Live</span>
+      </div>
+
+      <div class="dd-match">
+        <div class="dd-row home">
+          <span class="tn">Kaiju Dynamics</span>
+          <span class="s">3</span>
+        </div>
+        <div class="dd-row away">
+          <span class="tn">Ottobots 04</span>
+          <span class="s">2</span>
+        </div>
+      </div>
+
+      <div class="dd-clock">
+        <span class="lbl">H2</span>
+        <span class="t">07:12</span>
+        <span class="lbl">/ 10:00</span>
+      </div>
+
+      <div class="dd-pad">
+        <div class="k home"><span class="big">+1</span>Home</div>
+        <div class="k away"><span class="big">+1</span>Away</div>
+        <div class="k pause">⏸ Pause</div>
+        <div class="k end">End half</div>
+        <div class="k sub">⎘ Switch match — #48 Ninetail vs Iron Fox →</div>
+      </div>
+
+      <div class="dd-foot">
+        <span>R. Ozkan · <b>Referee</b></span>
+        <span>● 18ms</span>
+      </div>
+    </div>
+  </aside>
+
+  <div class="caption">
+    <b>Two views, one match</b>
+    The dark canvas is what the venue TV shows the audience. The floating dock is a tablet-sized driver panel the scorekeeper taps to run the game. Both stay in sync over WebSocket.
+  </div>
+
+</div>
+</body>
+</html>

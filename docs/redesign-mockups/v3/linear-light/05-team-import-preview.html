@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rcj · SCC · Import preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f8f5f1; --surface:#ffffff; --surface-2:#f0ebe7;
+    --line:#e8e2dc; --line-2:#d4cdd2;
+    --ink:#2c1a10; --ink-2:#5c5250; --mute:#9b9290; --dim:#b8b0ac;
+    --accent:#f26223; --accent-soft:#fdf2f0;
+    --emphasis:#4d0b18; --emphasis-soft:#f5e8e8;
+    --ok:#15803d; --ok-soft:#e7f4ea;
+    --warn:#8a5a00; --warn-soft:#fbefd2;
+    --danger:#4d0b18; --danger-soft:#f5e8e8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:13.5px;line-height:1.45}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .mono{font-family:'Geist Mono',ui-monospace,monospace}
+
+  .app{display:grid;grid-template-columns:232px 1fr;grid-template-rows:44px 1fr;height:100vh}
+  .topbar{grid-column:1/-1;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);background:var(--surface);z-index:10}
+  .sidebar{border-right:1px solid var(--line);background:var(--surface);overflow-y:auto}
+  .main{overflow-y:auto;background:var(--bg)}
+
+  .brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);height:100%}
+  .brand-mark{width:18px;height:18px;border-radius:4px;background:var(--accent);display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px}
+  .brand-name{font-weight:600;letter-spacing:-.01em}
+  .brand-slash{color:var(--mute)}
+  .crumbs{display:flex;align-items:center;gap:6px;margin-left:14px;color:var(--ink-2);font-family:'Geist Mono';font-size:12px}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs .cur{color:var(--ink)}
+  .crumbs a{color:var(--mute)}
+  .spacer{flex:1}
+  .kbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface-2);padding:5px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:280px;cursor:pointer}
+  .kbar .kbd{border:1px solid var(--line-2);padding:1px 5px;border-radius:3px;font-size:10.5px;color:var(--ink-2);background:var(--surface)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#f26223,#f47d47);margin-left:12px;font-size:11px;color:#fff;display:grid;place-items:center;font-weight:600}
+
+  .side-section{padding:14px 14px 6px;color:var(--mute);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:500}
+  .side-item{display:flex;align-items:center;gap:8px;padding:6px 14px;color:var(--ink-2);cursor:pointer;position:relative;font-size:13px}
+  .side-item:hover{color:var(--ink);background:var(--surface-2)}
+  .side-item.active{color:var(--ink);background:var(--accent-soft);font-weight:500}
+  .side-item.active::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:2px;background:var(--accent);border-radius:2px}
+  .side-item .icon{width:14px;color:var(--mute);flex:0 0 auto;font-size:12px}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .side-item.nested{padding-left:30px;font-size:12.5px}
+  .side-item.nested-2{padding-left:48px;font-size:12px;color:var(--mute)}
+  .side-sep{height:1px;background:var(--line);margin:8px 12px}
+
+  .main-head{padding:20px 28px 10px;display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+  .eyebrow{color:var(--mute);font-family:'Geist Mono';font-size:11.5px;letter-spacing:.04em}
+  .main-head h1{font-size:20px;font-weight:600;letter-spacing:-.015em;margin-top:2px}
+  .main-head .sub{color:var(--mute);margin-top:6px;font-family:'Geist Mono';font-size:12.5px}
+  .actions{display:flex;gap:8px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:6px;font-size:12.5px;cursor:pointer;font-family:'Inter'}
+  .btn:hover{border-color:var(--ink-2);background:var(--surface-2)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#d9531a;border-color:#d9531a}
+  .btn.primary.disabled{background:var(--surface-2);color:var(--dim);border-color:var(--line-2);cursor:not-allowed}
+  .btn.primary.disabled:hover{background:var(--surface-2);border-color:var(--line-2)}
+  .btn.sm{padding:3px 8px;font-size:11.5px}
+  .btn .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10.5px;color:var(--mute);background:var(--surface-2);font-family:'Geist Mono'}
+
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11.5px;padding:3px 10px;border-radius:4px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--surface)}
+  .pill.ok{color:var(--ok);border-color:rgba(21,128,61,.3);background:var(--ok-soft)}
+  .pill.warn{color:var(--warn);border-color:rgba(138,90,0,.3);background:var(--warn-soft)}
+  .pill.danger{color:var(--danger);border-color:rgba(77,11,24,.3);background:var(--danger-soft)}
+  .pill .n{font-weight:600;font-size:13px}
+
+  /* SUMMARY BAR */
+  .summary{display:flex;gap:10px;align-items:center;padding:0 28px 14px;flex-wrap:wrap}
+  .summary .sep{color:var(--line-2)}
+  .summary .file{font-family:'Geist Mono';font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border:1px solid var(--line-2);border-radius:999px;background:var(--surface)}
+  .summary .file .dim{color:var(--mute)}
+
+  /* ERROR ALERT */
+  .alert{margin:0 28px 14px;padding:12px 14px;border:1px solid rgba(77,11,24,.35);background:var(--danger-soft);border-radius:6px;display:flex;align-items:flex-start;gap:12px;font-size:13px;color:var(--ink-2)}
+  .alert .ic{flex:0 0 auto;color:var(--danger);font-size:16px;line-height:1.2;margin-top:1px;font-weight:700}
+  .alert .body{flex:1;line-height:1.55}
+  .alert .body strong{color:var(--ink);font-weight:600}
+
+  /* DIFF TABLE */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin:0 28px 16px;overflow:hidden}
+  .tbl{width:100%;border-collapse:collapse;font-size:13px}
+  .tbl th{text-align:left;color:var(--mute);font-weight:500;font-family:'Geist Mono';font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0}
+  .tbl td{padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .tbl th.num, .tbl td.num{text-align:right;font-family:'Geist Mono'}
+  .tbl td.row-no{font-family:'Geist Mono';color:var(--mute);font-size:11.5px;width:50px}
+  .tbl tr.action-create > td{background:var(--ok-soft)}
+  .tbl tr.action-create > td:first-child{box-shadow:inset 3px 0 0 var(--ok)}
+  .tbl tr.action-update > td{background:var(--warn-soft)}
+  .tbl tr.action-update > td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+  .tbl tr.action-error > td{background:var(--danger-soft)}
+  .tbl tr.action-error > td:first-child{box-shadow:inset 3px 0 0 var(--danger)}
+  .tbl tr.err-detail > td{background:var(--danger-soft);padding:6px 12px 10px 40px;font-size:12px;color:var(--ink-2);border-top:1px dashed rgba(77,11,24,.25);border-bottom:1px solid var(--line)}
+  .tbl tr.err-detail > td strong{color:var(--danger);font-family:'Geist Mono';font-weight:600;margin-right:6px}
+
+  .act-pill{display:inline-flex;align-items:center;gap:5px;font-family:'Geist Mono';font-size:10.5px;padding:2px 8px;border-radius:4px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border:1px solid transparent}
+  .act-pill.create{color:var(--ok);background:#fff;border-color:rgba(21,128,61,.35)}
+  .act-pill.update{color:var(--warn);background:#fff;border-color:rgba(138,90,0,.35)}
+  .act-pill.error{color:var(--danger);background:#fff;border-color:rgba(77,11,24,.35)}
+  .act-pill .ref{margin-left:4px;color:var(--mute);font-weight:500;text-transform:none}
+
+  .t-name{font-weight:500;color:var(--ink)}
+  .t-country{font-family:'Geist Mono';font-size:12px;color:var(--ink-2)}
+  .t-mentor{color:var(--ink-2);font-size:12.5px}
+  .t-mentor .email{color:var(--mute);font-family:'Geist Mono';font-size:11.5px;display:block;margin-top:1px}
+  .t-members{color:var(--mute);font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}
+
+  /* FOOTER ACTION BAR */
+  .foot-actions{display:flex;gap:8px;padding:0 28px 28px;align-items:center}
+  .foot-actions .note{color:var(--mute);font-family:'Geist Mono';font-size:11.5px;margin-left:auto}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-mark">R</span>
+      <span class="brand-name">rcj</span>
+      <span class="brand-slash mono">/</span>
+      <span class="mono" style="color:var(--mute)">scoreboard</span>
+    </div>
+    <div class="crumbs">
+      <a href="01-home.html">Home</a><span class="sep">/</span>
+      <a href="02-tournament-dashboard.html">Bonn Open 2026</a><span class="sep">/</span>
+      <a href="03-league-detail.html">SCC</a><span class="sep">/</span>
+      <a href="#">Teams</a><span class="sep">/</span>
+      <span class="cur">Import preview</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="kbar">
+      <span>⌘</span><span>Jump to stage, team, match…</span>
+      <span style="flex:1"></span>
+      <span class="kbd">⌘</span><span class="kbd">K</span>
+    </div>
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="side-section">Bonn Open 2026</div>
+    <div class="side-item"><span class="icon">◈</span> Dashboard</div>
+    <div class="side-item"><span class="icon">◎</span> Leagues <span class="count">3</span></div>
+
+    <div class="side-section">Leagues</div>
+    <div class="side-item nested">▾ SCC · Soccer Lightweight</div>
+    <div class="side-item nested-2">Seeding</div>
+    <div class="side-item nested-2">Round-robin Groups</div>
+    <div class="side-item nested-2">Knockouts</div>
+    <div class="side-item nested">▸ SCO · Soccer Open</div>
+    <div class="side-item nested">▸ RES · Rescue Line</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">SCC resources</div>
+    <div class="side-item active"><span class="icon">◍</span> Teams <span class="count">18</span></div>
+    <div class="side-item"><span class="icon">▢</span> Venues <span class="count">4</span></div>
+    <div class="side-item"><span class="icon">◇</span> Matches</div>
+
+    <div class="side-sep"></div>
+    <div class="side-section">Account</div>
+    <div class="side-item"><span class="icon">◉</span> Marek Šuppa · host</div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-head">
+      <div>
+        <div class="eyebrow">import · preview · step 2 of 2</div>
+        <h1>Preview import — SCC</h1>
+        <div class="sub">
+          <a style="color:var(--mute)" href="03-league-detail.html">← SCC · Soccer Lightweight</a> ·
+          parser: <span style="color:var(--ink-2)">core.csv_import</span> ·
+          max: 500 rows · 1 MB
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn" href="#">Upload a different file</a>
+      </div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="summary">
+      <span class="file">◰ <span>teams-scc-2026.csv</span> <span class="dim">· 24 rows · 3.2 KB</span></span>
+      <span class="sep">·</span>
+      <span class="pill ok"><span class="n">20</span> new</span>
+      <span class="pill warn"><span class="n">3</span> updates</span>
+      <span class="pill danger"><span class="n">1</span> error</span>
+    </div>
+
+    <!-- ERROR ALERT (has_errors=true) -->
+    <div class="alert" role="alert">
+      <div class="ic">✕</div>
+      <div class="body">
+        <strong>Fix the errors in your CSV and re-upload.</strong>
+        You cannot confirm an import with errors.
+      </div>
+    </div>
+
+    <!-- DIFF TABLE -->
+    <div class="panel">
+      <table class="tbl" aria-label="Import preview rows">
+        <thead>
+          <tr>
+            <th class="num">Row</th>
+            <th>Action</th>
+            <th>Name</th>
+            <th>Country</th>
+            <th class="num">Start #</th>
+            <th class="num">Seed</th>
+            <th>Mentor</th>
+            <th>Members</th>
+          </tr>
+        </thead>
+        <tbody>
+
+          <!-- 3 UPDATES first (to existing teams) -->
+          <tr class="action-update">
+            <td class="row-no">2</td>
+            <td><span class="act-pill update">update <span class="ref">#5</span></span></td>
+            <td><span class="t-name">Rheingold</span></td>
+            <td class="t-country">DE</td>
+            <td class="num">1</td><td class="num">1</td>
+            <td class="t-mentor">Dr. Eva Müller<span class="email">eva.mueller@rheingold.de</span></td>
+            <td><span class="t-members">L. Weber, M. Schulz, T. Hofmann</span></td>
+          </tr>
+          <tr class="action-update">
+            <td class="row-no">3</td>
+            <td><span class="act-pill update">update <span class="ref">#6</span></span></td>
+            <td><span class="t-name">Tokyo Bolts</span></td>
+            <td class="t-country">JP</td>
+            <td class="num">2</td><td class="num">2</td>
+            <td class="t-mentor">Takeshi Nakamura<span class="email">takeshi@tokyobolts.jp</span></td>
+            <td><span class="t-members">R. Sato, Y. Tanaka, K. Yamada</span></td>
+          </tr>
+          <tr class="action-update">
+            <td class="row-no">4</td>
+            <td><span class="act-pill update">update <span class="ref">#7</span></span></td>
+            <td><span class="t-name">Stockholm Sparks</span></td>
+            <td class="t-country">SE</td>
+            <td class="num">3</td><td class="num">3</td>
+            <td class="t-mentor">—</td>
+            <td><span class="t-members">A. Lindqvist, E. Holm, J. Berg</span></td>
+          </tr>
+
+          <!-- 20 NEW -->
+          <tr class="action-create"><td class="row-no">5</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Barcelona Gears</span></td><td class="t-country">ES</td><td class="num">4</td><td class="num">4</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">6</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Seoul Rockets</span></td><td class="t-country">KR</td><td class="num">5</td><td class="num">5</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">7</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Toronto Quanta</span></td><td class="t-country">CA</td><td class="num">6</td><td class="num">6</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">8</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Helsinki Hex</span></td><td class="t-country">FI</td><td class="num">7</td><td class="num">7</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">9</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Athens Alpha</span></td><td class="t-country">GR</td><td class="num">8</td><td class="num">8</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">10</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Mumbai Mechs</span></td><td class="t-country">IN</td><td class="num">9</td><td class="num">9</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">11</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Sydney Surge</span></td><td class="t-country">AU</td><td class="num">10</td><td class="num">10</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">12</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Warsaw Volta</span></td><td class="t-country">PL</td><td class="num">11</td><td class="num">11</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">13</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Lyon Libra</span></td><td class="t-country">FR</td><td class="num">12</td><td class="num">12</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">14</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Berlin Binary</span></td><td class="t-country">DE</td><td class="num">13</td><td class="num">13</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">15</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Vienna Vector</span></td><td class="t-country">AT</td><td class="num">14</td><td class="num">14</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">16</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Cape Town Circuit</span></td><td class="t-country">ZA</td><td class="num">15</td><td class="num">15</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">17</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Singapore Synapse</span></td><td class="t-country">SG</td><td class="num">16</td><td class="num">16</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">18</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Lisbon Lumen</span></td><td class="t-country">PT</td><td class="num">17</td><td class="num">17</td><td class="t-mentor">—</td><td></td></tr>
+
+          <!-- 1 ERROR — Prague Prism · invalid country code -->
+          <tr class="action-error">
+            <td class="row-no">19</td>
+            <td><span class="act-pill error">error</span></td>
+            <td><span class="t-name">Prague Prism</span></td>
+            <td class="t-country" style="color:var(--danger);font-weight:600">CZE</td>
+            <td class="num">18</td><td class="num">20</td>
+            <td class="t-mentor">—</td><td></td>
+          </tr>
+          <tr class="err-detail">
+            <td colspan="8">
+              <strong>country:</strong> invalid ISO 3166-1 alpha-2 code <code style="font-family:'Geist Mono';background:#fff;padding:1px 5px;border-radius:3px;border:1px solid var(--line-2)">CZE</code> — use two letters, e.g. <code style="font-family:'Geist Mono';background:#fff;padding:1px 5px;border-radius:3px;border:1px solid var(--line-2)">CZ</code> ·
+              <strong style="margin-left:8px">start_number:</strong> 18 is not yet used in SCC, ok if country is fixed
+            </td>
+          </tr>
+
+          <!-- remaining NEW rows after the error -->
+          <tr class="action-create"><td class="row-no">20</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Oslo Orbit</span></td><td class="t-country">NO</td><td class="num">19</td><td class="num">18</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">21</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Dublin Delta</span></td><td class="t-country">IE</td><td class="num">20</td><td class="num">19</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">22</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Madrid Matrix</span></td><td class="t-country">ES</td><td class="num">21</td><td class="num">21</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">23</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Rio Robotix</span></td><td class="t-country">BR</td><td class="num">22</td><td class="num">22</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">24</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Cairo Codex</span></td><td class="t-country">EG</td><td class="num">23</td><td class="num">23</td><td class="t-mentor">—</td><td></td></tr>
+          <tr class="action-create"><td class="row-no">25</td><td><span class="act-pill create">new</span></td><td><span class="t-name">Bangkok Byte</span></td><td class="t-country">TH</td><td class="num">24</td><td class="num">24</td><td class="t-mentor">—</td><td></td></tr>
+
+        </tbody>
+      </table>
+    </div>
+
+    <!-- FOOTER ACTIONS · has_errors=true → Confirm is hidden -->
+    <div class="foot-actions">
+      <button class="btn primary disabled" disabled title="Disabled while errors exist">Confirm import</button>
+      <a class="btn" href="#">Upload a different file</a>
+      <a class="btn" href="03-league-detail.html">Cancel</a>
+      <span class="note">confirm hidden by template while has_errors</span>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCJ Scoreboard · Redesign Picker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0e0e10;
+    --panel:#16171b;
+    --line:#24262c;
+    --ink:#f1f1ee;
+    --mute:#8a8c94;
+    --accent:#f3ff3b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  body{min-height:100vh;padding:48px 40px 80px}
+  .mono{font-family:'JetBrains Mono',monospace}
+  .serif{font-family:'Instrument Serif',serif;font-style:italic}
+
+  header{max-width:1300px;margin:0 auto 44px;display:flex;align-items:flex-end;justify-content:space-between;gap:30px;flex-wrap:wrap}
+  h1{font-family:'Instrument Serif',serif;font-weight:400;font-size:52px;letter-spacing:-.01em;line-height:1}
+  h1 em{color:var(--accent);font-style:italic}
+  .sub{color:var(--mute);max-width:540px;line-height:1.55;font-size:15px;margin-top:14px}
+  .meta{color:var(--mute);font-size:12px;text-align:right;font-family:'JetBrains Mono';line-height:1.7}
+  .meta b{color:var(--ink)}
+
+  .grid{max-width:1300px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .grid .tile:first-child,.grid .tile:nth-child(4){grid-column:span 2}
+  .tile{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    display:flex;flex-direction:column;position:relative;
+    transition:transform .2s ease, border-color .2s ease;
+  }
+  .tile:hover{transform:translateY(-3px);border-color:#3a3d44}
+  .tile a.open{position:absolute;inset:0;z-index:3}
+  .thumb{position:relative;aspect-ratio:16/10;overflow:hidden;background:#000;border-bottom:1px solid var(--line)}
+  .thumb iframe{
+    width:1600px;height:1000px;border:0;pointer-events:none;
+    transform-origin:0 0;transform:scale(.5);
+    position:absolute;top:0;left:0;
+  }
+  .tile:first-child .thumb iframe,.tile:nth-child(4) .thumb iframe{transform:scale(.75)}
+  .badge{position:absolute;top:12px;left:12px;padding:4px 10px;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);border-radius:999px;font-family:'JetBrains Mono';font-size:11px;letter-spacing:.06em;z-index:2}
+  .body{padding:18px 20px 20px;display:flex;flex-direction:column;gap:10px}
+  .body h3{font-size:20px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:baseline;gap:10px}
+  .body h3 .n{color:var(--accent);font-family:'JetBrains Mono';font-size:13px}
+  .body p{color:var(--mute);font-size:13.5px;line-height:1.5}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .tags span{font-family:'JetBrains Mono';font-size:10.5px;letter-spacing:.04em;color:var(--mute);padding:2px 8px;border:1px solid var(--line);border-radius:3px}
+  .cta{margin-top:8px;color:var(--ink);font-size:13px;display:inline-flex;gap:8px;align-items:center;border-top:1px dashed var(--line);padding-top:14px}
+  .cta::after{content:"→";color:var(--accent)}
+
+  .tile.idx-1{background:linear-gradient(180deg,#0b0b0f,#141418)}
+  .tile.idx-2{background:linear-gradient(180deg,#0a0b0e,#101217)}
+  .tile.idx-3{background:linear-gradient(180deg,#17171a,#1d1d20)}
+  .tile.idx-4{background:linear-gradient(180deg,#141316,#1b1a1e)}
+  .tile.idx-5{background:linear-gradient(180deg,#0a0b10,#13141c)}
+
+  footer{max-width:1300px;margin:52px auto 0;color:var(--mute);font-family:'JetBrains Mono';font-size:11.5px;display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:20px}
+  kbd{font-family:'JetBrains Mono';background:#1a1b20;border:1px solid var(--line);padding:1px 6px;border-radius:3px;font-size:11px;color:var(--ink)}
+
+  @media(max-width:980px){
+    .grid{grid-template-columns:1fr}
+    .grid .tile:first-child,.grid .tile:nth-child(4){grid-column:span 1}
+    h1{font-size:38px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>RCJ Scoreboard · <em>redesign picker</em></h1>
+    <p class="sub">Five directions for what a better version of the scoreboard could look and feel like. Same content, five different points of view. Open any mockup, see what clicks, then pick one (or remix) to take further.</p>
+  </div>
+  <div class="meta">
+    <div><b>/docs/redesign-mockups/</b></div>
+    <div>5 mockups · static html</div>
+    <div>today · <span style="color:var(--accent)">choose one</span></div>
+  </div>
+</header>
+
+<div class="grid">
+
+  <article class="tile idx-1">
+    <a class="open" href="1-broadcast.html"></a>
+    <div class="thumb">
+      <span class="badge">01 · Broadcast</span>
+      <iframe src="1-broadcast.html" scrolling="no" loading="lazy"></iframe>
+    </div>
+    <div class="body">
+      <h3><span class="n">01</span> Broadcast / ESPN-style</h3>
+      <p>Dark, condensed display type, yellow accent. A live hero match, up-next cards, standings, bottom ticker. Feels like a sports network — spectators and families see themselves in it, not just organizers.</p>
+      <div class="tags"><span>dark</span><span>oswald</span><span>sports-media</span><span>spectator-first</span></div>
+      <span class="cta">Open mockup</span>
+    </div>
+  </article>
+
+  <article class="tile idx-2">
+    <a class="open" href="2-ops-console.html"></a>
+    <div class="thumb">
+      <span class="badge">02 · Ops console</span>
+      <iframe src="2-ops-console.html" scrolling="no" loading="lazy"></iframe>
+    </div>
+    <div class="body">
+      <h3><span class="n">02</span> Linear-style ops console</h3>
+      <p>Keyboard-first, dense, monochrome with a single mint accent. Sidebar tree, main list, detail pane, status bar, ⌘K palette. Built for the organizer running eight hours of matches — throughput over beauty.</p>
+      <div class="tags"><span>dark</span><span>geist</span><span>keyboard</span><span>organizer-first</span></div>
+      <span class="cta">Open mockup</span>
+    </div>
+  </article>
+
+  <article class="tile idx-3">
+    <a class="open" href="3-cards.html"></a>
+    <div class="thumb">
+      <span class="badge">03 · Cards</span>
+      <iframe src="3-cards.html" scrolling="no" loading="lazy"></iframe>
+    </div>
+    <div class="body">
+      <h3><span class="n">03</span> Apple Sports / card-based</h3>
+      <p>Light, warm, airy. Big rounded hero card in league colours, scroll-strip of other live and upcoming games, standings as rank cards. Feels mobile-native even on desktop.</p>
+      <div class="tags"><span>light</span><span>bricolage</span><span>cards</span><span>spectator-first</span></div>
+      <span class="cta">Open mockup</span>
+    </div>
+  </article>
+
+  <article class="tile idx-4">
+    <a class="open" href="4-workspace.html"></a>
+    <div class="thumb">
+      <span class="badge">04 · Workspace</span>
+      <iframe src="4-workspace.html" scrolling="no" loading="lazy"></iframe>
+    </div>
+    <div class="body">
+      <h3><span class="n">04</span> Notion-like workspace</h3>
+      <p>Document-style editing. Sidebar tree on the left, a page per stage with inline-editable properties, a database block for matches, sub-pages for rules and notes. Forms mostly disappear.</p>
+      <div class="tags"><span>paper</span><span>fraunces</span><span>inline-edit</span><span>host-first</span></div>
+      <span class="cta">Open mockup</span>
+    </div>
+  </article>
+
+  <article class="tile idx-5">
+    <a class="open" href="5-stadium.html"></a>
+    <div class="thumb">
+      <span class="badge">05 · Stadium</span>
+      <iframe src="5-stadium.html" scrolling="no" loading="lazy"></iframe>
+    </div>
+    <div class="body">
+      <h3><span class="n">05</span> Stadium / projection</h3>
+      <p>Built first for the venue TV. Huge Anton type, team-coloured score, event ticker, designed to be projected. A tablet-sized driver panel sits on top so the scorekeeper can run the match without leaving this view.</p>
+      <div class="tags"><span>black</span><span>anton</span><span>dual-ui</span><span>venue-first</span></div>
+      <span class="cta">Open mockup</span>
+    </div>
+  </article>
+
+</div>
+
+<footer>
+  <span>mockups · no wiring · Django app lives behind these</span>
+  <span>press <kbd>1</kbd>–<kbd>5</kbd> to jump · <kbd>esc</kbd> to return</span>
+</footer>
+
+<script>
+  // number-key shortcuts
+  const map = {
+    '1':'1-broadcast.html',
+    '2':'2-ops-console.html',
+    '3':'3-cards.html',
+    '4':'4-workspace.html',
+    '5':'5-stadium.html',
+  };
+  window.addEventListener('keydown', (e) => {
+    if (map[e.key]) location.href = map[e.key];
+  });
+</script>
+
+</body>
+</html>

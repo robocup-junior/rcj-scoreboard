@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rcj/console · bonn-open-2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0a0b; --bg-2:#111114; --bg-3:#16171a;
+    --line:#1f2024; --line-2:#2a2c31;
+    --ink:#ededef; --mute:#6e7076; --dim:#9b9da3;
+    --mint:#4ade80; --amber:#fbbf24; --rose:#fb7185; --sky:#7dd3fc;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:'Geist',ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:13.5px;line-height:1.45}
+  body{min-height:100vh;overflow:hidden}
+  a{color:inherit;text-decoration:none}
+  .mono{font-family:'Geist Mono',ui-monospace,monospace}
+
+  .app{display:grid;grid-template-columns:260px 1fr;grid-template-rows:40px 1fr 28px;height:100vh}
+  .topbar{grid-column:1/-1;display:flex;align-items:center;gap:0;padding:0 12px;border-bottom:1px solid var(--line);background:var(--bg);z-index:10}
+  .statusbar{grid-column:1/-1;display:flex;align-items:center;padding:0 12px;border-top:1px solid var(--line);background:var(--bg);color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .sidebar{border-right:1px solid var(--line);background:var(--bg);overflow-y:auto}
+  .main{overflow-y:auto;background:var(--bg)}
+
+  /* TOPBAR */
+  .brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid var(--line);height:100%}
+  .brand-dot{width:10px;height:10px;border-radius:2px;background:var(--mint);box-shadow:0 0 12px rgba(74,222,128,.45)}
+  .brand-name{font-weight:600;letter-spacing:-.01em}
+  .brand-slash{color:var(--mute)}
+  .crumbs{display:flex;align-items:center;gap:6px;margin-left:14px;color:var(--dim);font-family:'Geist Mono';font-size:12px}
+  .crumbs .sep{color:var(--line-2)}
+  .crumbs a{color:var(--dim)}
+  .crumbs .cur{color:var(--ink)}
+  .topbar-spacer{flex:1}
+  .kbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--bg-2);padding:6px 10px;border-radius:6px;color:var(--mute);font-family:'Geist Mono';font-size:12px;min-width:260px;cursor:pointer}
+  .kbar .kbd{border:1px solid var(--line-2);padding:1px 6px;border-radius:3px;font-size:10.5px;color:var(--dim);background:#1a1b1f}
+  .avatar{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#4ade80,#0ea5e9);margin-left:14px;font-size:11px;color:#0a0a0b;display:grid;place-items:center;font-weight:700}
+
+  /* SIDEBAR */
+  .side-section{padding:14px 12px 6px;color:var(--mute);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:500}
+  .side-item{display:flex;align-items:center;gap:8px;padding:5px 12px;color:var(--dim);cursor:pointer;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .side-item:hover{color:var(--ink);background:var(--bg-2)}
+  .side-item.active{color:var(--ink);background:var(--bg-2)}
+  .side-item.active::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:2px;background:var(--mint)}
+  .side-item .icon{width:14px;color:var(--mute);flex:0 0 auto;font-size:11px}
+  .side-item .count{margin-left:auto;color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .side-item.nested{padding-left:28px;font-size:13px}
+  .side-item.nested.nested-2{padding-left:40px;color:var(--mute);font-size:12.5px}
+  .side-item.nested.nested-3{padding-left:52px;color:var(--mute);font-size:12px}
+  .tree-toggle{color:var(--mute);width:10px;display:inline-block}
+  .side-item .dot{width:6px;height:6px;border-radius:50%}
+  .dot.live{background:var(--mint);box-shadow:0 0 6px var(--mint)}
+  .dot.soon{background:var(--amber)}
+  .dot.done{background:var(--mute)}
+  .dot.frozen{background:var(--sky)}
+
+  /* MAIN */
+  .main-head{padding:20px 28px 16px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+  .main-title h1{font-size:20px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+  .main-title h1 .badge{font-family:'Geist Mono';font-size:11px;color:var(--mint);border:1px solid rgba(74,222,128,.35);background:rgba(74,222,128,.06);padding:1px 7px;border-radius:3px;letter-spacing:.04em}
+  .main-title .sub{color:var(--mute);font-family:'Geist Mono';font-size:12px;margin-top:4px}
+  .actions{display:flex;flex-wrap:wrap;gap:6px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line-2);background:var(--bg-2);color:var(--ink);border-radius:5px;font-size:12.5px;cursor:pointer;font-family:'Geist Mono'}
+  .btn:hover{border-color:#3a3d44}
+  .btn.primary{border-color:rgba(74,222,128,.45);background:rgba(74,222,128,.08);color:var(--mint)}
+  .btn .kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:3px;font-size:10px;color:var(--mute);background:#1a1b1f}
+
+  .tabs{display:flex;gap:0;padding:0 28px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .tab{padding:10px 14px;color:var(--mute);font-size:13px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab:hover{color:var(--ink)}
+  .tab.active{color:var(--ink);border-bottom-color:var(--mint)}
+  .tab .kbd{margin-left:6px;border:1px solid var(--line-2);padding:0 4px;border-radius:3px;font-size:10px;color:var(--mute);font-family:'Geist Mono'}
+
+  /* SECTIONS */
+  .section-head{padding:16px 28px 8px;color:var(--mute);font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:500;display:flex;align-items:center;gap:10px}
+  .section-head::after{content:"";flex:1;height:1px;background:var(--line)}
+  .section-head .count{font-family:'Geist Mono';font-size:11px;color:var(--mute);letter-spacing:0;text-transform:none}
+
+  /* HAPPENING NOW */
+  .live-strip{margin:8px 28px 4px;border:1px solid rgba(74,222,128,.3);background:linear-gradient(180deg,rgba(74,222,128,.04),transparent);border-radius:8px;padding:16px 18px;display:grid;grid-template-columns:auto 1fr auto;gap:22px;align-items:center}
+  .live-strip .status{display:flex;align-items:center;gap:8px;color:var(--mint);font-family:'Geist Mono';font-size:12px}
+  .live-strip .status .sd{width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px var(--mint);animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .ls-teams{display:grid;grid-template-columns:1fr 140px 1fr;gap:14px;align-items:center}
+  .ls-team{display:flex;align-items:center;gap:10px;min-width:0}
+  .ls-team.right{justify-content:flex-end}
+  .ls-team .flag{width:22px;height:14px;border-radius:2px;background:var(--bg-3);border:1px solid var(--line-2);display:grid;place-items:center;font-size:9px;color:var(--dim);font-family:'Geist Mono'}
+  .ls-team .n{font-size:15px;font-weight:500}
+  .ls-team .n .slug{color:var(--mute);font-family:'Geist Mono';font-size:11px;margin-left:6px}
+  .ls-score{font-family:'Geist Mono';font-size:34px;font-weight:500;letter-spacing:-.02em;text-align:center;display:flex;gap:8px;align-items:baseline;justify-content:center}
+  .ls-score .dash{color:var(--mute)}
+  .ls-meta{display:flex;gap:16px;color:var(--dim);font-family:'Geist Mono';font-size:12px;margin-top:6px;grid-column:2}
+  .ls-actions{display:flex;gap:6px;flex-direction:column;align-items:flex-end}
+
+  /* STATS ROW */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:4px 28px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-2)}
+  .stat{padding:14px 18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+  .stat:last-child{border:none}
+  .stat .label{color:var(--mute);font-family:'Geist Mono';font-size:11px;letter-spacing:.06em;text-transform:uppercase;display:flex;justify-content:space-between}
+  .stat .value{font-family:'Geist Mono';font-size:22px;font-weight:500;letter-spacing:-.01em;display:flex;align-items:baseline;gap:6px}
+  .stat .value .small{color:var(--mute);font-size:13px}
+  .stat .sub{color:var(--mute);font-family:'Geist Mono';font-size:11px}
+  .stat.league .label .tag{color:var(--mint);border:1px solid rgba(74,222,128,.3);padding:0 5px;border-radius:3px;font-size:10px;background:rgba(74,222,128,.06)}
+  .bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:6px}
+  .bar > i{display:block;height:100%;background:var(--mint)}
+  .bar.amber > i{background:var(--amber)}
+  .bar.sky > i{background:var(--sky)}
+
+  /* TABLES */
+  .tbl{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 0 0}
+  .tbl th{text-align:left;color:var(--mute);font-weight:500;font-family:'Geist Mono';font-size:11px;letter-spacing:.05em;text-transform:uppercase;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .tbl td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .tbl tr:hover td{background:var(--bg-2)}
+  .tbl td.mono, .tbl th.mono{font-family:'Geist Mono';font-size:12px}
+  .tbl .time{color:var(--dim);font-family:'Geist Mono';font-size:12px;width:62px}
+  .tbl .field{color:var(--dim);font-family:'Geist Mono';font-size:12px;width:90px}
+  .tbl .mid{color:var(--mute);font-family:'Geist Mono';font-size:12px;width:90px}
+  .tbl .stage{color:var(--mute);font-family:'Geist Mono';font-size:11.5px}
+  .tbl .teams{display:flex;align-items:center;gap:8px}
+  .tbl .teams .vs{color:var(--mute)}
+  .tbl .score{font-family:'Geist Mono';font-weight:600;text-align:right;width:90px}
+  .tbl .score.pending{color:var(--mute);font-weight:400}
+  .tbl .status{display:inline-flex;align-items:center;gap:6px;font-family:'Geist Mono';font-size:11.5px}
+  .tbl .status .sd{width:6px;height:6px;border-radius:50%}
+  .tbl .status.ready{color:var(--sky)} .tbl .status.ready .sd{background:var(--sky)}
+  .tbl .status.queued{color:var(--amber)} .tbl .status.queued .sd{background:var(--amber)}
+  .tbl .status.done{color:var(--mute)} .tbl .status.done .sd{background:var(--mute)}
+
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:0}
+  .two-col > div{border-right:1px solid var(--line)}
+  .two-col > div:last-child{border:none}
+
+  /* STATUSBAR */
+  .sb-cell{padding:0 10px;border-right:1px solid var(--line);display:flex;align-items:center;gap:6px}
+  .sb-cell:last-child{border:none;margin-left:auto}
+  .sb-ok{color:var(--mint)}
+  .sb-kbd{border:1px solid var(--line-2);padding:0 5px;border-radius:2px;color:var(--dim);font-size:10.5px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand"><span class="brand-dot"></span> <span class="brand-name">rcj</span><span class="brand-slash">/</span><span class="mono" style="color:var(--mute)">console</span></div>
+    <div class="crumbs">
+      <a href="01-home.html">home</a><span class="sep">›</span>
+      <span class="cur">bonn-open-2026</span>
+    </div>
+    <div class="topbar-spacer"></div>
+    <div class="kbar">
+      <span>⌘</span><span>Jump to team, match, stage…</span><span style="flex:1"></span>
+      <span class="kbd">⌘</span><span class="kbd">K</span>
+    </div>
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+
+  <!-- SIDEBAR: tournament tree -->
+  <aside class="sidebar">
+    <div class="side-section">Bonn Open 2026</div>
+    <div class="side-item active"><span class="icon">⌂</span> Overview</div>
+    <div class="side-item"><span class="icon">▤</span> Schedule</div>
+    <div class="side-item"><span class="icon">⚑</span> Venues <span class="count">5</span></div>
+    <div class="side-item"><span class="icon">◍</span> Teams <span class="count">58</span></div>
+    <div class="side-item"><span class="icon">⚖</span> Referees <span class="count">14</span></div>
+    <div class="side-item"><span class="icon">⎘</span> Settings</div>
+
+    <div class="side-section">Leagues</div>
+
+    <div class="side-item"><span class="tree-toggle">▾</span><span class="icon">◼</span> SCC · Lightweight</div>
+    <div class="side-item nested"><span class="dot done"></span> Round-robin Groups <span class="count mono">12/24</span></div>
+    <div class="side-item nested nested-2">· Group A (8)</div>
+    <div class="side-item nested nested-2">· Group B (8)</div>
+    <div class="side-item nested nested-2">· Group C (8)</div>
+    <div class="side-item nested"><span class="dot soon"></span> Single-elim <span class="count mono">0/15</span></div>
+
+    <div class="side-item"><span class="tree-toggle">▾</span><span class="icon">◼</span> SCO · Open</div>
+    <div class="side-item nested"><span class="dot live"></span> Swiss · 5 rounds <span class="count mono">Rd 3/5</span></div>
+    <div class="side-item nested nested-2">· Round 1 (8) · final</div>
+    <div class="side-item nested nested-2">· Round 2 (8) · final</div>
+    <div class="side-item nested nested-2 active">· Round 3 (8) · <span style="color:var(--mint)">live</span></div>
+    <div class="side-item nested nested-2">· Round 4 (8)</div>
+    <div class="side-item nested nested-2">· Round 5 (8)</div>
+    <div class="side-item nested"><span class="dot soon"></span> Top-8 bracket <span class="count mono">0/7</span></div>
+
+    <div class="side-item"><span class="tree-toggle">▾</span><span class="icon">◼</span> RES · Rescue Line</div>
+    <div class="side-item nested"><span class="dot live"></span> Round-robin <span class="count mono">7/18</span></div>
+
+    <div class="side-section">Views</div>
+    <div class="side-item"><span class="icon">⌗</span> Needs scoring <span class="count">2</span></div>
+    <div class="side-item"><span class="icon">⌗</span> Late / delayed <span class="count">1</span></div>
+    <div class="side-item"><span class="icon">⌗</span> Disputed</div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-head">
+      <div class="main-title">
+        <h1>Bonn Open 2026 <span class="badge mono">● match day 2/3</span></h1>
+        <div class="sub">22 – 24 May 2026 · Europe/Berlin · Central Europe · 5 venues · 58 teams · 3 leagues</div>
+      </div>
+      <div class="actions">
+        <button class="btn">Day report <span class="kbd">⌘E</span></button>
+        <button class="btn">Public page <span class="kbd">⌘P</span></button>
+        <button class="btn primary">+ Schedule match <span class="kbd">N</span></button>
+      </div>
+    </div>
+    <div class="tabs">
+      <div class="tab active">Overview <span class="kbd">1</span></div>
+      <div class="tab">Schedule <span class="kbd">2</span></div>
+      <div class="tab">Standings <span class="kbd">3</span></div>
+      <div class="tab">Teams <span class="kbd">4</span></div>
+      <div class="tab">Referees <span class="kbd">5</span></div>
+      <div class="tab">Activity</div>
+    </div>
+
+    <!-- Happening Now -->
+    <div class="section-head">Happening now <span class="count">· 1 live · 2 scoring</span></div>
+    <section class="live-strip" aria-label="Live match">
+      <div>
+        <div class="status"><span class="sd"></span> LIVE · Q2 · 03:45 left</div>
+        <div class="ls-meta mono" style="margin-top:8px"><span>#SCO-47</span><span>Swiss Rd 3</span><span>Field A</span><span>ref: A. Schmidt</span></div>
+      </div>
+      <div class="ls-teams">
+        <div class="ls-team">
+          <span class="flag">ES</span>
+          <div class="n">Barcelona Gears <span class="slug">barcelona-gears</span></div>
+        </div>
+        <div class="ls-score"><span>1</span><span class="dash">—</span><span>1</span></div>
+        <div class="ls-team right">
+          <div class="n" style="text-align:right">Seoul Rockets <span class="slug">seoul-rockets</span></div>
+          <span class="flag">KR</span>
+        </div>
+      </div>
+      <div class="ls-actions">
+        <button class="btn primary">Open live <span class="kbd">L</span></button>
+        <button class="btn">Projector <span class="kbd">P</span></button>
+      </div>
+    </section>
+
+    <!-- Stats row -->
+    <div class="section-head" style="margin-top:18px">Leagues <span class="count">· 3</span></div>
+    <div class="stats">
+      <div class="stat league">
+        <div class="label"><span>SCC · Lightweight</span> <span class="tag">round-robin</span></div>
+        <div class="value">12<span class="small">/ 24 matches</span></div>
+        <div class="bar"><i style="width:50%"></i></div>
+        <div class="sub">24 teams · 3 groups · 2 withdrawn · Grp A frozen</div>
+      </div>
+      <div class="stat league">
+        <div class="label"><span>SCO · Open</span> <span class="tag">swiss</span></div>
+        <div class="value">18<span class="small">/ 40 matches</span></div>
+        <div class="bar amber"><i style="width:45%"></i></div>
+        <div class="sub">16 teams · Rd 3 of 5 · 1 live · −4 min drift</div>
+      </div>
+      <div class="stat league">
+        <div class="label"><span>RES · Rescue Line</span> <span class="tag">round-robin</span></div>
+        <div class="value">7<span class="small">/ 18 runs</span></div>
+        <div class="bar sky"><i style="width:38%"></i></div>
+        <div class="sub">18 teams · Rescue Arena · 1 run active</div>
+      </div>
+    </div>
+
+    <!-- Upcoming + Recent -->
+    <div class="two-col">
+      <div>
+        <div class="section-head">Upcoming · next 3</div>
+        <table class="tbl">
+          <thead><tr><th class="time">TIME</th><th>MATCH</th><th class="field">FIELD</th><th class="mid">STAGE</th><th style="text-align:right">STATUS</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="time">14:20</td>
+              <td><div class="teams"><span>Tokyo Bolts JP</span><span class="vs">vs</span><span>Athens Alpha GR</span></div><div class="stage">#SCC-13 · Grp B</div></td>
+              <td class="field">Field B</td>
+              <td class="mid">SCC</td>
+              <td style="text-align:right"><span class="status ready"><span class="sd"></span> ready</span></td>
+            </tr>
+            <tr>
+              <td class="time">14:30</td>
+              <td><div class="teams"><span>Seoul Rockets KR</span><span class="vs">vs</span><span>Warsaw Volta PL</span></div><div class="stage">#SCO-48 · Swiss Rd 4</div></td>
+              <td class="field">Field A</td>
+              <td class="mid">SCO</td>
+              <td style="text-align:right"><span class="status queued"><span class="sd"></span> queued</span></td>
+            </tr>
+            <tr>
+              <td class="time">14:45</td>
+              <td><div class="teams"><span>Sydney Surge AU</span><span class="vs">run #2</span></div><div class="stage">#RES-08 · Round-robin</div></td>
+              <td class="field">Rescue Arena</td>
+              <td class="mid">RES</td>
+              <td style="text-align:right"><span class="status queued"><span class="sd"></span> queued</span></td>
+            </tr>
+            <tr>
+              <td class="time">15:00</td>
+              <td><div class="teams"><span>Rheingold DE</span><span class="vs">vs</span><span>Mumbai Mechs IN</span></div><div class="stage">#SCC-14 · Grp A</div></td>
+              <td class="field">Field C</td>
+              <td class="mid">SCC</td>
+              <td style="text-align:right"><span class="status queued"><span class="sd"></span> queued</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div class="section-head">Recent results</div>
+        <table class="tbl">
+          <thead><tr><th class="time">TIME</th><th>MATCH</th><th class="field">FIELD</th><th class="mid">STAGE</th><th style="text-align:right">SCORE</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="time">13:38</td>
+              <td><div class="teams"><span>Rheingold DE</span><span class="vs">vs</span><span>Tokyo Bolts JP</span></div><div class="stage">#SCC-12 · Grp B</div></td>
+              <td class="field">Field C</td>
+              <td class="mid">SCC</td>
+              <td class="score">2 — 1</td>
+            </tr>
+            <tr>
+              <td class="time">13:25</td>
+              <td><div class="teams"><span>Helsinki Hex FI</span><span class="vs">vs</span><span>Warsaw Volta PL</span></div><div class="stage">#SCC-11 · Grp A</div></td>
+              <td class="field">Field D</td>
+              <td class="mid">SCC</td>
+              <td class="score">0 — 0</td>
+            </tr>
+            <tr>
+              <td class="time">13:10</td>
+              <td><div class="teams"><span>Stockholm Sparks SE</span><span class="vs">vs</span><span>Mumbai Mechs IN</span></div><div class="stage">#SCO-40 · Swiss Rd 2</div></td>
+              <td class="field">Field B</td>
+              <td class="mid">SCO</td>
+              <td class="score">3 — 2</td>
+            </tr>
+            <tr>
+              <td class="time">12:55</td>
+              <td><div class="teams"><span>Lyon Libra FR</span><span class="vs">vs</span><span>Vienna Vector AT</span></div><div class="stage">#SCO-39 · Swiss Rd 2</div></td>
+              <td class="field">Field A</td>
+              <td class="mid">SCO</td>
+              <td class="score">1 — 1</td>
+            </tr>
+            <tr>
+              <td class="time">12:32</td>
+              <td><div class="teams"><span>Berlin Binary DE</span><span class="vs">vs</span><span>Cape Town Circuit ZA</span></div><div class="stage">#RES-07</div></td>
+              <td class="field">Rescue Arena</td>
+              <td class="mid">RES</td>
+              <td class="score">4 — 0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- STATUSBAR -->
+  <div class="statusbar">
+    <div class="sb-cell"><span class="sb-ok">● online</span></div>
+    <div class="sb-cell">bonn-open-2026 · Field A</div>
+    <div class="sb-cell mono">live: Barcelona 1–1 Seoul · Q2 3:45</div>
+    <div class="sb-cell mono">next: 14:20 Field B · Tokyo vs Athens</div>
+    <div class="sb-cell">marek@organizer.dev · host</div>
+    <div class="sb-cell">ws · 22ms</div>
+    <div class="sb-cell">unsaved: 0</div>
+    <div class="sb-cell"><span class="sb-kbd">⌘K</span> · search &nbsp;·&nbsp; <span class="sb-kbd">?</span> · help</div>
+  </div>
+</div>
+</body>
+</html>

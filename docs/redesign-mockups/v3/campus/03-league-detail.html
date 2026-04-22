@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCC · Soccer Lightweight · Campus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#fffcf5;--surface:#ffffff;--surface-2:#fbf5e9;
+    --edge:#efe7d3;--edge-2:#e2d7bb;
+    --ink:#1a1c1a;--ink-2:#41463f;--mute:#6b6f68;
+    --sage:#6fa87d;--butter:#e6c45a;--coral:#e56b4d;
+    --shadow-sm:0 1px 0 rgba(255,255,255,.9) inset,0 2px 6px -2px rgba(60,50,20,.08);
+    --shadow-md:0 1px 0 rgba(255,255,255,.9) inset,0 18px 36px -24px rgba(60,50,20,.22);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--paper);color:var(--ink);font-family:'Inter Tight',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.55}
+  body{min-height:100vh;padding:24px 32px 80px;max-width:1320px;margin:0 auto}
+  a{color:inherit;text-decoration:none}
+  .serif{font-family:'Instrument Serif',serif;font-weight:400;letter-spacing:-.005em;line-height:1.05}
+  .mono{font-family:'JetBrains Mono',monospace}
+  button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit}
+
+  header.nav{display:flex;align-items:center;gap:18px;padding:10px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--edge);box-shadow:var(--shadow-sm);position:sticky;top:20px;z-index:20}
+  .logo{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--coral),#f0875c);color:#fffcf5;font-family:'Instrument Serif',serif;font-size:22px;font-style:italic;box-shadow:0 6px 14px -6px rgba(229,107,77,.6)}
+  .brand{display:flex;flex-direction:column;line-height:1.1}
+  .brand b{font-weight:600;font-size:15.5px;letter-spacing:-.01em}
+  .brand span{color:var(--mute);font-size:12px}
+  nav.tabs{display:flex;gap:2px;margin-left:6px}
+  nav.tabs a{padding:9px 16px;border-radius:999px;color:var(--ink-2);font-weight:500;font-size:14px}
+  nav.tabs a.active{background:var(--ink);color:var(--paper)}
+  .nav-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#f5dfa8,#e6a87a);color:#5a3a1a;display:grid;place-items:center;font-weight:600;font-size:14px;border:2px solid #fff}
+
+  .crumbs{margin-top:30px;color:var(--mute);font-size:13px;display:flex;gap:6px;align-items:center}
+  .crumbs a{color:var(--mute)}
+  .crumbs a:hover{color:var(--ink)}
+  .crumbs .sep{opacity:.4}
+  .crumbs .here{color:var(--ink-2)}
+
+  /* LEAGUE HEADER */
+  .lhead{
+    margin-top:18px;border-radius:26px;padding:36px 40px;
+    background:linear-gradient(160deg,#eaf5ed,#d9ebdd);
+    border:1px solid #c8deca;color:#253c2b;position:relative;overflow:hidden;
+  }
+  .lhead::after{content:"";position:absolute;right:-80px;bottom:-80px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(111,168,125,.4),transparent 60%);pointer-events:none}
+  .lhead .top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap;position:relative;z-index:1}
+  .lhead .code{font-family:'JetBrains Mono';font-size:12px;letter-spacing:.1em;font-weight:600;background:rgba(255,255,255,.6);padding:4px 12px;border-radius:999px;width:max-content}
+  .lhead h1{font-family:'Instrument Serif',serif;font-size:64px;font-weight:400;letter-spacing:-.02em;line-height:1;margin-top:10px}
+  .lhead .sub{margin-top:8px;font-size:15.5px;opacity:.82;max-width:520px}
+  .lhead .actions{display:flex;gap:8px}
+  .btn{padding:10px 18px;border-radius:999px;font-weight:600;font-size:13.5px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;border:0}
+  .btn-primary{background:var(--ink);color:var(--paper)}
+  .btn-primary:hover{background:#000}
+  .btn-ghost{background:#fff;border:1px solid var(--edge-2);color:var(--ink-2)}
+  .btn-ghost:hover{border-color:var(--ink);color:var(--ink)}
+  .btn-danger-ghost{background:#fff;border:1px solid #ecbea9;color:#a8432c}
+  .btn-danger-ghost:hover{background:#fbe7de}
+  .btn-warn{background:#fdf3d6;color:#7a5b10;border:1px solid #e9d88a}
+  .btn-warn:hover{background:#fbf2d3}
+
+  .lhead .fields{margin-top:24px;display:flex;gap:28px;flex-wrap:wrap;position:relative;z-index:1;border-top:1px dashed rgba(37,60,43,.2);padding-top:18px}
+  .lhead .f{display:flex;flex-direction:column;gap:2px}
+  .lhead .f .k{font-size:11.5px;opacity:.7;letter-spacing:.04em;text-transform:uppercase;font-weight:500}
+  .lhead .f .v{font-size:15.5px;font-weight:500}
+  .lhead .f .v.mono{font-family:'JetBrains Mono';font-size:14px}
+
+  /* ACTION STRIP */
+  .astrip{margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .astrip .spacer{flex:1}
+
+  /* STAGES */
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:44px 0 18px}
+  .sec-title{font-family:'Instrument Serif',serif;font-size:34px;font-weight:400;letter-spacing:-.01em}
+  .sec-sub{color:var(--mute);font-size:14px}
+
+  .stages{display:flex;flex-direction:column;gap:12px}
+  .stage{
+    background:var(--surface);border:1px solid var(--edge);border-radius:20px;padding:20px 22px;
+    box-shadow:var(--shadow-sm);display:flex;align-items:center;gap:18px;
+    transition:transform .15s,box-shadow .15s;position:relative
+  }
+  .stage:hover{transform:translateY(-1px);box-shadow:var(--shadow-md)}
+  .stage .grip{color:var(--mute);cursor:grab;user-select:none;font-size:20px;line-height:1;padding:4px 2px}
+  .stage .idx{
+    width:48px;height:48px;border-radius:16px;display:grid;place-items:center;
+    font-family:'Instrument Serif',serif;font-size:26px;font-weight:400;color:var(--ink);
+    background:var(--surface-2);border:1px solid var(--edge);flex-shrink:0
+  }
+  .stage .main{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .stage .name{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .stage .name h3{font-family:'Instrument Serif',serif;font-size:26px;font-weight:400;letter-spacing:-.005em;line-height:1}
+  .stage .meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .pill{padding:4px 11px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+  .pill.type-swiss{background:#fbe7de;color:#a8432c}
+  .pill.type-rr{background:#eaf5ed;color:#3f7a4e}
+  .pill.type-ko{background:#fbf2d3;color:#7a5b10}
+  .pill.st-complete{background:#e8eef5;color:#3b5266}
+  .pill.st-open{background:#eaf5ed;color:#3f7a4e}
+  .pill.st-open::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--sage)}
+  .pill.st-draft{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--edge)}
+  .pill.frozen{background:#fdf3d6;color:#7a5b10;border:1px solid #e9d88a}
+  .pill.frozen::before{content:"❄";color:#7a5b10;font-size:11px}
+  .stage .row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+  .stage .row-actions .btn{padding:8px 14px;font-size:12.5px}
+
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--edge);display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+  footer .mono{font-size:11.5px}
+
+  @media(max-width:980px){
+    .lhead h1{font-size:40px}
+    .stage{flex-wrap:wrap}
+    .stage .row-actions{width:100%;justify-content:flex-start}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="logo">rc</div>
+  <div class="brand"><b>RCJ Scoreboard</b><span>Host workspace</span></div>
+  <nav class="tabs">
+    <a href="01-home.html">Home</a>
+    <a class="active" href="02-tournament-dashboard.html">Tournaments</a>
+    <a href="#">Teams</a>
+    <a href="#">People</a>
+    <a href="#">Help</a>
+  </nav>
+  <div class="nav-right">
+    <div class="avatar" title="Marek Šuppa">MŠ</div>
+  </div>
+</header>
+
+<div class="crumbs">
+  <a href="01-home.html">Home</a><span class="sep">/</span>
+  <a href="02-tournament-dashboard.html">Bonn Open 2026</a><span class="sep">/</span>
+  <a href="#">Leagues</a><span class="sep">/</span>
+  <span class="here">SCC</span>
+</div>
+
+<section class="lhead">
+  <div class="top">
+    <div>
+      <span class="code">SCC</span>
+      <h1 class="serif">Soccer Lightweight</h1>
+      <p class="sub">24 teams · friendly 2v2 soccer for first-year builders. Seeded, grouped, then played out in a single-elimination bracket.</p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-ghost" href="#">Edit</a>
+      <a class="btn btn-danger-ghost" href="#">Delete</a>
+    </div>
+  </div>
+
+  <dl class="fields" aria-label="League fields">
+    <div class="f"><span class="k">Abbrev</span><span class="v mono">SCC</span></div>
+    <div class="f"><span class="k">Order</span><span class="v mono">1</span></div>
+    <div class="f"><span class="k">Teams</span><span class="v">24</span></div>
+    <div class="f"><span class="k">Stages</span><span class="v">3</span></div>
+  </dl>
+</section>
+
+<div class="astrip" aria-label="League navigation">
+  <a class="btn btn-ghost" href="#">Teams</a>
+  <a class="btn btn-ghost" href="#">Venues</a>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost" href="#">Import CSV</a>
+  <a class="btn btn-ghost" href="#">+ New team</a>
+</div>
+
+<div class="sec-head">
+  <div>
+    <div class="sec-title">Stages</div>
+    <div class="sec-sub">Drag to reorder. Stages run top to bottom through the league.</div>
+  </div>
+  <a class="btn btn-primary" href="#">+ New stage</a>
+</div>
+
+<section class="stages" aria-label="Stages in SCC">
+
+  <article class="stage" data-pk="11" aria-label="Stage: Seeding">
+    <span class="grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
+    <div class="idx serif">1</div>
+    <div class="main">
+      <div class="name">
+        <h3 class="serif">Seeding</h3>
+      </div>
+      <div class="meta">
+        <span class="pill type-swiss">Swiss</span>
+        <span class="pill st-complete">● Complete</span>
+        <span class="pill frozen">Frozen</span>
+        <span style="color:var(--mute);font-size:12.5px">24 entries · 5 rounds played</span>
+      </div>
+    </div>
+    <div class="row-actions">
+      <a class="btn btn-ghost" href="#">Manage entries</a>
+      <a class="btn btn-warn" href="#">Unfreeze…</a>
+      <a class="btn btn-ghost" href="#">Edit</a>
+      <a class="btn btn-danger-ghost" href="#">Delete</a>
+    </div>
+  </article>
+
+  <article class="stage" data-pk="12" aria-label="Stage: Round-robin Groups (current)">
+    <span class="grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
+    <div class="idx serif">2</div>
+    <div class="main">
+      <div class="name">
+        <h3 class="serif">Round-robin Groups</h3>
+      </div>
+      <div class="meta">
+        <span class="pill type-rr">Round-robin</span>
+        <span class="pill st-open">Open</span>
+        <span class="pill frozen">Frozen</span>
+        <span style="color:var(--mute);font-size:12.5px">24 entries · 3 groups of 8 · fixtures generated</span>
+      </div>
+    </div>
+    <div class="row-actions">
+      <a class="btn btn-primary" href="04-stage-entry-list.html">Manage entries</a>
+      <a class="btn btn-warn" href="#">Unfreeze…</a>
+      <a class="btn btn-ghost" href="#">Edit</a>
+      <a class="btn btn-danger-ghost" href="#">Delete</a>
+    </div>
+  </article>
+
+  <article class="stage" data-pk="13" aria-label="Stage: Knockouts">
+    <span class="grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>
+    <div class="idx serif">3</div>
+    <div class="main">
+      <div class="name">
+        <h3 class="serif">Knockouts</h3>
+      </div>
+      <div class="meta">
+        <span class="pill type-ko">Single elimination</span>
+        <span class="pill st-draft">Draft</span>
+        <span style="color:var(--mute);font-size:12.5px">no entries yet · bracket will be built from Round-robin standings</span>
+      </div>
+    </div>
+    <div class="row-actions">
+      <a class="btn btn-ghost" href="#">Manage entries</a>
+      <a class="btn btn-ghost" href="#">Edit</a>
+      <a class="btn btn-danger-ghost" href="#">Delete</a>
+    </div>
+  </article>
+
+</section>
+
+<footer>
+  <span>Bonn Open 2026 · SCC · 3 stages · last edited 14 Apr 2026</span>
+  <span class="mono">campus · v3 · 03 · league</span>
+</footer>
+
+</body>
+</html>
