@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin
-from soccer.fixtures import resolve_downstream_placeholders
+from soccer.fixtures import FixtureGenerationError, resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
 
@@ -259,14 +259,19 @@ class MatchEditView(EditorRequiredMixin, View):
         if not committed:
             return self._render_conflict(request, match, form.cleaned_data)
 
-        # Placeholder propagation runs AFTER the feeder commit so a
-        # downstream-corruption failure cannot brick the feeder score.
+        # Placeholder propagation runs AFTER the feeder commit, wrapped
+        # in its OWN transaction.atomic() so a resolver failure cannot
+        # roll back the feeder result. The resolver requires an active
+        # transaction (raises RuntimeError otherwise); this wrapper
+        # satisfies that contract while keeping the feeder CAS
+        # independent.
         try:
-            resolve_downstream_placeholders(match)
-        except Exception:
+            with transaction.atomic():
+                resolve_downstream_placeholders(match, actor=request.user)
+        except FixtureGenerationError:
             logger.exception(
-                "resolve_downstream_placeholders failed for match %s; "
-                "feeder result saved, downstream propagation skipped.",
+                "Downstream placeholder resolution failed for feeder %s; "
+                "feeder result saved, dependent matches not updated.",
                 match.code,
             )
             messages.warning(

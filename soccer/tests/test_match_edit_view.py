@@ -331,12 +331,13 @@ class TestMatchEditPostHappy:
         assert latest.actor == editor
 
     def test_placeholder_resolver_failure_does_not_rollback_feeder(self, client):
-        """CRITICAL: if resolve_downstream_placeholders raises, the
-        feeder match's result must remain committed. Previously the
-        atomic() block rolled back everything, bricking the feeder
-        when a downstream match had bad data.
+        """CRITICAL: if resolve_downstream_placeholders raises a
+        FixtureGenerationError, the feeder match's result must remain
+        committed. The resolver runs in its own transaction.atomic()
+        (separate from the feeder CAS) so a resolver rollback cannot
+        reach the already-committed feeder row.
         """
-        from unittest.mock import patch
+        from soccer.fixtures import FixtureGenerationError
 
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)
@@ -345,7 +346,7 @@ class TestMatchEditPostHappy:
 
         with patch(
             "soccer.views.resolve_downstream_placeholders",
-            side_effect=RuntimeError("downstream corruption"),
+            side_effect=FixtureGenerationError("downstream corruption"),
         ):
             response = self._post(client, tournament, match, home_goals=3, away_goals=1)
 
@@ -377,6 +378,61 @@ class TestMatchEditPostHappy:
         assert mock_resolve.called
         called_match = mock_resolve.call_args[0][0]
         assert called_match.pk == match.pk
+
+    def test_completed_submit_propagates_to_real_downstream_match(self, client):
+        """End-to-end: a real single-elim bracket where completing a
+        feeder populates the downstream match's home_team via
+        resolve_downstream_placeholders — no mocks. Previously this
+        test mocked the resolver and never exercised the transaction
+        contract; a Round 1 refactor moved the resolver outside
+        atomic() and silently broke all real propagation. This test
+        exists so regressions of that kind cannot hide behind mocks.
+        """
+        from core.tests.factories import StageEntryFactory
+        from soccer.fixtures import generate_single_elim
+        from soccer.models import STAGE_TYPE_SINGLE_ELIM
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        tournament = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        # Four seeded entries so the bracket is fully populated.
+        for seed in range(1, 5):
+            StageEntryFactory(stage=stage, seed=seed)
+
+        matches = generate_single_elim(stage)
+        by_label = {m.code.rsplit(":", 1)[-1]: m for m in matches}
+        sf1 = by_label["SF1"]
+        final = by_label["F"]
+
+        # Sanity: final has no teams yet — placeholders not resolved.
+        assert final.home_team is None
+
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        response = client.post(
+            reverse(
+                "soccer:match_edit",
+                kwargs={"slug": tournament.slug, "code": sf1.code},
+            ),
+            {
+                "version": sf1.version,
+                "status": "completed",
+                "home_goals": "3",
+                "away_goals": "1",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 302
+
+        final.refresh_from_db()
+        sf1.refresh_from_db()
+        # Propagation actually happened: SF1 home won (3:1),
+        # so final.home_team must be SF1's home team.
+        assert final.home_team_id == sf1.home_team_id
 
 
 class TestMatchEditPostValidation:
