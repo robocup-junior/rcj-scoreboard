@@ -156,6 +156,7 @@ def auto_seed_from_source(
         _assert_target_not_frozen(locked_target)
         _assert_source_complete(locked_source)
         _lock_source_entries(locked_source)
+        _lock_source_matches(locked_source)
         rows = standings.compute(locked_source)
         # standings.compute() is documented to return rows in
         # rank-ascending order (rank 1 first). Auto-seed slices
@@ -382,6 +383,27 @@ def _lock_source_entries(source):
             status__in=[StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN]
         )
     )
+
+
+def _lock_source_matches(source):
+    """SELECT FOR UPDATE on every source Match row.
+
+    Without this lock, standings.compute() reads match rows with a
+    plain queryset — so a concurrent result submission (or admin
+    edit, or #24 resolver run) on the source could alter the
+    computed standings after the preflight and before the target
+    entries are written. Locking the matches serialises auto-seed
+    against every path in the codebase that mutates Match.
+
+    Source stages must be finished (no scheduled matches — see
+    _assert_source_complete), so the row count is bounded by the
+    final bracket/RR fixture count; locking all of them is cheap
+    and avoids a correctness race at the cost of briefly blocking
+    result edits on a completed stage (rare in practice).
+    """
+    from soccer.models import Match
+
+    list(Match.objects.select_for_update().filter(stage=source))
 
 
 def _supply_short_message(*, n, a):
