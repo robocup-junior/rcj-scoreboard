@@ -1,0 +1,110 @@
+"""Tests for StageEntryPopulateFromSourceView (#25).
+
+See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
+"""
+
+import pytest
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.tests.factories import SoccerStageConfigFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _populate_url(stage):
+    return reverse(
+        "tournament:entry_populate_from_source",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+def _make_host(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(
+        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
+    )
+    return user
+
+
+def _make_editor(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(
+        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    return user
+
+
+def _se_target_with_source(*, tournament, league, source_stage, se_bracket_size=4):
+    target = StageFactory(
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+        league=league,
+        order=source_stage.order + 1,
+    )
+    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
+    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source_stage)
+    return target
+
+
+class TestRouteAndMethod:
+    def test_get_method_not_allowed(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        client.force_login(_make_host(t))
+        resp = client.get(_populate_url(target))
+        assert resp.status_code == 405
+
+    def test_anonymous_redirected_on_post(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        resp = client.post(_populate_url(target))
+        assert resp.status_code in (302, 403)  # redirect or forbidden
+
+    def test_non_host_gets_403(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        user = UserFactory()
+        client.force_login(user)
+        resp = client.post(_populate_url(target))
+        assert resp.status_code == 403
+
+    def test_editor_gets_403(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        client.force_login(_make_editor(t))
+        resp = client.post(_populate_url(target))
+        assert resp.status_code == 403
+
+    def test_wrong_league_in_url_404s(self, client):
+        t = TournamentFactory(is_public=True)
+        league_a = LeagueFactory(tournament=t, abbrev="IR")
+        league_b = LeagueFactory(tournament=t, abbrev="VIS")
+        source = StageFactory(league=league_a, order=1)
+        target = _se_target_with_source(tournament=t, league=league_a, source_stage=source)
+        client.force_login(_make_host(t))
+        # URL pins league_b but stage is in league_a.
+        url = reverse(
+            "tournament:entry_populate_from_source",
+            kwargs={"slug": t.slug, "abbrev": league_b.abbrev, "pk": target.pk},
+        )
+        assert client.post(url).status_code == 404

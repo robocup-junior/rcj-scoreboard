@@ -7,6 +7,7 @@ pages (standings / schedule / matches) under a fresh mounting strategy.
 from django.urls import path
 
 from core import (
+    auto_seed_views,
     league_views,
     stage_entry_views,
     team_import_views,
@@ -118,6 +119,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/activate/",
         stage_entry_views.StageEntryActivateView.as_view(),
         name="entry_activate",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/entries/populate-from-source/",
+        auto_seed_views.StageEntryPopulateFromSourceView.as_view(),
+        name="entry_populate_from_source",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/unfreeze/",
