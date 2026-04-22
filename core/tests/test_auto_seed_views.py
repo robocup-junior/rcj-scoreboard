@@ -3,6 +3,8 @@
 See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 """
 
+import re
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -21,6 +23,17 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match,
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
+
+
+_TOKEN_RE = re.compile(rb'name="confirmed_cut_token"\s+value="([^"]+)"')
+
+
+def _extract_confirm_token(response_content):
+    """Pull the confirmed_cut_token value out of the confirm
+    template's hidden input. Returns the token string (decoded)
+    or None if the content doesn't contain one."""
+    match = _TOKEN_RE.search(response_content)
+    return match.group(1).decode() if match else None
 
 
 def _populate_url(stage):
@@ -293,13 +306,10 @@ class TestTieAtCutConfirmTemplate:
         m.away_points = None
         m.save()
 
-        # Second POST with the stale tied-set IDs. The tie was
-        # resolved between POSTs, so the service sees no tie at all
-        # and commits regardless of what the confirm fields say.
-        resp2 = client.post(
-            _populate_url(target),
-            {"confirmed_tied_ids": [str(a.pk), str(c.pk)]},
-        )
+        # Second POST: the tie is resolved between POSTs, so the
+        # service sees no tie at all and commits regardless of
+        # what token (if any) the confirm form carries.
+        resp2 = client.post(_populate_url(target))
 
         assert resp2.status_code == 302
         assert target.entries.count() == 2
@@ -338,14 +348,14 @@ class TestTieAtCutConfirmTemplate:
 
 
 class TestConfirmRerun:
-    def test_confirm_after_source_flip_commits_when_tied_set_unchanged(self, client):
-        """Source state shifted between first POST and confirm POST
-        (a new team joined and clearly qualifies at rank 1) but the
-        tied-team ID *set* is unchanged: still {A,B,C}. The host's
-        confirmation is therefore still valid and the service
-        commits the current top-N. The companion test
-        test_confirm_with_mismatched_tied_set_reshows_modal covers
-        the re-render path.
+    def test_confirm_after_source_flip_reshows_modal(self, client):
+        """Source state shifted after the modal rendered: a new
+        team joined and clearly qualifies at rank 1. Even though
+        the tied team SET is unchanged ({A,B,C} still), the
+        qualifying set changed (Alpha+Bravo before, Delta+Alpha
+        after). The snapshot binding catches this and re-renders
+        the modal instead of committing a decision the host never
+        agreed to.
         """
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -358,14 +368,14 @@ class TestConfirmRerun:
         )
         client.force_login(_make_host(t))
 
-        # First POST — modal shows A/B/C tied for seeds 1,2 cut.
+        # First POST — modal shows A/B/C tied; host captures token.
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
         assert target.entries.count() == 0
-        confirmed_ids = sorted([a.pk, b.pk, c.pk])
+        token = _extract_confirm_token(resp1.content)
+        assert token, "confirm template must expose confirmed_cut_token"
 
-        # Introduce 'Delta' with start_number=0 that beats everyone —
-        # Delta clearly qualifies at rank 1; A/B/C tied at ranks 2-4.
+        # Introduce 'Delta' with start_number=0 that beats everyone.
         d = TeamFactory(league=league, name="Delta", start_number=0)
         StageEntryFactory(stage=source, team=d)
         reporter = UserFactory()
@@ -378,25 +388,47 @@ class TestConfirmRerun:
             m.reported_at = timezone.now()
             m.save()
 
-        # Confirm POST with the OLD tied set — it still matches the
-        # CURRENT tied set (A/B/C are still the tied teams, just at
-        # different ranks). Service commits Delta + fallback Alpha.
-        resp2 = client.post(
-            _populate_url(target),
-            {"confirmed_tied_ids": [str(i) for i in confirmed_ids]},
-        )
-        assert resp2.status_code == 302
-        names = list(target.entries.order_by("seed").values_list("team__name", flat=True))
-        assert names == ["Delta", "Alpha"]
+        # Replay the OLD token — tied set still {A,B,C} but
+        # qualifying set shifted from {A,B} to {Delta, A}. Service
+        # refuses and re-renders the modal.
+        resp2 = client.post(_populate_url(target), {"confirmed_cut_token": token})
+        assert resp2.status_code == 200
+        assert target.entries.count() == 0
 
-    def test_confirm_with_mismatched_tied_set_reshows_modal(self, client):
-        """The host confirms a tied set that no longer matches the
-        current one (e.g. a new team joined the tie). The service
-        re-raises AutoSeedTieAtCut; the template re-renders with
-        the live tied set. No writes."""
+    def test_confirm_with_fresh_token_commits(self, client):
+        """End-to-end happy path: host takes the token from the
+        first POST and replays it verbatim. Service commits the
+        seen top-N because nothing changed between POSTs."""
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, (a, b, _c) = _source_with_cut_tie(league)
+        source, _abc = _source_with_cut_tie(league)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=2,
+        )
+        client.force_login(_make_host(t))
+
+        resp1 = client.post(_populate_url(target))
+        assert resp1.status_code == 200
+        token = _extract_confirm_token(resp1.content)
+
+        resp2 = client.post(_populate_url(target), {"confirmed_cut_token": token})
+        assert resp2.status_code == 302
+        # Fallback orders A (start=1) before B (start=2).
+        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
+            "Alpha",
+            "Bravo",
+        ]
+
+    def test_confirm_with_forged_token_reshows_modal(self, client):
+        """A confirm POST carrying an unsigned or garbage token
+        parses to None, treated as no confirmation. Modal
+        re-renders; no writes."""
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _abc = _source_with_cut_tie(league)
         target = _se_target_with_source(
             tournament=t,
             league=league,
@@ -407,10 +439,9 @@ class TestConfirmRerun:
 
         resp = client.post(
             _populate_url(target),
-            # Confirm only A and B — missing C from the real tied set.
-            {"confirmed_tied_ids": [str(a.pk), str(b.pk)]},
+            {"confirmed_cut_token": "not-a-signed-token"},
         )
-        assert resp.status_code == 200  # modal re-rendered
+        assert resp.status_code == 200
         assert target.entries.count() == 0
 
     def test_confirm_after_source_resolve_commits_silently(self, client):

@@ -25,7 +25,12 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.services import AutoSeedError, AutoSeedResult, AutoSeedTieAtCut
+from soccer.services import (
+    AutoSeedError,
+    AutoSeedResult,
+    AutoSeedTieAtCut,
+    ConfirmedCutSnapshot,
+)
 from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source
 from soccer.standings import Row
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -473,40 +478,59 @@ class TestTieAtCutGate:
         assert exc.value.cut_position == 2
         assert target.entries.count() == 0  # no writes
 
-    def test_confirm_tied_for_matching_set_proceeds(self):
-        """confirm_tied_for with the current tied team IDs bypasses
-        the gate and commits the current top-N."""
+    def test_confirm_cut_matching_snapshot_proceeds(self):
+        """A snapshot matching the live (cut_position, tied_ids,
+        qualifying_ids) bypasses the gate and commits."""
         source, (a, b, c) = _source_with_cut_tie()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
-        result = auto_seed_from_source(
-            target,
-            confirm_tied_for=frozenset({a.pk, b.pk, c.pk}),
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=2,
+            tied_ids=frozenset({a.pk, b.pk, c.pk}),
+            qualifying_ids=frozenset({a.pk, b.pk}),
         )
+        result = auto_seed_from_source(target, confirm_cut=snapshot)
 
         assert len(result.entries) == 2
         assert len(result.tied_at_cut) == 3
         # Fallback orders by start_number ASC → A, B seeded 1,2.
         assert [e.team.name for e in result.entries] == ["A", "B"]
 
-    def test_confirm_tied_for_mismatched_set_raises(self):
-        """If the host confirms a tied set that differs from the
-        current one (e.g. a new team entered between modal and
-        confirm), the service re-raises AutoSeedTieAtCut so the
-        template re-renders with the live tied set."""
+    def test_confirm_cut_mismatched_tied_ids_raises(self):
+        """Host confirmed a tied set that differs from the current
+        one; service re-raises so the modal re-renders."""
         source, (a, b, _c) = _source_with_cut_tie()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=2,
+            tied_ids=frozenset({a.pk, b.pk}),  # missing c
+            qualifying_ids=frozenset({a.pk, b.pk}),
+        )
         with pytest.raises(AutoSeedTieAtCut):
-            auto_seed_from_source(
-                target,
-                confirm_tied_for=frozenset({a.pk, b.pk}),  # missing c
-            )
+            auto_seed_from_source(target, confirm_cut=snapshot)
         assert target.entries.count() == 0
 
-    def test_confirm_tied_for_none_raises_on_tie(self):
-        """Backwards-compat with "no confirmation": the service
-        raises AutoSeedTieAtCut whenever a tie exists."""
+    def test_confirm_cut_mismatched_qualifying_ids_raises(self):
+        """Same tied set, but a different top-N qualifying set
+        means the host agreed to a different outcome. Service
+        re-raises. This is the Round-2-identified footgun: same
+        {A,B,C} tie, but if a new top-1 team shifts which pair
+        qualifies, the commit should NOT proceed silently."""
+        source, (a, b, c) = _source_with_cut_tie()
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=2,
+            tied_ids=frozenset({a.pk, b.pk, c.pk}),
+            qualifying_ids=frozenset({a.pk, c.pk}),  # wrong — live is {a, b}
+        )
+        with pytest.raises(AutoSeedTieAtCut):
+            auto_seed_from_source(target, confirm_cut=snapshot)
+        assert target.entries.count() == 0
+
+    def test_confirm_cut_none_raises_on_tie(self):
+        """Plain no-confirm behaviour: service raises on any tie."""
         source, _ = _source_with_cut_tie()
         target = _se_target_with_source(source=source, se_bracket_size=2)
 
@@ -514,12 +538,17 @@ class TestTieAtCutGate:
             auto_seed_from_source(target)
         assert target.entries.count() == 0
 
-    def test_confirm_tied_for_noop_without_tie(self):
+    def test_confirm_cut_noop_without_tie(self):
         """Passing any confirmation on a clean source is harmless."""
         source, _ = _scored_source(n_teams=4)
         target = _se_target_with_source(source=source, se_bracket_size=4)
 
-        result = auto_seed_from_source(target, confirm_tied_for=frozenset())
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=4,
+            tied_ids=frozenset(),
+            qualifying_ids=frozenset(),
+        )
+        result = auto_seed_from_source(target, confirm_cut=snapshot)
 
         assert len(result.entries) == 4
         assert result.tied_at_cut == []

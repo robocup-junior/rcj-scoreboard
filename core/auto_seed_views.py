@@ -4,6 +4,7 @@ See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
 """
 
 from django.contrib import messages
+from django.core import signing
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
@@ -13,32 +14,60 @@ from core.tournament_views import _nav_items
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
+    ConfirmedCutSnapshot,
     auto_seed_from_source,
 )
 
+# Namespacing salt for the confirm-snapshot signed token.
+# Django signs every token with SECRET_KEY + this salt, so a token
+# issued for a different domain (e.g. password reset) cannot be
+# replayed here, and vice versa.
+_CONFIRM_SALT = "soccer.auto_seed.cut_snapshot"
+# Tokens older than this are refused. An hour is plenty for a host
+# to review the modal and click Confirm without also surviving a
+# stale-tab scenario where source state drifted under them.
+_CONFIRM_MAX_AGE_SECONDS = 3600
 
-def _parse_confirmed_tied_ids(post):
-    """Read the ``confirmed_tied_ids`` hidden field(s) from a POST and
-    return them as a ``frozenset[int]``, or ``None`` when the host did
-    not confirm.
 
-    Non-integer values are dropped silently: the confirm template is
-    the only emitter and only writes team pks, so a caller who sends
-    anything else is the adversary. Returning the parsed frozenset
-    keeps their forged input from ever matching the computed tied set.
-    """
-    raw = post.getlist("confirmed_tied_ids")
-    if not raw:
+def _serialize_cut_snapshot(snapshot):
+    """Encode a ConfirmedCutSnapshot into a signed token suitable
+    for a hidden form field. Set members are serialised as sorted
+    lists so the same snapshot value always produces the same
+    string — important for determinism when debugging or testing."""
+    return signing.dumps(
+        {
+            "cut": snapshot.cut_position,
+            "tied": sorted(snapshot.tied_ids),
+            "qual": sorted(snapshot.qualifying_ids),
+        },
+        salt=_CONFIRM_SALT,
+    )
+
+
+def _deserialize_cut_snapshot(token):
+    """Decode + signature-verify a confirm token. Returns a
+    ``ConfirmedCutSnapshot`` or ``None`` on any failure (bad
+    signature, expired, malformed payload, missing token)."""
+    if not token:
         return None
-    parsed = set()
-    for value in raw:
-        # getlist() always returns ``str``, so only ValueError can
-        # fire from int(). Non-int payload is adversarial; drop it.
-        try:
-            parsed.add(int(value))
-        except ValueError:
-            continue
-    return frozenset(parsed)
+    try:
+        payload = signing.loads(token, salt=_CONFIRM_SALT, max_age=_CONFIRM_MAX_AGE_SECONDS)
+    except signing.BadSignature:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    cut = payload.get("cut")
+    tied = payload.get("tied")
+    qual = payload.get("qual")
+    if not isinstance(cut, int) or not isinstance(tied, list) or not isinstance(qual, list):
+        return None
+    if not all(isinstance(x, int) for x in tied) or not all(isinstance(x, int) for x in qual):
+        return None
+    return ConfirmedCutSnapshot(
+        cut_position=cut,
+        tied_ids=frozenset(tied),
+        qualifying_ids=frozenset(qual),
+    )
 
 
 class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, View):
@@ -46,21 +75,20 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
     configured source stage's standings.
 
     POST-only. First POST may raise ``AutoSeedTieAtCut`` and
-    render the confirm template; a second POST carrying
-    ``confirmed_tied_ids`` (one per tied team) re-runs the
-    service, which commits only if the confirmed set still
-    matches the currently-computed tied set.
+    render the confirm template; a second POST carrying the
+    signed ``confirmed_cut_token`` hidden field re-runs the
+    service, which commits only if the snapshot encoded in the
+    token (cut_position, tied team IDs, qualifying team IDs)
+    still matches the currently-computed values.
     """
 
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
-        confirm_tied_for = _parse_confirmed_tied_ids(request.POST)
+        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         try:
-            result = auto_seed_from_source(
-                stage, confirm_tied_for=confirm_tied_for, actor=request.user
-            )
+            result = auto_seed_from_source(stage, confirm_cut=confirm_cut, actor=request.user)
         except AutoSeedTieAtCut as exc:
             return render(
                 request,
@@ -88,7 +116,8 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
                 "team_id", flat=True
             )
         )
-        tied_ids = {t.pk for t in exc.tied_teams}
+        tied_ids = frozenset(t.pk for t in exc.tied_teams)
+        qualifying_ids = frozenset(r.team.pk for r in exc.source_rows if r.rank <= exc.cut_position)
         rows = [
             {
                 "team": r.team,
@@ -103,10 +132,11 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             for r in exc.source_rows
             if r.team.pk in tied_ids
         ]
-        # Sorted to give the template a stable order AND let the
-        # round-tripped hidden fields form a canonical string that
-        # doesn't change between renders for the same tied set.
-        tied_ids_for_form = sorted(tied_ids)
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=exc.cut_position,
+            tied_ids=tied_ids,
+            qualifying_ids=qualifying_ids,
+        )
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
@@ -114,7 +144,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             "source_stage": source_stage,
             "cut_position": exc.cut_position,
             "tied_rows": rows,
-            "tied_team_ids": tied_ids_for_form,
+            "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
             "nav_items": _nav_items(self.tournament),
         }
 

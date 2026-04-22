@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from django.db import transaction
 from django.utils import timezone
@@ -62,11 +62,31 @@ class AutoSeedResult:
 
     ``entries`` is the freshly-inserted StageEntry list, seed-ordered.
     ``tied_at_cut`` is non-empty iff the caller passed a matching
-    ``confirm_tied_for`` on an actual tie; empty on clean seeds.
+    ``confirm_cut`` on an actual tie; empty on clean seeds.
     """
 
     entries: list[StageEntry]
     tied_at_cut: list[Team]
+
+
+class ConfirmedCutSnapshot(NamedTuple):
+    """A snapshot of the tie-at-cut state the host saw + agreed to.
+
+    The service proceeds past the tie-at-cut gate only when every
+    field matches the currently-computed values: the cut position
+    (``N``), the set of team IDs in the tied run, AND the set of
+    team IDs that will qualify (top-N). Pinning all three closes
+    the Round-2-identified footgun where the same tied set could
+    represent a different qualifying decision (e.g. a new top-1
+    team entered between modal render and confirm POST).
+
+    Hashable and equality-comparable by value — frozenset members
+    make the comparison order-independent.
+    """
+
+    cut_position: int
+    tied_ids: frozenset[int]
+    qualifying_ids: frozenset[int]
 
 
 def _sporting_key(row):
@@ -122,26 +142,30 @@ def _detect_cut_tie(rows, *, n):
 def auto_seed_from_source(
     target_stage: Stage,
     *,
-    confirm_tied_for: frozenset[int] | None = None,
+    confirm_cut: ConfirmedCutSnapshot | None = None,
     actor: User | None = None,
 ) -> AutoSeedResult:
     """Populate ``target_stage`` StageEntry rows from source standings.
 
-    ``confirm_tied_for`` is the set of team IDs the host agreed to
-    commit when they clicked Confirm on the tie-at-cut modal. If
-    the current computed tied set matches, the service proceeds;
-    if it differs (a new team entered, a result flipped since the
-    modal rendered), the service re-raises ``AutoSeedTieAtCut`` so
-    the view re-renders with the current tie. ``None`` means "no
+    ``confirm_cut`` is the snapshot of (cut_position, tied team IDs,
+    qualifying team IDs) the host agreed to when they clicked
+    Confirm on the tie-at-cut modal. If it exactly matches the
+    currently-computed values the service proceeds; any mismatch
+    — a new team entered, a result flipped, the cut drifted — and
+    the service re-raises ``AutoSeedTieAtCut`` so the view
+    re-renders with the current state. ``None`` means "no
     confirmation provided" — the service raises on any tie.
 
-    Binding the confirm to the exact tied set prevents two
-    footguns that a plain boolean flag would leave open: (a) a
-    host session committing a tie without ever seeing the modal,
-    and (b) a host confirming tied set A and having the service
-    silently commit a different tied set B that appeared in the
-    meantime. No server-stored state is needed — the set is
-    round-tripped through hidden form fields protected by CSRF.
+    Binding all three fields (not just tied IDs) closes the
+    Round-2-identified gap where the same tied set could represent
+    a different qualifying decision: e.g. the host confirmed a
+    seed for {A,B} out of {A,B,C} tied at N=2, but Delta entered
+    before the confirm POST, qualified at rank 1 alone, and the
+    tied set stayed {A,B,C} at ranks 2-4 — now Delta+A qualify
+    and the host never agreed to that. The snapshot comparison
+    detects the shift because the qualifying-IDs field changed.
+    Still no server-stored state — hidden form fields are the
+    only round-trip, CSRF protects the post.
 
     See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
     """
@@ -179,12 +203,18 @@ def auto_seed_from_source(
 
         tied_run = _detect_cut_tie(rows, n=n)
         if tied_run:
-            current_ids = frozenset(t.pk for t in tied_run)
-            if confirm_tied_for != current_ids:
-                # Either no confirmation (None), or the host
-                # confirmed a different tied set than the current
-                # one. Either way, show the current modal and let
-                # the host re-confirm against the live data.
+            current_snapshot = ConfirmedCutSnapshot(
+                cut_position=n,
+                tied_ids=frozenset(t.pk for t in tied_run),
+                qualifying_ids=frozenset(r.team.pk for r in rows[:n]),
+            )
+            if confirm_cut != current_snapshot:
+                # Either no confirmation (None), or the host's
+                # snapshot differs from the current one (different
+                # cut position, different tied team set, or
+                # different qualifying set). Either way, show the
+                # modal and let the host re-confirm against the
+                # live data.
                 raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(locked_target, rows[:n])
@@ -198,7 +228,7 @@ def auto_seed_from_source(
             n,
             a,
             len(tied_run),
-            confirm_tied_for is not None,
+            confirm_cut is not None,
             getattr(actor, "username", None),
         )
         return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
