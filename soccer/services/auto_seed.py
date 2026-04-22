@@ -65,6 +65,56 @@ class AutoSeedResult:
     tied_at_cut: list[Team]
 
 
+def _sporting_key(row):
+    """The four-tuple that decides sporting rank before the
+    deterministic fallback: (points, goal_diff, h2h_points,
+    h2h_goal_diff). Two rows with equal sporting key are
+    distinguished only by start_number / seed / id."""
+    return (
+        row.points,
+        row.goal_diff,
+        row.h2h_points,
+        row.h2h_goal_diff,
+    )
+
+
+def _detect_cut_tie(rows, *, n):
+    """Return the list of teams whose qualification was fallback-
+    decided at the rank-N-1 / rank-N boundary, or ``[]`` if the cut
+    is clean. See spec §2.3.
+
+    ``rows`` is the ranked output of ``standings.compute``; ``n`` is
+    the number of qualifiers (target's ``se_bracket_size``). Rows
+    are zero-indexed: rank ``r`` lives at ``rows[r-1]`` but the rule
+    is easier to read with 1-based rank, so we convert inline.
+    """
+    # Boundary shortcut: when supply == N (or fewer — caller already
+    # refused that), there's no row at rank N so the run can't
+    # straddle the cut.
+    if len(rows) <= n:
+        return []
+
+    last_q = rows[n - 1]  # rank N (last qualifier)
+    first_out = rows[n]  # rank N+1 (first non-qualifier)
+    if _sporting_key(last_q) != _sporting_key(first_out):
+        return []  # the cut divides distinct sporting keys — clean.
+
+    # They share a sporting key. Expand outwards to the maximal run
+    # sharing that key.
+    key = _sporting_key(last_q)
+    lo = n - 1
+    while lo > 0 and _sporting_key(rows[lo - 1]) == key:
+        lo -= 1
+    hi = n
+    while hi + 1 < len(rows) and _sporting_key(rows[hi + 1]) == key:
+        hi += 1
+
+    run = rows[lo : hi + 1]
+    if not any(r.resolved_by_fallback for r in run):
+        return []
+    return [r.team for r in run]
+
+
 def auto_seed_from_source(
     target_stage: Stage,
     *,

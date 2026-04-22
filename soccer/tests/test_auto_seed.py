@@ -22,8 +22,86 @@ from soccer.models import (
     Match,
 )
 from soccer.services import AutoSeedError, AutoSeedResult, AutoSeedTieAtCut
-from soccer.services.auto_seed import auto_seed_from_source
+from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source
+from soccer.standings import Row
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+
+
+def _row(team, *, points, gd, h2h_p=0, h2h_gd=0, resolved=False):
+    r = Row(team=team)
+    r.points = points
+    r.goal_diff = gd
+    r.h2h_points = h2h_p
+    r.h2h_goal_diff = h2h_gd
+    r.resolved_by_fallback = resolved
+    return r
+
+
+class TestDetectCutTie:
+    """Pure tie-at-cut detector tests. No DB — pass in-memory rows."""
+
+    def test_clean_cut_no_modal(self):
+        rows = [
+            _row("A", points=9, gd=3),
+            _row("B", points=6, gd=2),
+            _row("C", points=3, gd=-1),
+            _row("D", points=0, gd=-4),
+        ]
+        assert _detect_cut_tie(rows, n=2) == []
+
+    def test_cut_run_with_fallback_flagged(self):
+        rows = [
+            _row("A", points=9, gd=3),
+            _row("B", points=6, gd=2),
+            _row("C", points=6, gd=2, resolved=True),
+            _row("D", points=0, gd=-4),
+        ]
+        tied = _detect_cut_tie(rows, n=2)
+        assert [t for t in tied] == ["B", "C"]
+
+    def test_cut_run_without_fallback_not_triggered(self):
+        rows = [
+            _row("A", points=9, gd=3),
+            _row("B", points=6, gd=2),
+            _row("C", points=6, gd=2),  # not resolved_by_fallback
+            _row("D", points=0, gd=-4),
+        ]
+        assert _detect_cut_tie(rows, n=2) == []
+
+    def test_tie_inside_qualifying_set_not_triggered(self):
+        # 3 teams tied at ranks 2,3,4 resolved via fallback, but cut
+        # is at N=8 so the run is fully within the qualifying set.
+        rows = [_row("T0", points=99, gd=99)]
+        rows += [_row(f"T{i}", points=50, gd=0, resolved=(i > 1)) for i in range(1, 4)]
+        rows += [_row(f"T{i}", points=40 - i, gd=-i) for i in range(4, 9)]
+        assert _detect_cut_tie(rows, n=8) == []
+
+    def test_tie_entirely_below_cut_not_triggered(self):
+        rows = [
+            _row("A", points=9, gd=3),
+            _row("B", points=6, gd=2),
+            _row("C", points=3, gd=-1),
+            _row("D", points=3, gd=-1, resolved=True),
+        ]
+        assert _detect_cut_tie(rows, n=2) == []
+
+    def test_a_equals_n_never_triggers(self):
+        rows = [
+            _row("A", points=6, gd=2),
+            _row("B", points=6, gd=2, resolved=True),
+        ]
+        assert _detect_cut_tie(rows, n=2) == []
+
+    def test_three_way_run_spanning_cut(self):
+        rows = [
+            _row("A", points=9, gd=3),
+            _row("B", points=4, gd=0),
+            _row("C", points=4, gd=0, resolved=True),
+            _row("D", points=4, gd=0, resolved=True),
+            _row("E", points=0, gd=-3),
+        ]
+        tied = _detect_cut_tie(rows, n=3)
+        assert tied == ["B", "C", "D"]
 
 
 def test_error_types_are_importable():
