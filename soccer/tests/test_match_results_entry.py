@@ -501,6 +501,55 @@ class TestJSONInputHardening:
         match.refresh_from_db()
         assert match.status == Match.Status.SCHEDULED
 
+    @pytest.mark.parametrize("value", [False, 0, [], {}])
+    def test_rejects_non_string_comment(self, client, value):
+        # `body.get("comment") or ""` would silently coerce False/0/[] to ""
+        # (the truthy-or idiom hides falsy non-strings); ensure those land
+        # as 422 like other type errors instead of saving as empty.
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {
+                "home_goals": 1,
+                "away_goals": 0,
+                "version": match.version,
+                "comment": value,
+            },
+        )
+        assert response.status_code == 422, value
+        assert "comment" in response.json()["errors"]
+
+
+class TestGridTimezoneFallback:
+    def test_invalid_tournament_timezone_falls_back_to_utc(self, client):
+        # A corrupted tournament.timezone (e.g. via direct DB edit or
+        # fixture import) must not 500 the grid; we log + render against
+        # UTC so editors keep working while a host fixes the value.
+        tournament = TournamentFactory(is_public=True)
+        # Bypass the model validator with a raw .update() so an invalid
+        # IANA string actually lands in the row (full_clean would reject it).
+        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+            status=Match.Status.SCHEDULED,
+        )
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        response = client.get(url, {"date": "all"})
+        assert response.status_code == 200
+
 
 class TestJSONConflict:
     def test_stale_version_while_scheduled_returns_409_conflict(self, client):

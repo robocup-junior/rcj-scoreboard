@@ -506,7 +506,19 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         # decides what "today" means for an editor. A tournament running in
         # Europe/London should see London-today regardless of where the
         # editor's browser or the host happens to be.
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        try:
+            tz = zoneinfo.ZoneInfo(tournament.timezone)
+        except zoneinfo.ZoneInfoNotFoundError:
+            # Tournament.timezone has a model-level validator, but a manual DB
+            # edit / fixture corruption / .update(...) bypass can persist an
+            # invalid string. Falling back to UTC keeps the grid usable; the
+            # broken value should be fixed by an admin.
+            logger.exception(
+                "Tournament %s has invalid timezone %r; falling back to UTC",
+                tournament.slug,
+                tournament.timezone,
+            )
+            tz = zoneinfo.ZoneInfo("UTC")
         today = timezone.now().astimezone(tz).date()
         effective_date = None
         if date_raw is None or date_raw == "":
@@ -620,8 +632,13 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         hg = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
         ag = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
         submitted_version = _coerce_nonneg_int(body.get("version"), "version", errors)
-        comment_raw = body.get("comment") or ""
-        if not isinstance(comment_raw, str):
+        # Preserve the raw value before defaulting so falsy non-strings
+        # (False, 0, [], etc.) are caught by the type check below instead of
+        # silently coerced to "" by `body.get(...) or ""`.
+        comment_raw = body.get("comment", "")
+        if comment_raw is None:
+            comment_raw = ""
+        elif not isinstance(comment_raw, str):
             errors["comment"] = ["must be a string"]
         elif "\x00" in comment_raw:
             # PostgreSQL text columns reject NUL bytes; let the user see a

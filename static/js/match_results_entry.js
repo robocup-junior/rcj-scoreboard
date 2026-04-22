@@ -51,14 +51,21 @@
     });
   }
 
+  function safeUrl(candidate, fallback) {
+    // Defense in depth: a server-provided URL must look like a same-origin
+    // path or http(s) URL. Reject javascript:, data:, and anything else that
+    // a future server bug could turn into an executable href on click.
+    if (typeof candidate !== "string" || candidate === "") return fallback || "#";
+    if (candidate.charAt(0) === "/") return candidate;
+    if (/^https?:\/\//i.test(candidate)) return candidate;
+    return fallback || "#";
+  }
+
   function lockRow(row, message, href, label) {
-    // Shared shape for the two 409 branches: disable the row and replace
-    // its status cell with `message [link]`. message is plain text;
-    // href is set as a real attribute on a real <a> we created.
     disableRow(row);
     var text = document.createTextNode(message + " ");
     var a = document.createElement("a");
-    a.href = href || "";
+    a.href = safeUrl(href, row.dataset.editUrl);
     a.textContent = label;
     setStatusNodes(row, text, a);
   }
@@ -75,7 +82,7 @@
     score.textContent = payload.home_goals + " : " + payload.away_goals;
 
     var edit = document.createElement("a");
-    edit.href = editUrl;
+    edit.href = safeUrl(editUrl, "#");
     edit.textContent = "Edit";
 
     var countdown = document.createElement("span");
