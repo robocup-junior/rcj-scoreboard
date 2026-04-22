@@ -79,8 +79,8 @@ class AutoSeedResult:
     entries: list[StageEntry]   # newly-written rows, seed-ordered
     tied_at_cut: list[Team]     # teams whose qualification was
                                 # fallback-decided; empty on clean
-                                # seed; non-empty iff confirm_tied
-                                # was passed through
+                                # seed; non-empty iff a matching
+                                # confirm_cut was passed through
 
 
 class AutoSeedError(Exception):
@@ -97,10 +97,16 @@ class AutoSeedTieAtCut(AutoSeedError):
     ): ...
 
 
+class ConfirmedCutSnapshot(NamedTuple):
+    cut_position: int
+    tied_ids: frozenset[int]
+    qualifying_ids: frozenset[int]
+
+
 def auto_seed_from_source(
     target_stage: Stage,
     *,
-    confirm_tied: bool = False,
+    confirm_cut: ConfirmedCutSnapshot | None = None,
     actor: User | None = None,
 ) -> AutoSeedResult: ...
 ```
@@ -109,8 +115,16 @@ def auto_seed_from_source(
 
 - `target_stage`: a `core.Stage` with `stage_type='single_elim'` whose
   `soccer_config.seed_source_stage` is set.
-- `confirm_tied`: when `True`, the service proceeds past the tie-at-
-  cut gate. The view sets this on the confirmed-POST path.
+- `confirm_cut`: the `(cut_position, tied_ids, qualifying_ids)`
+  snapshot the host agreed to when they clicked Confirm on the
+  tie-at-cut modal. The service proceeds past the gate only when
+  every field matches the currently-computed values; any mismatch
+  — new team entered, result flipped, cut drifted — re-raises
+  `AutoSeedTieAtCut`. `None` means "no confirmation" → raise on
+  any tie. The view transport is a `django.core.signing`-signed
+  token (salt `soccer.auto_seed.cut_snapshot`, 1-hour max age)
+  round-tripped through a hidden form field; no server-stored
+  state.
 - `actor`: for auditlog attribution via `actor_context(actor)`
   (existing pattern from `soccer/fixtures/common.py`).
 
@@ -128,11 +142,15 @@ All steps run inside a single `transaction.atomic()` block wrapped in
 2. Preflight — each raises `AutoSeedError` with a host-facing message:
    - target has `soccer_config` with `seed_source_stage` non-null;
    - target `stage_type == 'single_elim'` and `se_bracket_size` set;
-   - target has zero `Match` rows (message branches on whether any
-     are `status='completed'` — AC wording for completed, "reset
-     fixtures before re-seeding" for scheduled-only);
+   - target has zero `Match` rows (unified message: *"reset
+     fixtures before re-seeding"* — the completed vs scheduled
+     split was removed post-review since both states block with
+     identical remediation);
    - target has zero `StageEntry` with `status IN ('advanced',
      'eliminated')`;
+   - target has zero `StageEntry` with `frozen_at IS NOT NULL` —
+     frozen entries must be released through the explicit
+     unfreeze audit path, not deleted silently by auto-seed;
    - `seed_source_stage.league_id == target_stage.league_id` AND
      `seed_source_stage.order < target_stage.order` AND
      `seed_source_stage.pk != target_stage.pk` — matches
@@ -143,36 +161,45 @@ All steps run inside a single `transaction.atomic()` block wrapped in
      seed from a still-in-play source (see §4.2).
 3. `select_for_update` source `StageEntry` rows where
    `status IN ('active', 'withdrawn')`.
-4. Compute source standings via `soccer.standings.compute(
-   seed_source_stage)`.
-
-   Source match concurrency: `standings.compute()` reads source
-   `Match` rows; auto-seed does NOT lock them. The service reads
-   whatever committed source standings are visible at compute time,
-   and is serialised only against source *roster* edits (step 3) —
-   not against concurrent result submissions on the source stage.
-   If a scorekeeper commits a result on the source while auto-seed
-   runs, the auto-seed sees either the pre- or post-commit state,
-   whichever was visible. The re-run semantics (§4.1) let the host
-   re-seed after the fact; the scheduled-match preflight (step 2,
-   last bullet) makes the typical tournament workflow ("stage
-   complete → seed next stage") unambiguous.
-5. Let `N = target.soccer_config.se_bracket_size`. Let `A =
+4. `select_for_update` every source `Match` row. `standings.
+   compute()` reads match rows to derive the sporting ranking;
+   without this lock a concurrent result submission could alter
+   the computed standings between preflight and the target write.
+   Source stages must be finished (no scheduled matches, per
+   preflight), so the row count is bounded.
+5. `select_for_update` every `Team` referenced by an active or
+   withdrawn source `StageEntry`, ordered by `team_id ASC`. Team
+   rows carry `start_number` and `seed`, which feed the
+   deterministic fallback in `standings._fallback_key`; without
+   this lock a concurrent admin edit of `start_number` could
+   shift the fallback ranking between compute and bulk_create.
+   pk-ascending order keeps concurrent auto-seeds from
+   deadlocking on overlapping team sets.
+6. Compute source standings via `soccer.standings.compute(
+   seed_source_stage)` — every read it performs is now under
+   Team + Match + StageEntry locks acquired above.
+7. Let `N = target.soccer_config.se_bracket_size`. Let `A =
    len(rows)` (compute returns exactly the active-plus-withdrawn
-   set).
-6. If `A < N`: raise `AutoSeedError` with the supply-short wording
-   in §4.3.
-7. Detect cut-line tie per §2.3. If triggered and `confirm_tied is
-   False`, raise `AutoSeedTieAtCut(tied_teams, cut_position=N,
-   source_rows=rows)`.
-8. Delete all existing target `StageEntry` rows (no matches
-   reference them; step 2 guaranteed no matches exist). Insert fresh
-   rows via `bulk_create`: `team=row.team`, `seed=rank`,
-   `status='active'`, for rank 1..N.
-9. Stamp `target.soccer_config.auto_seeded_at = timezone.now()`;
-   save with `update_fields`.
-10. Log at INFO with the fields described in §4.3.
-11. Commit. Return `AutoSeedResult(entries, tied_at_cut)`.
+   set). If `A < N`: raise `AutoSeedError` with the supply-short
+   wording in §4.3.
+8. Assert `rows` is in rank-ascending order (a defensive guard
+   against a future `standings.compute()` refactor changing the
+   contract — raises `AutoSeedError`, not `AssertionError`, so
+   Python `-O` cannot strip the check in production).
+9. Detect cut-line tie per §2.3. If triggered, build the current
+   `ConfirmedCutSnapshot` and compare to the caller's
+   `confirm_cut`. Mismatch (including `confirm_cut=None`) raises
+   `AutoSeedTieAtCut(tied_teams, cut_position=N, source_rows=rows)`.
+10. Delete all existing target `StageEntry` rows (step 2 guaranteed
+    no matches reference them). Validate `team.league_id ==
+    target.league_id` for each top-N team against the
+    already-locked Team rows (fail-closed cross-league guard).
+    Insert fresh rows via `bulk_create`: `team=row.team`,
+    `seed=rank`, `status='active'`, for rank 1..N.
+11. Stamp `target.soccer_config.auto_seeded_at = timezone.now()`;
+    save with `update_fields`.
+12. Log at INFO with the fields described in §4.3.
+13. Commit. Return `AutoSeedResult(entries, tied_at_cut)`.
 
 ### 2.3 Tie-at-cut detection
 
@@ -221,13 +248,17 @@ attribution.
 - `http_method_names = ["post", "options"]` — GET is method-not-
   allowed. The confirm flow is POST-only end to end (first POST
   returns the confirm template as a 200 response; second POST
-  carries `confirmed=1` and commits).
+  carries a signed `confirmed_cut_token` and commits only if
+  the decoded snapshot matches the current state).
 - `post(request, ...)`:
-  - reads `confirmed = request.POST.get("confirmed") == "1"`;
-  - calls `auto_seed_from_source(stage, confirm_tied=confirmed,
+  - reads `confirmed_cut_token` from `request.POST`, deserialises
+    it with `django.core.signing` into a `ConfirmedCutSnapshot`
+    (or `None` on bad/missing/expired/forged token);
+  - calls `auto_seed_from_source(stage, confirm_cut=...,
     actor=request.user)`;
   - on `AutoSeedTieAtCut` → render the confirm template with
-    the exception's data (200);
+    a freshly-computed snapshot (rendered as a signed token in
+    the hidden input) alongside the tied rows;
   - on other `AutoSeedError` → `messages.error(str(exc))` and
     redirect to the entries list;
   - on success → `messages.success` with the count and redirect.
@@ -435,8 +466,11 @@ when: host + SE target + source set + no matches.
   v1; no "reset fixtures" tooling exists yet that removes target
   `Match` rows. Once such tooling lands, auto-seed's target-match
   preflight will naturally compose with it.
-- Token-based confirm-page state. The service's re-compute on
-  confirm is the correctness primitive.
+- Server-stored confirm session state. The implementation landed
+  on a `django.core.signing`-signed **stateless** token that
+  round-trips through a hidden form field; the service's
+  re-compute on confirm is still the correctness primitive (the
+  token binds the snapshot, not the decision).
 - Preserving manually-added target entries across a re-run.
 
 ## 8. Decisions (previously open)
