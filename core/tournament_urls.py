@@ -25,11 +25,6 @@ urlpatterns = [
         name="dashboard",
     ),
     path(
-        "enter-result/",
-        tournament_views.DashboardJumpToMatchView.as_view(),
-        name="dashboard_jump_to_match",
-    ),
-    path(
         "edit/",
         tournament_views.TournamentUpdateView.as_view(),
         name="edit",

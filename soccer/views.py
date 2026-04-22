@@ -384,3 +384,29 @@ class MatchEditView(EditorRequiredMixin, View):
             payload["reported_at"] = None
 
         return payload
+
+
+class DashboardJumpToMatchView(EditorRequiredMixin, View):
+    """POST target for the dashboard's "Enter a result" code lookup.
+
+    Redirects to the match edit view when the code resolves in this
+    tournament; flashes an error and returns to the dashboard
+    otherwise. Avoids leaking match existence across tournaments.
+    """
+
+    def post(self, request, *args, **kwargs):
+        code = (request.POST.get("code") or "").strip()
+        if not code:
+            messages.error(request, "Enter a match code.")
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        exists = Match.objects.filter(
+            stage__league__tournament=self.tournament,
+            code=code,
+        ).exists()
+        if not exists:
+            messages.error(
+                request,
+                f"No match with code {code!r} in this tournament.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return redirect("soccer:match_edit", slug=self.tournament.slug, code=code)

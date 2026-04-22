@@ -737,7 +737,7 @@ class TestDashboardResultsEntryStopgap:
         TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
         client.force_login(editor)
         response = client.post(
-            reverse("tournament:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
+            reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
             {"code": match.code},
         )
         assert response.status_code == 302
@@ -758,7 +758,7 @@ class TestDashboardResultsEntryStopgap:
         TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
         client.force_login(editor)
         response = client.post(
-            reverse("tournament:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
+            reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
             {"code": "NOPE#1:01"},
         )
         assert response.status_code == 302

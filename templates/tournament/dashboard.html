@@ -12,7 +12,7 @@
 {% if results_entry_enabled %}
   <section class="panel p-3 mb-3">
     <h2 class="h5">Enter a result</h2>
-    <form method="post" action="{% url 'tournament:dashboard_jump_to_match' slug=tournament.slug %}" class="d-flex gap-2 mb-3">
+    <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="d-flex gap-2 mb-3">
       {% csrf_token %}
       <input type="text" name="code" class="form-control" placeholder="Match code (e.g. L001#1:01)" aria-label="Match code">
       <button type="submit" class="btn btn-primary">Go</button>

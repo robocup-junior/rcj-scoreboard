@@ -17,4 +17,9 @@ urlpatterns = [
         views.MatchEditView.as_view(),
         name="match_edit",
     ),
+    path(
+        "enter-result/",
+        views.DashboardJumpToMatchView.as_view(),
+        name="dashboard_jump_to_match",
+    ),
 ]

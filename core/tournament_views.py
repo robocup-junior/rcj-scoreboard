@@ -27,11 +27,11 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.views.generic import TemplateView, View
+from django.views.generic import TemplateView
 from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
-from core.mixins import EditorRequiredMixin, HostRequiredMixin, PublicOrMemberMixin
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.scopes import can_edit_tournament, can_enter_results
 from soccer.models import Match
@@ -314,26 +314,3 @@ class TournamentDeleteView(HostRequiredMixin, DeleteView):
                 "or archive the tournament instead.",
             )
             return redirect("tournament:dashboard", slug=self.object.slug)
-
-
-class DashboardJumpToMatchView(EditorRequiredMixin, View):
-    """POST target for the dashboard's "Enter a result" code lookup.
-
-    Redirects to the match edit view when the code resolves in this
-    tournament; flashes an error and returns to the dashboard
-    otherwise. Avoids leaking match existence across tournaments.
-    """
-
-    def post(self, request, *args, **kwargs):
-        code = (request.POST.get("code") or "").strip()
-        if not code:
-            messages.error(request, "Enter a match code.")
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
-        exists = Match.objects.filter(
-            stage__league__tournament=self.tournament,
-            code=code,
-        ).exists()
-        if not exists:
-            messages.error(request, f"No match with code {code!r} in this tournament.")
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
-        return redirect("soccer:match_edit", slug=self.tournament.slug, code=code)
