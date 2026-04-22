@@ -1098,3 +1098,148 @@ class TestAutoplaceResetMode:
         assert terminal.scheduled_start == original_start
         assert terminal.venue_id == original_venue_id
         assert terminal.status == terminal_status
+
+
+from auditlog.models import LogEntry  # noqa: E402
+
+
+@pytest.mark.django_db
+class TestAutoplaceAuditAndTransaction:
+    def _runnable_stage_with_one_placeable_match(self):
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        t_a = TeamFactory(league=league)
+        t_b = TeamFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=t_a,
+            away_team=t_b,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        return stage, match
+
+    def test_actor_attribution_on_match_audit_entries(self):
+        from core.tests.factories import UserFactory
+
+        actor = UserFactory()
+        stage, match = self._runnable_stage_with_one_placeable_match()
+        scheduling.autoplace_stage(stage, actor=actor)
+
+        entries = LogEntry.objects.filter(
+            content_type__app_label="soccer",
+            content_type__model="match",
+            object_id=match.pk,
+            action=LogEntry.Action.UPDATE,
+        ).order_by("-timestamp")
+        assert entries.exists()
+        assert entries.first().actor_id == actor.id
+
+    def test_no_actor_leaves_auditlog_entries_without_actor(self):
+        stage, match = self._runnable_stage_with_one_placeable_match()
+        scheduling.autoplace_stage(stage, actor=None)
+        entries = LogEntry.objects.filter(
+            content_type__app_label="soccer",
+            content_type__model="match",
+            object_id=match.pk,
+            action=LogEntry.Action.UPDATE,
+        )
+        assert entries.exists()
+        assert entries.first().actor_id is None
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAutoplaceTransactionRollback:
+    def test_exception_rolls_back_all_writes(self, monkeypatch):
+        """If _place_match raises partway through, no partial writes
+        should persist. Covers the transaction.atomic wrapping."""
+        import zoneinfo
+
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        teams = [TeamFactory(league=league) for _ in range(3)]
+        m1 = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        m2 = MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=teams[1],
+            away_team=teams[2],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        # Monkey-patch _place_match to raise on the 2nd call.
+        call_counter = {"n": 0}
+        real_place = scheduling._place_match
+
+        def flaky_place(*args, **kwargs):
+            call_counter["n"] += 1
+            if call_counter["n"] == 2:
+                raise RuntimeError("simulated failure on second match")
+            real_place(*args, **kwargs)
+
+        monkeypatch.setattr(scheduling, "_place_match", flaky_place)
+
+        with pytest.raises(RuntimeError, match="simulated failure"):
+            scheduling.autoplace_stage(stage)
+
+        # Neither match should be persisted: the transaction rolled back.
+        m1.refresh_from_db()
+        m2.refresh_from_db()
+        assert m1.scheduled_start is None
+        assert m2.scheduled_start is None

@@ -27,6 +27,9 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from django.db import transaction
+
+from soccer.fixtures.common import actor_context
 from soccer.models import SOCCER_LEAGUE_APP
 
 if TYPE_CHECKING:
@@ -443,63 +446,84 @@ def autoplace_stage(
         )
     if not stage.league.tournament.schedule_template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
-
-    from soccer.models import Match, MatchReferee
-
-    if mode == "reset":
-        MatchReferee.objects.filter(
-            match__stage=stage, match__status=Match.Status.SCHEDULED
-        ).delete()
-        Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
-            scheduled_start=None, venue=None
-        )
-    elif mode != "fill":
+    if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
 
-    state = _build_preload(stage)
-    unplaced: list[Unplaced] = []
-    placed_count = 0
+    from core.models import Stage
+    from soccer.models import Match, MatchReferee, RefereeAvailability, VenueAvailability
 
-    pending = list(
-        Match.objects.filter(
-            stage=stage,
-            status=Match.Status.SCHEDULED,
-            scheduled_start__isnull=True,
+    with transaction.atomic(), actor_context(actor):
+        # Lock the target stage + its matches per umbrella §10.5.
+        Stage.objects.select_for_update().filter(pk=stage.pk).first()
+        list(Match.objects.select_for_update().filter(stage=stage).order_by("pk"))
+        # Tournament-wide availability locks, pk-ascending for deadlock
+        # avoidance against concurrent runs on other stages.
+        tournament = stage.league.tournament
+        list(
+            VenueAvailability.objects.select_for_update()
+            .filter(venue__tournament=tournament)
+            .order_by("pk")
         )
-        .select_related("stage__league__tournament", "home_team", "away_team")
-        .order_by("sequence", "id")
-    )
+        list(
+            RefereeAvailability.objects.select_for_update()
+            .filter(referee__tournament=tournament)
+            .order_by("pk")
+        )
 
-    for match in pending:
-        if match.home_team_id is None or match.away_team_id is None:
-            unplaced.append(
-                Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
+        if mode == "reset":
+            MatchReferee.objects.filter(
+                match__stage=stage, match__status=Match.Status.SCHEDULED
+            ).delete()
+            Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
+                scheduled_start=None, venue=None
             )
-            continue
 
-        candidates = _iter_candidates_for_match(match, state)
-        if not candidates:
-            unplaced.append(Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={}))
-            continue
+        state = _build_preload(stage)
+        unplaced: list[Unplaced] = []
+        placed_count = 0
 
-        start, venue = candidates[0]
-        assignments = _pick_referees(match, start, state, n_referees_per_match)
-        if len(assignments) < n_referees_per_match:
-            unplaced.append(
-                Unplaced(
-                    match=match,
-                    reason=UnplacedReason.INSUFFICIENT_REFEREES,
-                    detail={
-                        "available": len(assignments),
-                        "required": n_referees_per_match,
-                        "attempted_start_iso": start.isoformat(),
-                        "attempted_venue_id": venue.id,
-                    },
+        pending = list(
+            Match.objects.filter(
+                stage=stage,
+                status=Match.Status.SCHEDULED,
+                scheduled_start__isnull=True,
+            )
+            .select_related("stage__league__tournament", "home_team", "away_team")
+            .order_by("sequence", "id")
+        )
+
+        for match in pending:
+            if match.home_team_id is None or match.away_team_id is None:
+                unplaced.append(
+                    Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
                 )
-            )
-            continue
+                continue
 
-        _place_match(match, start, venue, assignments, state)
-        placed_count += 1
+            candidates = _iter_candidates_for_match(match, state)
+            if not candidates:
+                unplaced.append(
+                    Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={})
+                )
+                continue
 
-    return AutoplaceReport(placed_count=placed_count, unplaced=unplaced)
+            start, venue = candidates[0]
+            assignments = _pick_referees(match, start, state, n_referees_per_match)
+            if len(assignments) < n_referees_per_match:
+                unplaced.append(
+                    Unplaced(
+                        match=match,
+                        reason=UnplacedReason.INSUFFICIENT_REFEREES,
+                        detail={
+                            "available": len(assignments),
+                            "required": n_referees_per_match,
+                            "attempted_start_iso": start.isoformat(),
+                            "attempted_venue_id": venue.id,
+                        },
+                    )
+                )
+                continue
+
+            _place_match(match, start, venue, assignments, state)
+            placed_count += 1
+
+        return AutoplaceReport(placed_count=placed_count, unplaced=unplaced)
