@@ -408,3 +408,90 @@ class TestHappyPath:
         # T4 remains in the ranked output and still gets a seed.
         names = {e.team.name for e in result.entries}
         assert "T4" in names
+
+
+def _source_with_cut_tie(league=None):
+    """Build a 3-team source stage whose rank-2/rank-3 are tied on
+    every sporting criterion and split only by start_number.
+
+    Classic 3-cycle: A>B, B>C, C>A — all 1W-1L-0D, GD=0, H2H-equal.
+    With N=2 target, ranks 2 and 3 straddle the cut and the fallback
+    decides qualification. Start numbers are distinct so the fallback
+    is deterministic.
+
+    Returns (source, teams_a_b_c).
+    """
+    if league is None:
+        league = LeagueFactory()
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    a = TeamFactory(league=league, name="A", start_number=1)
+    b = TeamFactory(league=league, name="B", start_number=2)
+    c = TeamFactory(league=league, name="C", start_number=3)
+    for t in (a, b, c):
+        StageEntryFactory(stage=source, team=t)
+    reporter = UserFactory()
+    for home, away in ((a, b), (b, c), (c, a)):
+        m = MatchFactory(stage=source, home_team=home, away_team=away)
+        m.status = Match.Status.COMPLETED
+        m.home_goals = 1
+        m.away_goals = 0
+        m.reported_by = reporter
+        m.reported_at = timezone.now()
+        m.save()
+    return source, (a, b, c)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestTieAtCutGate:
+    def test_tie_at_cut_raises_without_confirmation(self):
+        source, (_a, _b, _c) = _source_with_cut_tie()
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        with pytest.raises(AutoSeedTieAtCut) as exc:
+            auto_seed_from_source(target)
+
+        tied_names = {t.name for t in exc.value.tied_teams}
+        # All three teams are tied; B and C straddle the cut with A
+        # tied into the same run.
+        assert tied_names == {"A", "B", "C"}
+        assert exc.value.cut_position == 2
+        assert target.entries.count() == 0  # no writes
+
+    def test_confirm_tied_true_proceeds_on_real_tie(self):
+        source, (_a, _b, _c) = _source_with_cut_tie()
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        result = auto_seed_from_source(target, confirm_tied=True)
+
+        assert len(result.entries) == 2
+        assert len(result.tied_at_cut) == 3
+        # Fallback orders by start_number ASC → A, B seeded 1,2.
+        assert [e.team.name for e in result.entries] == ["A", "B"]
+
+    def test_confirm_tied_true_is_noop_without_tie(self):
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        result = auto_seed_from_source(target, confirm_tied=True)
+
+        assert len(result.entries) == 4
+        assert result.tied_at_cut == []
+
+    def test_tie_inside_qualifying_set_does_not_trigger(self):
+        """Fallback tie at rank 2 vs 3 with N=8 — still qualifies, no modal."""
+        source, teams = _scored_source(n_teams=8)
+        # Engineer a tie between T2 and T3 by making their H2H a draw;
+        # this gives them equal points (6), equal GD (5+1-0-0), etc.
+        t2, t3 = teams[1], teams[2]
+        h2h = Match.objects.get(stage=source, home_team=t2, away_team=t3)
+        h2h.home_goals = 0
+        h2h.away_goals = 0
+        h2h.save()
+
+        target = _se_target_with_source(source=source, se_bracket_size=8)
+
+        # No tie-at-cut — the tied run is within the qualifying set.
+        result = auto_seed_from_source(target)
+        assert len(result.entries) == 8
+        assert result.tied_at_cut == []
