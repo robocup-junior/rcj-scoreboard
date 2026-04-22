@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from django.db import transaction
+from django.utils import timezone
 
 from core.models import Stage
 from soccer import standings
 from soccer.fixtures.common import actor_context
-from soccer.models import STAGE_TYPE_SINGLE_ELIM
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
 
 if TYPE_CHECKING:
     from core.models import StageEntry, Team, User
@@ -140,14 +141,13 @@ def auto_seed_from_source(
         a = len(rows)
         if a < n:
             raise AutoSeedError(_supply_short_message(n=n, a=a))
-        from django.utils import timezone
 
         tied_run = _detect_cut_tie(rows, n=n)
         if tied_run and not confirm_tied:
             raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(locked_target, rows[:n])
-        locked_config = type(config).objects.select_for_update().get(pk=config.pk)
+        locked_config = SoccerStageConfig.objects.select_for_update().get(pk=config.pk)
         locked_config.auto_seeded_at = timezone.now()
         locked_config.save(update_fields=["auto_seeded_at"])
         return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
@@ -202,18 +202,15 @@ def _assert_seed_source(config):
 
 
 def _lock_source_stage(target, source):
-    """Lock the source Stage row. Ordering by ``pk ASC`` against the
-    already-locked target keeps the lock graph acyclic.
+    """Re-fetch the source Stage under ``SELECT FOR UPDATE``.
+
+    Target is already locked by the caller. Taking the source lock
+    second here is safe because every writer in the codebase that
+    touches two Stage rows reaches them via ``auto_seed_from_source``
+    (target-then-source); the sole-writer-ordering convention rules
+    out an opposite-order actor racing us. No pk-ascending logic
+    needed.
     """
-    first_pk, _ = sorted((target.pk, source.pk))
-    if first_pk == target.pk:
-        # Target came first; source is the second lock.
-        return Stage.objects.select_for_update().get(pk=source.pk)
-    # Source has the lower pk; we would have taken it first to honour
-    # pk-ascending order, but the target is already locked. Re-fetch
-    # under select_for_update — in practice this is a no-op because
-    # we already hold the row via the earlier target lock, but the
-    # explicit call documents the invariant.
     return Stage.objects.select_for_update().get(pk=source.pk)
 
 
