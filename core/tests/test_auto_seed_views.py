@@ -174,3 +174,49 @@ class TestHappyPathView:
 
         msgs = [str(m) for m in resp.context["messages"]]
         assert any("4" in m and source.name in m for m in msgs)
+
+
+class TestErrorFlashes:
+    def test_supply_short_flashes_error(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _scored_rr_source(league=league, n_teams=2)
+        target = _se_target_with_source(
+            tournament=t,
+            league=league,
+            source_stage=source,
+            se_bracket_size=4,
+        )
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target), follow=True)
+
+        msgs = [str(m) for m in resp.context["messages"]]
+        assert any("N=4" in m and "A=2" in m for m in msgs)
+        assert target.entries.count() == 0
+
+    def test_target_has_matches_flashes_error(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source, _ = _scored_rr_source(league=league, n_teams=4)
+        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        MatchFactory(stage=target)  # scheduled match
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target), follow=True)
+
+        msgs = [str(m) for m in resp.context["messages"]]
+        assert any("reset fixtures" in m.lower() for m in msgs)
+
+    def test_missing_seed_source_flashes_error(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        # No seed_source_stage set.
+        client.force_login(_make_host(t))
+
+        resp = client.post(_populate_url(target), follow=True)
+
+        msgs = [str(m) for m in resp.context["messages"]]
+        assert any("seed_source_stage" in m for m in msgs)
