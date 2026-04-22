@@ -25,6 +25,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -909,3 +911,86 @@ def test_unfreeze_emits_one_auditlog_update_per_entry(client):
         old_value, new_value = changes["frozen_at"]
         assert new_value in (None, "None")  # auditlog renders None either way
         assert old_value not in (None, "None")  # the previous frozen_at was set
+
+
+# ---------------------------------------------------------------------------
+# Populate from source button
+# ---------------------------------------------------------------------------
+
+
+def _target_with_source(*, tournament, league, source_stage, se_bracket_size=4):
+    target = StageFactory(
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+        league=league,
+        order=source_stage.order + 1,
+    )
+    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
+    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source_stage)
+    target.refresh_from_db()
+    return target
+
+
+class TestPopulateFromSourceButton:
+    def test_button_visible_for_host_on_se_target_with_source(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t, abbrev="IR")
+        source = StageFactory(league=league, order=1)
+        target = _target_with_source(tournament=t, league=league, source_stage=source)
+        client.force_login(_make_host(t))
+
+        resp = client.get(_list_url(target))
+
+        assert resp.status_code == 200
+        assert b"Populate from" in resp.content
+        assert source.name.encode() in resp.content
+
+    def test_button_hidden_when_seed_source_missing(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        client.force_login(_make_host(t))
+
+        resp = client.get(_list_url(target))
+
+        assert resp.status_code == 200
+        assert b"Populate from" not in resp.content
+
+    def test_button_hidden_when_target_is_rr(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = StageFactory(league=league, order=2)  # default RR
+        SoccerStageConfigFactory(stage=target, rr_legs=1)
+        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+        client.force_login(_make_host(t))
+
+        resp = client.get(_list_url(target))
+
+        assert resp.status_code == 200
+        assert b"Populate from" not in resp.content
+
+    def test_button_hidden_when_target_has_matches(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _target_with_source(tournament=t, league=league, source_stage=source)
+        MatchFactory(stage=target)
+        client.force_login(_make_host(t))
+
+        resp = client.get(_list_url(target))
+
+        assert resp.status_code == 200
+        assert b"Populate from" not in resp.content
+
+    def test_button_hidden_for_non_host(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, order=1)
+        target = _target_with_source(tournament=t, league=league, source_stage=source)
+        client.force_login(_make_editor(t))
+
+        resp = client.get(_list_url(target))
+
+        assert resp.status_code == 200
+        assert b"Populate from" not in resp.content

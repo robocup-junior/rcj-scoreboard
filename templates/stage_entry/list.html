@@ -48,6 +48,17 @@
   </form>
 {% endif %}
 
+{% if can_populate_from_source %}
+  <form method="post"
+        action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+        class="mb-3">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline-secondary btn-sm">
+      Populate from {{ source_stage.name }} standings
+    </button>
+  </form>
+{% endif %}
+
 {% if entries %}
   <table class="table table-sm align-middle">
     <thead>

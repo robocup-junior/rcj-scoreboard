@@ -108,6 +108,28 @@ def _lock_stage_for_write(stage):
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
 
 
+def _populate_gate(stage, *, can_edit):
+    """Return ``(button_visible, source_stage_or_None)`` for the
+    'Populate from source' affordance on the entries list.
+
+    Visible iff: host + SE target + soccer_config + non-null
+    seed_source_stage + zero Match rows on the target. All five
+    conditions short-circuit in order of cheapest first.
+    """
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+
+    if not can_edit:
+        return False, None
+    if stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return False, None
+    config = getattr(stage, "soccer_config", None)
+    if config is None or config.seed_source_stage_id is None:
+        return False, None
+    if Match.objects.filter(stage=stage).exists():
+        return False, None
+    return True, config.seed_source_stage
+
+
 def _freeze_redirect_or_none(view):
     """Return a redirect to the entries list if the stage is frozen.
 
@@ -153,6 +175,9 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["nav_items"] = _nav_items(self.tournament)
+        ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
+            stage, can_edit=ctx["can_edit"]
+        )
         return ctx
 
 
