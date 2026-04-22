@@ -170,6 +170,31 @@ class TestMatchResultFormClean:
         form = self._bound(match, status="completed", home_goals=2, away_goals=1)
         assert form.is_valid(), form.errors
 
+    def test_post_clean_does_not_mutate_instance(self):
+        """Pin: form._post_clean must not copy cleaned_data onto
+        form.instance. The view's shadow-instance defence-in-depth
+        relies on form.instance staying in its persisted state until
+        the CAS payload is built.
+        """
+        match = _build_match()
+        original_goals = match.home_goals  # probably None
+        original_status = match.status
+        form = MatchResultForm(
+            {
+                "version": match.version,
+                "status": "completed",
+                "home_goals": 7,
+                "away_goals": 3,
+                "forfeit_side": "",
+                "comment": "",
+            },
+            instance=match,
+        )
+        assert form.is_valid(), form.errors
+        # After is_valid(), instance must NOT have been mutated.
+        assert match.home_goals == original_goals
+        assert match.status == original_status
+
     def test_save_is_forbidden(self):
         match = _build_match()
         form = self._bound(match, status="completed", home_goals=2, away_goals=1)

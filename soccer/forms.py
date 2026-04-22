@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from django import forms
-from django.forms.models import construct_instance
 
 from soccer.models import Match
 
@@ -80,29 +79,23 @@ class MatchResultForm(forms.ModelForm):
         self.fields["version"].initial = instance.version
 
     def _post_clean(self):
-        """Skip ModelForm's default ``instance.full_clean()`` call.
+        """Skip ModelForm's default _post_clean entirely.
 
-        The inherited behaviour copies ``cleaned_data`` onto
-        ``self.instance`` (via ``construct_instance``) and then runs
-        ``Match.full_clean()``. That would invoke
-        ``Match._validation_errors`` (soccer/models.py), which
-        enforces invariants like ``reported_by`` and ``reported_at``
-        being set on completed/forfeited rows. Those fields are set
-        by the *view* immediately before the CAS update, not by the
-        form — so full_clean would spuriously reject an otherwise
-        valid submission. The view's shadow-instance validation
-        (see :meth:`MatchEditView.post`, added in Task 6) is the
-        authoritative check.
+        ModelForm._post_clean does two things:
+          1. ``construct_instance(self, self.instance, ...)`` — copies
+             cleaned_data onto self.instance (mutates in place).
+          2. ``self.instance.full_clean()`` — runs model validation.
 
-        We keep the ``construct_instance`` call so ``self.instance``
-        still reflects the cleaned values for downstream code that
-        reads it.
+        We skip BOTH. (1) pollutes the view's `match` reference with
+        submitted values, defeating the view's shadow-instance defence-
+        in-depth (which needs an unmutated copy to validate against).
+        (2) spuriously rejects valid submissions that need view-set
+        fields (reported_by, reported_at) that aren't on the form.
+
+        The view reads form.cleaned_data directly and never dereferences
+        form.instance after is_valid(); the mutation is pure waste.
         """
-        opts = self._meta
-        try:
-            self.instance = construct_instance(self, self.instance, opts.fields, opts.exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
+        # Intentionally empty — see docstring.
 
     def save(self, commit=True):
         raise NotImplementedError(
