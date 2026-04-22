@@ -205,7 +205,7 @@ class TestSourceIncompletePreflight:
         m.reported_by = UserFactory()
         m.reported_at = timezone.now()
         m.save()
-        target = _se_target_with_source(source=source)
+        target = _se_target_with_source(source=source, se_bracket_size=2)
 
         # Still short-circuits with NotImplementedError in this task;
         # when the full pipeline lands this becomes a happy-path check.
@@ -218,7 +218,68 @@ class TestSourceIncompletePreflight:
         m = MatchFactory(stage=source, home_team=entries[0].team, away_team=entries[1].team)
         m.status = Match.Status.CANCELLED
         m.save()
-        target = _se_target_with_source(source=source)
+        target = _se_target_with_source(source=source, se_bracket_size=2)
+
+        with pytest.raises(NotImplementedError):
+            auto_seed_from_source(target)
+
+
+def _scored_source(*, n_teams, n_qualifying_matches=None, league=None):
+    """Build a source SE stage with ``n_teams`` active entries and a
+    fully-played single-leg round-robin between them.
+
+    Returns (source_stage, team_list). Teams play in name order: team
+    i beats team j iff i < j, score 1:0 — this yields a clean,
+    deterministic standings order for assertions.
+    """
+    from soccer.models import STAGE_TYPE_ROUND_ROBIN
+
+    if league is None:
+        league = LeagueFactory()
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
+    ]
+    for t in teams:
+        StageEntryFactory(stage=source, team=t)
+    reporter = UserFactory()
+    for i, home in enumerate(teams):
+        for away in teams[i + 1 :]:
+            m = MatchFactory(stage=source, home_team=home, away_team=away)
+            m.status = Match.Status.COMPLETED
+            m.home_goals = 1
+            m.away_goals = 0
+            m.reported_by = reporter
+            m.reported_at = timezone.now()
+            m.save()
+    return source, teams
+
+
+@pytest.mark.django_db
+class TestSupplyCheck:
+    def test_refuses_when_supply_short(self):
+        source, _ = _scored_source(n_teams=3)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        with pytest.raises(AutoSeedError) as exc:
+            auto_seed_from_source(target)
+        msg = str(exc.value)
+        assert "N=4" in msg
+        assert "A=3" in msg
+        assert "shrink" in msg.lower() or "reactivate" in msg.lower()
+
+    def test_supply_exactly_equal_passes_supply_check(self):
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        # Short-circuit is now NotImplementedError from a later step.
+        with pytest.raises(NotImplementedError):
+            auto_seed_from_source(target)
+
+    def test_supply_excess_passes_supply_check(self):
+        source, _ = _scored_source(n_teams=6)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
 
         with pytest.raises(NotImplementedError):
             auto_seed_from_source(target)

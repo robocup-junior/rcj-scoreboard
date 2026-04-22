@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 
 from core.models import Stage
+from soccer import standings
 from soccer.fixtures.common import actor_context
 from soccer.models import STAGE_TYPE_SINGLE_ELIM
 
@@ -83,6 +84,12 @@ def auto_seed_from_source(
         _assert_target_no_matches(locked_target)
         _assert_target_no_pipeline_entries(locked_target)
         _assert_source_complete(locked_source)
+        _lock_source_entries(locked_source)
+        rows = standings.compute(locked_source)
+        n = config.se_bracket_size
+        a = len(rows)
+        if a < n:
+            raise AutoSeedError(_supply_short_message(n=n, a=a))
         raise NotImplementedError  # pragma: no cover — removed next task
 
 
@@ -180,3 +187,25 @@ def _assert_source_complete(source):
             f"Source stage {source.name!r} has {n} scheduled match(es); "
             f"finish or cancel them before seeding."
         )
+
+
+def _lock_source_entries(source):
+    """SELECT FOR UPDATE on source StageEntry rows in the statuses
+    that feed standings.compute(). Serialises against source roster
+    edits (withdraw/activate) for the duration of the service."""
+    from core.models import StageEntry
+
+    list(
+        source.entries.select_for_update().filter(
+            status__in=[StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN]
+        )
+    )
+
+
+def _supply_short_message(*, n, a):
+    return (
+        f"Target stage needs N={n} teams but source stage has A={a} "
+        f"available. Options: shrink the target bracket, reactivate "
+        f"a withdrawn source entry, or populate the remaining slots "
+        f"manually."
+    )
