@@ -890,6 +890,46 @@ class TestMatchEditConflict:
         # Check the warning was logged.
         assert any("Unknown resolution value" in record.message for record in caplog.records)
 
+    def test_stale_submit_with_illegal_status_renders_409_not_form_error(self, client):
+        """Stale POST whose status is not in current match's allowed
+        transitions must render 409 conflict (not a 200 form error).
+
+        Example: user loaded scheduled form; meanwhile another editor
+        completed the match. User posts status=cancelled (was valid
+        for scheduled; not valid for completed). The pre-flight version
+        check must intercept and render 409.
+        """
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        starting_version = match.version
+        # Another editor completes the match.
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=4,
+            away_goals=1,
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            version=starting_version + 1,
+        )
+        # User submits cancelled (valid from scheduled, invalid from
+        # completed). Must render 409 conflict, not a ChoiceField error.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": starting_version,
+                "status": "cancelled",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "wanted to cancel",
+            },
+        )
+        assert response.status_code == 409
+        assert b"wanted to cancel" in response.content
+
 
 class TestOptimisticLockRace:
     def test_two_editors_same_version_one_succeeds_one_409s_via_view(self, client):

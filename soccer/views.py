@@ -25,6 +25,24 @@ logger = logging.getLogger(__name__)
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 
 
+def _raw_user_submission(post):
+    """Return a dict of the user's submission values straight from the
+    POST, coerced to the shape _render_conflict expects.
+
+    Used when rendering the conflict page BEFORE form validation —
+    we cannot rely on form.cleaned_data because the form has not been
+    run. Goal values are string-empty when absent; the conflict
+    template's default_if_none filter renders them as "—".
+    """
+    return {
+        "status": post.get("status", ""),
+        "home_goals": post.get("home_goals", "") or None,
+        "away_goals": post.get("away_goals", "") or None,
+        "forfeit_side": post.get("forfeit_side", ""),
+        "comment": post.get("comment", ""),
+    }
+
+
 class MatchEditView(EditorRequiredMixin, View):
     """Per-match result entry form."""
 
@@ -57,29 +75,7 @@ class MatchEditView(EditorRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        if match.status in TERMINAL_STATUSES:
-            submitted_version_raw = request.POST.get("version", "")
-            try:
-                submitted_version = int(submitted_version_raw)
-            except TypeError, ValueError:
-                submitted_version = -1
-            if submitted_version != match.version:
-                # The match was raced to a terminal status after the
-                # user loaded the form. Don't 404 — render the conflict
-                # page so the editor can see what happened and whose
-                # values won.
-                return self._render_conflict(
-                    request,
-                    match,
-                    {
-                        "status": request.POST.get("status", ""),
-                        "home_goals": request.POST.get("home_goals", "") or None,
-                        "away_goals": request.POST.get("away_goals", "") or None,
-                        "forfeit_side": request.POST.get("forfeit_side", ""),
-                        "comment": request.POST.get("comment", ""),
-                    },
-                )
-            raise Http404("Terminal matches cannot be POSTed to.")
+        submitted_version = self._parse_submitted_version(request.POST)
 
         resolution = request.POST.get("resolution", "manual")
         if resolution not in {"manual", "keep_mine", "use_theirs"}:
@@ -96,7 +92,25 @@ class MatchEditView(EditorRequiredMixin, View):
         if resolution == "keep_mine":
             return self._handle_keep_mine(request, match)
 
-        # resolution == "manual" (normal POST or Let-me-decide submit)
+        # Pre-flight version check: if the caller's version is stale,
+        # render the conflict page immediately — do NOT run form
+        # validation first, because the current match's status may
+        # no longer allow the caller's submitted status (ChoiceField
+        # would spuriously reject). The conflict UX is the correct
+        # surface for a stale write.
+        if submitted_version is not None and submitted_version != match.version:
+            return self._render_conflict(
+                request,
+                match,
+                _raw_user_submission(request.POST),
+            )
+
+        # Current and caller agree on version. A terminal current
+        # status means this editor explicitly loaded a terminal match
+        # form (or cheated the URL) — 404 is appropriate.
+        if match.status in TERMINAL_STATUSES:
+            raise Http404("Terminal matches cannot be POSTed to.")
+
         form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():
             return render(
@@ -105,8 +119,14 @@ class MatchEditView(EditorRequiredMixin, View):
                 {"tournament": self.tournament, "match": match, "form": form},
                 status=200,
             )
-
         return self._commit_payload(request, match, form)
+
+    def _parse_submitted_version(self, post):
+        raw = post.get("version", "")
+        try:
+            return int(raw)
+        except TypeError, ValueError:
+            return None
 
     def _render_conflict(self, request, match, user_submission):
         """Render the 409 template preserving the user's submission.
