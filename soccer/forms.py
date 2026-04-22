@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django import forms
+from django.forms.models import construct_instance
 
 from soccer.models import Match
 
@@ -72,3 +73,44 @@ class MatchResultForm(forms.ModelForm):
         self.fields["home_goals"].required = False
         self.fields["away_goals"].required = False
         self.fields["version"].initial = instance.version
+
+    def _post_clean(self):
+        # This form is intentionally not a save()-path form; callers read
+        # cleaned_data and perform a CAS update directly (see class docstring).
+        # Running instance.full_clean() would enforce model invariants
+        # (reported_by, reported_at, points shape) that are the view's /
+        # service layer's responsibility, not the form's.  We still run
+        # construct_instance so that the bound instance reflects form values
+        # for any downstream use, but we skip the model's clean() call.
+        opts = self._meta
+        try:
+            self.instance = construct_instance(self, self.instance, opts.fields, opts.exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+
+    def clean(self):
+        cleaned = super().clean()
+        status = cleaned.get("status")
+        hg, ag = cleaned.get("home_goals"), cleaned.get("away_goals")
+
+        if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
+            if hg is None:
+                self.add_error("home_goals", "Required for this status.")
+            if ag is None:
+                self.add_error("away_goals", "Required for this status.")
+
+        if status == Match.Status.FORFEITED and not cleaned.get("forfeit_side"):
+            self.add_error("forfeit_side", "Choose which team forfeited.")
+
+        if status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):
+            # Null these out so the view does not try to write them.
+            # ``add_error`` is not needed — scheduled/cancelled inputs
+            # that came in with goals were just UI leftovers.
+            cleaned["home_goals"] = None
+            cleaned["away_goals"] = None
+
+        comment = cleaned.get("comment")
+        if comment is not None:
+            cleaned["comment"] = comment.strip()
+
+        return cleaned

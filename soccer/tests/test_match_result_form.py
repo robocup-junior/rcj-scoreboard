@@ -85,3 +85,75 @@ class TestMatchResultFormInit:
         # submits don't spuriously reject a blank input.
         assert form.fields["home_goals"].required is False
         assert form.fields["away_goals"].required is False
+
+
+class TestMatchResultFormClean:
+    def _bound(self, match, **post):
+        data = {
+            "version": match.version,
+            "status": post.pop("status", match.status),
+            "home_goals": post.pop("home_goals", ""),
+            "away_goals": post.pop("away_goals", ""),
+            "forfeit_side": post.pop("forfeit_side", ""),
+            "comment": post.pop("comment", ""),
+        }
+        data.update(post)
+        return MatchResultForm(data, instance=match)
+
+    def test_completed_requires_both_goals(self):
+        match = _build_match()
+        form = self._bound(match, status="completed")
+        assert not form.is_valid()
+        assert "home_goals" in form.errors
+        assert "away_goals" in form.errors
+
+    def test_completed_with_goals_is_valid(self):
+        match = _build_match()
+        form = self._bound(match, status="completed", home_goals=3, away_goals=2)
+        assert form.is_valid(), form.errors
+
+    def test_forfeited_requires_side(self):
+        match = _build_match()
+        form = self._bound(match, status="forfeited", home_goals=0, away_goals=0)
+        assert not form.is_valid()
+        assert "forfeit_side" in form.errors
+
+    def test_forfeited_with_side_and_goals_is_valid(self):
+        match = _build_match()
+        form = self._bound(
+            match,
+            status="forfeited",
+            home_goals=0,
+            away_goals=0,
+            forfeit_side="home",
+        )
+        assert form.is_valid(), form.errors
+
+    def test_forfeited_without_goals_errors(self):
+        match = _build_match()
+        form = self._bound(match, status="forfeited", forfeit_side="home")
+        assert not form.is_valid()
+        assert "home_goals" in form.errors
+        assert "away_goals" in form.errors
+
+    def test_scheduled_nulls_goal_fields(self):
+        match = _build_match()
+        form = self._bound(match, status="scheduled", home_goals=5, away_goals=2)
+        assert form.is_valid(), form.errors
+        # Spec: scheduled means clean slate; clean() nulls out goals
+        # so the view's payload builder does not try to write them.
+        assert form.cleaned_data["home_goals"] is None
+        assert form.cleaned_data["away_goals"] is None
+
+    def test_cancelled_nulls_goal_fields(self):
+        match = _build_match()
+        form = self._bound(match, status="cancelled", home_goals=1, away_goals=1)
+        assert form.is_valid(), form.errors
+        assert form.cleaned_data["home_goals"] is None
+        assert form.cleaned_data["away_goals"] is None
+
+    def test_comment_whitespace_stripped(self):
+        match = _build_match()
+        form = self._bound(match, status="scheduled", comment="  hi  ")
+        assert form.is_valid(), form.errors
+        assert form.cleaned_data["comment"] == "hi"
