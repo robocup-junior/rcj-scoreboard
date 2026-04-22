@@ -27,13 +27,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin
+from core.mixins import EditorRequiredMixin, HostRequiredMixin, PublicOrMemberMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
-from core.scopes import can_edit_tournament
+from core.scopes import can_edit_tournament, can_enter_results
+from soccer.models import Match
 
 
 class NavItem(NamedTuple):
@@ -124,6 +125,18 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["nav_items"] = _nav_items(self.tournament)
+        if can_enter_results(self.request.user, self.tournament):
+            ctx["recent_scheduled_matches"] = list(
+                Match.objects.filter(
+                    stage__league__tournament=self.tournament,
+                    status=Match.Status.SCHEDULED,
+                )
+                .select_related("home_team", "away_team", "stage__league")
+                .order_by("scheduled_start", "stage__order", "sequence")[:10]
+            )
+            ctx["results_entry_enabled"] = True
+        else:
+            ctx["results_entry_enabled"] = False
         return ctx
 
 
@@ -301,3 +314,26 @@ class TournamentDeleteView(HostRequiredMixin, DeleteView):
                 "or archive the tournament instead.",
             )
             return redirect("tournament:dashboard", slug=self.object.slug)
+
+
+class DashboardJumpToMatchView(EditorRequiredMixin, View):
+    """POST target for the dashboard's "Enter a result" code lookup.
+
+    Redirects to the match edit view when the code resolves in this
+    tournament; flashes an error and returns to the dashboard
+    otherwise. Avoids leaking match existence across tournaments.
+    """
+
+    def post(self, request, *args, **kwargs):
+        code = (request.POST.get("code") or "").strip()
+        if not code:
+            messages.error(request, "Enter a match code.")
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        exists = Match.objects.filter(
+            stage__league__tournament=self.tournament,
+            code=code,
+        ).exists()
+        if not exists:
+            messages.error(request, f"No match with code {code!r} in this tournament.")
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return redirect("soccer:match_edit", slug=self.tournament.slug, code=code)

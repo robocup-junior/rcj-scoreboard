@@ -4,6 +4,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client
+from django.urls import reverse
 
 from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
@@ -653,3 +654,115 @@ class TestTournamentDeleteView:
         # Reverse produces the same URL strings; assert presence.
         assert f"/t/{t.slug}/edit/".encode() in response.content
         assert f"/t/{t.slug}/delete/".encode() in response.content
+
+
+# ---------------------------------------------------------------------------
+# TestDashboardResultsEntryStopgap  (#27 Task 12)
+# ---------------------------------------------------------------------------
+
+
+class TestDashboardResultsEntryStopgap:
+    def test_editor_sees_recent_scheduled_matches(self, client):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageFactory,
+            TeamFactory,
+            TournamentFactory,
+            TournamentMembershipFactory,
+            UserFactory,
+        )
+        from soccer.tests.factories import MatchFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        home = TeamFactory(league=league)
+        away = TeamFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            home_team=home,
+            away_team=away,
+        )
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        response = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert response.status_code == 200
+        assert match.code.encode() in response.content
+
+    def test_non_editor_does_not_see_panel(self, client):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageFactory,
+            TeamFactory,
+            TournamentFactory,
+        )
+        from soccer.tests.factories import MatchFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        home = TeamFactory(league=league)
+        away = TeamFactory(league=league)
+        MatchFactory(
+            stage=stage,
+            home_team=home,
+            away_team=away,
+        )
+        # Anonymous visitor on a public tournament.
+        response = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+        assert response.status_code == 200
+        assert b"Enter a result" not in response.content
+
+    def test_jump_to_existing_code_redirects_to_edit(self, client):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageFactory,
+            TeamFactory,
+            TournamentFactory,
+            TournamentMembershipFactory,
+            UserFactory,
+        )
+        from soccer.tests.factories import MatchFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        match = MatchFactory(
+            stage=stage,
+            home_team=TeamFactory(league=league),
+            away_team=TeamFactory(league=league),
+        )
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        response = client.post(
+            reverse("tournament:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
+            {"code": match.code},
+        )
+        assert response.status_code == 302
+        assert response["Location"] == reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_jump_to_unknown_code_flashes_and_returns(self, client):
+        from core.tests.factories import (
+            TournamentFactory,
+            TournamentMembershipFactory,
+            UserFactory,
+        )
+
+        tournament = TournamentFactory(is_public=True)
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        response = client.post(
+            reverse("tournament:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
+            {"code": "NOPE#1:01"},
+        )
+        assert response.status_code == 302
+        assert response["Location"] == reverse(
+            "tournament:dashboard",
+            kwargs={"slug": tournament.slug},
+        )
