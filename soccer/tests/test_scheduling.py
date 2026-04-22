@@ -110,3 +110,123 @@ class TestReportTypes:
         report = scheduling.AutoplaceReport(placed_count=0, unplaced=[])
         assert report.placed_count == 0
         assert report.unplaced == []
+
+
+def _dt(h, m=0):
+    """Aware datetime at the given hour/minute on 2026-05-01 in UTC."""
+    return datetime.datetime(2026, 5, 1, h, m, tzinfo=datetime.UTC)
+
+
+class TestEarliestValidStart:
+    """Pure-function tests. No DB. Spec §5.3 step 3 pseudocode."""
+
+    def test_empty_window_returns_window_start(self):
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(9)
+
+    def test_window_too_short_returns_none(self):
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(9, 20),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got is None
+
+    def test_venue_blocker_pushes_start_past_block_plus_break(self):
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[(_dt(9), _dt(9, 25))],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(9, 30)  # 9:25 end + 5-min break
+
+    def test_team_blocker_uses_bare_interval_no_break(self):
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[],
+            team_occupancy_combined=[(_dt(9), _dt(9, 25))],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(9, 25)  # no break padding for teams
+
+    def test_both_blockers_interact(self):
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[(_dt(9), _dt(9, 25))],  # forces >= 9:30
+            team_occupancy_combined=[(_dt(9, 30), _dt(10))],  # forces >= 10:00
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(10)
+
+    def test_returns_none_when_no_fit_before_window_end(self):
+        # Venue busy most of the window; the tail is < duration.
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(9, 50),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[(_dt(9), _dt(9, 25))],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        # 9:25 + 5 = 9:30; 9:30 + 25 = 9:55 > 9:50 → None.
+        assert got is None
+
+    def test_symmetric_venue_check_rejects_start_that_runs_into_later_block(self):
+        # Venue blocker starts at 9:10; a 9:00 start of 25 min would
+        # overlap [9:00, 9:25]-ish? Actually venue blocker at 9:10-9:35
+        # means start must satisfy start+25+5 <= 9:10 → start <= 8:40,
+        # OR start >= 9:40. Earliest is 9:40.
+        got = scheduling._earliest_valid_start(
+            window_start=_dt(9),
+            window_end=_dt(11),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[(_dt(9, 10), _dt(9, 35))],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(9, 40)
+
+    def test_rounds_start_up_to_whole_minute(self):
+        # Push window_start to a sub-minute moment.
+        weird_start = _dt(9).replace(second=13, microsecond=456000)
+        got = scheduling._earliest_valid_start(
+            window_start=weird_start,
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            venue_occupancy_in_window=[],
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        assert got == _dt(9, 1)  # rounded up to :01:00
+
+    def test_ordering_of_blockers_does_not_matter(self):
+        # Same blockers, different list order → same result.
+        venue_a = [(_dt(9), _dt(9, 25)), (_dt(10), _dt(10, 25))]
+        venue_b = list(reversed(venue_a))
+        kwargs = dict(
+            window_start=_dt(9),
+            window_end=_dt(12),
+            duration=datetime.timedelta(minutes=25),
+            team_occupancy_combined=[],
+            break_between_matches=datetime.timedelta(minutes=5),
+        )
+        got_a = scheduling._earliest_valid_start(venue_occupancy_in_window=venue_a, **kwargs)
+        got_b = scheduling._earliest_valid_start(venue_occupancy_in_window=venue_b, **kwargs)
+        assert got_a == got_b

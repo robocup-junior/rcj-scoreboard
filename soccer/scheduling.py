@@ -71,6 +71,62 @@ class AutoplaceReport:
     unplaced: list[Unplaced]
 
 
+def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
+    """Round an aware datetime up to the next whole minute.
+
+    If already whole-minute (second == microsecond == 0), return unchanged.
+    """
+    if dt.second == 0 and dt.microsecond == 0:
+        return dt
+    return dt.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
+
+
+def _earliest_valid_start(
+    *,
+    window_start: datetime.datetime,
+    window_end: datetime.datetime,
+    duration: datetime.timedelta,
+    venue_occupancy_in_window: list[tuple[datetime.datetime, datetime.datetime]],
+    team_occupancy_combined: list[tuple[datetime.datetime, datetime.datetime]],
+    break_between_matches: datetime.timedelta,
+) -> datetime.datetime | None:
+    """Return the earliest aware datetime S in this window such that:
+
+    - ``S >= window_start`` and ``S + duration <= window_end``;
+    - for every ``(vs, ve)`` in ``venue_occupancy_in_window``:
+      ``S >= ve + break`` OR ``S + duration + break <= vs``;
+    - for every ``(ts, te)`` in ``team_occupancy_combined``:
+      ``S >= te`` OR ``S + duration <= ts``.
+
+    Returns ``None`` if no such S exists. Rounds the returned start up
+    to the next whole minute (spec §5.3 pseudocode).
+    """
+    start = window_start
+    while start + duration <= window_end:
+        conflict_end: datetime.datetime | None = None
+        for vs, ve in venue_occupancy_in_window:
+            if start + duration + break_between_matches <= vs:
+                continue
+            if start >= ve + break_between_matches:
+                continue
+            cand = ve + break_between_matches
+            conflict_end = cand if conflict_end is None else max(conflict_end, cand)
+        for ts, te in team_occupancy_combined:
+            if start + duration <= ts:
+                continue
+            if start >= te:
+                continue
+            conflict_end = te if conflict_end is None else max(conflict_end, te)
+        if conflict_end is None:
+            rounded = _round_up_to_minute(start)
+            # Rounding may push us past window_end; re-check.
+            if rounded + duration <= window_end:
+                return rounded
+            return None
+        start = conflict_end
+    return None
+
+
 def autoplace_stage(
     stage: Stage,
     *,
