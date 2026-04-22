@@ -577,3 +577,81 @@ class TestMatchEditConflict:
         assert "updated by <strong>another editor</strong>" in content
         assert "Current (from another editor)" in content
         assert "updated by <strong>" + editor.email not in content
+
+    def test_keep_mine_retries_successfully(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        # Simulate someone else having bumped the version.
+        Match.objects.filter(pk=match.pk).update(
+            version=match.version + 1,
+            home_goals=4,
+            away_goals=1,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+        )
+        current_version = match.version + 1
+
+        # Editor clicks "Keep mine" — server must use the user_* hidden
+        # values and the new version.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": current_version,
+                "status": "scheduled",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "",
+                "user_status": "completed",
+                "user_home_goals": "9",
+                "user_away_goals": "0",
+                "user_forfeit_side": "",
+                "user_comment": "my call",
+                "resolution": "keep_mine",
+            },
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        # The user's values (9:0) win, not the editable-form values.
+        assert match.home_goals == 9
+        assert match.away_goals == 0
+        assert match.comment == "my call"
+
+    def test_use_theirs_writes_nothing(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        # Snapshot the current state.
+        Match.objects.filter(pk=match.pk).update(
+            version=match.version + 1,
+            home_goals=4,
+            away_goals=1,
+            status="completed",
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+        )
+        match.refresh_from_db()
+        version_before = match.version
+
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": version_before,
+                "status": "completed",
+                "home_goals": "9",
+                "away_goals": "0",
+                "forfeit_side": "",
+                "comment": "",
+                "resolution": "use_theirs",
+            },
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.version == version_before  # no write
+        assert match.home_goals == 4  # unchanged

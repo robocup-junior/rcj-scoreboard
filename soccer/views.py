@@ -57,6 +57,15 @@ class MatchEditView(EditorRequiredMixin, View):
         if match.status in TERMINAL_STATUSES:
             raise Http404("Terminal matches cannot be POSTed to.")
 
+        resolution = request.POST.get("resolution", "manual")
+        if resolution == "use_theirs":
+            messages.success(request, f"Kept the existing result for {match.code}.")
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+        if resolution == "keep_mine":
+            return self._handle_keep_mine(request, match)
+
+        # resolution == "manual" (normal POST or Let-me-decide submit)
         form = MatchResultForm(request.POST, instance=match)
         if not form.is_valid():
             return render(
@@ -155,6 +164,50 @@ class MatchEditView(EditorRequiredMixin, View):
             "other_timestamp": other_timestamp,
         }
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
+
+    def _handle_keep_mine(self, request, match):
+        """Resubmit using the verbatim ``user_<field>`` hidden values
+        from the conflict page, with the current server version.
+
+        This path lets the editor choose to overwrite what the other
+        editor wrote without having to re-type anything. A still-racy
+        write (third editor bumps version between render and click)
+        re-enters the 409 flow — correct.
+        """
+        rebuilt = {
+            "version": request.POST.get("version", ""),
+            "status": request.POST.get("user_status", ""),
+            "home_goals": request.POST.get("user_home_goals", ""),
+            "away_goals": request.POST.get("user_away_goals", ""),
+            "forfeit_side": request.POST.get("user_forfeit_side", ""),
+            "comment": request.POST.get("user_comment", ""),
+        }
+        form = MatchResultForm(rebuilt, instance=match)
+        if not form.is_valid():
+            # The stored submission is somehow invalid — fall through
+            # to the 409 render so the editor can fix it.
+            return self._render_conflict(
+                request,
+                match,
+                {
+                    k: rebuilt[k]
+                    for k in ["status", "home_goals", "away_goals", "forfeit_side", "comment"]
+                },
+            )
+
+        submitted_version = form.cleaned_data["version"]
+        payload = self._build_payload(form.cleaned_data, match, request.user)
+        with transaction.atomic():
+            updated = Match.objects.filter(
+                pk=match.pk,
+                version=submitted_version,
+            ).update(**payload)
+            if updated == 1:
+                match.refresh_from_db()
+                resolve_downstream_placeholders(match)
+                messages.success(request, f"Result saved for {match.code}.")
+                return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return self._render_conflict(request, match, form.cleaned_data)
 
     def _last_editor_info(self, match, current_user):
         """Return (editor_email, timestamp) for the conflict banner.
