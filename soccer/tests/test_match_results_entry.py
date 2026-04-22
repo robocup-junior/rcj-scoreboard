@@ -425,6 +425,25 @@ class TestJSONPermissions:
         )
         assert response.status_code == 403
 
+
+class TestResultsEntryJS:
+    def test_js_wires_expected_events(self):
+        from pathlib import Path
+
+        path = Path("static/js/match_results_entry.js")
+        src = path.read_text(encoding="utf-8")
+        # Submit interception.
+        assert 'addEventListener("submit"' in src
+        # CSRF header from cookie.
+        assert "X-CSRFToken" in src
+        assert "csrftoken" in src
+        # 60-second ghost timer.
+        assert "60000" in src
+        # Enter-submits shortcut.
+        assert 'key === "Enter"' in src or "'Enter'" in src
+        # Focus next row.
+        assert ".focus(" in src
+
     def test_csrf_required(self):
         from django.test import Client
 
