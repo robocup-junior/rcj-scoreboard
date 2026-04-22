@@ -65,6 +65,27 @@ class MatchEditView(EditorRequiredMixin, View):
         submitted_version = form.cleaned_data["version"]
         payload = self._build_payload(form.cleaned_data, match, request.user)
 
+        # Defence-in-depth: CAS bypasses Match.save(), which means the
+        # model-level invariants in Match._validation_errors() also do
+        # not run. Mirror the mutation onto an in-memory copy and run
+        # the validator; any error surfaces as a form error.
+        shadow = Match.objects.get(pk=match.pk)  # fresh row so version=current
+        for key, value in payload.items():
+            if key == "version":
+                continue  # version is set by the ORM expression
+            setattr(shadow, key, value)
+        model_errors = shadow._validation_errors()
+        if model_errors:
+            for field, msgs in model_errors.items():
+                for msg in msgs:
+                    form.add_error(None if field == "__all__" else field, msg)
+            return render(
+                request,
+                "soccer/match_edit.html",
+                {"tournament": self.tournament, "match": match, "form": form},
+                status=200,
+            )
+
         with transaction.atomic():
             updated = Match.objects.filter(
                 pk=match.pk,

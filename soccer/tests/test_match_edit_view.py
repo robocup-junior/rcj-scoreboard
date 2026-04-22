@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
+from django.utils.timezone import now as timezone_now
 
 from core.tests.factories import (
     LeagueFactory,
@@ -306,3 +307,92 @@ class TestMatchEditPostHappy:
         assert mock_resolve.called
         called_match = mock_resolve.call_args[0][0]
         assert called_match.pk == match.pk
+
+
+class TestMatchEditPostValidation:
+    def _url(self, tournament, match):
+        return reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_completed_without_goals_renders_field_errors(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version,
+                "status": "completed",
+                "home_goals": "",
+                "away_goals": "",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 200  # re-render
+        assert b"Required for this status." in response.content
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED  # unchanged
+        assert match.version == 0
+
+    def test_illegal_transition_from_completed_is_blocked(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        # Push the match to completed via save() (legal transition).
+        match.home_goals = 2
+        match.away_goals = 1
+        match.status = Match.Status.COMPLETED
+        match.reported_by = editor
+        match.reported_at = timezone_now()
+        match.save()
+        match.refresh_from_db()
+        client.force_login(editor)
+        # Try to move it back to scheduled — form only offers
+        # 'completed' in the status choices, so a forged POST sends
+        # status=scheduled. The form's ChoiceField rejects unknown
+        # choices → field error, no DB change.
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version,
+                "status": "scheduled",
+                "home_goals": "2",
+                "away_goals": "1",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 200
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+
+    def test_single_elim_tie_is_rejected_by_model_invariant(self, client):
+        from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        # Single-elim stage forbids tied completed scores.
+        stage = StageFactory(league=league, stage_type="single_elim")
+        home = TeamFactory(league=league)
+        away = TeamFactory(league=league)
+        match = MatchFactory(stage=stage, home_team=home, away_team=away)
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        client.force_login(editor)
+        response = client.post(
+            self._url(tournament, match),
+            {
+                "version": match.version,
+                "status": "completed",
+                "home_goals": "3",
+                "away_goals": "3",
+                "forfeit_side": "",
+                "comment": "",
+            },
+        )
+        assert response.status_code == 200
+        assert b"winner" in response.content.lower()
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
