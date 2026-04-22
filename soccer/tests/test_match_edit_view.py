@@ -1,5 +1,6 @@
 """Integration tests for the match-result edit view (#27)."""
 
+from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
@@ -298,8 +299,6 @@ class TestMatchEditPostHappy:
             home_placeholder=f"Winner of {match.code}",
             status=Match.Status.SCHEDULED,
         )
-
-        from unittest.mock import patch
 
         with patch("soccer.views.resolve_downstream_placeholders") as mock_resolve:
             self._post(client, tournament, match, home_goals=4, away_goals=1)

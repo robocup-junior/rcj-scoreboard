@@ -101,12 +101,12 @@ class MatchEditView(EditorRequiredMixin, View):
             "status": status,
             "home_goals": hg,
             "away_goals": ag,
-            "comment": cleaned.get("comment", ""),
+            "comment": cleaned["comment"],
             "version": F("version") + 1,
         }
 
         if status == Match.Status.COMPLETED:
-            payload["home_points"], payload["away_points"] = _auto_points(
+            payload["home_points"], payload["away_points"] = Match.auto_points_for(
                 hg,
                 ag,
                 tournament,
@@ -129,12 +129,3 @@ class MatchEditView(EditorRequiredMixin, View):
             payload["reported_at"] = None
 
         return payload
-
-
-def _auto_points(hg, ag, tournament):
-    """Mirror ``Match._auto_points`` outside of save()."""
-    if hg > ag:
-        return (tournament.points_win, tournament.points_loss)
-    if hg < ag:
-        return (tournament.points_loss, tournament.points_win)
-    return (tournament.points_draw, tournament.points_draw)

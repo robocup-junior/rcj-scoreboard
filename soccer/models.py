@@ -647,14 +647,29 @@ class Match(models.Model):
         """
         return self.stage.league.tournament
 
+    @staticmethod
+    def auto_points_for(home_goals, away_goals, tournament):
+        """Compute ``(home_points, away_points)`` from goals + scheme.
+
+        Public entrypoint for the CAS path in ``MatchEditView.post``,
+        which cannot call the instance-bound ``_auto_points`` because
+        it operates on ``.filter().update()`` payloads, not a loaded
+        ``Match`` row. The instance method delegates here so there
+        is one place that encodes the points scheme.
+        """
+        if home_goals > away_goals:
+            return (tournament.points_win, tournament.points_loss)
+        if home_goals < away_goals:
+            return (tournament.points_loss, tournament.points_win)
+        return (tournament.points_draw, tournament.points_draw)
+
     def _auto_points(self):
-        """Compute (home_points, away_points) from goals + points scheme."""
-        t = self._tournament()
-        if self.home_goals > self.away_goals:
-            return (t.points_win, t.points_loss)
-        if self.home_goals < self.away_goals:
-            return (t.points_loss, t.points_win)
-        return (t.points_draw, t.points_draw)
+        """Instance-method wrapper used by ``save()``'s auto-fill path."""
+        return self.auto_points_for(
+            self.home_goals,
+            self.away_goals,
+            self._tournament(),
+        )
 
     def _generate_code(self):
         """Return ``{abbrev}#{order}:{seq:02d}`` with ``:BYE`` suffix

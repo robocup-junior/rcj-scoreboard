@@ -1076,3 +1076,23 @@ def test_allowed_next_statuses_scheduled():
 def test_allowed_next_statuses_unknown_returns_empty_frozenset():
     """Unknown / unmapped statuses return frozenset() — no KeyError."""
     assert Match.allowed_next_statuses("bogus") == frozenset()
+
+
+# ---------------------------------------------------------------------------
+# Match.auto_points_for
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestMatchAutoPointsFor:
+    def test_home_win(self):
+        tournament = TournamentFactory(points_win=3, points_draw=1, points_loss=0)
+        assert Match.auto_points_for(3, 1, tournament) == (3, 0)
+
+    def test_away_win(self):
+        tournament = TournamentFactory(points_win=3, points_draw=1, points_loss=0)
+        assert Match.auto_points_for(0, 2, tournament) == (0, 3)
+
+    def test_draw(self):
+        tournament = TournamentFactory(points_win=3, points_draw=1, points_loss=0)
+        assert Match.auto_points_for(2, 2, tournament) == (1, 1)
