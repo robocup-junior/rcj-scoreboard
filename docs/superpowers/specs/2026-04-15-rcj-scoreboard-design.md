@@ -542,10 +542,21 @@ When `SoccerStageConfig.seed_source_stage` is set, `generate_fixtures(stage)`:
 5. **Handles cut-line ties.** The hardcoded tiebreaker chain (Points → GD → H2H Points → H2H GD) may leave teams tied *at* or *across* the cut line. Ties are resolved by the final deterministic fallback: `start_number` ascending, then `seed` ascending, then `id` ascending (see Section 8). Host can pre-empt by adjusting `start_number`.
 6. **Optional confirm on tie-at-cut.** If at least one team's qualification was decided by the final deterministic fallback (not by any of the sporting tiebreakers), the host sees a confirmation modal before fixtures generate: *"Qualification between Team X and Team Y was decided by start number (all sporting tiebreakers equal). Review and confirm, or adjust manually."*
 7. Populates the target stage's `StageEntry` rows (replacing prior active entries if regenerating), assigning `seed` in rank order.
-8. Proceeds with stage-type-specific generation.
-9. Commits.
+8. Commits after writing the `StageEntry` rows and stamping
+   `auto_seeded_at`. Fixture generation is a **separate service call**
+   (`generate_single_elim` etc.) that the host triggers independently —
+   auto-seed does not itself create `Match` rows. See the dedicated
+   #25 design doc for the full flow; the split matches how
+   `StageEntryBulkCopyView` ("Copy all teams from league") and the
+   fixture generators compose today.
+9. (Removed: fixture generation is now separate.)
 
 Idempotent: re-running picks up updated standings, as long as the target stage's matches haven't started being played. **Re-seeding is blocked once any match in the target stage has `status=completed`** — the host must explicitly "unfreeze + reset stage" first (logged). This prevents silent corruption of an in-flight stage when someone corrects a prior stage's result.
+
+**v1 scope:** auto-seed supports Single-Elim target stages only.
+RR/Swiss targets need group-layout and seed-distribution fields
+that do not exist on `SoccerStageConfig` yet; tracked for a
+future issue. Non-SE targets raise `AutoSeedError`.
 
 ## 8. Standings computation
 
@@ -833,7 +844,7 @@ v1 uses **optimistic locking** on writes that race and **database transactions w
 **Transactional operations (multi-row invariants):**
 
 - **Submitting a result** (`PATCH /matches/{code}/`): transaction; `SELECT FOR UPDATE` on the Match row; version check; update; commit. Placeholder resolution for dependent matches runs in the same transaction (explicit service call, not a post-save signal).
-- **Auto-seeding a stage from a previous stage** (`generate_fixtures` with `seed_source_stage`): transaction; `SELECT FOR UPDATE` on source-stage `StageEntry` + target-stage `StageEntry` + target-stage `Match` rows; compute standings; write seeds + matches; commit. Blocked if target stage has any `status=completed` match.
+- **Auto-seeding a stage from a previous stage** (`auto_seed_from_source`): transaction; `_lock_stage_for_write` on the target Stage, `SELECT FOR UPDATE` on the source Stage + source `StageEntry` rows; compute standings (reads source `Match` rows unlocked — not serialised against concurrent result submission); write target `StageEntry` + stamp `auto_seeded_at`; commit. Blocked if target has any `Match` row or if any `StageEntry` with `status IN ('advanced', 'eliminated')` exists on target; blocked if source has any `Match.status='scheduled'`. Does **not** generate fixtures.
 - **Auto-placement** (`autoplace_stage`): transaction; `SELECT FOR UPDATE` on matches of target stage + all `VenueAvailability` + `RefereeAvailability` in the window; run greedy assignment; commit. "Reset & re-place" is the same pattern with pre-clearing.
 - **Manual scheduling edits** to a match (setting `scheduled_start`/`venue`/`referees`) use the same optimistic-lock pattern as result edits. Attempting to edit a match while auto-place is running yields either `409` (if the auto-place just committed and bumped version) or blocks briefly on the row lock and then succeeds.
 
