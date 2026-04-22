@@ -1704,6 +1704,30 @@ class TestAutoplaceCrossStageRefOccupancy:
         assert picked == ref_free
 
 
+@pytest.mark.django_db
+class TestAutoplacePreconditionErrors:
+    def test_missing_schedule_template_raises_value_error(self):
+        from core.models import Stage
+
+        stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+        # Remove the auto-created template.
+        from soccer.models import ScheduleTemplate
+
+        ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
+        # Reload stage so the cached OneToOne reverse accessor is cleared.
+        stage = Stage.objects.select_related("league__tournament").get(pk=stage.pk)
+        with pytest.raises(ValueError, match="no ScheduleTemplate"):
+            scheduling.autoplace_stage(stage)
+
+    def test_invalid_timezone_raises_value_error(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+        t = stage.league.tournament
+        t.timezone = "Not/A/Real_Zone"
+        t.save(update_fields=["timezone"])
+        with pytest.raises(ValueError, match="invalid timezone"):
+            scheduling.autoplace_stage(stage)
+
+
 class TestVenueCheckParity:
     """Pin that _earliest_valid_start's venue arithmetic agrees with
     check_venue_slot's. Regression for codex review finding that the

@@ -478,14 +478,31 @@ def autoplace_stage(
 
     See spec §5 (algorithm), §7 (locking), §10 (report shape).
     """
+    from soccer.models import ScheduleTemplate
+
     if n_referees_per_match < 1:
         raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
     if stage.league_app != SOCCER_LEAGUE_APP:
         raise ValueError(
             f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
         )
-    if not stage.league.tournament.schedule_template.autoplace_enabled:
+    try:
+        template = stage.league.tournament.schedule_template
+    except ScheduleTemplate.DoesNotExist as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; "
+            "cannot auto-place. Check the post_save signal fired when the "
+            "tournament was created (spec §5.2)."
+        ) from exc
+    if not template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
+    try:
+        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has invalid timezone "
+            f"{stage.league.tournament.timezone!r}; cannot auto-place."
+        ) from exc
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
 
