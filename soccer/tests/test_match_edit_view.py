@@ -189,3 +189,121 @@ class TestMatchEditPermissions:
         )
         response = client.get(url)
         assert response.status_code == 404
+
+
+class TestMatchEditPostHappy:
+    def _post(self, client, tournament, match, **post):
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        data = {
+            "version": post.pop("version", match.version),
+            "status": post.pop("status", "completed"),
+            "home_goals": post.pop("home_goals", "2"),
+            "away_goals": post.pop("away_goals", "1"),
+            "forfeit_side": post.pop("forfeit_side", ""),
+            "comment": post.pop("comment", ""),
+        }
+        data.update(post)
+        return client.post(url, data)
+
+    def test_completed_submit_persists_result_and_bumps_version(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        before_version = match.version
+        response = self._post(client, tournament, match, home_goals=3, away_goals=1)
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        assert match.home_goals == 3
+        assert match.away_goals == 1
+        # Points auto-computed: home wins → (points_win, points_loss).
+        assert match.home_points == tournament.points_win
+        assert match.away_points == tournament.points_loss
+        assert match.reported_by == editor
+        assert match.reported_at is not None
+        assert match.version == before_version + 1
+
+    def test_cancel_clears_result_fields(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = self._post(
+            client,
+            tournament,
+            match,
+            status="cancelled",
+            home_goals="",
+            away_goals="",
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.CANCELLED
+        assert match.home_goals is None
+        assert match.away_goals is None
+        assert match.home_points is None
+        assert match.away_points is None
+
+    def test_forfeit_home_sets_correct_points(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = self._post(
+            client,
+            tournament,
+            match,
+            status="forfeited",
+            forfeit_side="home",
+            home_goals="0",
+            away_goals="0",
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.FORFEITED
+        # Home forfeits → home loses → home 0 : away points_win
+        assert match.home_points == 0
+        assert match.away_points == tournament.points_win
+
+    def test_forfeit_away_sets_correct_points(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = self._post(
+            client,
+            tournament,
+            match,
+            status="forfeited",
+            forfeit_side="away",
+            home_goals="0",
+            away_goals="0",
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.home_points == tournament.points_win
+        assert match.away_points == 0
+
+    def test_completed_submit_propagates_to_placeholder(self, client):
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+
+        # Create a downstream match that references this match's code
+        # via home_placeholder.
+        MatchFactory(
+            stage=match.stage,
+            home_team=None,
+            away_team=TeamFactory(league=match.stage.league),
+            home_placeholder=f"Winner of {match.code}",
+            status=Match.Status.SCHEDULED,
+        )
+
+        from unittest.mock import patch
+
+        with patch("soccer.views.resolve_downstream_placeholders") as mock_resolve:
+            self._post(client, tournament, match, home_goals=4, away_goals=1)
+
+        assert mock_resolve.called
+        called_match = mock_resolve.call_args[0][0]
+        assert called_match.pk == match.pk
