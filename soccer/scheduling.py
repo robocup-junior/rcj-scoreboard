@@ -211,17 +211,30 @@ def check_team_availability(
     return SlotCheckResult(ok=True)
 
 
-# MatchReferee.clean (soccer/models.py) has seven validation branches.
-# check_referee_eligibility mirrors branches 3, 5, 6, 7. Branches 1
-# (match scheduled), 2 (not bye), and 4 (cross-tournament) are
-# structurally guaranteed by callers:
-#   - 1: _place_match sets scheduled_start immediately before bulk_create.
-#   - 2: byes are auto-completed and never enter the pending loop.
-#   - 4: _build_preload filters Referee.objects by tournament, so any
-#        referee reaching this primitive already shares the match's
-#        tournament.
-# If a new branch is added to MatchReferee.clean, mirror it here OR
-# document why the structural guarantee covers it.
+# MatchReferee.clean (soccer/models.py:1444-1561) has these checks:
+#   (1)  match.scheduled_start must be set
+#   (1a) match.scheduled_start must be aware
+#   (2)  match is not a bye
+#   (3)  referee.active
+#   (4)  referee.tournament == match.stage.league.tournament
+#   (5)  referee has availability covering [start, end]
+#   (6)  referee has league eligibility for match.stage.league
+#   (7)  referee is not conflicted with either team
+#
+# check_referee_eligibility mirrors (3), (5), (6), (7).
+# Branches (1), (1a), (2), and (4) are structurally guaranteed
+# by callers:
+#   - (1):  _place_match sets scheduled_start immediately before bulk_create.
+#   - (1a): _window_to_aware constructs aware datetimes from the
+#           tournament timezone; no naive values enter the loop.
+#   - (2):  byes have status=completed and are filtered from the
+#           pending list by the Match.Status.SCHEDULED clause.
+#   - (4):  _build_preload filters Referee.objects by tournament, so
+#           every referee reaching this primitive shares the match's
+#           tournament.
+#
+# If a new branch is added to MatchReferee.clean, either mirror it
+# here OR document why the structural guarantee covers it.
 def check_referee_eligibility(
     *,
     referee: Referee,
