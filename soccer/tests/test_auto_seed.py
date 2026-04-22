@@ -4,8 +4,10 @@ See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
 """
 
 import logging
+import threading
 
 import pytest
+from django.db import connection
 from django.utils import timezone
 
 from core.models import StageEntry
@@ -596,3 +598,39 @@ class TestAuditAndLogging:
 
         error_msgs = [r.message for r in caplog.records if r.levelname == "ERROR"]
         assert any("A=2" in m and "N=4" in m for m in error_msgs)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestConcurrency:
+    @pytest.mark.skipif(
+        connection.vendor != "postgresql",
+        reason="select_for_update is a documented no-op on SQLite.",
+    )
+    def test_concurrent_seed_serialises_on_stage_lock(self):
+        """Two parallel auto_seed calls on the same target serialise
+        on the target Stage row; end state is exactly N entries, no
+        duplicates."""
+        source, _ = _scored_source(n_teams=4)
+        target = _se_target_with_source(source=source, se_bracket_size=4)
+
+        errors = []
+        barrier = threading.Barrier(2)
+
+        def run():
+            barrier.wait()
+            try:
+                auto_seed_from_source(target)
+            except Exception as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=run)
+        t2 = threading.Thread(target=run)
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        assert not errors, errors
+        assert target.entries.count() == 4
+        seeds = list(target.entries.values_list("seed", flat=True))
+        assert sorted(seeds) == [1, 2, 3, 4]
