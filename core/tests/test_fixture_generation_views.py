@@ -197,6 +197,49 @@ class TestBuildPlanRoundRobin:
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["No existing matches"] == "fail"
 
+    @pytest.mark.parametrize(
+        "rr_legs,n,expected_matches,expected_rounds",
+        [
+            (1, 3, 3, 2),  # C(3,2)=3 pairings, 2 rounds odd-n
+            (1, 5, 10, 4),  # C(5,2)=10 pairings, 4 rounds odd-n
+            (1, 7, 21, 6),
+            (2, 3, 6, 4),
+            (2, 5, 20, 8),
+            (2, 7, 42, 12),
+        ],
+    )
+    def test_rr_predicted_matrix_matches_generator_output(
+        self,
+        client,
+        rr_legs,
+        n,
+        expected_matches,
+        expected_rounds,
+    ):
+        """Closed-form prediction must match what the Berger generator
+        actually emits, across the rr_legs x n matrix most in-scope.
+        Pins the §15 formula-drift risk.
+        """
+        from soccer.fixtures import generate_round_robin
+        from soccer.models import Match
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=rr_legs)
+        for _ in range(n):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+
+        # Predicted plan (before generation).
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.predicted_match_count == expected_matches
+        assert plan.predicted_round_count == expected_rounds
+
+        # Generate and assert the generator produces the same count.
+        generate_round_robin(stage)
+        assert Match.objects.filter(stage=stage).count() == expected_matches
+
 
 class TestBuildPlanSingleElim:
     def _se_stage(self, *, bracket=4, n_teams=4, has_bronze=False):
@@ -253,6 +296,31 @@ class TestBuildPlanSingleElim:
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["se_bracket_size is set"] == "fail"
+
+    def test_se_undersized_field_is_ok_and_pred_includes_byes(self, client):
+        """Fewer teams than the bracket (e.g. bracket=8, T=5) is a
+        valid SE configuration: the planner propagates real teams
+        through R1 byes into R2. Predicted match count must reflect
+        the collapsed bracket, not C(teams, 2).
+        """
+        from soccer.fixtures import generate_single_elim
+        from soccer.models import Match
+
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=8)
+        for _ in range(5):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is True
+
+        # Generate and assert the prediction matches the planner.
+        generate_single_elim(stage)
+        actual = Match.objects.filter(stage=stage).count()
+        assert plan.predicted_match_count == actual
 
 
 class TestBuildPlanSwiss:
@@ -407,3 +475,39 @@ class TestPostErrorRerender:
         assert Match.objects.filter(stage=stage).count() == 0
         # Plan is still in context so the confirm page renders fully.
         assert resp.context["plan"] is not None
+
+
+class TestSummarise:
+    """Unit tests for the Match-count summariser that branches on the
+    per-type generator return shape. The view's success flash depends
+    on this returning the correct count including any bye row.
+    """
+
+    def test_list_of_matches_returns_len(self):
+        from core.fixture_generation_views import _summarise
+
+        # Plain list[Match] shape (what RR/SE return). Use small ints
+        # as stand-ins — _summarise doesn't touch the objects.
+        assert _summarise([1, 2, 3]) == 3
+        assert _summarise([]) == 0
+
+    def test_stage_round_counts_including_bye(self, client):
+        """Odd-N Swiss round creates a bye Match (is_bye=True). The
+        summariser must count it so the success flash says "3 matches"
+        not "2 matches" for N=5.
+        """
+        from core.fixture_generation_views import _summarise
+        from soccer.fixtures import generate_swiss_round
+        from soccer.models import Match
+
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(5):
+            StageEntryFactory(stage=stage)
+
+        stage_round = generate_swiss_round(stage)
+        # Sanity: 3 Match rows including the bye for odd N=5.
+        assert Match.objects.filter(stage=stage).count() == 3
+        assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
+
+        assert _summarise(stage_round) == 3
