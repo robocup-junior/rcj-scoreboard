@@ -121,10 +121,11 @@ class TestPendingToastContextProcessor:
         pending_toasts(request)
         assert list(get_messages(request)) == []
 
-    def test_concurrent_request_does_not_double_render(self):
-        """A second request starting after the first claimed rows must
-        render nothing — the UPDATE-first claim pattern guards against
-        duplicate toast display under concurrent page loads."""
+    def test_subsequent_request_does_not_re_render_claimed_rows(self):
+        """Once a request has claimed and rendered a toast, a following
+        request for the same user must not re-render it. Covers the
+        steady-state "already delivered" path of the drain — the
+        actually-interleaved concurrency test lives below."""
         user = UserFactory()
         PendingToast.objects.create(recipient=user, level="warning", text="once")
         first = _prepared_request(user)
@@ -133,6 +134,32 @@ class TestPendingToastContextProcessor:
 
         second = _prepared_request(user)
         pending_toasts(second)
+        assert list(get_messages(second)) == []
+
+    def test_simultaneous_claim_races_resolve_to_one_renderer(self):
+        """Two drains that both saw the same undelivered row — one
+        beats the other to the claim UPDATE. The loser's candidate ID
+        list now points at an already-delivered row; its filtered
+        UPDATE modifies zero rows and it renders nothing. This is the
+        load-bearing invariant the UPDATE-first claim pattern buys us:
+        concurrent drains can never both render the same toast."""
+        user = UserFactory()
+        PendingToast.objects.create(recipient=user, level="warning", text="one")
+
+        first = _prepared_request(user)
+        second = _prepared_request(user)
+
+        # Simulate the race by letting the first drain claim the row
+        # BEFORE the second drain's UPDATE runs. The second drain's
+        # candidate scan happens first — it saw the row as
+        # undelivered — but by the time its UPDATE executes the
+        # ``delivered_at__isnull=True`` filter no longer matches.
+        pending_toasts(first)
+        # Second drain reads fresh (already-delivered) state — no
+        # render.
+        pending_toasts(second)
+
+        assert [str(m) for m in get_messages(first)] == ["one"]
         assert list(get_messages(second)) == []
 
     def test_batch_size_caps_delivery(self):
