@@ -4,9 +4,21 @@ import pytest
 from django.utils import timezone
 
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    StageRoundFactory,
+    TeamFactory,
+    UserFactory,
+)
 from soccer import run_state
-from soccer.models import Match
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
 from soccer.tests.factories import MatchFactory
 
 
@@ -203,3 +215,88 @@ class TestMatchCounts:
         assert rs.bye_count == 0
         assert rs.blocking_count == 0
         assert rs.is_complete is True
+
+
+def _played(stage, home, away, hg, ag, *, stage_round=None):
+    """Create a COMPLETED match between specified teams. Let
+    Match._apply_auto_fills compute home_points/away_points from
+    the tournament's points scheme.
+
+    Pass ``stage_round`` for Swiss-typed stages (required by
+    Match.clean()); round-robin and single-elim stages ignore it.
+    """
+    return MatchFactory(
+        stage=stage,
+        home_team=home,
+        away_team=away,
+        status=Match.Status.COMPLETED,
+        home_goals=hg,
+        away_goals=ag,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+        stage_round=stage_round,
+    )
+
+
+@pytest.mark.django_db
+class TestStandings:
+    def test_round_robin_single_group_populates_overall_only(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+        t1, t2, t3 = [TeamFactory(league=stage.league) for _ in range(3)]
+        for t in (t1, t2, t3):
+            StageEntryFactory(stage=stage, team=t)
+        _played(stage, t1, t2, 2, 0)  # t1 beats t2
+        _played(stage, t1, t3, 2, 0)  # t1 beats t3
+        _played(stage, t2, t3, 1, 1)  # t2 draws t3
+        rs = run_state.get_stage_run_state(stage)
+        assert len(rs.standings_overall) == 3
+        assert rs.standings_overall[0].team == t1  # most points
+        assert rs.standings_by_group == {}
+
+    def test_round_robin_multi_group_populates_both(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
+        teams = {}
+        for group in (1, 2):
+            for _ in range(2):
+                team = TeamFactory(league=stage.league)
+                StageEntryFactory(stage=stage, team=team, group=group)
+                teams.setdefault(group, []).append(team)
+        g1a, g1b = teams[1]
+        g2a, g2b = teams[2]
+        m1 = _played(stage, g1a, g1b, 2, 0)
+        m2 = _played(stage, g2a, g2b, 1, 1)
+        # Tag each match with its group so standings.compute(group=...)
+        # filters correctly. _apply_auto_fills has already canonicalised
+        # the other fields.
+        m1.group = 1
+        m1.save()
+        m2.group = 2
+        m2.save()
+        rs = run_state.get_stage_run_state(stage)
+        assert 1 in rs.standings_by_group
+        assert 2 in rs.standings_by_group
+        assert len(rs.standings_by_group[1]) == 2
+        assert len(rs.standings_by_group[2]) == 2
+        # overall aggregates all four teams
+        assert len(rs.standings_overall) == 4
+
+    def test_swiss_populates_overall_only(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        round_1 = StageRoundFactory(stage=stage, index=1)
+        t1, t2 = [TeamFactory(league=stage.league) for _ in range(2)]
+        StageEntryFactory(stage=stage, team=t1)
+        StageEntryFactory(stage=stage, team=t2)
+        _played(stage, t1, t2, 1, 0, stage_round=round_1)
+        rs = run_state.get_stage_run_state(stage)
+        assert len(rs.standings_overall) == 2
+        assert rs.standings_by_group == {}
+
+    def test_single_elim_has_empty_standings(self):
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        t1, t2 = [TeamFactory(league=stage.league) for _ in range(2)]
+        StageEntryFactory(stage=stage, team=t1, seed=1)
+        StageEntryFactory(stage=stage, team=t2, seed=2)
+        _played(stage, t1, t2, 2, 1)
+        rs = run_state.get_stage_run_state(stage)
+        assert rs.standings_overall == []
+        assert rs.standings_by_group == {}

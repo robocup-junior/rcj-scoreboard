@@ -25,9 +25,9 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field
 
-from core.models import League, Stage
+from core.models import League, Stage, StageEntry
 from soccer import standings
-from soccer.models import Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 
 class IneligibilityReason(enum.StrEnum):
@@ -101,6 +101,7 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     """Compute the full run-state snapshot for ``stage``."""
     total, by_status, bye_count, blocking_count = _match_counts(stage)
     is_complete = blocking_count == 0
+    standings_overall, standings_by_group = _standings_for(stage)
     return StageRunState(
         stage=stage,
         total=total,
@@ -108,13 +109,36 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         bye_count=bye_count,
         blocking_count=blocking_count,
         is_complete=is_complete,
-        standings_overall=[],
-        standings_by_group={},
+        standings_overall=standings_overall,
+        standings_by_group=standings_by_group,
         next_stage=None,
         next_stage_eligible=False,
         ineligibility_reason=None,
         cut=None,
     )
+
+
+def _standings_for(
+    stage: Stage,
+) -> tuple[list[standings.Row], dict[int, list[standings.Row]]]:
+    """Return ``(overall, by_group)`` for ``stage``.
+
+    - Single-elim stages carry no round-robin standings: both empty.
+    - Other stages always get an overall list (all teams).
+    - Multi-group stages (distinct non-null ``group`` values on
+      ``StageEntry``) also get a per-group dict.
+    """
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return [], {}
+    overall = standings.compute(stage)
+    groups = sorted(
+        g
+        for g in StageEntry.objects.filter(stage=stage, group__isnull=False)
+        .values_list("group", flat=True)
+        .distinct()
+    )
+    by_group = {g: standings.compute(stage, group=g) for g in groups}
+    return overall, by_group
 
 
 _BLOCKING_STATUSES = frozenset({Match.Status.SCHEDULED})
