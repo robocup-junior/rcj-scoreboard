@@ -292,6 +292,32 @@ class TestProgressSwissGrouping:
         html = resp.content.decode()
         assert "Round 1" in html
 
+    def test_swiss_match_without_stage_round_does_not_crash(self, client):
+        """A Swiss stage whose matches predate the Swiss flip (no
+        stage_round) must render, not 500. Guards against a null
+        deref in _swiss_sections."""
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        # Create the stage as RR so MatchFactory doesn't require stage_round.
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
+        # Flip to Swiss via a queryset .update() that bypasses clean().
+        from core.models import Stage
+
+        Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+        # Also clear the group field to avoid RR group clutter — optional.
+        # Match already has stage_round=None (RR default) and group=1. The
+        # Match rows now look like a Swiss stage whose round was never
+        # scheduled. The view must render rather than 500.
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        html = resp.content.decode()
+        # Fallback section title appears.
+        assert "Unscheduled round" in html
+        # The match is rendered.
+        assert "RR-A" in html
+
 
 class TestProgressSEGrouping:
     """SE stages group matches by a label derived from Match.code."""

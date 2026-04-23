@@ -33,13 +33,22 @@ def _rr_sections(matches):
 
 def _swiss_sections(matches):
     """Group Swiss matches by ``stage_round.index``. Swiss matches
-    always have a non-null ``stage_round`` (enforced in Match.clean).
+    normally have a non-null ``stage_round`` (enforced in
+    ``Match.clean``), but that invariant is not DB-level — a host
+    flipping ``Stage.stage_type`` from RR/SE to Swiss can leave
+    existing rows with ``stage_round_id=NULL``. Defend by putting
+    those rows into an ``"Unscheduled round"`` section so the view
+    renders instead of 500-ing.
     """
-    sections: OrderedDict[int, list[Match]] = OrderedDict()
+    sections: OrderedDict[int | None, list[Match]] = OrderedDict()
     for m in matches:
-        index = m.stage_round.index
+        index = m.stage_round.index if m.stage_round_id else None
         sections.setdefault(index, []).append(m)
-    return [(f"Round {idx}", ms) for idx, ms in sorted(sections.items())]
+    ordered = sorted(
+        sections.items(),
+        key=lambda item: (item[0] is None, item[0] or 0),
+    )
+    return [(f"Round {idx}" if idx is not None else "Unscheduled round", ms) for idx, ms in ordered]
 
 
 def _se_round_label(code: str) -> str:
