@@ -375,3 +375,37 @@ class TestLastUpdatedHeader:
         )
         body = client.get(url).content.decode()
         assert "Updated" not in body
+
+
+@pytest.mark.django_db
+class TestLeagueDetailLink:
+    def test_league_detail_shows_standings_button(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        StageFactory(league=lg)
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev},
+        )
+        body = client.get(url).content.decode()
+        leaf = reverse(
+            "soccer:league_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev},
+        )
+        assert leaf in body
+        assert "Standings" in body
+
+    def test_league_detail_shows_per_stage_standings_link(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg)
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev},
+        )
+        body = client.get(url).content.decode()
+        stage_url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        assert stage_url in body

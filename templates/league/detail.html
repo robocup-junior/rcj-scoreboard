@@ -23,6 +23,8 @@
 
 {% block tournament_content %}
 <div class="meta-row">
+  <a class="btn"
+     href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
   <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
   {% if can_edit %}
@@ -87,6 +89,8 @@
               {% endif %}
             </td>
             <td style="text-align:right;white-space:nowrap">
+              <a class="btn btn-sm"
+                 href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
               <a class="btn btn-sm"
                  href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
               {% if can_edit %}
