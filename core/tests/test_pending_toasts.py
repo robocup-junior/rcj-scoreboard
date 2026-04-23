@@ -140,7 +140,7 @@ class TestPendingToastContextProcessor:
         """Drive the claim primitive directly with two callers that
         share the same pre-read ``candidate_ids`` — exactly the state
         two concurrent drains would be in after their SELECTs but
-        before either UPDATE lands. The filtered UPDATE on
+        before either UPDATE lands. The per-row filtered UPDATE on
         ``delivered_at__isnull=True`` picks exactly one winner; the
         loser's claim returns an empty list.
         """
@@ -149,17 +149,40 @@ class TestPendingToastContextProcessor:
         user = UserFactory()
         toast = PendingToast.objects.create(recipient=user, level="warning", text="one")
 
-        # Both drains have already SELECTed and each hold the same pk.
         candidate_ids = [toast.pk]
-        # First drain wins the UPDATE and gets the row.
         winner = _claim_pending_toasts(candidate_ids, now=timezone.now())
-        # Second drain, using the SAME candidate_ids (as if its SELECT
-        # had completed before the first claim), runs the UPDATE and
-        # matches zero rows.
         loser = _claim_pending_toasts(candidate_ids, now=timezone.now())
 
         assert [r.text for r in winner] == ["one"]
         assert loser == []
+
+    def test_overlapping_claim_sets_do_not_double_deliver(self):
+        """A subtler race than equal-set: two callers can have
+        OVERLAPPING but not identical candidate lists. Call A has
+        [1]; call B has [1, 2]. Even if both pass the same ``now``
+        timestamp, A must get row 1 alone and B must get row 2 alone.
+
+        The earlier bulk-UPDATE + re-SELECT-by-``delivered_at=now``
+        implementation broke here: B's re-SELECT saw BOTH rows
+        because both carried that timestamp, even though A owned
+        row 1. Per-row CAS closes that window.
+        """
+        from core.context_processors import _claim_pending_toasts
+
+        user = UserFactory()
+        t1 = PendingToast.objects.create(recipient=user, level="warning", text="one")
+        t2 = PendingToast.objects.create(recipient=user, level="info", text="two")
+
+        # Pin the "now" value so the old implementation's timestamp-
+        # collision trap is actively exercised: both callers stamp
+        # with the same timestamp. Per-row CAS is unaffected.
+        same_now = timezone.now()
+
+        a = _claim_pending_toasts([t1.pk], now=same_now)
+        b = _claim_pending_toasts([t1.pk, t2.pk], now=same_now)
+
+        assert [r.text for r in a] == ["one"]
+        assert [r.text for r in b] == ["two"]
 
     def test_batch_size_caps_delivery(self):
         """A pathological flood of pending toasts drains in stages; one

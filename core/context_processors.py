@@ -71,30 +71,35 @@ _DRAIN_BATCH_SIZE = 50
 
 def _claim_pending_toasts(candidate_ids, *, now):
     """Claim undelivered rows whose pk is in ``candidate_ids``, returning
-    the (ordered) list of rows that this caller successfully won.
+    the (ordered) list of rows that THIS caller successfully won.
 
-    The claim is a filtered ``UPDATE`` on ``delivered_at__isnull=True``:
-    the first caller's UPDATE wins and stamps ``delivered_at=now``;
-    any concurrent caller using the same ``candidate_ids`` sees zero
-    matching rows and returns an empty list. The re-SELECT matches on
-    ``delivered_at=now`` so we only see rows OUR update claimed, not
-    rows a third caller might have stamped with a different timestamp.
+    Uses a per-row CAS: one filtered UPDATE per candidate on
+    ``delivered_at__isnull=True``. Each UPDATE either matches 1 row
+    (our claim) or 0 rows (another caller beat us). This avoids the
+    partial-overlap trap of a bulk UPDATE + re-SELECT keyed on
+    ``delivered_at=now``: two callers with overlapping candidate sets
+    could both stamp rows with the same microsecond timestamp, and
+    the re-SELECT would return rows BOTH callers' UPDATEs had
+    produced together — the claim token would not be per-caller
+    unique. Per-row UPDATE returns unambiguous ownership.
 
-    Extracted from :func:`pending_toasts` so the claim race can be
-    tested directly without a thread harness — two callers using the
-    same pre-read ``candidate_ids`` will have exactly one return a
-    non-empty list.
+    Bounded to _DRAIN_BATCH_SIZE queries by construction (caller caps
+    the candidate list); still one round trip per row, which is fine
+    for a tens-of-rows-per-request drain and avoids the ambiguity.
+
+    Extracted from :func:`pending_toasts` so the race is directly
+    testable without a thread harness.
     """
-    if not candidate_ids:
+    won_ids = []
+    for pk in candidate_ids:
+        claimed = PendingToast.objects.filter(pk=pk, delivered_at__isnull=True).update(
+            delivered_at=now
+        )
+        if claimed:
+            won_ids.append(pk)
+    if not won_ids:
         return []
-    claimed = PendingToast.objects.filter(pk__in=candidate_ids, delivered_at__isnull=True).update(
-        delivered_at=now
-    )
-    if not claimed:
-        return []
-    return list(
-        PendingToast.objects.filter(pk__in=candidate_ids, delivered_at=now).order_by("created_at")
-    )
+    return list(PendingToast.objects.filter(pk__in=won_ids).order_by("created_at"))
 
 
 def pending_toasts(request):
