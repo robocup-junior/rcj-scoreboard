@@ -16,31 +16,41 @@
 {% endcomment %}
 
 {% if tournament %}
-  {# ─── Tournament-scoped sidebar (rewritten in Task 6) ─── #}
-  <div class="side-section">Tournament</div>
-  <a class="side-item active"
-     href="{% url 'tournament:dashboard' slug=tournament.slug %}">
-    <span class="icon">◈</span>
-    <span>{{ tournament.name }}</span>
+  {# ─── Tournament-scoped sidebar ─── #}
+  <div class="side-section">Workspace</div>
+  <a class="side-item" href="{% url 'core:home' %}">
+    <span class="icon">⌂</span>
+    <span>Home</span>
   </a>
 
-  <div class="side-section">Nav</div>
-  {% for item in nav_items %}
-    {% if item.enabled %}
-      <a class="side-item"
-         href="{% url item.url_name slug=tournament.slug %}">
-        <span class="icon">▢</span>
-        <span>{{ item.label }}</span>
-      </a>
-    {% else %}
-      <span class="side-item disabled"
-            aria-disabled="true"
-            {% if item.tracking_issue %}title="Tracked in issue #{{ item.tracking_issue }}"{% endif %}>
-        <span class="icon">▢</span>
-        <span>{{ item.label }}</span>
-      </span>
-    {% endif %}
-  {% endfor %}
+  <div class="side-sep"></div>
+  <div class="side-section">{{ tournament.name }}</div>
+  <a class="side-item{% if request.resolver_match.view_name == 'tournament:dashboard' %} active{% endif %}"
+     href="{% url 'tournament:dashboard' slug=tournament.slug %}">
+    <span class="icon">◈</span>
+    <span>Dashboard</span>
+  </a>
+  <a class="side-item{% if request.resolver_match.view_name == 'tournament:league_list' %} active{% endif %}"
+     href="{% url 'tournament:league_list' slug=tournament.slug %}">
+    <span class="icon">◎</span>
+    <span>Leagues</span>
+    <span class="count">{{ nav_tournament_leagues|length }}</span>
+  </a>
+  <div class="side-item">
+    <span class="icon">◍</span>
+    <span>Teams</span>
+    <span class="count">{{ nav_tournament_team_count }}</span>
+  </div>
+
+  {% if nav_tournament_leagues %}
+    <div class="side-section">Leagues</div>
+    {% for league in nav_tournament_leagues %}
+      <div class="side-item nested">▸ {{ league.abbrev }} · {{ league.name }}</div>
+      {% for stage in league.nav_stages %}
+        <div class="side-item nested-2">{{ stage.name }}</div>
+      {% endfor %}
+    {% endfor %}
+  {% endif %}
 
 {% else %}
   {# ─── Top-level sidebar (home / account pages) ─── #}

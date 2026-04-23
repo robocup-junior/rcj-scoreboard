@@ -352,3 +352,93 @@ class TestTopLevelSidebar:
         resp = client.get("/")
         html = resp.content.decode()
         assert f'href="{reverse("core:tournament_create")}"' not in html
+
+
+class TestTournamentScopedSidebar:
+    @pytest.mark.django_db
+    def test_workspace_home_link_escapes_scope(self, client):
+        from django.urls import reverse
+
+        user = UserFactory()
+        tournament = TournamentFactory(slug="scoped", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        assert resp.status_code == 200
+        html = resp.content.decode()
+        assert f'href="{reverse("core:home")}"' in html
+        assert "Workspace" in html
+
+    @pytest.mark.django_db
+    def test_section_header_uses_tournament_name(self, client):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="bonn", is_public=True, name="Bonn Open 2026")
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        assert '<div class="side-section">Bonn Open 2026</div>' in html
+
+    @pytest.mark.django_db
+    def test_top_items_dashboard_leagues_teams_with_counts(self, client):
+        from core.tests.factories import TeamFactory
+
+        user = UserFactory()
+        tournament = TournamentFactory(slug="counted", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        l1 = LeagueFactory(tournament=tournament, order=1)
+        LeagueFactory(tournament=tournament, order=2)
+        TeamFactory(league=l1)
+        TeamFactory(league=l1)
+        TeamFactory(league=l1)
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        assert "Dashboard" in html
+        assert "Leagues" in html
+        assert "Teams" in html
+        # counts rendered inside <span class="count">
+        assert '<span class="count">2</span>' in html  # leagues
+        assert '<span class="count">3</span>' in html  # teams
+
+    @pytest.mark.django_db
+    def test_nested_leagues_and_stages(self, client):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="nested", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        lg = LeagueFactory(tournament=tournament, name="Soccer Lightweight", abbrev="SCC", order=1)
+        StageFactory(league=lg, name="Seeding", order=1)
+        StageFactory(league=lg, name="Knockouts", order=2)
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        assert "SCC · Soccer Lightweight" in html
+        assert "Seeding" in html
+        assert "Knockouts" in html
+        # Stage rows use the nested-2 class per mockup
+        assert 'class="side-item nested-2"' in html
+
+    @pytest.mark.django_db
+    def test_no_disabled_nav_placeholders(self, client):
+        """No more Referees/Schedule/Matches/Standings/Publish disabled rows."""
+        user = UserFactory()
+        tournament = TournamentFactory(slug="clean", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        aside_start = html.find('<aside class="sidebar"')
+        aside_end = html.find("</aside>", aside_start)
+        aside_html = html[aside_start:aside_end]
+        for label in ("Referees", "Schedule", "Publish"):
+            assert label not in aside_html, f"{label} should not be in sidebar"
+
+    @pytest.mark.django_db
+    def test_account_row_shows_tournament_role(self, client):
+        user = UserFactory(first_name="Ada", last_name="Lovelace")
+        tournament = TournamentFactory(slug="role", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        assert "Ada Lovelace · host" in html
