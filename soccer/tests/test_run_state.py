@@ -760,3 +760,38 @@ class TestAutoSeedParity:
         )
         with pytest.raises(AutoSeedError):
             auto_seed_from_source(target)
+
+    def test_single_elim_source_seeding_preserves_parity(self, monkeypatch):
+        """SE-source -> SE-target chaining is a corner case but must
+        preserve the parity invariant. Prior to this test, run_state
+        reported UNDER_SUPPLY because standings_overall was [] for SE
+        sources, while auto_seed_from_source read the real rows and
+        would accept (or fail for a different reason)."""
+        league = LeagueFactory()
+        # SE source: has a bracket of 4 teams, all matches completed.
+        source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=source, se_bracket_size=4)
+        teams = [TeamFactory(league=source.league) for _ in range(4)]
+        for seed, t in enumerate(teams, start=1):
+            StageEntryFactory(stage=source, team=t, seed=seed)
+        # One completed final match between two arbitrary teams so the
+        # source has standings rows (standings.compute reads StageEntry +
+        # Match rows — even on SE it returns a ranked list of entry teams).
+        _played(source, teams[0], teams[1], 2, 1)
+        _played(source, teams[2], teams[3], 1, 0)
+        # SE target that seeds from the SE source (silly in practice, but
+        # valid from the perspective of the run_state <-> auto_seed contract).
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        _seed_source_link(target, source)
+        rs = run_state.get_stage_run_state(source)
+        # Whatever reason run_state reports, auto_seed must agree.
+        if rs.next_stage_eligible:
+            # auto_seed must accept.
+            result = auto_seed_from_source(target)
+            assert len(result.entries) == 4
+        else:
+            # auto_seed must refuse for SOME reason — the parity only
+            # requires agreement on refusal, not on the specific code.
+            with pytest.raises(AutoSeedError):
+                auto_seed_from_source(target)

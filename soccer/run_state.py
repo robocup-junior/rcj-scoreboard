@@ -112,11 +112,16 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     """Compute the full run-state snapshot for ``stage``."""
     total, by_status, bye_count, blocking_count = _match_counts(stage)
     is_complete = blocking_count == 0
-    standings_overall, standings_by_group = _standings_for(stage)
+    # Full source rows drive eligibility + cut; they must match what
+    # auto_seed_from_source sees via standings.compute(source), with
+    # no stage-type filter. The UI view-model separately zeros this
+    # list for single-elim stages (see standings_overall below).
+    seed_source_rows = standings.compute(stage)
+    standings_overall, standings_by_group = _ui_standings_for(stage, seed_source_rows)
     next_stage = _find_next_stage(stage)
-    reason = _eligibility_reason(stage, next_stage, is_complete, standings_overall)
+    reason = _eligibility_reason(stage, next_stage, is_complete, seed_source_rows)
     next_stage_eligible = next_stage is not None and reason is None
-    cut = _compute_cut(stage, next_stage, standings_overall)
+    cut = _compute_cut(stage, next_stage, seed_source_rows)
     return StageRunState(
         stage=stage,
         total=total,
@@ -255,23 +260,29 @@ def _compute_cut(
     )
 
 
-def _standings_for(
+def _ui_standings_for(
     stage: Stage,
+    overall_rows: list[standings.Row],
 ) -> tuple[list[standings.Row], dict[int, list[standings.Row]]]:
-    """Return ``(overall, by_group)`` for ``stage``.
+    """Apply the UI standings contract on top of the precomputed
+    overall rows.
 
-    - Single-elim stages carry no round-robin standings: both empty.
-    - Swiss stages return overall only — Swiss doesn't use groups
-      in this service; #49's progress view groups Swiss separately
-      by ``Match.stage_round``.
-    - Round-robin stages return both; groups discovered from distinct
-      non-null ``StageEntry.group`` values.
+    - Single-elim stages carry no round-robin standings for the UI:
+      both lists empty.
+    - Swiss stages return overall only — #49's progress view groups
+      Swiss separately by ``Match.stage_round``.
+    - Round-robin stages return overall + per-group dict discovered
+      from distinct non-null ``StageEntry.group`` values.
+
+    ``overall_rows`` is the caller's single computed list; we do not
+    call ``standings.compute`` again here. For per-group standings
+    a fresh filtered compute is still needed (groups narrow the set
+    of matches + entries the engine folds, not the shape of rows).
     """
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return [], {}
-    overall = standings.compute(stage)
     if stage.stage_type != STAGE_TYPE_ROUND_ROBIN:
-        return overall, {}
+        return overall_rows, {}
     groups = sorted(
         g
         for g in StageEntry.objects.filter(stage=stage, group__isnull=False)
@@ -279,7 +290,7 @@ def _standings_for(
         .distinct()
     )
     by_group = {g: standings.compute(stage, group=g) for g in groups}
-    return overall, by_group
+    return overall_rows, by_group
 
 
 _BLOCKING_STATUSES = frozenset({Match.Status.SCHEDULED})
