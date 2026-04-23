@@ -12,7 +12,12 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -275,3 +280,51 @@ class TestProgressSwissGrouping:
         resp = client.get(_progress_url(t, league, stage))
         html = resp.content.decode()
         assert "Round 1" in html
+
+
+class TestProgressSEGrouping:
+    """SE stages group matches by a label derived from Match.code."""
+
+    def _mk_se(self):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        return t, league, stage
+
+    def test_quarters_semis_final_order(self, client):
+        t, league, stage = self._mk_se()
+        MatchFactory(stage=stage, sequence=1, code="SOC#2:QF1")
+        MatchFactory(stage=stage, sequence=2, code="SOC#2:QF2")
+        MatchFactory(stage=stage, sequence=3, code="SOC#2:QF3")
+        MatchFactory(stage=stage, sequence=4, code="SOC#2:QF4")
+        MatchFactory(stage=stage, sequence=5, code="SOC#2:SF1")
+        MatchFactory(stage=stage, sequence=6, code="SOC#2:SF2")
+        MatchFactory(stage=stage, sequence=7, code="SOC#2:F")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Quarter-finals" in html
+        assert "Semi-finals" in html
+        assert "Final" in html
+        assert html.index("Quarter-finals") < html.index("Semi-finals") < html.index("Final")
+
+    def test_round_of_16_label(self, client):
+        t, league, stage = self._mk_se()
+        MatchFactory(stage=stage, sequence=1, code="SOC#2:R16:1")
+        MatchFactory(stage=stage, sequence=2, code="SOC#2:R16:2")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Round of 16" in html
+
+    def test_bronze_match_label(self, client):
+        t, league, stage = self._mk_se()
+        MatchFactory(stage=stage, sequence=6, code="SOC#2:SF1")
+        MatchFactory(stage=stage, sequence=7, code="SOC#2:SF2")
+        MatchFactory(stage=stage, sequence=8, code="SOC#2:3RD")
+        MatchFactory(stage=stage, sequence=9, code="SOC#2:F")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Third place" in html
+        assert html.index("Semi-finals") < html.index("Third place")

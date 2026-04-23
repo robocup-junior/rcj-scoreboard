@@ -14,7 +14,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
 from soccer import run_state
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
 
 def _rr_sections(matches):
@@ -42,6 +42,44 @@ def _swiss_sections(matches):
     return [(f"Round {idx}", ms) for idx, ms in sorted(sections.items())]
 
 
+def _se_round_label(code: str) -> str:
+    """Derive a human round label from an SE match code.
+
+    Codes emitted by ``soccer/fixtures/single_elim.py`` look like
+    ``"{league_abbrev}#{stage_order}:{LABEL}"`` where LABEL is one of:
+    ``F``, ``3RD``, ``SF{N}``, ``QF{N}``, or ``R{size}:{M}``.
+    """
+    try:
+        _, suffix = code.split(":", 1)
+    except ValueError:
+        return code
+    if suffix == "F":
+        return "Final"
+    if suffix == "3RD":
+        return "Third place"
+    if suffix.startswith("SF"):
+        return "Semi-finals"
+    if suffix.startswith("QF"):
+        return "Quarter-finals"
+    if suffix.startswith("R"):
+        # 'R16:1' → '16'; 'R32:5' → '32'.
+        size = suffix[1:].split(":", 1)[0]
+        return f"Round of {size}"
+    return suffix
+
+
+def _se_sections(matches):
+    """Group SE matches by a label derived from ``Match.code``. Section
+    order follows first-appearance in ``matches`` (which is already
+    ``sequence``-ordered), so the bracket flows naturally.
+    """
+    sections: OrderedDict[str, list[Match]] = OrderedDict()
+    for m in matches:
+        label = _se_round_label(m.code)
+        sections.setdefault(label, []).append(m)
+    return list(sections.items())
+
+
 def _progress_sections(stage, matches):
     """Dispatch grouping by stage type. Always returns a list of
     ``(section_title, matches)`` tuples where matches are display-ordered.
@@ -51,7 +89,8 @@ def _progress_sections(stage, matches):
         return _rr_sections(non_bye)
     if stage.stage_type == STAGE_TYPE_SWISS:
         return _swiss_sections(non_bye)
-    # SE lands in Task 6; flat list until then.
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return _se_sections(non_bye)
     return [("All matches", non_bye)]
 
 
