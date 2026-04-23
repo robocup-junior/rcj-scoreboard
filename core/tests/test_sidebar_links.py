@@ -34,14 +34,47 @@ def _authed(client, tournament, *, role="host"):
 
 
 class TestTournamentSidebarLinks:
-    def test_enter_result_row_links_to_dashboard_jump(self, client):
+    def test_enter_result_row_links_to_results_entry_grid(self, client):
+        """The row labelled 'Enter result' must point at the GET
+        results-entry grid (``soccer:results_entry``), not at the
+        POST-only ``dashboard_jump_to_match`` form target — the
+        latter 405s on a GET and is a form action, not a landing.
+        """
         t = TournamentFactory(is_public=False)
         _authed(client, t)
         resp = client.get(_dashboard_url(t))
         html = resp.content.decode()
-        enter_url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": t.slug})
-        assert enter_url in html
+        grid_url = reverse("soccer:results_entry", kwargs={"slug": t.slug})
+        assert grid_url in html
         assert "Enter result" in html
+        # And the POST-only form target is NOT used as the sidebar href
+        # (it would 405 on click). The URL may still appear elsewhere
+        # on the page as a form action, but not as a sidebar href.
+        jump_url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": t.slug})
+        assert f'href="{jump_url}"' not in html
+
+    def test_enter_result_row_hidden_for_viewer(self, client):
+        """``soccer:results_entry`` is editor/host-only. A public
+        viewer (anon on a public tournament, or authed non-member)
+        must not see the row — clicking would 403. Gated on
+        ``nav_can_enter_results`` from core.context_processors.
+        """
+        t = TournamentFactory(is_public=True)
+        viewer = UserFactory()
+        client.force_login(viewer)
+        resp = client.get(_dashboard_url(t))
+        html = resp.content.decode()
+        grid_url = reverse("soccer:results_entry", kwargs={"slug": t.slug})
+        assert grid_url not in html
+        assert "Enter result" not in html
+
+    def test_enter_result_row_visible_for_editor(self, client):
+        t = TournamentFactory(is_public=True)
+        _authed(client, t, role="editor")
+        resp = client.get(_dashboard_url(t))
+        html = resp.content.decode()
+        grid_url = reverse("soccer:results_entry", kwargs={"slug": t.slug})
+        assert grid_url in html
 
     def test_league_rows_are_links_to_league_detail(self, client):
         t = TournamentFactory(is_public=False)

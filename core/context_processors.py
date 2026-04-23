@@ -28,6 +28,11 @@ Exposed keys
 ``nav_tournament_team_count``
     Tournament-wide team count (sum across all leagues). Zero when no
     slug is in scope.
+``nav_can_enter_results``
+    True when the current principal may write match results on the
+    current tournament (mirrors ``core.scopes.can_enter_results``).
+    Gates the 'Enter result' sidebar row so users who would 403 on
+    click never see it. False for anon / no-slug requests.
 """
 
 import logging
@@ -97,8 +102,9 @@ def nav(request):
 
     nav_tournament_leagues = []
     nav_tournament_team_count = 0
+    nav_can_enter_results = False
     if authed and current_slug is not None:
-        from core.models import League, Stage, Team
+        from core.models import League, Stage, Team, TournamentMembership
 
         # Pull leagues for this tournament with their stages prefetched
         # under `nav_stages` (avoids colliding with the default related
@@ -113,6 +119,22 @@ def nav(request):
         nav_tournament_team_count = Team.objects.filter(
             league__tournament__slug=current_slug
         ).count()
+        # Gate the 'Enter result' sidebar row on can_enter_results so
+        # viewers / anon users on a public tournament don't see a link
+        # that 403s on click. Rebuild the predicate from already-
+        # fetched facts (user.is_superuser, membership_role from
+        # above) to avoid the Tournament+scope-helper queries — only
+        # the region-admin branch costs an extra query, and only when
+        # the user is a region admin at all.
+        if user.is_superuser or membership_role in {
+            TournamentMembership.Role.HOST,
+            TournamentMembership.Role.EDITOR,
+        }:
+            nav_can_enter_results = True
+        elif is_region_admin:
+            nav_can_enter_results = RegionAdmin.objects.filter(
+                user=user, region__tournaments__slug=current_slug
+            ).exists()
 
     return {
         "nav_tournaments": nav_tournaments,
@@ -122,6 +144,7 @@ def nav(request):
         "role_label": role_label,
         "nav_tournament_leagues": nav_tournament_leagues,
         "nav_tournament_team_count": nav_tournament_team_count,
+        "nav_can_enter_results": nav_can_enter_results,
     }
 
 
