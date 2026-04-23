@@ -242,10 +242,18 @@ class TestNavTournamentLeagues:
 
     @pytest.mark.django_db
     def test_query_count_bounded(self, django_assert_num_queries):
-        """One query for leagues, one prefetch for stages, one for team
-        count, one for membership role lookup, one for
-        tournaments_visible_to, one for RegionAdmin exists(). Total
-        observed: 6 queries — locked as upper bound against regressions."""
+        """Ceiling contract for `nav()` on a tournament-scoped request.
+
+        Asserts the exact query count (6) to catch both N+1 regressions
+        (too many queries) and silent over-eager re-querying. The goal
+        is a stable upper bound: if you see this test fail after a
+        legitimate simplification drops the count to 5, lower the
+        assertion; if a new feature pushes it to 7, reconsider whether
+        the extra query is justified rather than padding this number.
+
+        The 6 queries are: (1) tournaments_visible_to SELECT,
+        (2) RegionAdmin exists, (3) TournamentMembership role lookup,
+        (4) League SELECT, (5) Stage prefetch, (6) Team count."""
         user = UserFactory()
         tournament = TournamentFactory(slug="q-bound", is_public=True)
         for i in range(3):
@@ -630,4 +638,45 @@ class TestNavItemsRemoved:
         assert not offenders, (
             "Found references to nav_items / _BASE_NAV_ITEMS / NavItem / _nav_items "
             "in production code: " + ", ".join(offenders)
+        )
+
+
+class TestTournamentScopedNamespaceRegistration:
+    """If a new league app is mounted under `/t/<slug>/`, its namespace
+    must be added to `_TOURNAMENT_SCOPED_NAMESPACES` or the sidebar will
+    silently lose its tournament-scoped context on that app's pages.
+    This test derives the mounted namespaces at test time and fails
+    loudly when the frozenset drifts out of sync."""
+
+    def test_all_tournament_mounted_namespaces_are_registered(self):
+        from django.urls import get_resolver
+
+        from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES
+
+        root = get_resolver()
+        # Walk the top-level URL patterns and find any URLResolver
+        # (i.e. `include(...)`) whose pattern's route prefix is
+        # `t/<slug:slug>/`. Collect its `.app_name`.
+        mounted_under_t: set[str] = set()
+        for pattern in root.url_patterns:
+            # URLResolver has `.pattern` (Pattern-like) and `.app_name`
+            if not hasattr(pattern, "url_patterns"):
+                continue  # URLPattern (leaf), not an include
+            route = getattr(pattern.pattern, "_route", None) or str(pattern.pattern)
+            if "t/<slug:slug>/" in route:
+                app_name = pattern.app_name
+                if app_name:
+                    mounted_under_t.add(app_name)
+
+        # Sanity: we found the known namespaces. If this assertion fails,
+        # the resolver introspection approach needs adjusting.
+        assert "tournament" in mounted_under_t, (
+            f"Expected `tournament` app_name under /t/<slug>/; found: {sorted(mounted_under_t)}"
+        )
+
+        missing = mounted_under_t - _TOURNAMENT_SCOPED_NAMESPACES
+        assert not missing, (
+            f"New URL namespace(s) mounted under /t/<slug>/ without being "
+            f"added to _TOURNAMENT_SCOPED_NAMESPACES: {sorted(missing)}. "
+            f"Edit `core/context_processors.py` to register them."
         )
