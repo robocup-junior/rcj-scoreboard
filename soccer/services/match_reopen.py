@@ -42,22 +42,26 @@ _REOPENABLE_STATUSES = (Match.Status.COMPLETED, Match.Status.FORFEITED)
 class ReopenOutcome:
     """Return value of :func:`reopen_match`.
 
-    ``match`` is always the caller's ``match`` object; on success it
-    has been refreshed from the DB in place. On a CAS miss it is
-    unchanged.
+    ``reason`` is ``None`` on success; otherwise one of
+    ``"terminal_mismatch"`` or ``"version_mismatch"``. ``ok`` is
+    derived for callers that prefer a boolean branch.
     """
 
-    ok: bool
-    match: Match
     reason: str | None = None
     toast_queued: bool = False
     propagation_failed: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.reason is None
 
 
 def reopen_match(*, match: Match, actor: User, submitted_version: int) -> ReopenOutcome:
     """Reopen a completed/forfeited match.
 
-    Returns a :class:`ReopenOutcome`. ``reason`` is:
+    On success, ``match`` is refreshed in place to the now-scheduled
+    row. On failure ``match`` is unchanged. Returns a
+    :class:`ReopenOutcome` whose ``reason`` is:
 
     - ``"terminal_mismatch"`` when the match is not in a reopenable
       status (only completed/forfeited can be reopened in v1);
@@ -66,7 +70,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     - ``None`` on success.
     """
     if match.status not in _REOPENABLE_STATUSES:
-        return ReopenOutcome(ok=False, match=match, reason="terminal_mismatch")
+        return ReopenOutcome(reason="terminal_mismatch")
 
     tournament = match.stage.league.tournament
     pre_snapshot = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
@@ -90,7 +94,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             updated_at=timezone.now(),
         )
         if updated != 1:
-            return ReopenOutcome(ok=False, match=match, reason="version_mismatch")
+            return ReopenOutcome(reason="version_mismatch")
 
         match.refresh_from_db()
 
@@ -99,9 +103,10 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             for f in MATCH_RESULT_AUDIT_FIELDS
             if pre_snapshot[f] != getattr(match, f)
         }
-        # Synthetic marker — #38 will formalise the tag vocabulary.
-        # Any consumer can detect a reopen today via
-        # ``entry.changes_dict["__action__"][1] == "reopen"``.
+        # Synthetic marker so an audit UI can distinguish reopen from a
+        # normal amend. The exact key shape is a stopgap — a future
+        # auditlog-taxonomy pass can formalise it without a data
+        # migration because the real field diff is preserved alongside.
         changes["__action__"] = ["", "reopen"]
         LogEntry.objects.log_create(
             match,
@@ -126,8 +131,6 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     propagation_failed = not resolve_downstream_placeholders_best_effort(match, actor=actor)
 
     return ReopenOutcome(
-        ok=True,
-        match=match,
         toast_queued=toast_queued,
         propagation_failed=propagation_failed,
     )

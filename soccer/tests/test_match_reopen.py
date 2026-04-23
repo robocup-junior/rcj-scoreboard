@@ -56,15 +56,15 @@ class TestReopenServiceHappyPath:
         assert isinstance(outcome, ReopenOutcome)
         assert outcome.ok is True
         assert outcome.reason is None
-        assert outcome.match.status == Match.Status.SCHEDULED
-        assert outcome.match.home_goals is None
-        assert outcome.match.away_goals is None
-        assert outcome.match.home_points is None
-        assert outcome.match.away_points is None
-        assert outcome.match.reported_by is None
-        assert outcome.match.reported_at is None
-        assert outcome.match.comment == ""
-        assert outcome.match.version == pre_version + 1
+        assert match.status == Match.Status.SCHEDULED
+        assert match.home_goals is None
+        assert match.away_goals is None
+        assert match.home_points is None
+        assert match.away_points is None
+        assert match.reported_by is None
+        assert match.reported_at is None
+        assert match.comment == ""
+        assert match.version == pre_version + 1
 
     def test_forfeited_match_becomes_scheduled(self):
         # Build a fresh scheduled match and transition scheduled→forfeited
@@ -92,7 +92,7 @@ class TestReopenServiceHappyPath:
         host = UserFactory()
         outcome = reopen_match(match=match, actor=host, submitted_version=match.version)
         assert outcome.ok is True
-        assert outcome.match.status == Match.Status.SCHEDULED
+        assert match.status == Match.Status.SCHEDULED
 
 
 class TestReopenServiceRejections:
