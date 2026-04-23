@@ -64,8 +64,6 @@ class CutInfo:
       that straddles the cut (per ``auto_seed._detect_cut_tie``).
       Empty when the cut divides distinct sporting keys.
     - ``tie_at_cut``: ``len(tied_team_ids) > 0``.
-    - ``fallback_resolved_at_cut``: the row at rank ``capacity`` has
-      ``resolved_by_fallback=True``.
     """
 
     capacity: int
@@ -73,7 +71,6 @@ class CutInfo:
     nonqualifying_team_ids: tuple[int, ...]
     tied_team_ids: tuple[int, ...]
     tie_at_cut: bool
-    fallback_resolved_at_cut: bool
 
 
 @dataclass(frozen=True)
@@ -220,16 +217,12 @@ def _compute_cut(
     nonqualifying_ids = tuple(r.team.id for r in nonqualifying)
     tied_teams = _detect_cut_tie(source_standings, n=capacity)
     tied_ids = tuple(t.id for t in tied_teams)
-    fallback_at_cut = (
-        len(source_standings) >= capacity and source_standings[capacity - 1].resolved_by_fallback
-    )
     return CutInfo(
         capacity=capacity,
         qualifying_team_ids=qualifying_ids,
         nonqualifying_team_ids=nonqualifying_ids,
         tied_team_ids=tied_ids,
         tie_at_cut=bool(tied_teams),
-        fallback_resolved_at_cut=fallback_at_cut,
     )
 
 

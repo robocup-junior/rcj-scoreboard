@@ -469,7 +469,6 @@ class TestCutInfo:
         assert rs.cut.nonqualifying_team_ids == ()
         assert rs.cut.tied_team_ids == ()
         assert rs.cut.tie_at_cut is False
-        assert rs.cut.fallback_resolved_at_cut is False
 
     def test_cut_qualifying_ids_in_rank_order(self):
         source, _target, _teams = self._setup_eligible(n_teams=4, bracket_size=2)
@@ -492,9 +491,6 @@ class TestCutInfo:
         assert rs.cut.capacity == 8
         assert len(rs.cut.qualifying_team_ids) == 3
         assert rs.cut.nonqualifying_team_ids == ()
-        # Under-supply short-circuits `fallback_resolved_at_cut` because
-        # `len(source_standings) >= capacity` is false.
-        assert rs.cut.fallback_resolved_at_cut is False
 
     def test_cut_none_when_no_next_stage(self):
         league = LeagueFactory()
@@ -556,9 +552,3 @@ class TestCutInfo:
         assert rs.cut is not None
         assert rs.cut.tie_at_cut is True
         assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
-        # `fallback_resolved_at_cut` asks whether the row AT rank
-        # `capacity` (the last qualifier) is marked
-        # `resolved_by_fallback`. `_apply_fallback` flags only the
-        # non-head rows, so in a two-way straddling tie the
-        # fallback-resolved row sits just BELOW the cut, not at it.
-        assert rs.cut.fallback_resolved_at_cut is False
