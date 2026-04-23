@@ -650,6 +650,10 @@ class TestAutoSeedParity:
                 "source_standings_unordered",
                 run_state.IneligibilityReason.SOURCE_STANDINGS_UNORDERED,
             ),
+            (
+                "unordered_and_undersupplied",
+                run_state.IneligibilityReason.SOURCE_STANDINGS_UNORDERED,
+            ),
         ],
     )
     def test_ineligible_reason_matches_auto_seed_refusal(self, gate, expected_reason, monkeypatch):
@@ -729,6 +733,22 @@ class TestAutoSeedParity:
                 for i, row in enumerate(reversed(rows), start=1):
                     row.rank = i
                 # Return rows with ranks out of order vs their positions
+                return rows
+
+            monkeypatch.setattr(_standings_mod, "compute", _bad_compute)
+        elif gate == "unordered_and_undersupplied":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=8)  # 8-team bracket
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)  # under-supply
+            from soccer import standings as _standings_mod
+
+            orig = _standings_mod.compute
+
+            def _bad_compute(stage, group=None):
+                rows = orig(stage, group=group)
+                for i, row in enumerate(reversed(rows), start=1):
+                    row.rank = i
                 return rows
 
             monkeypatch.setattr(_standings_mod, "compute", _bad_compute)

@@ -37,8 +37,15 @@ from soccer.services.auto_seed import _detect_cut_tie
 
 
 class IneligibilityReason(enum.StrEnum):
-    """Why ``next_stage_eligible`` is ``False``. See module docstring
-    for the mapping to ``auto_seed._assert_*`` gates."""
+    """Why ``next_stage_eligible`` is ``False``.
+
+    Each value (except ``NO_NEXT_STAGE``) mirrors a gate in
+    ``soccer.services.auto_seed.auto_seed_from_source``. The
+    canonical mapping and gate ORDER lives in
+    ``TestAutoSeedParity`` in ``soccer/tests/test_run_state.py`` —
+    that test is executable documentation and catches any drift
+    between the two services.
+    """
 
     NO_NEXT_STAGE = "no_next_stage"
     TARGET_NOT_SINGLE_ELIM = "target_not_single_elim"
@@ -180,10 +187,10 @@ def _eligibility_reason(
         return IneligibilityReason.TARGET_FROZEN
     if not source_is_complete:
         return IneligibilityReason.SOURCE_INCOMPLETE
-    if len(source_standings) < config.se_bracket_size:
-        return IneligibilityReason.UNDER_SUPPLY
     if not _is_rank_ascending(source_standings):
         return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
+    if len(source_standings) < config.se_bracket_size:
+        return IneligibilityReason.UNDER_SUPPLY
     return None
 
 
