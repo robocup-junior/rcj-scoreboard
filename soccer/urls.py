@@ -7,7 +7,7 @@ prefix and their pattern sets union.
 
 from django.urls import path
 
-from soccer import progress_views, standings_views, views
+from soccer import advance_views, progress_views, standings_views, views
 
 app_name = "soccer"
 
@@ -61,5 +61,20 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/progress/",
         progress_views.StageProgressView.as_view(),
         name="stage_progress",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/advance/preview/",
+        advance_views.AdvancePreviewView.as_view(),
+        name="advance_preview",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/advance/",
+        advance_views.AdvanceConfirmView.as_view(),
+        name="advance_confirm",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/advance/report/",
+        advance_views.AdvanceReportView.as_view(),
+        name="advance_report",
     ),
 ]
