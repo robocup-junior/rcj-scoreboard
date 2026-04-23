@@ -164,7 +164,7 @@ def _queue_reopen_toast(*, match, actor, tournament, pre_reporter_id) -> bool:
     text = f"Match {match.code} was reopened by {actor.email} ({local_hhmm}). Needs re-submission."
     PendingToast.objects.create(
         recipient_id=pre_reporter_id,
-        level="warning",
+        level=PendingToast.Level.WARNING,
         text=text,
     )
     return True
