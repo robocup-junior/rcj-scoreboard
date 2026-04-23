@@ -469,6 +469,7 @@ class TestCutInfo:
         assert rs.cut.nonqualifying_team_ids == ()
         assert rs.cut.tied_team_ids == ()
         assert rs.cut.tie_at_cut is False
+        assert rs.cut.fallback_resolved_at_cut is False
 
     def test_cut_qualifying_ids_in_rank_order(self):
         source, _target, _teams = self._setup_eligible(n_teams=4, bracket_size=2)
@@ -476,6 +477,8 @@ class TestCutInfo:
         overall = rs.standings_overall
         assert rs.cut.qualifying_team_ids == tuple(r.team.id for r in overall[:2])
         assert rs.cut.nonqualifying_team_ids == tuple(r.team.id for r in overall[2:])
+        assert len(rs.cut.qualifying_team_ids) == 2
+        assert len(rs.cut.nonqualifying_team_ids) == 2
 
     def test_cut_still_populated_under_supply(self):
         """Preview UX (#51) shows a projected cut even when the bracket
@@ -489,6 +492,9 @@ class TestCutInfo:
         assert rs.cut.capacity == 8
         assert len(rs.cut.qualifying_team_ids) == 3
         assert rs.cut.nonqualifying_team_ids == ()
+        # Under-supply short-circuits `fallback_resolved_at_cut` because
+        # `len(source_standings) >= capacity` is false.
+        assert rs.cut.fallback_resolved_at_cut is False
 
     def test_cut_none_when_no_next_stage(self):
         league = LeagueFactory()
@@ -511,15 +517,18 @@ class TestCutInfo:
         assert rs.cut is None
 
     def test_cut_none_when_seed_source_not_this_stage(self):
+        """next_stage is a fully-configured SE target, but its seed source
+        points at some *other* prior stage — not at us. Cut must be None
+        because a cut belongs to the (source, target) pair that is
+        seed-linked."""
         league = LeagueFactory()
-        source = StageFactory(league=league, order=0)
-        other = StageFactory(league=league, order=1)
+        other_source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        _seed_source_link(target, other)
+        _seed_source_link(target, other_source)  # target seeds from other_source, NOT source
         rs = run_state.get_stage_run_state(source)
-        # next_stage = other (first by order). `other` has no SE config and
-        # isn't seed-linked to `source`, so cut must be None.
+        assert rs.next_stage == target  # target IS next_stage (smallest order > source.order)
         assert rs.cut is None
 
     def test_tie_at_cut_flag_set_when_fallback_resolved(self):
@@ -547,3 +556,9 @@ class TestCutInfo:
         assert rs.cut is not None
         assert rs.cut.tie_at_cut is True
         assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+        # `fallback_resolved_at_cut` asks whether the row AT rank
+        # `capacity` (the last qualifier) is marked
+        # `resolved_by_fallback`. `_apply_fallback` flags only the
+        # non-head rows, so in a two-way straddling tie the
+        # fallback-resolved row sits just BELOW the cut, not at it.
+        assert rs.cut.fallback_resolved_at_cut is False
