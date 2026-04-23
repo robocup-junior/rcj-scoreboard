@@ -21,6 +21,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
+from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
@@ -552,3 +553,76 @@ class TestCutInfo:
         assert rs.cut is not None
         assert rs.cut.tie_at_cut is True
         assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+
+
+@pytest.mark.django_db
+class TestAutoSeedParity:
+    """When run_state says eligible, auto_seed must succeed; when it
+    says ineligible, auto_seed must refuse. Drift detector for the
+    mirrored gate list."""
+
+    def test_happy_path_eligible_then_auto_seed_succeeds(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        _seed_source_link(target, source)
+        _complete_rr_source(source, n_teams=4)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage_eligible is True
+        # Should not raise
+        result = auto_seed_from_source(target)
+        assert len(result.entries) == 4
+
+    @pytest.mark.parametrize(
+        "gate,expected_reason",
+        [
+            ("target_not_se", run_state.IneligibilityReason.TARGET_NOT_SINGLE_ELIM),
+            ("target_no_config", run_state.IneligibilityReason.TARGET_NO_CONFIG),
+            ("target_no_seed_source", run_state.IneligibilityReason.TARGET_NO_SEED_SOURCE),
+            ("target_has_matches", run_state.IneligibilityReason.TARGET_HAS_MATCHES),
+            ("source_incomplete", run_state.IneligibilityReason.SOURCE_INCOMPLETE),
+            ("under_supply", run_state.IneligibilityReason.UNDER_SUPPLY),
+        ],
+    )
+    def test_ineligible_reason_matches_auto_seed_refusal(self, gate, expected_reason):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        target = None
+        if gate == "target_not_se":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        elif gate == "target_no_config":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        elif gate == "target_no_seed_source":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        elif gate == "target_has_matches":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+            t1, t2 = [TeamFactory(league=source.league) for _ in range(2)]
+            MatchFactory(stage=target, home_team=t1, away_team=t2)
+        elif gate == "source_incomplete":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+            MatchFactory(stage=source, status=Match.Status.SCHEDULED)
+        elif gate == "under_supply":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=8)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == expected_reason, (
+            f"run_state reported {rs.ineligibility_reason!r} but test "
+            f"was configured for {expected_reason!r} (gate={gate!r})"
+        )
+        # For gates where auto_seed_from_source is applicable (target
+        # exists and is SE-shaped enough for auto_seed to start the
+        # gate chain), confirm it actually raises.
+        if gate != "target_not_se":
+            with pytest.raises(AutoSeedError):
+                auto_seed_from_source(target)
