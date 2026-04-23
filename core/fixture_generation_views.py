@@ -12,6 +12,7 @@ without a full HTTP round-trip.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -23,6 +24,7 @@ from django.views import View
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
 _FAIL = "fail"
 _WARN = "warn"
@@ -51,12 +53,138 @@ class _FixtureGenPlan:
         return all(p.status != _FAIL for p in self.preconditions)
 
 
+_GENERATOR_NAMES = {
+    STAGE_TYPE_ROUND_ROBIN: "generate_round_robin",
+    STAGE_TYPE_SWISS: "generate_swiss_round",
+    STAGE_TYPE_SINGLE_ELIM: "generate_single_elim",
+}
+
+
+def _active_group_sizes(stage) -> Counter:
+    """Return {group_key -> count} of active StageEntry rows grouped by
+    ``StageEntry.group``. Ungrouped entries use ``None`` as key — same
+    convention as the round-robin generator."""
+    sizes: Counter = Counter()
+    for entry in stage.entries.filter(status=StageEntry.Status.ACTIVE).only("group"):
+        sizes[entry.group] += 1
+    return sizes
+
+
+def _existing_match_count(stage) -> int:
+    return Match.objects.filter(stage=stage).count()
+
+
+def _build_plan_rr(stage) -> _FixtureGenPlan:
+    config = getattr(stage, "soccer_config", None)
+    group_sizes = _active_group_sizes(stage)
+    active = sum(group_sizes.values())
+    existing_matches = _existing_match_count(stage)
+
+    preconditions: list[_Precondition] = []
+
+    if config is None or config.rr_legs is None:
+        preconditions.append(
+            _Precondition(
+                "rr_legs is set",
+                _FAIL,
+                "SoccerStageConfig.rr_legs is missing; edit the stage to set it.",
+            )
+        )
+        rr_legs = None
+    else:
+        rr_legs = config.rr_legs
+        preconditions.append(_Precondition("rr_legs is set", _OK, f"rr_legs = {rr_legs}"))
+
+    if not group_sizes:
+        preconditions.append(
+            _Precondition(
+                "At least one active entry",
+                _FAIL,
+                "Add teams to this stage first.",
+            )
+        )
+    else:
+        for group_key, n in sorted(
+            group_sizes.items(),
+            key=lambda kv: (kv[0] is not None, kv[0] or 0),
+        ):
+            label = f"Group {group_key}" if group_key is not None else "Ungrouped"
+            if n == 0:
+                preconditions.append(
+                    _Precondition(
+                        label,
+                        _FAIL,
+                        "No active entries in this group.",
+                    )
+                )
+            elif n == 1:
+                preconditions.append(
+                    _Precondition(
+                        label,
+                        _WARN,
+                        "Only 1 entry; 0 matches will be generated for this group.",
+                    )
+                )
+            else:
+                preconditions.append(
+                    _Precondition(
+                        label,
+                        _OK,
+                        f"{n} entries",
+                    )
+                )
+
+    if existing_matches > 0:
+        preconditions.append(
+            _Precondition(
+                "No existing matches",
+                _FAIL,
+                f"{existing_matches} match(es) already exist; unfreeze to regenerate.",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "No existing matches",
+                _OK,
+                "",
+            )
+        )
+
+    # Predicted match count.
+    if rr_legs is None:
+        predicted_matches = 0
+    else:
+        predicted_matches = sum(rr_legs * n * (n - 1) // 2 for n in group_sizes.values() if n >= 2)
+
+    # Predicted round count — only when every group has the same size
+    # (uneven groups make the "rounds" concept ill-defined).
+    if rr_legs and group_sizes and len(set(group_sizes.values())) == 1:
+        max_n = next(iter(group_sizes.values()))
+        predicted_rounds: int | None = rr_legs * (max_n - 1) if max_n >= 2 else 0
+    else:
+        predicted_rounds = None
+
+    return _FixtureGenPlan(
+        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        generator_name=_GENERATOR_NAMES[STAGE_TYPE_ROUND_ROBIN],
+        active_entry_count=active,
+        predicted_match_count=predicted_matches,
+        predicted_round_count=predicted_rounds,
+        preconditions=preconditions,
+    )
+
+
 def _build_plan(stage) -> _FixtureGenPlan:
     """Compute the view-model. Pure read; no DB writes.
 
-    Fleshed out per-stage-type in Tasks 3-5; this scaffold returns a
-    minimal plan so the GET page renders for the scaffolding tests.
+    Dispatches by stage_type to type-specific builders; each handles
+    preconditions and predicted counts.
     """
+    if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
+        return _build_plan_rr(stage)
+    # SE and Swiss branches land in Tasks 4 + 5. Until then, fall back
+    # to a minimal plan so unknown stage_types don't crash the GET.
     active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
     return _FixtureGenPlan(
         stage_type_display=stage.stage_type.replace("_", " ").title(),

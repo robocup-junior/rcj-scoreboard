@@ -123,3 +123,73 @@ class TestPermissionMatrix:
         t, stage = _rr_stage_with_entries()
         client.force_login(_make_host(t))
         assert client.put(_post_url(stage)).status_code == 405
+
+
+class TestBuildPlanRoundRobin:
+    def test_happy_path_rr_single_leg(self, client):
+        t, stage = _rr_stage_with_entries(n=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.stage_type_display.lower().startswith("round")
+        assert plan.generator_name == "generate_round_robin"
+        assert plan.active_entry_count == 4
+        # 4 teams, rr_legs=1, single group → C(4,2) = 6 matches.
+        assert plan.predicted_match_count == 6
+        # 4 teams, single group → n-1 = 3 rounds.
+        assert plan.predicted_round_count == 3
+        assert plan.can_generate is True
+        # All preconditions should be ok (no warn/fail).
+        assert all(p.status == "ok" for p in plan.preconditions)
+
+    def test_rr_two_legs_doubles_count(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=2)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.predicted_match_count == 12  # 6 * 2
+        assert plan.predicted_round_count == 6  # (n-1) * rr_legs
+
+    def test_rr_missing_rr_legs_is_fail(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        # Intentionally NO SoccerStageConfig.
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["rr_legs is set"] == "fail"
+
+    def test_rr_group_of_1_is_warn_and_still_can_generate(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage, group=1)
+        StageEntryFactory(stage=stage, group=1)
+        StageEntryFactory(stage=stage, group=2)  # solo
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        # Warn row, but still OK overall — single-entry group contributes 0.
+        assert plan.can_generate is True
+        assert plan.predicted_match_count == 1
+        # Uneven groups → round count elided.
+        assert plan.predicted_round_count is None
+
+    def test_rr_existing_matches_is_fail(self, client):
+        from soccer.tests.factories import MatchFactory
+
+        t, stage = _rr_stage_with_entries()
+        MatchFactory(stage=stage)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["No existing matches"] == "fail"
