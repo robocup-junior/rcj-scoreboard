@@ -177,6 +177,88 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
     )
 
 
+def _build_plan_swiss(stage) -> _FixtureGenPlan:
+    config = getattr(stage, "soccer_config", None)
+    active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+    existing_matches = _existing_match_count(stage)
+
+    preconditions: list[_Precondition] = []
+
+    if config is None or config.swiss_rounds is None:
+        preconditions.append(
+            _Precondition(
+                "swiss_rounds is set",
+                _FAIL,
+                "SoccerStageConfig.swiss_rounds is missing; edit the stage to set it.",
+            )
+        )
+        swiss_rounds = None
+    else:
+        swiss_rounds = config.swiss_rounds
+        preconditions.append(
+            _Precondition(
+                "swiss_rounds is set",
+                _OK,
+                f"{swiss_rounds} rounds total (this action generates round 1).",
+            )
+        )
+
+    if active < 2:
+        preconditions.append(
+            _Precondition(
+                "At least 2 active entries",
+                _FAIL,
+                "Swiss needs 2+ active teams.",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "At least 2 active entries",
+                _OK,
+                f"{active} entries",
+            )
+        )
+        if active % 2 == 1:
+            preconditions.append(
+                _Precondition(
+                    "Odd team count",
+                    _WARN,
+                    "One auto-bye will be created and auto-completed for this round.",
+                )
+            )
+
+    if existing_matches > 0:
+        preconditions.append(
+            _Precondition(
+                "No existing matches (round 1 only)",
+                _FAIL,
+                f"{existing_matches} match(es) exist; round-2+ generation is a "
+                f"separate flow (tracked in a follow-up issue).",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "No existing matches (round 1 only)",
+                _OK,
+                "",
+            )
+        )
+
+    predicted_matches = (active + 1) // 2 if active >= 2 else 0
+    predicted_rounds = 1 if (active >= 2 and swiss_rounds) else None
+
+    return _FixtureGenPlan(
+        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        generator_name=_GENERATOR_NAMES[STAGE_TYPE_SWISS],
+        active_entry_count=active,
+        predicted_match_count=predicted_matches,
+        predicted_round_count=predicted_rounds,
+        preconditions=preconditions,
+    )
+
+
 def _build_plan_se(stage) -> _FixtureGenPlan:
     config = getattr(stage, "soccer_config", None)
     active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
@@ -294,15 +376,24 @@ def _build_plan(stage) -> _FixtureGenPlan:
         return _build_plan_rr(stage)
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return _build_plan_se(stage)
-    # Swiss lands in Task 5. Fallback unchanged.
-    active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        return _build_plan_swiss(stage)
+    # Defensive: unknown stage type (e.g. a rogue DB update). Fail
+    # with a visible precondition rather than a 500.
+    display = stage.stage_type.replace("_", " ").title() or stage.stage_type
     return _FixtureGenPlan(
-        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        stage_type_display=display,
         generator_name="",
-        active_entry_count=active,
+        active_entry_count=0,
         predicted_match_count=0,
         predicted_round_count=None,
-        preconditions=[],
+        preconditions=[
+            _Precondition(
+                "Supported stage type",
+                _FAIL,
+                f"stage_type={stage.stage_type!r} is not recognised.",
+            )
+        ],
     )
 
 

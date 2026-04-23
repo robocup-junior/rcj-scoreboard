@@ -11,6 +11,7 @@ from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
+    StageRoundFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -18,6 +19,7 @@ from core.tests.factories import (
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
 )
 from soccer.tests.factories import SoccerStageConfigFactory
 
@@ -251,3 +253,66 @@ class TestBuildPlanSingleElim:
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["se_bracket_size is set"] == "fail"
+
+
+class TestBuildPlanSwiss:
+    def _swiss_stage(self, *, n=4, swiss_rounds=3):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=swiss_rounds)
+        for _ in range(n):
+            StageEntryFactory(stage=stage)
+        return t, stage
+
+    def test_happy_path_even_n(self, client):
+        t, stage = self._swiss_stage(n=4)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.generator_name == "generate_swiss_round"
+        assert plan.active_entry_count == 4
+        assert plan.predicted_match_count == 2  # 4//2
+        # R1-only action: exactly 1 round is produced by this POST.
+        assert plan.predicted_round_count == 1
+        assert plan.can_generate is True
+        assert all(p.status in {"ok", "warn"} for p in plan.preconditions)
+
+    def test_odd_n_warns_about_bye(self, client):
+        t, stage = self._swiss_stage(n=5)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        # Bye counted in the predicted count.
+        assert plan.predicted_match_count == 3  # (5+1)//2
+        assert plan.can_generate is True
+        warns = [p for p in plan.preconditions if p.status == "warn"]
+        assert any("bye" in p.detail.lower() for p in warns)
+
+    def test_too_few_entries_fail(self, client):
+        t, stage = self._swiss_stage(n=1)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+
+    def test_existing_matches_is_fail_r1_only_gate(self, client):
+        from soccer.tests.factories import MatchFactory
+
+        t, stage = self._swiss_stage(n=4)
+        round1 = StageRoundFactory(stage=stage, index=1)
+        MatchFactory(stage=stage, stage_round=round1)  # any pre-existing match blocks R1.
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["No existing matches (round 1 only)"] == "fail"
+
+    def test_missing_swiss_rounds_fail(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["swiss_rounds is set"] == "fail"
