@@ -25,6 +25,14 @@
         {% endif %}
       </div>
     </div>
-    {% include "soccer/standings/_table.html" %}
+
+    {% if run_state %}
+      {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut %}
+    {% else %}
+      <div class="panel-empty">
+        Nothing to show yet. Stages with completed or scheduled matches
+        will appear here once a match is recorded.
+      </div>
+    {% endif %}
   </div>
 {% endblock %}

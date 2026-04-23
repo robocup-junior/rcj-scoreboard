@@ -64,18 +64,18 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View)
 
 
 class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
-    """Per-stage standings page. Consumes ``StageRunState`` in Task 3.
-
-    Task 1 provides the minimum required to satisfy permissions
-    tests: resolves stage + league, renders the empty host template.
+    """Per-stage standings page. Delegates state to
+    ``run_state.get_stage_run_state`` so completion + cut semantics
+    are shared with the progress view (#49) and advance flow (#51).
     """
 
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        stage = self.get_stage()
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["stage"] = self.get_stage()
-        ctx["run_state"] = None
+        ctx["stage"] = stage
+        ctx["run_state"] = run_state.get_stage_run_state(stage)
         return ctx

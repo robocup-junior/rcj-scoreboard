@@ -6,7 +6,9 @@ from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
+    TeamFactory,
     TournamentFactory,
     UserFactory,
 )
@@ -22,6 +24,21 @@ def _completed(stage, home_goals, away_goals):
         status=Match.Status.COMPLETED,
         home_goals=home_goals,
         away_goals=away_goals,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
+
+
+def _played(stage, home, away, hg, ag):
+    """Completed match between specified teams. Auto-fills compute
+    home_points/away_points from the tournament's points scheme."""
+    return MatchFactory(
+        stage=stage,
+        home_team=home,
+        away_team=away,
+        status=Match.Status.COMPLETED,
+        home_goals=hg,
+        away_goals=ag,
         reported_by=UserFactory(),
         reported_at=timezone.now(),
     )
@@ -120,3 +137,56 @@ class TestLeafRedirect:
         resp = client.get(leaf)
         assert resp.status_code == 200
         assert b"No active stage" in resp.content
+
+
+@pytest.mark.django_db
+class TestStageStandingsRender:
+    def test_rr_stage_renders_ranked_rows(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        t1 = TeamFactory(league=lg, name="Alpha")
+        t2 = TeamFactory(league=lg, name="Bravo")
+        t3 = TeamFactory(league=lg, name="Charlie")
+        for team in (t1, t2, t3):
+            StageEntryFactory(stage=stage, team=team)
+        _played(stage, t1, t2, 2, 0)
+        _played(stage, t1, t3, 2, 0)
+        _played(stage, t2, t3, 1, 1)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        resp = client.get(url)
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        # All three teams rendered, Alpha first.
+        alpha_pos = body.find("Alpha")
+        bravo_pos = body.find("Bravo")
+        charlie_pos = body.find("Charlie")
+        assert 0 < alpha_pos < bravo_pos
+        assert 0 < alpha_pos < charlie_pos
+
+    def test_empty_stage_renders_empty_table(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        resp = client.get(url)
+        assert resp.status_code == 200
+        assert b"No standings to show" in resp.content
+
+    def test_stage_under_wrong_league_gives_404(self, client):
+        t = TournamentFactory(is_public=True)
+        lg_a = LeagueFactory(tournament=t)
+        lg_b = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg_b)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg_a.abbrev, "pk": stage.pk},
+        )
+        resp = client.get(url)
+        assert resp.status_code == 404
