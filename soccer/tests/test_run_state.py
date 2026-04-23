@@ -447,3 +447,103 @@ class TestNextStageEligibility:
         assert rs.next_stage == target
         assert rs.next_stage_eligible is True
         assert rs.ineligibility_reason is None
+
+
+@pytest.mark.django_db
+class TestCutInfo:
+    def _setup_eligible(self, *, n_teams=4, bracket_size=4):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=bracket_size)
+        _seed_source_link(target, source)
+        teams = _complete_rr_source(source, n_teams=n_teams)
+        return source, target, teams
+
+    def test_cut_populated_when_eligible(self):
+        source, _target, _teams = self._setup_eligible(n_teams=4, bracket_size=4)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.cut is not None
+        assert rs.cut.capacity == 4
+        assert len(rs.cut.qualifying_team_ids) == 4
+        assert rs.cut.nonqualifying_team_ids == ()
+        assert rs.cut.tied_team_ids == ()
+        assert rs.cut.tie_at_cut is False
+
+    def test_cut_qualifying_ids_in_rank_order(self):
+        source, _target, _teams = self._setup_eligible(n_teams=4, bracket_size=2)
+        rs = run_state.get_stage_run_state(source)
+        overall = rs.standings_overall
+        assert rs.cut.qualifying_team_ids == tuple(r.team.id for r in overall[:2])
+        assert rs.cut.nonqualifying_team_ids == tuple(r.team.id for r in overall[2:])
+
+    def test_cut_still_populated_under_supply(self):
+        """Preview UX (#51) shows a projected cut even when the bracket
+        can't be filled, so the host knows who is currently qualifying.
+        next_stage_eligible remains False."""
+        source, _target, _teams = self._setup_eligible(n_teams=3, bracket_size=8)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage_eligible is False
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.UNDER_SUPPLY
+        assert rs.cut is not None
+        assert rs.cut.capacity == 8
+        assert len(rs.cut.qualifying_team_ids) == 3
+        assert rs.cut.nonqualifying_team_ids == ()
+
+    def test_cut_none_when_no_next_stage(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.cut is None
+
+    def test_cut_none_when_target_not_single_elim(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.cut is None
+
+    def test_cut_none_when_target_has_no_config(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.cut is None
+
+    def test_cut_none_when_seed_source_not_this_stage(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        other = StageFactory(league=league, order=1)
+        target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        _seed_source_link(target, other)
+        rs = run_state.get_stage_run_state(source)
+        # next_stage = other (first by order). `other` has no SE config and
+        # isn't seed-linked to `source`, so cut must be None.
+        assert rs.cut is None
+
+    def test_tie_at_cut_flag_set_when_fallback_resolved(self):
+        """A tied run at the cut where at least one row is
+        resolved_by_fallback marks tie_at_cut=True."""
+        source, _target, teams = self._setup_eligible(n_teams=4, bracket_size=2)
+        # Force a tie between teams[1] and teams[2] by rewriting match
+        # results. t0 wins everything; t3 loses everything; t1 and t2
+        # end up level on points + GD; h2h draw keeps the tie alive;
+        # fallback is what separates them at the cut.
+        source.matches.all().delete()
+        t0, t1, t2, t3 = teams
+        _played(source, t0, t1, 3, 0)
+        _played(source, t0, t2, 3, 0)
+        _played(source, t0, t3, 3, 0)
+        _played(source, t1, t3, 2, 0)
+        _played(source, t2, t3, 2, 0)
+        _played(source, t1, t2, 1, 1)  # h2h draw keeps the tie alive
+        rs = run_state.get_stage_run_state(source)
+        # Sanity check: fallback actually triggered at the cut
+        overall = rs.standings_overall
+        assert overall[1].resolved_by_fallback or overall[2].resolved_by_fallback, (
+            "test setup must produce a fallback-resolved tie at the cut"
+        )
+        assert rs.cut is not None
+        assert rs.cut.tie_at_cut is True
+        assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}

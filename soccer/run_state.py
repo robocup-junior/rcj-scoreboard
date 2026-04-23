@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from core.models import League, Stage, StageEntry
 from soccer import standings
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.services.auto_seed import _detect_cut_tie
 
 
 class IneligibilityReason(enum.StrEnum):
@@ -105,6 +106,7 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     next_stage = _find_next_stage(stage)
     reason = _eligibility_reason(stage, next_stage, is_complete, standings_overall)
     next_stage_eligible = next_stage is not None and reason is None
+    cut = _compute_cut(stage, next_stage, standings_overall)
     return StageRunState(
         stage=stage,
         total=total,
@@ -117,7 +119,7 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         next_stage=next_stage,
         next_stage_eligible=next_stage_eligible,
         ineligibility_reason=reason,
-        cut=None,  # Task 6
+        cut=cut,
     )
 
 
@@ -178,6 +180,57 @@ def _eligibility_reason(
     if len(source_standings) < config.se_bracket_size:
         return IneligibilityReason.UNDER_SUPPLY
     return None
+
+
+def _compute_cut(
+    source: Stage,
+    target: Stage | None,
+    source_standings: list[standings.Row],
+) -> CutInfo | None:
+    """Return the projected cut at ``target``'s bracket size.
+
+    Populated when:
+    - ``target`` exists,
+    - is single-elim,
+    - has a ``SoccerStageConfig`` with ``se_bracket_size`` set,
+    - is configured with ``seed_source_stage == source``.
+
+    All other cases return ``None`` (including "next stage exists but
+    is seeded from some other stage" — the cut belongs to whichever
+    pair is actually seed-linked).
+
+    Computed even when supply is short, so the #51 preview can show
+    hosts the current projected qualifier set. ``next_stage_eligible``
+    separately tracks whether the transition is actually runnable.
+    """
+    if target is None:
+        return None
+    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return None
+    config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
+    if config is None or config.se_bracket_size is None:
+        return None
+    if config.seed_source_stage_id != source.id:
+        return None
+
+    capacity = config.se_bracket_size
+    qualifying = source_standings[:capacity]
+    nonqualifying = source_standings[capacity:]
+    qualifying_ids = tuple(r.team.id for r in qualifying)
+    nonqualifying_ids = tuple(r.team.id for r in nonqualifying)
+    tied_teams = _detect_cut_tie(source_standings, n=capacity)
+    tied_ids = tuple(t.id for t in tied_teams)
+    fallback_at_cut = (
+        len(source_standings) >= capacity and source_standings[capacity - 1].resolved_by_fallback
+    )
+    return CutInfo(
+        capacity=capacity,
+        qualifying_team_ids=qualifying_ids,
+        nonqualifying_team_ids=nonqualifying_ids,
+        tied_team_ids=tied_ids,
+        tie_at_cut=bool(tied_teams),
+        fallback_resolved_at_cut=fallback_at_cut,
+    )
 
 
 def _standings_for(
