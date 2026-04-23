@@ -16,6 +16,17 @@ from core.tests.factories import UserFactory
 pytestmark = pytest.mark.django_db
 
 
+class TestPendingToastLevelConstraint:
+    def test_bogus_level_rejected_at_db(self):
+        """Producer bugs are caught at the DB boundary, not silently
+        mapped to INFO at render time."""
+        from django.db import IntegrityError
+
+        user = UserFactory()
+        with pytest.raises(IntegrityError):
+            PendingToast.objects.create(recipient=user, level="bogus", text="x")
+
+
 def _prepared_request(user):
     """Build a GET request with session + messages middleware primed.
 
@@ -68,15 +79,39 @@ class TestPendingToastContextProcessor:
         pending_toasts(request)
         assert list(get_messages(request)) == []
 
-    def test_unknown_level_falls_back_to_info(self):
+    def test_unknown_level_falls_back_to_info_with_error_log(self, caplog):
+        """The DB CheckConstraint prevents new bad rows, but a historical
+        pre-constraint row or a constraint regression can still reach the
+        context processor. The fallback must (a) still render so the user
+        sees the text, and (b) log an error so the anomaly is operationally
+        visible."""
+        import logging as _logging
+
+        from django.db import connection
+
         user = UserFactory()
-        PendingToast.objects.create(recipient=user, level="bogus", text="fallback")
+        toast = PendingToast.objects.create(recipient=user, level="warning", text="fallback")
+        # Bypass the CheckConstraint via raw SQL with constraints
+        # temporarily relaxed — simulates a pre-constraint legacy row.
+        # (SQLite supports ``PRAGMA ignore_check_constraints``; the
+        # production Postgres equivalent is dropping and re-adding the
+        # constraint during a backfill window.)
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA ignore_check_constraints=1;")
+            cursor.execute(
+                "UPDATE core_pendingtoast SET level=%s WHERE id=%s",
+                ["bogus", toast.pk],
+            )
+            cursor.execute("PRAGMA ignore_check_constraints=0;")
+
         request = _prepared_request(user)
-        pending_toasts(request)
+        with caplog.at_level(_logging.ERROR, logger="core.context_processors"):
+            pending_toasts(request)
         rendered = list(get_messages(request))
         assert len(rendered) == 1
         assert rendered[0].level == message_constants.INFO
         assert str(rendered[0]) == "fallback"
+        assert any("bogus" in rec.getMessage() for rec in caplog.records)
 
     def test_cross_user_isolation(self):
         alice = UserFactory()

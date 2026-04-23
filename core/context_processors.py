@@ -14,12 +14,16 @@ Exposed keys
     (``/t/<slug>/...``). ``None`` when not on a tournament-scoped page.
 """
 
+import logging
+
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
 from django.utils import timezone
 
 from core.models import PendingToast, RegionAdmin
 from core.scopes import tournaments_visible_to
+
+logger = logging.getLogger(__name__)
 
 
 def nav(request):
@@ -108,9 +112,18 @@ def pending_toasts(request):
         PendingToast.objects.filter(pk__in=candidate_ids, delivered_at=now).order_by("created_at")
     )
     for row in rows:
-        messages.add_message(
-            request,
-            _LEVEL_MAP.get(row.level, message_constants.INFO),
-            row.text,
-        )
+        level = _LEVEL_MAP.get(row.level)
+        if level is None:
+            # The model has a CheckConstraint limiting ``level`` to the
+            # four enum values, so reaching this branch means either a
+            # pre-constraint historical row or a constraint regression.
+            # Log loudly so the anomaly is visible; still render as INFO
+            # so the user sees the text rather than losing it.
+            logger.error(
+                "PendingToast pk=%s has unknown level %r; rendering as INFO.",
+                row.pk,
+                row.level,
+            )
+            level = message_constants.INFO
+        messages.add_message(request, level, row.text)
     return {}

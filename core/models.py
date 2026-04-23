@@ -686,6 +686,18 @@ class PendingToast(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["recipient", "delivered_at"])]
+        constraints = [
+            # TextChoices on its own does not create a DB constraint —
+            # it only adds form-level validation. We want bad producer
+            # values refused at the DB boundary so the
+            # ``_LEVEL_MAP.get(..., INFO)`` fallback in the context
+            # processor only exists to survive historical rows, not to
+            # paper over live producer bugs.
+            models.CheckConstraint(
+                condition=models.Q(level__in=["info", "success", "warning", "error"]),
+                name="core_pendingtoast_level_in_choices",
+            ),
+        ]
 
     def __str__(self):
         return (
