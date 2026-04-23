@@ -12,6 +12,7 @@ without a full HTTP round-trip.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -25,6 +26,7 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.fixtures.common import group_sort_key
+from soccer.fixtures.single_elim import _bracket_plan
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
 _FAIL = "fail"
@@ -175,6 +177,117 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
     )
 
 
+def _build_plan_se(stage) -> _FixtureGenPlan:
+    config = getattr(stage, "soccer_config", None)
+    active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+    existing_matches = _existing_match_count(stage)
+
+    preconditions: list[_Precondition] = []
+
+    if config is None or config.se_bracket_size is None:
+        preconditions.append(
+            _Precondition(
+                "se_bracket_size is set",
+                _FAIL,
+                "SoccerStageConfig.se_bracket_size is missing; edit the stage to set it.",
+            )
+        )
+        bracket_size = None
+    else:
+        bracket_size = config.se_bracket_size
+        preconditions.append(
+            _Precondition("se_bracket_size is set", _OK, f"bracket = {bracket_size}")
+        )
+
+    if bracket_size is None:
+        team_range_ok = False
+        preconditions.append(
+            _Precondition(
+                "Active entries within bracket",
+                _FAIL,
+                "Set bracket size first.",
+            )
+        )
+    elif active == 0:
+        team_range_ok = False
+        preconditions.append(
+            _Precondition(
+                "Active entries within bracket",
+                _FAIL,
+                "No active entries; add teams first.",
+            )
+        )
+    elif active == 1:
+        team_range_ok = False
+        preconditions.append(
+            _Precondition(
+                "Active entries within bracket",
+                _FAIL,
+                "Single-elim needs at least 2 teams.",
+            )
+        )
+    elif active > bracket_size:
+        team_range_ok = False
+        preconditions.append(
+            _Precondition(
+                "Active entries within bracket",
+                _FAIL,
+                f"{active} teams exceed bracket size {bracket_size}; "
+                f"widen the bracket or withdraw teams.",
+            )
+        )
+    else:
+        team_range_ok = True
+        preconditions.append(
+            _Precondition(
+                "Active entries within bracket",
+                _OK,
+                f"{active} / {bracket_size}",
+            )
+        )
+
+    if existing_matches > 0:
+        preconditions.append(
+            _Precondition(
+                "No existing matches",
+                _FAIL,
+                f"{existing_matches} match(es) already exist; unfreeze to regenerate.",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "No existing matches",
+                _OK,
+                "",
+            )
+        )
+
+    # Predicted match count: simulate the pure bracket planner.
+    predicted_matches = 0
+    predicted_rounds: int | None = None
+    if bracket_size is not None and team_range_ok:
+        has_bronze = stage.league.tournament.has_third_place_match
+        specs = _bracket_plan(
+            t=active,
+            bracket_size=bracket_size,
+            has_bronze=has_bronze,
+            code_prefix="",
+        )
+        predicted_matches = len(specs)
+        bronze_emitted = any(s.label == "3RD" for s in specs)
+        predicted_rounds = int(math.log2(bracket_size)) + (1 if bronze_emitted else 0)
+
+    return _FixtureGenPlan(
+        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        generator_name=_GENERATOR_NAMES[STAGE_TYPE_SINGLE_ELIM],
+        active_entry_count=active,
+        predicted_match_count=predicted_matches,
+        predicted_round_count=predicted_rounds,
+        preconditions=preconditions,
+    )
+
+
 def _build_plan(stage) -> _FixtureGenPlan:
     """Compute the view-model. Pure read; no DB writes.
 
@@ -183,8 +296,9 @@ def _build_plan(stage) -> _FixtureGenPlan:
     """
     if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
         return _build_plan_rr(stage)
-    # SE and Swiss branches land in Tasks 4 + 5. Until then, fall back
-    # to a minimal plan so unknown stage_types don't crash the GET.
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return _build_plan_se(stage)
+    # Swiss lands in Task 5. Fallback unchanged.
     active = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
     return _FixtureGenPlan(
         stage_type_display=stage.stage_type.replace("_", " ").title(),

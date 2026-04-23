@@ -17,6 +17,7 @@ from core.tests.factories import (
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
 )
 from soccer.tests.factories import SoccerStageConfigFactory
 
@@ -193,3 +194,60 @@ class TestBuildPlanRoundRobin:
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["No existing matches"] == "fail"
+
+
+class TestBuildPlanSingleElim:
+    def _se_stage(self, *, bracket=4, n_teams=4, has_bronze=False):
+        t = TournamentFactory(is_public=True, has_third_place_match=has_bronze)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=bracket)
+        for _ in range(n_teams):
+            StageEntryFactory(stage=stage)
+        return t, stage
+
+    def test_happy_path_se_4_teams(self, client):
+        t, stage = self._se_stage(bracket=4, n_teams=4, has_bronze=False)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.generator_name == "generate_single_elim"
+        assert plan.active_entry_count == 4
+        # 4-team bracket, no bronze: 2 SF + 1 F = 3 matches; 2 rounds.
+        assert plan.predicted_match_count == 3
+        assert plan.predicted_round_count == 2
+        assert plan.can_generate is True
+
+    def test_bronze_adds_one_match_one_round(self, client):
+        t, stage = self._se_stage(bracket=4, n_teams=4, has_bronze=True)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        # 2 SF + 1 F + 1 3RD = 4 matches; rounds includes the 3rd-place.
+        assert plan.predicted_match_count == 4
+        assert plan.predicted_round_count == 3
+
+    def test_too_few_teams_is_fail(self, client):
+        t, stage = self._se_stage(bracket=4, n_teams=1)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["Active entries within bracket"] == "fail"
+
+    def test_too_many_teams_is_fail(self, client):
+        t, stage = self._se_stage(bracket=4, n_teams=8)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+
+    def test_missing_bracket_size_is_fail(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        # Intentionally no SoccerStageConfig.
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels["se_bracket_size is set"] == "fail"
