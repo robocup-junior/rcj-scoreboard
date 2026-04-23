@@ -32,5 +32,7 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = stage
-        ctx["run_state"] = run_state.get_stage_run_state(stage)
+        rs = run_state.get_stage_run_state(stage)
+        ctx["run_state"] = rs
+        ctx["reported_count"] = rs.total - rs.blocking_count
         return ctx

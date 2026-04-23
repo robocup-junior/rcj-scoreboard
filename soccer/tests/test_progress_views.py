@@ -2,6 +2,7 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
@@ -10,6 +11,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -27,6 +30,37 @@ def _progress_url(tournament, league, stage):
         "soccer:stage_progress",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
+
+
+def _reported(stage, status, **kwargs):
+    """Seed a terminal match (COMPLETED / CANCELLED / WITHDRAWN_FORFEIT)
+    with the reporter + goal/points shape Match invariants require. The
+    SCHEDULED shape needs none of this and should go through
+    ``MatchFactory`` directly.
+    """
+    t = stage.league.tournament
+    base = {
+        "stage": stage,
+        "status": status,
+        "reported_by": UserFactory(),
+        "reported_at": timezone.now(),
+    }
+    if status == Match.Status.COMPLETED:
+        base["home_goals"] = kwargs.pop("home_goals", 3)
+        base["away_goals"] = kwargs.pop("away_goals", 0)
+    elif status == Match.Status.WITHDRAWN_FORFEIT:
+        base["home_goals"] = 0
+        base["away_goals"] = 0
+        base["home_points"] = t.points_win
+        base["away_points"] = 0
+    elif status == Match.Status.CANCELLED:
+        # cancelled rejects any result fields; reporter fields aren't
+        # required by invariants but don't hurt either, and keeping the
+        # helper uniform avoids special-casing at the call-site.
+        base.pop("reported_by")
+        base.pop("reported_at")
+    base.update(kwargs)
+    return MatchFactory(**base)
 
 
 class TestProgressViewResolves:
@@ -102,3 +136,66 @@ class TestProgressViewPermissions:
         )
         resp = client.get(url)
         assert resp.status_code == 404
+
+
+class TestProgressHeaderCounts:
+    """Counts come from run_state. Byes excluded; cancelled /
+    withdrawn_forfeit count as 'reported', not 'outstanding'."""
+
+    def _rr_stage(self):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        return t, league, stage
+
+    def test_all_scheduled_shows_0_of_N_reported(self, client):
+        t, league, stage = self._rr_stage()
+        for _ in range(3):
+            MatchFactory(stage=stage, status=Match.Status.SCHEDULED, group=1)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "0 of 3 matches reported" in html
+        assert "3 outstanding" in html
+
+    def test_completed_and_scheduled_mix(self, client):
+        t, league, stage = self._rr_stage()
+        _reported(stage, Match.Status.COMPLETED, group=1)
+        _reported(stage, Match.Status.COMPLETED, group=1)
+        MatchFactory(stage=stage, status=Match.Status.SCHEDULED, group=1)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "2 of 3 matches reported" in html
+        assert "1 outstanding" in html
+
+    def test_byes_excluded(self, client):
+        t, league, stage = self._rr_stage()
+        _reported(stage, Match.Status.COMPLETED, group=1)
+        # is_bye auto-fills goals/points/status — it only needs
+        # away_team cleared (the MatchFactory default sets one, which
+        # the bye invariant refuses).
+        MatchFactory(
+            stage=stage,
+            is_bye=True,
+            away_team=None,
+            group=1,
+        )
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "1 of 1 matches reported" in html
+        assert "0 outstanding" in html
+
+    def test_cancelled_and_withdrawn_not_outstanding(self, client):
+        t, league, stage = self._rr_stage()
+        _reported(stage, Match.Status.COMPLETED, group=1)
+        _reported(stage, Match.Status.CANCELLED, group=1)
+        _reported(stage, Match.Status.WITHDRAWN_FORFEIT, group=1)
+        MatchFactory(stage=stage, status=Match.Status.SCHEDULED, group=1)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        # Only SCHEDULED is outstanding.
+        assert "3 of 4 matches reported" in html
+        assert "1 outstanding" in html

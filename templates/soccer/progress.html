@@ -17,7 +17,9 @@
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Stage progress</div>
+      <div class="panel-title">
+        {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
+      </div>
     </div>
   </div>
 {% endblock %}
