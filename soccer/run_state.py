@@ -278,6 +278,15 @@ def _ui_standings_for(
     call ``standings.compute`` again here. For per-group standings
     a fresh filtered compute is still needed (groups narrow the set
     of matches + entries the engine folds, not the shape of rows).
+
+    **Perf note:** for a multi-group round-robin this calls
+    ``standings.compute`` once per group, after the overall compute.
+    Each call re-queries entries + matches. RR stages in practice
+    have <= 4 groups and tens of teams total, so this is not a
+    bottleneck for the host standings page (#47). A future bulk
+    optimisation would load entries + matches once, partition by
+    group in memory, and rank each partition from that shared set —
+    file a follow-up issue if profiling shows pressure.
     """
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return [], {}

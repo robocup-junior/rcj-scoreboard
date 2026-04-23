@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import Stage
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -344,6 +345,56 @@ class TestStageSelector:
         body = client.get(url).content.decode()
         assert f'value="{s0.pk}"' in body
         assert "selected" in body
+
+    def test_selector_includes_open_stage_without_matches(self, client):
+        """An OPEN stage with no matches yet should still appear —
+        host may want to navigate there even before first match."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0, name="Seeding", status=Stage.Status.OPEN)
+        _completed(s0, 1, 0)
+        StageFactory(league=lg, order=1, name="Playoffs", status=Stage.Status.OPEN)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s0.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Seeding" in body
+        assert "Playoffs" in body  # open-with-no-matches stays visible
+
+    def test_selector_always_includes_current_stage(self, client):
+        """Landing on a per-stage URL for an empty-draft stage should
+        NOT strand the host — the current stage is always in the
+        selector even if the rule would hide it."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0, name="Seeding", status=Stage.Status.OPEN)
+        _completed(s0, 1, 0)
+        # s1 is a draft with no matches — the rule hides it.
+        s1 = StageFactory(league=lg, order=1, name="Playoffs", status=Stage.Status.DRAFT)
+        # But landing on s1's URL should still include s1 in the selector.
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s1.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Seeding" in body
+        assert "Playoffs" in body  # current-stage override
+
+    def test_selector_hides_draft_stage_without_matches(self, client):
+        """Negative: draft + no matches → hidden, as before."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0, name="Seeding", status=Stage.Status.OPEN)
+        _completed(s0, 1, 0)
+        StageFactory(league=lg, order=1, name="Playoffs", status=Stage.Status.DRAFT)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s0.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Seeding" in body
+        assert "Playoffs" not in body
 
 
 @pytest.mark.django_db

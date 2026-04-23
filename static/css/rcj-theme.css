@@ -855,3 +855,43 @@ dl.kv .desc {
 .mt-4 { margin-top: 24px !important; }
 .mb-3 { margin-bottom: 16px !important; }
 .mb-4 { margin-bottom: 20px !important; }
+
+/* --- Host standings view (#47) ----------------------------------- */
+
+/* Right-align numeric stat columns. */
+.table.standings td.num,
+.table.standings th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cut line between last qualifier and first non-qualifier. */
+.table.standings tbody tr[data-cut="true"] > td {
+  border-top: 2px solid var(--accent);
+}
+
+/* Non-qualifying rows are slightly de-emphasised. */
+.table.standings tbody tr[data-qualifies="false"] > td {
+  color: var(--mute);
+}
+
+/* Per-group / overall subheads between _table.html includes. */
+.panel-subhead {
+  padding: 14px 14px 6px;
+  color: var(--mute);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+/* Stage selector in the host standings header. */
+.inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.inline-form select {
+  padding: 4px 8px;
+  font-size: 13px;
+}

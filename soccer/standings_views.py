@@ -29,20 +29,35 @@ from soccer import run_state
 from soccer.models import Match
 
 
-def _selectable_stages(league):
+def _selectable_stages(league, *, current_stage=None):
     """Stages that should appear in the header selector.
 
-    Excludes stages with no non-bye matches — matches the bye-filter
-    used by ``run_state.current_stage_for_league`` so a stage that
-    the leaf-redirect view would never pick also never shows up here.
+    Rule (matches issue #47 spec):
+    - Include every non-draft stage (OPEN or COMPLETE) regardless of
+      whether it has matches yet — hosts may want to navigate to a
+      stage that's provisioned but not started.
+    - Include draft stages only when they have at least one non-bye
+      match (a draft with no matches has nothing to show).
+    - Always include ``current_stage`` if provided (the host already
+      landed there via an explicit URL; hiding it from the selector
+      would strand them).
     Ordered by ``Stage.order`` ascending.
     """
-    return list(
-        Stage.objects.filter(league=league)
-        .filter(matches__isnull=False, matches__is_bye=False)
-        .distinct()
-        .order_by("order")
+    from django.db.models import Count, Q
+
+    qs = Stage.objects.filter(league=league).annotate(
+        nonbye_match_count=Count("matches", filter=Q(matches__is_bye=False))
     )
+    # Exclude ONLY draft stages with zero non-bye matches.
+    qs = qs.exclude(status=Stage.Status.DRAFT, nonbye_match_count=0)
+
+    stages = list(qs.order_by("order"))
+    if current_stage is not None and current_stage.pk not in {s.pk for s in stages}:
+        # Always show the current stage even if the rule would exclude it.
+        # Insert in order position.
+        stages.append(current_stage)
+        stages.sort(key=lambda s: s.order)
+    return stages
 
 
 def _last_updated_at(stage):
@@ -69,7 +84,7 @@ def _host_context(*, tournament, league, stage, run_state_value):
         "league": league,
         "stage": stage,
         "run_state": run_state_value,
-        "stages_for_selector": _selectable_stages(league),
+        "stages_for_selector": _selectable_stages(league, current_stage=stage),
         "last_updated_at": _last_updated_at(stage),
     }
 
