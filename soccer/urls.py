@@ -32,4 +32,14 @@ urlpatterns = [
         views.MatchResultJSONView.as_view(),
         name="match_result_json",
     ),
+    path(
+        "matches/<str:code>/reopen/confirm/",
+        views.MatchReopenConfirmView.as_view(),
+        name="match_reopen_confirm",
+    ),
+    path(
+        "matches/<str:code>/reopen/",
+        views.MatchReopenView.as_view(),
+        name="match_reopen",
+    ),
 ]

@@ -1,9 +1,11 @@
 """Tests for the match reopen service + HTML views (#29)."""
 
 import logging
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PendingToast
@@ -12,6 +14,7 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    TournamentMembershipFactory,
     UserFactory,
 )
 from soccer.models import Match
@@ -172,3 +175,187 @@ class TestReopenServiceAuditLog:
         assert "status" in changes
         assert changes["status"][1] == Match.Status.SCHEDULED
         assert changes["version"][1] == str(pre_version + 1)
+
+
+def _host(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    return user
+
+
+def _editor(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    return user
+
+
+_URL_SAFE = "!$&'()*+,;=/~:@"
+
+
+class TestReopenURLReverse:
+    def test_reopen_confirm_url(self):
+        tournament, match = _completed_match()
+        url = reverse(
+            "soccer:match_reopen_confirm",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        expected = (
+            f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/reopen/confirm/"
+        )
+        assert url == expected
+
+    def test_reopen_post_url(self):
+        tournament, match = _completed_match()
+        url = reverse(
+            "soccer:match_reopen",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        expected = f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/reopen/"
+        assert url == expected
+
+
+class TestReopenConfirmGet:
+    def _url(self, tournament, match):
+        return reverse(
+            "soccer:match_reopen_confirm",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_host_sees_confirm_page(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 200
+        assert b'name="version"' in response.content
+        assert f'value="{match.version}"'.encode() in response.content
+        assert b"Reopen match" in response.content
+
+    def test_editor_gets_403(self, client):
+        tournament, match = _completed_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 403
+
+    def test_anonymous_redirects_to_login(self, client):
+        tournament, match = _completed_match()
+        response = client.get(self._url(tournament, match))
+        assert response.status_code in (301, 302)
+        assert "/accounts/login" in response["Location"]
+
+    def test_notify_line_shows_when_reporter_is_not_host(self, client):
+        reporter = UserFactory(email="alice@example.test")
+        tournament, match = _completed_match(reporter=reporter)
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match))
+        assert b"alice@example.test" in response.content
+        assert b"will be notified" in response.content
+
+    def test_notify_line_omitted_on_host_self_reopen(self, client):
+        tournament = TournamentFactory(is_public=True)
+        host = _host(tournament)
+        _, match = _completed_match(tournament=tournament, reporter=host)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 200
+        assert b"will be notified" not in response.content
+
+    def test_scheduled_match_redirects_with_warning(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        match = MatchFactory(stage=stage, status=Match.Status.SCHEDULED)
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match), follow=False)
+        assert response.status_code == 302
+
+
+class TestReopenPost:
+    def _url(self, tournament, match):
+        return reverse(
+            "soccer:match_reopen",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_host_post_succeeds_and_redirects(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version},
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+    def test_region_admin_post_succeeds(self, client):
+        from core.tests.factories import RegionAdminFactory
+
+        tournament, match = _completed_match()
+        admin = UserFactory()
+        RegionAdminFactory(user=admin, region=tournament.region)
+        client.force_login(admin)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version},
+        )
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+    def test_editor_post_returns_403(self, client):
+        tournament, match = _completed_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version},
+        )
+        assert response.status_code == 403
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+
+    def test_anonymous_post_redirects_to_login(self, client):
+        tournament, match = _completed_match()
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version},
+        )
+        assert response.status_code in (301, 302)
+
+    def test_stale_version_renders_409(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version + 99},
+        )
+        assert response.status_code == 409
+        assert b"updated by someone else" in response.content
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+
+    def test_missing_version_renders_409(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.post(self._url(tournament, match), {})
+        assert response.status_code == 409
+
+    def test_non_reopenable_status_redirects_with_warning(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        match = MatchFactory(stage=stage, status=Match.Status.SCHEDULED)
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": match.version},
+        )
+        assert response.status_code == 302

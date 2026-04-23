@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Reopen {{ match.code }} — {{ tournament.name }}{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+  <h1 class="h3 mb-3">
+    <span class="lg-code">{{ match.code }}</span>
+    {{ match.stage.league.name }} · {{ match.stage.name }}
+  </h1>
+
+  {% include "soccer/_match_edit_meta.html" %}
+
+  {% if conflict %}
+    <div class="alert alert-danger" role="alert">
+      This match was updated by someone else since you opened this page.
+      Refresh and try again.
+    </div>
+  {% endif %}
+
+  <div class="alert alert-warning" role="alert">
+    <p class="mb-1"><strong>You are about to reopen this match.</strong></p>
+    <p class="mb-1">Goals and points will be cleared; the match returns to scheduled status.</p>
+    {% if match.reported_by and match.reported_by != request.user %}
+      <p class="mb-0">
+        The editor who entered the original result
+        (<code>{{ match.reported_by.email }}</code>)
+        will be notified on their next page load.
+      </p>
+    {% endif %}
+  </div>
+
+  <table class="table table-sm w-auto">
+    <tbody>
+      <tr><th>Status</th><td>{{ match.get_status_display }}</td></tr>
+      <tr><th>Home goals</th><td>{{ match.home_goals|default_if_none:"—" }}</td></tr>
+      <tr><th>Away goals</th><td>{{ match.away_goals|default_if_none:"—" }}</td></tr>
+      <tr><th>Home points</th><td>{{ match.home_points|default_if_none:"—" }}</td></tr>
+      <tr><th>Away points</th><td>{{ match.away_points|default_if_none:"—" }}</td></tr>
+      <tr><th>Comment</th><td>{{ match.comment|default:"—" }}</td></tr>
+    </tbody>
+  </table>
+
+  <form method="post"
+        action="{% url 'soccer:match_reopen' slug=tournament.slug code=match.code %}">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ match.version }}">
+    <button type="submit" class="btn btn-danger">Reopen match</button>
+    <a href="{% url 'soccer:match_edit' slug=tournament.slug code=match.code %}"
+       class="btn btn-outline-secondary">Cancel</a>
+  </form>
+</div>
+{% endblock %}

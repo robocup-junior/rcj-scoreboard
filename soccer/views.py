@@ -19,10 +19,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin
+from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
+from soccer.services.match_reopen import reopen_match
 
 logger = logging.getLogger(__name__)
 
@@ -807,3 +808,117 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             },
             status=409,
         )
+
+
+class MatchReopenConfirmView(HostRequiredMixin, View):
+    """Confirm page for reopening a completed/forfeited match (#29).
+
+    Host-only. Renders the snapshot of the current result, a warning
+    banner, and a CSRF-protected form with a hidden ``version`` field.
+    POST goes to :class:`MatchReopenView`.
+    """
+
+    def get_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(
+                "stage__league__tournament",
+                "home_team",
+                "away_team",
+                "venue",
+                "reported_by",
+            ),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        if match.status not in (Match.Status.COMPLETED, Match.Status.FORFEITED):
+            messages.warning(
+                request,
+                f"Only completed or forfeited matches can be reopened. "
+                f"{match.code} is currently {match.get_status_display()}.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return render(
+            request,
+            "soccer/match_reopen_confirm.html",
+            {
+                "tournament": self.tournament,
+                "match": match,
+                "conflict": False,
+            },
+        )
+
+
+class MatchReopenView(HostRequiredMixin, View):
+    """POST target for match reopen (#29). Host-only.
+
+    Wraps :func:`soccer.services.match_reopen.reopen_match`. Dispatches
+    on the service outcome's ``reason`` field:
+
+    - ok                → 302 redirect to dashboard with success flash.
+    - version_mismatch  → 409 re-render of the confirm page with banner.
+    - terminal_mismatch → 302 redirect with a warning flash.
+    """
+
+    def get_match(self) -> Match:
+        return get_object_or_404(
+            Match.objects.select_related(
+                "stage__league__tournament",
+                "home_team",
+                "away_team",
+                "venue",
+                "reported_by",
+            ),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+
+    def _parse_version(self, post):
+        raw = post.get("version", "")
+        try:
+            return int(raw)
+        except TypeError, ValueError:
+            return None
+
+    def post(self, request, *args, **kwargs):
+        match = self.get_match()
+        submitted_version = self._parse_version(request.POST)
+
+        if submitted_version is None:
+            return render(
+                request,
+                "soccer/match_reopen_confirm.html",
+                {"tournament": self.tournament, "match": match, "conflict": True},
+                status=409,
+            )
+
+        outcome = reopen_match(match=match, actor=request.user, submitted_version=submitted_version)
+
+        if outcome.reason == "terminal_mismatch":
+            messages.warning(
+                request,
+                f"{match.code} is {match.get_status_display()} and cannot be reopened.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+        if outcome.reason == "version_mismatch":
+            return render(
+                request,
+                "soccer/match_reopen_confirm.html",
+                {"tournament": self.tournament, "match": match, "conflict": True},
+                status=409,
+            )
+
+        # Success branch.
+        messages.success(request, f"Match {match.code} reopened.")
+        if outcome.toast_queued:
+            messages.info(request, "Editor notified.")
+        if outcome.propagation_failed:
+            messages.warning(
+                request,
+                f"Downstream bracket propagation failed for {match.code}. "
+                f"Please check dependent matches.",
+            )
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
