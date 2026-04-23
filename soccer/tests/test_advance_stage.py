@@ -618,3 +618,20 @@ class TestLeagueDetailAdvanceCta:
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" not in html
+
+
+class TestAdvancePreviewQueryBudget:
+    def test_preview_query_count_bounded(self, client, django_assert_max_num_queries):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=8,
+            se_bracket_size=8,
+        )
+        client, _ = _host_client(client, t)
+        client.get(_preview_url(t, league, target))  # warm
+        # Ceiling: auth + session + middleware + tournament/league/
+        # stage fetches + target config + source fetch + standings
+        # (matches + entries) + _detect_cut_tie (pure) + template.
+        # Adjust upward only if queries are legitimate, never to
+        # paper over an N+1.
+        with django_assert_max_num_queries(45):
+            assert client.get(_preview_url(t, league, target)).status_code == 200
