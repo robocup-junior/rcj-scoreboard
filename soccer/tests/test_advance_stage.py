@@ -461,6 +461,30 @@ class TestAdvanceConfirmRejections:
         assert "generate" in report_html.lower()
         assert "synthetic generator failure" in report_html
 
+    def test_autoplace_value_error_routes_to_report(self, client, monkeypatch):
+        """Step 3 can raise ValueError for schedule-template config
+        errors (auto-placement disabled, invalid timezone). The
+        pipeline must catch and route to report, not 500."""
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+
+        def boom(stage, *, mode="fill", actor=None):
+            raise ValueError("auto-placement disabled in template")
+
+        monkeypatch.setattr(
+            "soccer.advance_views.autoplace_stage",
+            boom,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        # Step 1 + 2 both committed.
+        assert target.entries.count() == 4
+        assert Match.objects.filter(stage=target).count() == 3
+        # Step 3 routes to report with failed_step=autoplace.
+        report_html = client.get(resp.url).content.decode()
+        assert "autoplace" in report_html.lower()
+        assert "auto-placement disabled in template" in report_html
+
 
 class TestAdvanceConfirmPlacementIntegration:
     """End-to-end advance with real venue + ref provisioning. Verifies

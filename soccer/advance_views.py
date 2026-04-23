@@ -318,9 +318,19 @@ class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
             return self._stash_and_redirect(request, target, report)
 
         # Step 3 — auto-placement. Own transaction via the service.
-        # autoplace_stage does NOT raise under normal conditions; it
-        # returns a report with unplaced rows when it couldn't place.
-        placement = autoplace_stage(target, mode="fill", actor=request.user)
+        # autoplace_stage normally returns a report (with unplaced
+        # rows if it couldn't schedule everything), but it can raise
+        # ValueError for schedule-template / tournament-config errors
+        # (e.g. auto-placement disabled, invalid timezone). Catching
+        # specifically ValueError routes those to the report with
+        # failed_step='autoplace'; programming errors still propagate
+        # as 500s.
+        try:
+            placement = autoplace_stage(target, mode="fill", actor=request.user)
+        except ValueError as exc:
+            report.failed_step = "autoplace"
+            report.failure_message = str(exc)
+            return self._stash_and_redirect(request, target, report)
         report.placed_count = placement.placed_count
         report.unplaced = [
             {
