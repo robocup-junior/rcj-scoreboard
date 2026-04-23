@@ -69,6 +69,34 @@ _LEVEL_MAP = {
 _DRAIN_BATCH_SIZE = 50
 
 
+def _claim_pending_toasts(candidate_ids, *, now):
+    """Claim undelivered rows whose pk is in ``candidate_ids``, returning
+    the (ordered) list of rows that this caller successfully won.
+
+    The claim is a filtered ``UPDATE`` on ``delivered_at__isnull=True``:
+    the first caller's UPDATE wins and stamps ``delivered_at=now``;
+    any concurrent caller using the same ``candidate_ids`` sees zero
+    matching rows and returns an empty list. The re-SELECT matches on
+    ``delivered_at=now`` so we only see rows OUR update claimed, not
+    rows a third caller might have stamped with a different timestamp.
+
+    Extracted from :func:`pending_toasts` so the claim race can be
+    tested directly without a thread harness — two callers using the
+    same pre-read ``candidate_ids`` will have exactly one return a
+    non-empty list.
+    """
+    if not candidate_ids:
+        return []
+    claimed = PendingToast.objects.filter(pk__in=candidate_ids, delivered_at__isnull=True).update(
+        delivered_at=now
+    )
+    if not claimed:
+        return []
+    return list(
+        PendingToast.objects.filter(pk__in=candidate_ids, delivered_at=now).order_by("created_at")
+    )
+
+
 def pending_toasts(request):
     """Drain undelivered :class:`core.models.PendingToast` rows for the
     authed user and push them onto ``django.contrib.messages`` so the
@@ -78,11 +106,9 @@ def pending_toasts(request):
     Anonymous / unauthed requests are no-ops before any query runs.
 
     Concurrency: two requests for the same user can both read the same
-    undelivered rows; to avoid rendering the same toast twice, we claim
-    rows first with a filtered ``UPDATE`` on ``delivered_at__isnull=True``
-    and only render the rows our own ``UPDATE`` actually won (matched by
-    the exact ``delivered_at`` timestamp we wrote). The second request
-    sees zero claimed rows and renders nothing.
+    undelivered rows; :func:`_claim_pending_toasts` resolves the race
+    via a filtered ``UPDATE`` on ``delivered_at__isnull=True`` — only
+    one caller wins.
 
     At-most-once caveat: the claim happens before template render. If
     rendering fails after the claim, the row is marked delivered but
@@ -98,19 +124,8 @@ def pending_toasts(request):
         .order_by("created_at")
         .values_list("pk", flat=True)[:_DRAIN_BATCH_SIZE]
     )
-    if not candidate_ids:
-        return {}
+    rows = _claim_pending_toasts(candidate_ids, now=timezone.now())
 
-    now = timezone.now()
-    claimed = PendingToast.objects.filter(pk__in=candidate_ids, delivered_at__isnull=True).update(
-        delivered_at=now
-    )
-    if not claimed:
-        return {}
-
-    rows = list(
-        PendingToast.objects.filter(pk__in=candidate_ids, delivered_at=now).order_by("created_at")
-    )
     for row in rows:
         level = _LEVEL_MAP.get(row.level)
         if level is None:

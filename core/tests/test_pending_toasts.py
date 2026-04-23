@@ -136,31 +136,30 @@ class TestPendingToastContextProcessor:
         pending_toasts(second)
         assert list(get_messages(second)) == []
 
-    def test_simultaneous_claim_races_resolve_to_one_renderer(self):
-        """Two drains that both saw the same undelivered row — one
-        beats the other to the claim UPDATE. The loser's candidate ID
-        list now points at an already-delivered row; its filtered
-        UPDATE modifies zero rows and it renders nothing. This is the
-        load-bearing invariant the UPDATE-first claim pattern buys us:
-        concurrent drains can never both render the same toast."""
+    def test_simultaneous_claim_leaves_exactly_one_winner(self):
+        """Drive the claim primitive directly with two callers that
+        share the same pre-read ``candidate_ids`` — exactly the state
+        two concurrent drains would be in after their SELECTs but
+        before either UPDATE lands. The filtered UPDATE on
+        ``delivered_at__isnull=True`` picks exactly one winner; the
+        loser's claim returns an empty list.
+        """
+        from core.context_processors import _claim_pending_toasts
+
         user = UserFactory()
-        PendingToast.objects.create(recipient=user, level="warning", text="one")
+        toast = PendingToast.objects.create(recipient=user, level="warning", text="one")
 
-        first = _prepared_request(user)
-        second = _prepared_request(user)
+        # Both drains have already SELECTed and each hold the same pk.
+        candidate_ids = [toast.pk]
+        # First drain wins the UPDATE and gets the row.
+        winner = _claim_pending_toasts(candidate_ids, now=timezone.now())
+        # Second drain, using the SAME candidate_ids (as if its SELECT
+        # had completed before the first claim), runs the UPDATE and
+        # matches zero rows.
+        loser = _claim_pending_toasts(candidate_ids, now=timezone.now())
 
-        # Simulate the race by letting the first drain claim the row
-        # BEFORE the second drain's UPDATE runs. The second drain's
-        # candidate scan happens first — it saw the row as
-        # undelivered — but by the time its UPDATE executes the
-        # ``delivered_at__isnull=True`` filter no longer matches.
-        pending_toasts(first)
-        # Second drain reads fresh (already-delivered) state — no
-        # render.
-        pending_toasts(second)
-
-        assert [str(m) for m in get_messages(first)] == ["one"]
-        assert list(get_messages(second)) == []
+        assert [r.text for r in winner] == ["one"]
+        assert loser == []
 
     def test_batch_size_caps_delivery(self):
         """A pathological flood of pending toasts drains in stages; one
