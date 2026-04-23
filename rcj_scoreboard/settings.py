@@ -73,6 +73,11 @@ TEMPLATES = [
                 # Sidebar nav for the Linear Light shell. See
                 # core/context_processors.py for the exposed keys.
                 "core.context_processors.nav",
+                # #29 — drains cross-user PendingToast rows into the
+                # standard django.contrib.messages queue so the existing
+                # base.html `{% for message in messages %}` block renders
+                # them with no template changes.
+                "core.context_processors.pending_toasts",
             ],
         },
     },

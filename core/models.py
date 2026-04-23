@@ -659,6 +659,39 @@ class StageRound(models.Model):
         return f"{self.stage} round {self.index}"
 
 
+class PendingToast(models.Model):
+    """Cross-user flash toast, drained on the recipient's next authed
+    request by :func:`core.context_processors.pending_toasts`.
+
+    Producers set ``level`` to one of ``"info" | "success" | "warning"
+    | "error"``; the context processor maps unknown values to
+    ``messages.INFO`` so a mis-typed producer never 500s a page.
+
+    ``delivered_at`` is a "shown at least once" marker, not an
+    acknowledgement. Delivered rows are kept for a short audit tail and
+    purged later by an out-of-scope management command.
+    """
+
+    recipient = models.ForeignKey(
+        "core.User",
+        on_delete=models.CASCADE,
+        related_name="pending_toasts",
+    )
+    level = models.CharField(max_length=16)
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["recipient", "delivered_at"])]
+
+    def __str__(self):
+        return (
+            f"PendingToast({self.recipient.email}, {self.level}, "
+            f"created={self.created_at:%Y-%m-%d %H:%M})"
+        )
+
+
 # Audit-log registration. Kept at module bottom so the import fires
 # after each target model class is fully defined.
 #

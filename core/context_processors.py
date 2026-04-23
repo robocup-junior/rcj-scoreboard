@@ -14,7 +14,11 @@ Exposed keys
     (``/t/<slug>/...``). ``None`` when not on a tournament-scoped page.
 """
 
-from core.models import RegionAdmin
+from django.contrib import messages
+from django.contrib.messages import constants as message_constants
+from django.utils import timezone
+
+from core.models import PendingToast, RegionAdmin
 from core.scopes import tournaments_visible_to
 
 
@@ -45,3 +49,42 @@ def nav(request):
         "current_tournament_slug": current_slug,
         "can_create_tournament": can_create_tournament,
     }
+
+
+_LEVEL_MAP = {
+    "info": message_constants.INFO,
+    "success": message_constants.SUCCESS,
+    "warning": message_constants.WARNING,
+    "error": message_constants.ERROR,
+}
+
+
+def pending_toasts(request):
+    """Drain undelivered :class:`core.models.PendingToast` rows for the
+    authed user and push them onto ``django.contrib.messages`` so the
+    existing ``base.html`` messages block renders them unchanged.
+
+    Returns an empty dict; the work is a side effect on ``messages``.
+    Anonymous / unauthed requests are no-ops before any query runs.
+
+    Idempotent under a race: if two concurrent requests both read the
+    same undelivered rows, both would render them and both would issue
+    the same ``UPDATE`` — at worst a row is rendered twice, never lost.
+    """
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return {}
+    rows = list(
+        PendingToast.objects.filter(recipient=user, delivered_at__isnull=True).order_by(
+            "created_at"
+        )
+    )
+    for row in rows:
+        messages.add_message(
+            request,
+            _LEVEL_MAP.get(row.level, message_constants.INFO),
+            row.text,
+        )
+    if rows:
+        PendingToast.objects.filter(pk__in=[r.pk for r in rows]).update(delivered_at=timezone.now())
+    return {}
