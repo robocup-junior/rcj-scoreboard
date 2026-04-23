@@ -32,9 +32,13 @@ urlpatterns = [
         views.MatchResultJSONView.as_view(),
         name="match_result_json",
     ),
+    # Both URL names route to the same view — GET on the confirm URL
+    # renders the confirmation page, POST on the action URL runs the
+    # reopen. Keeping two distinct paths matches the form's existing
+    # `action=` + the template's Cancel link without renaming either.
     path(
         "matches/<str:code>/reopen/confirm/",
-        views.MatchReopenConfirmView.as_view(),
+        views.MatchReopenView.as_view(),
         name="match_reopen_confirm",
     ),
     path(

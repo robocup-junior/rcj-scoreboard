@@ -779,56 +779,17 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         )
 
 
-class MatchReopenConfirmView(HostRequiredMixin, View):
-    """Confirm page for reopening a completed/forfeited match (#29).
-
-    Host-only. Renders the snapshot of the current result, a warning
-    banner, and a CSRF-protected form with a hidden ``version`` field.
-    POST goes to :class:`MatchReopenView`.
-    """
-
-    def get_match(self) -> Match:
-        return get_object_or_404(
-            Match.objects.select_related(
-                "stage__league__tournament",
-                "home_team",
-                "away_team",
-                "venue",
-                "reported_by",
-            ),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
-
-    def get(self, request, *args, **kwargs):
-        match = self.get_match()
-        if match.status not in (Match.Status.COMPLETED, Match.Status.FORFEITED):
-            messages.warning(
-                request,
-                f"Only completed or forfeited matches can be reopened. "
-                f"{match.code} is currently {match.get_status_display()}.",
-            )
-            return redirect("tournament:dashboard", slug=self.tournament.slug)
-        return render(
-            request,
-            "soccer/match_reopen_confirm.html",
-            {
-                "tournament": self.tournament,
-                "match": match,
-                "conflict": False,
-            },
-        )
-
-
 class MatchReopenView(HostRequiredMixin, View):
-    """POST target for match reopen (#29). Host-only.
+    """Host-only match-reopen flow (#29).
 
-    Wraps :func:`soccer.services.match_reopen.reopen_match`. Dispatches
-    on the service outcome's ``reason`` field:
+    GET renders the confirmation page (snapshot + warning banner +
+    hidden ``version`` + CSRF form). POST calls the reopen service and
+    dispatches on its outcome. Both use the same ``get_match()`` and
+    the same confirm template — collapsing the original two-class
+    split that had duplicated every line of queryset boilerplate.
 
-    - ok                → 302 redirect to dashboard with success flash.
-    - version_mismatch  → 409 re-render of the confirm page with banner.
-    - terminal_mismatch → 302 redirect with a warning flash.
+    URL names ``soccer:match_reopen_confirm`` (GET) and
+    ``soccer:match_reopen`` (POST) both route here.
     """
 
     def get_match(self) -> Match:
@@ -850,24 +811,43 @@ class MatchReopenView(HostRequiredMixin, View):
             value = int(raw)
         except TypeError, ValueError:
             return None
-        # PostgreSQL int4 upper bound. Out-of-range values would reach the
-        # CAS filter and raise a DB-level overflow on some backends; clamp
-        # here so the caller gets the same conflict path as a garbage value.
+        # PostgreSQL int4 upper bound. Out-of-range values would reach
+        # the CAS filter and raise a DB-level overflow on some backends;
+        # clamp here so the caller gets the same conflict path as a
+        # garbage value.
         if value < 0 or value > _MAX_INT4:
             return None
         return value
+
+    def _render_confirm(self, request, match, *, conflict=False, status=200):
+        return render(
+            request,
+            "soccer/match_reopen_confirm.html",
+            {
+                "tournament": self.tournament,
+                "match": match,
+                "conflict": conflict,
+            },
+            status=status,
+        )
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        if match.status not in (Match.Status.COMPLETED, Match.Status.FORFEITED):
+            messages.warning(
+                request,
+                f"Only completed or forfeited matches can be reopened. "
+                f"{match.code} is currently {match.get_status_display()}.",
+            )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return self._render_confirm(request, match)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
         submitted_version = self._parse_version(request.POST)
 
         if submitted_version is None:
-            return render(
-                request,
-                "soccer/match_reopen_confirm.html",
-                {"tournament": self.tournament, "match": match, "conflict": True},
-                status=409,
-            )
+            return self._render_confirm(request, match, conflict=True, status=409)
 
         outcome = reopen_match(match=match, actor=request.user, submitted_version=submitted_version)
 
@@ -891,14 +871,9 @@ class MatchReopenView(HostRequiredMixin, View):
             return redirect("tournament:dashboard", slug=self.tournament.slug)
 
         if outcome.reason == "version_mismatch":
-            return render(
-                request,
-                "soccer/match_reopen_confirm.html",
-                {"tournament": self.tournament, "match": match, "conflict": True},
-                status=409,
-            )
+            return self._render_confirm(request, match, conflict=True, status=409)
 
-        # Unknown failure reason. A future service change that adds a new
-        # reason string MUST update this dispatch — fail loudly rather
-        # than silently fall through to a success flash.
+        # Unknown failure reason. A future service change that adds a
+        # new reason string MUST update this dispatch — fail loudly
+        # rather than silently fall through to a success flash.
         raise RuntimeError(f"Unknown ReopenOutcome.reason: {outcome.reason!r}")
