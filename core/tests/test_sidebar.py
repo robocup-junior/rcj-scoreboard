@@ -511,11 +511,65 @@ class TestTournamentScopedSidebar:
         assert "Ada Lovelace · host" in html
 
 
+class TestNavTournamentScopedNamespaces:
+    """Guards against a narrow namespace whitelist regression.
+
+    Every URL mounted under `/t/<slug>/` in rcj_scoreboard/urls.py must
+    be treated as tournament-scoped by `nav`, regardless of which league
+    app owns the view (core.tournament_urls → "tournament", soccer.urls
+    → "soccer", etc.)."""
+
+    @pytest.mark.django_db
+    def test_soccer_results_entry_is_tournament_scoped(self):
+        from django.test import RequestFactory
+        from django.urls import resolve
+
+        user = UserFactory()
+        tournament = TournamentFactory(slug="soccer-scope", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        LeagueFactory(tournament=tournament, abbrev="IR", order=1)
+
+        path = f"/t/{tournament.slug}/matches/enter/"
+        req = RequestFactory().get(path)
+        req.user = user
+        req.resolver_match = resolve(path)
+        # Sanity: we're actually hitting a soccer namespace
+        assert req.resolver_match.namespace == "soccer"
+        assert req.resolver_match.kwargs.get("slug") == tournament.slug
+
+        ctx = nav(req)
+        # Tournament-scoped data must populate
+        assert ctx["current_tournament_slug"] == tournament.slug
+        assert ctx["role_label"] == "host"  # membership override wins
+        assert len(ctx["nav_tournament_leagues"]) == 1
+
+    @pytest.mark.django_db
+    def test_tournament_dashboard_is_tournament_scoped(self):
+        from django.test import RequestFactory
+        from django.urls import resolve
+
+        user = UserFactory()
+        tournament = TournamentFactory(slug="tournament-scope", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+
+        path = f"/t/{tournament.slug}/"
+        req = RequestFactory().get(path)
+        req.user = user
+        req.resolver_match = resolve(path)
+        assert req.resolver_match.namespace == "tournament"
+
+        ctx = nav(req)
+        assert ctx["current_tournament_slug"] == tournament.slug
+        assert ctx["role_label"] == "editor"
+
+
 class TestNavItemsRemoved:
     def test_no_production_module_references_nav_items(self):
         """Structural check: no .py file in core/ imports `_nav_items`,
         defines `_BASE_NAV_ITEMS`, calls `_nav_items(...)`, or assigns
-        `"nav_items"` as a template-context dict key.
+        `"nav_items"` as a template-context dict key. Also checks for
+        attribute access (`.attr`) and keyword args (`kwarg=`) that
+        reference these names, and greps templates for `nav_items`.
 
         This catches accidental resurrections without false-positiving
         on the string appearing inside docstrings, comments, or — yes —
@@ -523,6 +577,8 @@ class TestNavItemsRemoved:
         """
         import ast
         import pathlib
+
+        _BANNED_NAMES = frozenset({"_nav_items", "_BASE_NAV_ITEMS", "NavItem"})
 
         root = pathlib.Path(__file__).resolve().parents[1]
         offenders: list[str] = []
@@ -541,14 +597,15 @@ class TestNavItemsRemoved:
                     alias.name == "_nav_items" for alias in node.names
                 ):
                     offenders.append(f"{py}:{node.lineno} (import _nav_items)")
-                # `_nav_items` or `_BASE_NAV_ITEMS` as an identifier in
-                # an expression context (calls, attribute access, etc.)
-                if isinstance(node, ast.Name) and node.id in (
-                    "_nav_items",
-                    "_BASE_NAV_ITEMS",
-                    "NavItem",
-                ):
+                # `_nav_items`, `_BASE_NAV_ITEMS`, or `NavItem` as a bare name
+                if isinstance(node, ast.Name) and node.id in _BANNED_NAMES:
                     offenders.append(f"{py}:{node.lineno} (name {node.id})")
+                # `core.tournament_views._nav_items` (attribute access)
+                if isinstance(node, ast.Attribute) and node.attr in _BANNED_NAMES:
+                    offenders.append(f"{py}:{node.lineno} (attr .{node.attr})")
+                # `ctx.update(nav_items=...)` or `dict(nav_items=...)` (kwarg)
+                if isinstance(node, ast.keyword) and node.arg == "nav_items":
+                    offenders.append(f"{py}:{node.lineno} (kwarg nav_items=)")
 
             # Second pass: find subscripts or dict literals using "nav_items"
             for node in ast.walk(tree):
@@ -560,6 +617,15 @@ class TestNavItemsRemoved:
                     for key in node.keys:
                         if isinstance(key, ast.Constant) and key.value == "nav_items":
                             offenders.append(f'{py}:{node.lineno} (dict key "nav_items")')
+
+        # Template pass: flag any .html template that mentions `nav_items`.
+        # Templates don't have docstrings to false-positive on.
+        templates_root = root.parent / "templates"
+        if not templates_root.exists():
+            templates_root = root / "templates"  # fallback if structure differs
+        for html in templates_root.rglob("*.html"):
+            if "nav_items" in html.read_text():
+                offenders.append(f"{html} (template references nav_items)")
 
         assert not offenders, (
             "Found references to nav_items / _BASE_NAV_ITEMS / NavItem / _nav_items "

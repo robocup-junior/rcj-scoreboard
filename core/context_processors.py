@@ -42,6 +42,12 @@ from core.scopes import tournaments_visible_to
 
 logger = logging.getLogger(__name__)
 
+# Namespaces mounted under `/t/<slug>/` whose `slug` kwarg names a
+# tournament. When a future league app ships (e.g. rescue-line,
+# onstage), add its namespace here so the sidebar populates on its
+# pages too. Defined at import time because the mapping is static.
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer"})
+
 
 def nav(request):
     """Inject sidebar-nav context for the new Linear Light shell."""
@@ -71,7 +77,7 @@ def nav(request):
 
     match = getattr(request, "resolver_match", None)
     current_slug = None
-    if match is not None and match.namespace == "tournament":
+    if match is not None and match.namespace in _TOURNAMENT_SCOPED_NAMESPACES:
         current_slug = match.kwargs.get("slug")
 
     # Tournament-scoped override: HOST/EDITOR membership on *this*
