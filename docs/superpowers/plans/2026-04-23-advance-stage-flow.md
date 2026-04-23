@@ -834,8 +834,8 @@ stage and would give the wrong cut for non-adjacent configs.
 - Preview template renders the standings partial from #47 with a
   shim cut object providing capacity + qualifying_team_ids
 - Test fixture helper _make_advanceable_stage_pair sets
-  has_third_place_match=False so SE bracket-4 pairs (4 matches)
-  don't surprise downstream tests
+  has_third_place_match=False so bracket-4 stages generate 3
+  matches (2 SFs + final) without the bronze match
 - C1: non-adjacent targets are rejected with an explicit error
   message. See the scope-constraint block in the plan for why.
 EOF
@@ -1176,6 +1176,24 @@ class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         report = _AdvanceReport()
 
+        # Guard: non-adjacent / invariant-broken configs are rejected
+        # at the preview layer, but a direct POST would bypass that
+        # check because auto_seed_from_source only requires
+        # source.order < target.order. Re-check the shape here. We
+        # short-circuit only on reasons the services DON'T already
+        # catch — TARGET_SOURCE_INVARIANTS_BROKEN (non-adjacent) is
+        # the critical one; the rest (SOURCE_INCOMPLETE, UNDER_SUPPLY,
+        # TARGET_HAS_MATCHES, TARGET_FROZEN, TARGET_HAS_PIPELINE_ENTRIES)
+        # are auto_seed gates that raise AutoSeedError, which the
+        # try/except below handles uniformly.
+        from soccer.run_state import IneligibilityReason
+
+        preflight = _advance_state(target)
+        if preflight.reason == IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
+            report.failed_step = "seed"
+            report.failure_message = preflight.reason_copy
+            return self._stash_and_redirect(request, target, report)
+
         # Step 1 — auto-seed. Own transaction via the service.
         try:
             seed_result: AutoSeedResult = auto_seed_from_source(
@@ -1460,12 +1478,59 @@ class TestAdvanceConfirmRejections:
         report_html = client.get(resp.url).content.decode()
         assert "seed" in report_html.lower()
         assert target.entries.count() == 0
+
+    def test_non_adjacent_target_rejected_by_confirm_guard(self, client):
+        """The preview refuses non-adjacent targets; AdvanceConfirmView
+        must refuse them too. auto_seed_from_source itself would
+        happily seed a non-adjacent config, so the view guard is the
+        one preventing that class of misuse."""
+        t, league, source, target, teams = _make_advanceable_stage_pair()
+        # Insert a middle stage between source (order=1) and target
+        # (order=2), bumping target to order=3 — now non-adjacent.
+        middle = StageFactory(
+            league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=2,
+        )
+        target.order = 3
+        target.save(update_fields=["order"])
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        # Zero entries committed — guard runs BEFORE auto_seed.
+        assert target.entries.count() == 0
+        assert Match.objects.filter(stage=target).count() == 0
+        report_html = client.get(resp.url).content.decode()
+        assert "direct-next" in report_html.lower() or "invariants" in report_html.lower()
+
+    def test_fixture_generation_failure_keeps_entries(self, client, monkeypatch):
+        """Step 2 failure after step 1 succeeds: seed entries persist
+        (committed by the service's own atomic block), no fixtures
+        exist, report names the failed step."""
+        from soccer.fixtures.errors import FixtureGenerationError
+
+        t, league, source, target, teams = _make_advanceable_stage_pair()
+
+        def boom(stage, *, actor=None):
+            raise FixtureGenerationError("synthetic generator failure")
+
+        monkeypatch.setattr(
+            "soccer.advance_views.generate_single_elim", boom,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        # Step 1 WROTE: 4 entries seeded.
+        assert target.entries.count() == 4
+        # Step 2 FAILED: no matches in the target.
+        assert Match.objects.filter(stage=target).count() == 0
+        report_html = client.get(resp.url).content.decode()
+        assert "generate" in report_html.lower()
+        assert "synthetic generator failure" in report_html
 ```
 
 - [ ] **Step 2: Run tests**
 
 Run: `uv run pytest soccer/tests/test_advance_stage.py::TestAdvanceConfirmRejections -v`
-Expected: 2 PASS.
+Expected: 4 PASS.
 
 - [ ] **Step 3: Commit**
 
@@ -1483,6 +1548,11 @@ changes cannot silently allow a double-advance or partial seeding.
   surfaces the supply-short reason
 - Pre-existing Match on target → 302 to report, zero entries, report
   surfaces the seed-step failure
+- Non-adjacent target → rejected by confirm-view guard BEFORE
+  auto_seed_from_source runs (the service would otherwise seed it,
+  since it only checks source.order < target.order)
+- Step 2 failure after step 1 succeeds: entries persist, no
+  matches, report names 'generate' and surfaces the exception text
 EOF
 ```
 
@@ -1550,13 +1620,27 @@ class TestAdvanceConfirmPlacementIntegration:
         se_matches = Match.objects.filter(stage=target)
         assert se_matches.count() == 3  # 2 SFs + final (no bronze)
 
+        # Assert DB state explicitly — both SFs placed with a venue
+        # and a scheduled_start, final stays unscheduled because its
+        # teams are not resolved yet.
+        placed_sfs = Match.objects.filter(
+            stage=target,
+            scheduled_start__isnull=False,
+            venue__isnull=False,
+        )
+        assert placed_sfs.count() == 2, (
+            f"expected 2 SFs placed, got {placed_sfs.count()} — "
+            f"check venue/ref provisioning"
+        )
+        final_match = Match.objects.exclude(pk__in=placed_sfs).get(stage=target)
+        assert final_match.scheduled_start is None
+
+        # Report HTML reflects the same counts.
         report_html = client.get(resp.url).content.decode()
-        # At least one SF is placed — both SFs should be actually,
-        # final is TEAMS_NOT_RESOLVED until SFs complete.
-        assert "placed" in report_html.lower()
-        # Final appears in unplaced with TEAMS_NOT_RESOLVED (or at
-        # minimum, 'unplaced' section is rendered).
-        assert "unplaced" in report_html.lower() or "resolved" in report_html.lower()
+        assert "2 matches placed" in report_html
+        # Final shows up in the unplaced list with the
+        # teams_not_resolved reason.
+        assert "teams_not_resolved" in report_html
 ```
 
 - [ ] **Step 2: Run the test**
@@ -1646,6 +1730,56 @@ class TestLeagueDetailAdvanceCta:
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" not in html
+
+    def test_target_without_config_shows_disabled_cta(self, client):
+        # Target exists but has no SoccerStageConfig → TARGET_NO_CONFIG.
+        t = TournamentFactory(is_public=False, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+        assert "disabled" in html.lower() or "unavailable" in html.lower()
+
+    def test_under_supply_shows_disabled_cta(self, client):
+        # Source has 4 teams, bracket 8 → UNDER_SUPPLY.
+        t, league, source, target, teams = _make_advanceable_stage_pair(
+            source_team_count=4, se_bracket_size=8,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+        assert "disabled" in html.lower() or "unavailable" in html.lower()
+
+    def test_editor_sees_no_cta(self, client):
+        """The Advance flow is host-only; editors see the source
+        standings + manage entries, but no Advance affordance."""
+        t, league, source, target, teams = _make_advanceable_stage_pair()
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=t, role="editor")
+        client.force_login(editor)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+
+    def test_public_viewer_sees_no_cta(self, client):
+        """Non-members on a public tournament see stages but must not
+        see a host-only Advance button."""
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+        SoccerStageConfigFactory(
+            stage=target, se_bracket_size=2, seed_source_stage=source,
+        )
+        viewer = UserFactory()
+        client.force_login(viewer)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
 ```
 
 - [ ] **Step 2: Annotate stages in `LeagueDetailView`**
@@ -1672,29 +1806,32 @@ Update `LeagueDetailView.get_context_data`:
             )
             .order_by("order")
         )
-        # Annotate each stage that has a next stage with the advance
-        # state for that next stage. Lets the template render the CTA
-        # (primary / progress hint / disabled) in one branch.
+        # The Advance CTA is host-only (template also gates on
+        # can_edit). Skip the expensive _advance_state computation for
+        # non-host viewers so public/viewer requests don't pay the
+        # standings+cut compute cost.
+        can_edit = can_edit_tournament(self.request.user, self.tournament)
         for stage in stages:
             stage.advance_state = None
-        for idx, stage in enumerate(stages[:-1]):
-            nxt = stages[idx + 1]
-            stage.advance_state = _advance_state(nxt)
-            stage.advance_target_pk = nxt.pk
-            stage.advance_target_name = nxt.name
+        if can_edit:
+            for idx, stage in enumerate(stages[:-1]):
+                nxt = stages[idx + 1]
+                stage.advance_state = _advance_state(nxt)
+                stage.advance_target_pk = nxt.pk
+                stage.advance_target_name = nxt.name
         ctx["stages"] = stages
-        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
+        ctx["can_edit"] = can_edit
         return ctx
 ```
 
-**Query-cost caveat:** `_advance_state` executes several queries per stage (standings compute, tie detection, target gates). For leagues with many stages this adds up. Acceptable for v1 (2–4 stages typical); revisit if the league-detail query budget regresses.
+**Query-cost caveat:** `_advance_state` executes several queries per stage (standings compute, tie detection, target gates). For leagues with many stages this adds up. Only host-capable users pay that cost; public viewers short-circuit before the loop. Acceptable for v1 (2–4 stages typical); revisit if the host-detail query budget regresses.
 
 - [ ] **Step 3: Render the CTA in `templates/league/detail.html`**
 
 Inside the per-stage action cell (around line 91–106, before the `can_edit` block), add:
 
 ```django
-{% if stage.advance_state %}
+{% if can_edit and stage.advance_state %}
   {% with state=stage.advance_state %}
     {% if state.is_eligible %}
       <a class="btn btn-sm btn-primary"
@@ -1726,20 +1863,25 @@ Expected: 4 PASS.
 ```bash
 git add core/league_views.py templates/league/detail.html soccer/tests/test_advance_stage.py
 git commit -F - <<'EOF'
-feat(soccer): #51 add Advance CTA to league detail
+feat(soccer): #51 add host-only Advance CTA to league detail
 
 Previously the league detail page had no entry point into the
 advance flow — hosts had to type the URL. This commit threads
-_advance_state into each stage with a next stage and renders one of
-three CTA variants driven by state.is_eligible + state.reason.
+_advance_state into each stage with a next stage (only for
+host-capable users so public viewers don't pay the standings
+compute cost) and renders one of three CTA variants driven by
+state.is_eligible + state.reason.
 
-- LeagueDetailView.get_context_data annotates stages[:-1] with
-  advance_state pointing at the next stage's _AdvanceState
-- Template renders:
-  - primary 'Advance to …' when state.is_eligible
-  - muted 'N outstanding' link to progress view on SOURCE_INCOMPLETE
-  - disabled button with title=reason_copy for other cases
-- Stages with no next render no affordance
+- LeagueDetailView.get_context_data computes advance_state only
+  when can_edit_tournament(user, tournament) is True
+- Template gates the whole CTA block on {% if can_edit %} so
+  editors / public viewers / anon never see a host-only button
+- Variants: primary 'Advance to …' when eligible, muted
+  'N outstanding' link to progress on SOURCE_INCOMPLETE, disabled
+  'Advance unavailable' with title=reason_copy for everything else
+  (TARGET_NO_CONFIG, UNDER_SUPPLY, TARGET_HAS_MATCHES, etc.)
+- Tests pin the primary/muted/disabled/no-cta/no-config/
+  under-supply paths + editor+public-viewer absence
 EOF
 ```
 
