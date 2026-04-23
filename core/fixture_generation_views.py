@@ -200,14 +200,10 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
         )
 
     if bracket_size is None:
+        # The missing-bracket-size fail row above already tells the host
+        # what to fix; skip emitting a derived "set bracket size first"
+        # row to keep the preconditions table one-root-cause-one-row.
         team_range_ok = False
-        preconditions.append(
-            _Precondition(
-                "Active entries within bracket",
-                _FAIL,
-                "Set bracket size first.",
-            )
-        )
     elif active == 0:
         team_range_ok = False
         preconditions.append(
