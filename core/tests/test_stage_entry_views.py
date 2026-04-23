@@ -994,3 +994,81 @@ class TestPopulateFromSourceButton:
 
         assert resp.status_code == 200
         assert b"Populate from" not in resp.content
+
+
+class TestGenerateFixturesCTA:
+    def test_host_sees_generate_fixtures_button_when_entries_exist(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        resp = client.get(_list_url(stage))
+        assert resp.status_code == 200
+        url = reverse(
+            "tournament:stage_generate_fixtures_confirm",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert url.encode() in resp.content
+        # Copy assertion — the button label.
+        assert b"Generate fixtures" in resp.content
+
+    def test_cta_hidden_when_stage_frozen(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        # Freeze one entry to flip `is_frozen` on the list view.
+        StageEntryFactory(
+            stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
+        )
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        resp = client.get(_list_url(stage))
+        assert b"Generate fixtures" not in resp.content
+
+    def test_cta_hidden_for_editor(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.EDITOR,
+        )
+        client.force_login(user)
+        resp = client.get(_list_url(stage))
+        assert b"Generate fixtures" not in resp.content
+
+    def test_cta_hidden_when_no_entries(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        # No entries.
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        resp = client.get(_list_url(stage))
+        assert b"Generate fixtures" not in resp.content

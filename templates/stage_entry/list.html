@@ -21,6 +21,12 @@
     <a class="btn btn-primary"
        href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
   {% endif %}
+  {% if can_edit and not is_frozen and entries %}
+    <a class="btn btn-primary"
+       href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      Generate fixtures
+    </a>
+  {% endif %}
   {% if can_edit and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
