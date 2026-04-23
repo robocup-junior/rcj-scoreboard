@@ -871,6 +871,18 @@ class MatchReopenView(HostRequiredMixin, View):
 
         outcome = reopen_match(match=match, actor=request.user, submitted_version=submitted_version)
 
+        if outcome.ok:
+            messages.success(request, f"Match {match.code} reopened.")
+            if outcome.toast_queued:
+                messages.info(request, "Editor notified.")
+            if outcome.propagation_failed:
+                messages.warning(
+                    request,
+                    f"Downstream bracket propagation failed for {match.code}. "
+                    f"Please check dependent matches.",
+                )
+            return redirect("tournament:dashboard", slug=self.tournament.slug)
+
         if outcome.reason == "terminal_mismatch":
             messages.warning(
                 request,
@@ -886,14 +898,7 @@ class MatchReopenView(HostRequiredMixin, View):
                 status=409,
             )
 
-        # Success branch.
-        messages.success(request, f"Match {match.code} reopened.")
-        if outcome.toast_queued:
-            messages.info(request, "Editor notified.")
-        if outcome.propagation_failed:
-            messages.warning(
-                request,
-                f"Downstream bracket propagation failed for {match.code}. "
-                f"Please check dependent matches.",
-            )
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
+        # Unknown failure reason. A future service change that adds a new
+        # reason string MUST update this dispatch — fail loudly rather
+        # than silently fall through to a success flash.
+        raise RuntimeError(f"Unknown ReopenOutcome.reason: {outcome.reason!r}")

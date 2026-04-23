@@ -117,9 +117,10 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
         )
 
         toast_queued = _queue_reopen_toast(
-            match=match,
+            match_code=match.code,
             actor=actor,
-            tournament=tournament,
+            tournament_slug=tournament.slug,
+            tournament_tz=tournament.timezone,
             pre_reporter_id=pre_reporter_id,
         )
 
@@ -137,8 +138,19 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     )
 
 
-def _queue_reopen_toast(*, match, actor, tournament, pre_reporter_id) -> bool:
+def _queue_reopen_toast(
+    *,
+    match_code: str,
+    actor: User,
+    tournament_slug: str,
+    tournament_tz: str,
+    pre_reporter_id: int | None,
+) -> bool:
     """Queue a PendingToast for the original reporter, if any.
+
+    Takes the tournament's ``slug`` (for the invalid-tz warn log) and
+    ``timezone`` (for the HH:MM stamp) as plain strings — the helper
+    contract should not imply it needs the full tournament object.
 
     Returns ``True`` iff a row was created. Suppresses:
     - the defensive NULL-reporter branch (logs a warning so the
@@ -148,24 +160,24 @@ def _queue_reopen_toast(*, match, actor, tournament, pre_reporter_id) -> bool:
     if pre_reporter_id is None:
         logger.warning(
             "Match %s reopened with NULL reported_by; no toast queued.",
-            match.code,
+            match_code,
         )
         return False
     if pre_reporter_id == actor.id:
         return False
 
     try:
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        tz = zoneinfo.ZoneInfo(tournament_tz)
     except zoneinfo.ZoneInfoNotFoundError:
         logger.warning(
             "Tournament %s has invalid timezone %r; using UTC for toast timestamp.",
-            tournament.slug,
-            tournament.timezone,
+            tournament_slug,
+            tournament_tz,
         )
         tz = zoneinfo.ZoneInfo("UTC")
     local_hhmm = timezone.now().astimezone(tz).strftime("%H:%M")
 
-    text = f"Match {match.code} was reopened by {actor.email} ({local_hhmm}). Needs re-submission."
+    text = f"Match {match_code} was reopened by {actor.email} ({local_hhmm}). Needs re-submission."
     PendingToast.objects.create(
         recipient_id=pre_reporter_id,
         level=PendingToast.Level.WARNING,
