@@ -21,6 +21,7 @@ a pure status flip; already-played matches keep their results.
 from django.contrib import messages
 from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView
@@ -599,7 +600,7 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
             messages.success(
                 request,
                 f"Unfroze {count} entry/entries and removed {match_count} "
-                f"match{'es' if match_count != 1 else ''}. "
+                f"match{pluralize(match_count, 'es')}. "
                 f"Regenerate fixtures from Entries.",
             )
         return _list_redirect(self)
