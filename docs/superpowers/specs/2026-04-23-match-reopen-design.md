@@ -1,5 +1,19 @@
 # Match reopen endpoint + editor toast notification (#29)
 
+> **Status: historical.** This spec captures the design at brainstorm
+> time. Four rounds of codex review drove material changes during
+> implementation — audit tagging moved from a synthetic ``changes``
+> key to ``LogEntry.additional_data``; the two-view split collapsed to
+> one ``MatchReopenView``; ``ReopenOutcome`` lost ``ok`` and ``match``
+> fields; ``PendingToast.level`` became a ``TextChoices`` with a DB
+> ``CheckConstraint`` and a sanitation migration; toast delivery is
+> now per-row CAS-claimed, capped at 50/request; propagation runs
+> post-commit with a required ``expected_feeder_version`` staleness
+> guard; the reopen service uses ``atomic(durable=True)`` and the view
+> opts out of ``ATOMIC_REQUESTS``. Read the code for the current shape
+> — this document is kept for the design-rationale trail, not as a
+> truth source for the implementation.
+
 ## Context
 
 Closes the #27 / #28 loop for host interventions. When an editor's

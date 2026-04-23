@@ -1,5 +1,13 @@
 # Match reopen endpoint + editor toast notification — Implementation Plan
 
+> **Status: historical.** This plan was written before implementation
+> began and reflects the original task breakdown. Four rounds of
+> codex-exec review during implementation pushed the design in
+> several directions the plan did not anticipate (see the companion
+> spec's Status banner for the concrete drift). The plan is preserved
+> for the design-rationale trail. Do not execute it against the
+> current codebase.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the host-only HTML reopen flow for completed/forfeited matches, with a `PendingToast`-backed cross-user notification that reaches the original reporter on their next page load.

@@ -5,14 +5,27 @@ transaction out of the view so any future caller (e.g. an API
 endpoint) can wrap it without reimplementing the CAS + auditlog +
 toast dance.
 
+Transactional contract
+----------------------
 The CAS + audit log + toast queue all run inside one
-:func:`django.db.transaction.atomic` block, so the invariant "if the
+``transaction.atomic(durable=True)`` block, so the invariant "if the
 row shows scheduled, the audit entry exists and (when applicable) the
-toast row exists" holds. Downstream placeholder propagation runs
-*after* the outer commit and is explicitly best-effort — a failure
-leaves dependent rows stale and surfaces via
-:attr:`ReopenOutcome.propagation_failed`, but does not roll the
-reopen back.
+toast row exists" holds. The ``durable=True`` marker means this
+block cannot be called inside another ``atomic()``:
+
+- Any view that routes to this service must opt out of
+  ``ATOMIC_REQUESTS`` (see :class:`soccer.views.MatchReopenView`'s
+  ``transaction.non_atomic_requests`` decorator).
+- A future bulk-reopen caller wrapping this in its own atomic would
+  raise ``RuntimeError`` — intentional, so the API cannot silently
+  downgrade to a savepoint.
+
+Downstream placeholder propagation runs *after* the outer commit,
+uses the post-CAS version as a staleness guard (see
+:func:`soccer.services.match_writes.resolve_downstream_placeholders_best_effort`),
+and is explicitly best-effort — a failure leaves dependent rows stale
+and surfaces via :attr:`ReopenOutcome.propagation_failed`, but does
+not roll the reopen back.
 """
 
 from __future__ import annotations
@@ -135,12 +148,13 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
 
     # Propagation runs outside the outer transaction on purpose: it
     # can fail (dependent row already terminal, concurrent write) and
-    # we want the reopen to stand in that case. ``expected_version``
-    # opts into a staleness guard — if another writer has moved the
-    # feeder past the version we just committed, the helper SKIPS
-    # propagation (logs it) instead of clearing dependents based on
-    # our now-stale memory. That skip is not a failure; the newer
-    # write's own propagation owns the downstream state.
+    # we want the reopen to stand in that case. The helper opens its
+    # own atomic, re-fetches under select_for_update, and compares
+    # against ``expected_feeder_version`` — if another writer has
+    # advanced the feeder past the version we just committed, the
+    # helper SKIPS propagation (logs it) instead of clearing
+    # dependents from our stale memory. A skip is not a failure; the
+    # newer write's own propagation owns the downstream state.
     propagation_failed = not resolve_downstream_placeholders_best_effort(
         match, actor=actor, expected_feeder_version=match.version
     )

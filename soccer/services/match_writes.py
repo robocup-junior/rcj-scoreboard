@@ -3,12 +3,19 @@
 Hosts: :class:`MatchEditView`, :class:`MatchResultJSONView`,
 :func:`reopen_match`. Each builds its own CAS update, but they share:
 
-- the audit-diff field list;
-- the best-effort downstream-placeholder propagation helper.
+- :data:`MATCH_RESULT_AUDIT_FIELDS` — the field list snapshotted
+  before/after every write to build the auditlog diff;
+- :func:`resolve_downstream_placeholders_best_effort` — the post-CAS
+  downstream-bracket propagation helper, with a
+  ``expected_feeder_version`` staleness guard: it re-fetches under
+  ``select_for_update`` and skips propagation if the feeder has
+  moved past the version the caller just committed, so a stale
+  in-memory snapshot cannot overwrite a newer write's downstream
+  state.
 
 Keeping these here (rather than in ``soccer/views.py``) lets the
-reopen service import them without creating a views ↔ services import
-cycle.
+reopen service import them without creating a views ↔ services
+import cycle.
 """
 
 from __future__ import annotations
