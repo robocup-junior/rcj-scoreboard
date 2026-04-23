@@ -99,7 +99,51 @@ class StageRunState:
 
 def get_stage_run_state(stage: Stage) -> StageRunState:
     """Compute the full run-state snapshot for ``stage``."""
-    raise NotImplementedError
+    total, by_status, bye_count, blocking_count = _match_counts(stage)
+    is_complete = blocking_count == 0
+    return StageRunState(
+        stage=stage,
+        total=total,
+        by_status=by_status,
+        bye_count=bye_count,
+        blocking_count=blocking_count,
+        is_complete=is_complete,
+        standings_overall=[],
+        standings_by_group={},
+        next_stage=None,
+        next_stage_eligible=False,
+        ineligibility_reason=None,
+        cut=None,
+    )
+
+
+_BLOCKING_STATUSES = frozenset({Match.Status.SCHEDULED})
+
+
+def _match_counts(stage: Stage) -> tuple[int, dict[Match.Status, int], int, int]:
+    """Return ``(total, by_status, bye_count, blocking_count)``.
+
+    ``total`` and ``by_status`` EXCLUDE byes — byes are administrative,
+    not playable. ``blocking_count`` counts only non-bye matches whose
+    status is in ``_BLOCKING_STATUSES`` (scheduled today). ``cancelled``
+    and ``withdrawn_forfeit`` deliberately do not block — hosts closed
+    those out as a deliberate action.
+    """
+    matches = stage.matches.values_list("status", "is_bye")
+    total = 0
+    bye_count = 0
+    blocking_count = 0
+    by_status: dict[Match.Status, int] = {}
+    for status, is_bye in matches:
+        status_enum = Match.Status(status)
+        if is_bye:
+            bye_count += 1
+            continue
+        total += 1
+        by_status[status_enum] = by_status.get(status_enum, 0) + 1
+        if status_enum in _BLOCKING_STATUSES:
+            blocking_count += 1
+    return total, by_status, bye_count, blocking_count
 
 
 def current_stage_for_league(league: League) -> Stage | None:
