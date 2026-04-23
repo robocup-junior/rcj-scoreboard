@@ -707,3 +707,39 @@ class TestStageFixtureSummary:
         body = resp.content.decode()
         assert not re.search(r"\d+ matches", body)
         assert not re.search(r"\d+ rounds?", body)
+
+    def test_se_16_team_bracket_bucketed_round_count(self, client):
+        """Regression: R16 labels have TWO colons in the code
+        (prefix:R16:i). An earlier version of `_fixture_summary` used
+        `rsplit(":", 1)` and turned each R16 match into its own
+        bucket, reporting ~11 rounds for a 16-team no-bronze bracket
+        instead of 4.
+        """
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_single_elim
+        from soccer.models import STAGE_TYPE_SINGLE_ELIM
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=16)
+        for _ in range(16):
+            StageEntryFactory(stage=stage)
+        generate_single_elim(stage)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        # 16-team no-bronze: 8 R16 + 4 QF + 2 SF + 1 F = 15 matches, 4 rounds.
+        assert b"15 matches" in resp.content
+        assert b"4 rounds" in resp.content

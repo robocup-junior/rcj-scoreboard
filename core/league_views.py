@@ -64,22 +64,24 @@ def _fixture_summary(stage) -> _FixtureSummary | None:
         round_count = stage.stage_rounds.count()
     elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         labels = Match.objects.filter(stage=stage).values_list("code", flat=True)
-        suffixes = set()
+        buckets: set[str] = set()
         for code in labels:
-            if code and ":" in code:
-                suffixes.add(code.rsplit(":", 1)[-1])
-        if suffixes:
-            buckets: set[str] = set()
-            for s in suffixes:
-                if s.startswith("QF"):
-                    buckets.add("QF")
-                elif s.startswith("SF"):
-                    buckets.add("SF")
-                elif s.startswith("R") and ":" not in s:
-                    # "R16", "R32": treat each size as its own round.
-                    buckets.add(s)
-                else:
-                    buckets.add(s)  # "F", "3RD"
+            if not code or ":" not in code:
+                continue
+            # Split on the FIRST colon — code_prefix is always
+            # "{abbrev}#{order}:", so the remainder is the label
+            # (possibly with another ":" inside, e.g. "R16:1").
+            _, _, label = code.partition(":")
+            if label.startswith("QF"):
+                buckets.add("QF")
+            elif label.startswith("SF"):
+                buckets.add("SF")
+            elif label.startswith("R") and ":" in label:
+                # "R16:3" / "R32:5": one bucket per round size.
+                buckets.add(label.split(":", 1)[0])
+            else:
+                buckets.add(label)  # "F", "3RD"
+        if buckets:
             round_count = len(buckets)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
         config = getattr(stage, "soccer_config", None)
