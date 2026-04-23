@@ -319,3 +319,54 @@ class TestAdvanceConfirmHappyPath:
         client.post(_confirm_url(t, league, target))
         assert target.entries.count() == 4
         assert Match.objects.filter(stage=target).count() == 3
+
+
+class TestAdvanceConfirmTieAtCut:
+    def test_no_token_on_tied_source_redirects_to_preview(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=2,
+            source_all_draws=True,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        assert "advance/preview/" in resp.url
+        assert target.entries.count() == 0
+
+    def test_matching_token_advances(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=2,
+            source_all_draws=True,
+        )
+        from core.auto_seed_views import _serialize_cut_snapshot
+        from soccer.advance_views import _advance_state
+
+        state = _advance_state(target)
+        assert state.tie_at_cut is True
+        token = _serialize_cut_snapshot(state.cut_snapshot)
+
+        client, _ = _host_client(client, t)
+        resp = client.post(
+            _confirm_url(t, league, target),
+            data={"confirmed_cut_token": token},
+        )
+        assert resp.status_code == 302
+        assert "advance/report/" in resp.url
+        assert target.entries.count() == 2
+
+    def test_bad_token_redirects_to_preview(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=2,
+            source_all_draws=True,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(
+            _confirm_url(t, league, target),
+            data={"confirmed_cut_token": "not-a-valid-signed-token"},
+        )
+        assert resp.status_code == 302
+        assert "advance/preview/" in resp.url
+        assert target.entries.count() == 0
