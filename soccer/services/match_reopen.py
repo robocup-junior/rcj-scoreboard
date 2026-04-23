@@ -142,7 +142,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     # our now-stale memory. That skip is not a failure; the newer
     # write's own propagation owns the downstream state.
     propagation_failed = not resolve_downstream_placeholders_best_effort(
-        match, actor=actor, expected_version=match.version
+        match, actor=actor, expected_feeder_version=match.version
     )
 
     return ReopenOutcome(

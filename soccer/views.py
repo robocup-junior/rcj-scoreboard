@@ -358,7 +358,9 @@ class MatchEditView(EditorRequiredMixin, View):
         if not committed:
             return self._render_conflict(request, match, form.cleaned_data)
 
-        if resolve_downstream_placeholders_best_effort(match, actor=request.user):
+        if resolve_downstream_placeholders_best_effort(
+            match, actor=request.user, expected_feeder_version=match.version
+        ):
             messages.success(request, f"Result saved for {match.code}.")
         else:
             messages.warning(
@@ -667,7 +669,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             return self._conflict_response(match, edit_url)
 
         propagation_failed = not resolve_downstream_placeholders_best_effort(
-            match, actor=request.user
+            match, actor=request.user, expected_feeder_version=match.version
         )
 
         return JsonResponse(

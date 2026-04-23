@@ -40,36 +40,35 @@ MATCH_RESULT_AUDIT_FIELDS = (
 )
 
 
-def resolve_downstream_placeholders_best_effort(match, *, actor, expected_version=None) -> bool:
+def resolve_downstream_placeholders_best_effort(
+    match, *, actor, expected_feeder_version: int
+) -> bool:
     """Run downstream placeholder resolution in its own atomic block.
 
-    The caller has already committed (or is about to commit) its own
-    write; a resolver failure must not surface as a 500 that makes the
-    user think their edit was lost. We catch broadly because the
-    resolver's ``dep.save()`` can raise ValidationError (model FK
-    invariants), IntegrityError (unique constraints), or any runtime
-    error under concurrent auto-placement. The feeder write stands;
-    downstream rows just don't get the propagation.
+    The caller has already committed its CAS write and now wants to
+    propagate the effect to dependent bracket rows. A resolver failure
+    must not surface as a 500 (the caller's write stands either way),
+    so we catch broadly: the resolver's ``dep.save()`` can raise
+    ValidationError (model FK invariants), IntegrityError (unique
+    constraints), or any runtime error under concurrent auto-placement.
 
-    ``expected_version`` opts into a staleness guard: the helper
-    re-fetches the feeder under ``select_for_update()`` and skips
-    propagation when the feeder's version has moved past it. The
-    guard prevents this race: caller commits feeder at v=N, another
-    editor immediately writes and propagates v=N+1, then this
-    helper's propagation (still holding a stale in-memory snapshot
-    of v=N) clears downstream slots the newer write owned. When the
-    guard skips, it returns ``True`` (not a failure — the newer
-    write's propagation already owns the downstream state).
+    ``expected_feeder_version`` is the version the caller just wrote.
+    The helper re-fetches the feeder under ``select_for_update()`` and
+    SKIPS propagation when the feeder's version has moved past it —
+    that is, when another writer has already written and propagated in
+    the window between our CAS commit and this call. Running our
+    propagation in that window would overwrite the newer writer's
+    downstream state based on our stale snapshot.
+
+    A skip is not a failure; the helper returns ``True``. Required
+    parameter (no default) so callers cannot silently bypass the
+    guard — every CAS path must pass the post-write version.
 
     Returns True on success or a deliberate skip, False on any
     exception.
     """
     try:
         with transaction.atomic():
-            if expected_version is None:
-                resolve_downstream_placeholders(match, actor=actor)
-                return True
-
             try:
                 fresh = Match.objects.select_for_update().get(pk=match.pk)
             except Match.DoesNotExist:
@@ -79,13 +78,13 @@ def resolve_downstream_placeholders_best_effort(match, *, actor, expected_versio
                 )
                 return False
 
-            if fresh.version != expected_version:
+            if fresh.version != expected_feeder_version:
                 logger.info(
                     "Feeder match %s version moved %s→%s after our write; "
                     "skipping propagation — the newer write owns "
                     "downstream state.",
                     match.code,
-                    expected_version,
+                    expected_feeder_version,
                     fresh.version,
                 )
                 return True

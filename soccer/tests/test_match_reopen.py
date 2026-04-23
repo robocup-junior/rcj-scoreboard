@@ -481,7 +481,7 @@ class TestReopenDownstreamPropagation:
 
         with caplog.at_level(logging.INFO, logger="soccer.services.match_writes"):
             ok = resolve_downstream_placeholders_best_effort(
-                match, actor=host, expected_version=pre_version + 1
+                match, actor=host, expected_feeder_version=pre_version + 1
             )
         assert ok is True  # skip is not a failure
         assert any("skipping propagation" in rec.getMessage() for rec in caplog.records)
