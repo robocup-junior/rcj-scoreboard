@@ -26,8 +26,8 @@
       </div>
     </div>
 
-    {% if state.reason and state.reason != "source_incomplete" %}
-      <div class="alert alert-warning" role="alert">
+    {% if state.under_supply %}
+      <div class="alert alert-error" role="alert">
         {{ state.reason_copy }}
       </div>
     {% elif state.reason == "source_incomplete" %}
@@ -35,11 +35,32 @@
         {{ state.reason_copy }}
         <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=source_stage.pk %}">Open progress</a>
       </div>
+    {% elif state.reason and not state.is_eligible %}
+      <div class="alert alert-warning" role="alert">
+        {{ state.reason_copy }}
+      </div>
+    {% endif %}
+
+    {% if state.tie_at_cut %}
+      {% include "soccer/advance/_cut_warning.html" %}
     {% endif %}
 
     {% if source_stage and standings_rows %}
       <div class="panel-subhead">Source standings</div>
       {% include "soccer/standings/_table.html" with rows=standings_rows cut=cut only %}
+    {% endif %}
+
+    {% if state.is_eligible %}
+      <form method="post"
+            action="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=target_stage.pk %}">
+        {% csrf_token %}
+        {% if confirmed_cut_token %}
+          <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
+        {% endif %}
+        <button type="submit" name="confirm" class="btn btn-primary">
+          Advance stage
+        </button>
+      </form>
     {% endif %}
   </div>
 {% endblock %}

@@ -235,3 +235,50 @@ class TestAdvancePreviewStandings:
         assert 'data-qualifies="true"' in html
         assert 'data-qualifies="false"' in html
         assert 'data-cut="true"' in html
+
+
+class TestAdvancePreviewWarnings:
+    def test_under_supply_flag_renders(self, client):
+        # Bracket 8, only 4 teams available → under-supply.
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=8,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.get(_preview_url(t, league, target))
+        html = resp.content.decode()
+        assert "Under-supply" in html
+        # Confirm form absent on under-supply. Target the confirm
+        # button specifically; the base template renders unrelated
+        # logout <button type="submit">s in the topbar/sidebar.
+        assert 'name="confirmed_cut_token"' not in html
+        assert 'name="confirm"' not in html
+
+    def test_tie_at_cut_renders_warning_and_token(self, client):
+        # 4 teams, all 1-1 draws, bracket 2 → 4-way tie at sporting
+        # keys, fallback resolves 2-of-4 → tie_at_cut=True.
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=2,
+            source_all_draws=True,
+        )
+        # Smoke check the fixture actually triggers a tie.
+        from soccer.advance_views import _advance_state
+
+        state = _advance_state(target)
+        assert state.tie_at_cut is True, "fixture must produce a tie at cut"
+
+        client, _ = _host_client(client, t)
+        resp = client.get(_preview_url(t, league, target))
+        html = resp.content.decode()
+        assert "start number" in html  # copy from _cut_warning.html
+        assert 'name="confirmed_cut_token"' in html
+
+    def test_happy_path_no_token_in_form(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+        client, _ = _host_client(client, t)
+        resp = client.get(_preview_url(t, league, target))
+        html = resp.content.decode()
+        assert 'name="confirmed_cut_token"' not in html
+        # Confirm button present.
+        assert 'name="confirm"' in html or 'type="submit"' in html

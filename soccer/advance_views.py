@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from django.http import HttpResponse
 from django.views.generic import TemplateView, View
 
+from core.auto_seed_views import _serialize_cut_snapshot
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import Stage, StageEntry
 from soccer import standings
@@ -183,6 +184,7 @@ class AdvancePreviewView(HostRequiredMixin, _StageScopedMixin, TemplateView):
         ctx["state"] = state
         ctx["standings_rows"] = state.rows
         ctx["cut"] = None
+        ctx["confirmed_cut_token"] = ""
         if state.bracket_size is not None and state.rows:
             ctx["cut"] = type(
                 "_Cut",
@@ -194,6 +196,8 @@ class AdvancePreviewView(HostRequiredMixin, _StageScopedMixin, TemplateView):
                     "tie_at_cut": state.tie_at_cut,
                 },
             )()
+        if state.cut_snapshot is not None:
+            ctx["confirmed_cut_token"] = _serialize_cut_snapshot(state.cut_snapshot)
         return ctx
 
 
