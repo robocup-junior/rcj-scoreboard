@@ -454,13 +454,30 @@ class TestReopenToastEndToEnd:
         )
         client.logout()
 
-        # Alice (the editor/reporter) hits a tournament-scoped page she
-        # can see and the toast renders through base.html's messages block.
+        # Alice (the editor/reporter) hits the results-entry grid.
+        # Two things must be true simultaneously: she sees the toast
+        # (delivered via base.html's messages block, drained by the
+        # pending_toasts context processor), AND the reopened match
+        # appears as a row in the grid ready for re-entry. The row is
+        # identified by its ``data-submit-url`` attribute, which only
+        # renders for grid rows — not for toast text that happens to
+        # mention the match code.
         client.force_login(reporter)
-        response = client.get(reverse("soccer:results_entry", kwargs={"slug": tournament.slug}))
+        response = client.get(
+            reverse("soccer:results_entry", kwargs={"slug": tournament.slug}),
+            # ``date=all`` disables the grid's default today-filter so
+            # the assertion doesn't depend on when the fixture's match
+            # was scheduled relative to test-run time. In production
+            # the editor can flip the same filter.
+            {"date": "all"},
+        )
         assert response.status_code == 200
         assert b"was reopened by" in response.content
-        assert match.code.encode() in response.content
+        submit_url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        assert f'data-submit-url="{submit_url}"'.encode() in response.content
 
     def test_toast_only_appears_once(self, client):
         reporter = UserFactory()
