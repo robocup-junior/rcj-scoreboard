@@ -561,6 +561,12 @@ class TestAutoSeedParity:
     says ineligible, auto_seed must refuse. Drift detector for the
     mirrored gate list."""
 
+    def test_enum_member_count_sentinel(self):
+        """Adding a new IneligibilityReason should force reviewers to
+        update the parity parametrize list (or explicitly mark the new
+        reason as DB-unreachable / structurally out-of-scope)."""
+        assert len(list(run_state.IneligibilityReason)) == 12
+
     def test_happy_path_eligible_then_auto_seed_succeeds(self):
         league = LeagueFactory()
         source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -573,6 +579,10 @@ class TestAutoSeedParity:
         # Should not raise
         result = auto_seed_from_source(target)
         assert len(result.entries) == 4
+        # Seeds are 1..4 in rank order — locks down that the service
+        # seeded against the standings run_state reported.
+        assert [e.seed for e in result.entries] == [1, 2, 3, 4]
+        assert result.tied_at_cut == []
 
     @pytest.mark.parametrize(
         "gate,expected_reason",
@@ -583,6 +593,15 @@ class TestAutoSeedParity:
             ("target_has_matches", run_state.IneligibilityReason.TARGET_HAS_MATCHES),
             ("source_incomplete", run_state.IneligibilityReason.SOURCE_INCOMPLETE),
             ("under_supply", run_state.IneligibilityReason.UNDER_SUPPLY),
+            (
+                "target_seed_source_other_stage",
+                run_state.IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE,
+            ),
+            (
+                "target_has_pipeline_entries",
+                run_state.IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES,
+            ),
+            ("target_frozen", run_state.IneligibilityReason.TARGET_FROZEN),
         ],
     )
     def test_ineligible_reason_matches_auto_seed_refusal(self, gate, expected_reason):
@@ -614,15 +633,43 @@ class TestAutoSeedParity:
             SoccerStageConfigFactory(stage=target, se_bracket_size=8)
             _seed_source_link(target, source)
             _complete_rr_source(source, n_teams=4)
+        elif gate == "target_seed_source_other_stage":
+            # Fully-configured SE target whose seed_source_stage points at
+            # a different stage, not `source`. Layout:
+            #   other_source (order=0, linked as target's seed source)
+            #   source       (order=1, passed to get_stage_run_state)
+            #   target       (order=2, next_stage from source's view)
+            # Shuffle source off order=0 first so other_source can slot in
+            # without colliding on the (league, order) uniqueness check.
+            source.order = 1
+            source.save(update_fields=["order"])
+            other_source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+            target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, other_source)
+        elif gate == "target_has_pipeline_entries":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+            StageEntryFactory(
+                stage=target,
+                team=TeamFactory(league=source.league),
+                status=StageEntry.Status.ADVANCED,
+            )
+        elif gate == "target_frozen":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+            entry = StageEntryFactory(stage=target, team=TeamFactory(league=source.league))
+            entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
+            entry.save(update_fields=["frozen_at"])
 
         rs = run_state.get_stage_run_state(source)
         assert rs.ineligibility_reason == expected_reason, (
             f"run_state reported {rs.ineligibility_reason!r} but test "
             f"was configured for {expected_reason!r} (gate={gate!r})"
         )
-        # For gates where auto_seed_from_source is applicable (target
-        # exists and is SE-shaped enough for auto_seed to start the
-        # gate chain), confirm it actually raises.
-        if gate != "target_not_se":
-            with pytest.raises(AutoSeedError):
-                auto_seed_from_source(target)
+        with pytest.raises(AutoSeedError):
+            auto_seed_from_source(target)
