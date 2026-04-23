@@ -12,6 +12,13 @@
 
   {% include "soccer/_match_edit_meta.html" %}
 
+  {% if can_reopen %}
+    <div class="mb-3">
+      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug code=match.code %}"
+         class="btn btn-warning">Reopen match</a>
+    </div>
+  {% endif %}
+
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}

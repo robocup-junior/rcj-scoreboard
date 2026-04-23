@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
+from core.scopes import can_edit_tournament
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
@@ -215,7 +216,15 @@ class MatchEditView(EditorRequiredMixin, View):
         return render(
             request,
             "soccer/match_edit.html",
-            {"tournament": self.tournament, "match": match, "form": form},
+            {
+                "tournament": self.tournament,
+                "match": match,
+                "form": form,
+                "can_reopen": (
+                    match.status in (Match.Status.COMPLETED, Match.Status.FORFEITED)
+                    and can_edit_tournament(request.user, self.tournament)
+                ),
+            },
         )
 
     def post(self, request, *args, **kwargs):

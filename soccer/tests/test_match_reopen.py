@@ -359,3 +359,42 @@ class TestReopenPost:
             {"version": match.version},
         )
         assert response.status_code == 302
+
+
+class TestReopenButtonOnEditPage:
+    def _url(self, tournament, match):
+        return reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+
+    def test_host_sees_reopen_button_on_completed(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 200
+        assert b"Reopen match" in response.content
+        expected_href = reverse(
+            "soccer:match_reopen_confirm",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        assert expected_href.encode() in response.content
+
+    def test_editor_does_not_see_reopen_button(self, client):
+        tournament, match = _completed_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 200
+        assert b"Reopen match" not in response.content
+
+    def test_cancelled_match_hides_reopen_button(self, client):
+        tournament, match = _completed_match()
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.get(self._url(tournament, match))
+        assert response.status_code == 200
+        # Cancelled renders match_edit_terminal.html, which has no Reopen button.
+        assert b"Reopen match" not in response.content
