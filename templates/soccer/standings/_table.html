@@ -34,22 +34,18 @@
         {% if cut %}
           {% if row.team.id in cut.qualifying_team_ids %}
             <tr data-qualifies="true">
+          {% elif row.rank == cut.capacity|add:"1" %}
+            <tr data-qualifies="false" data-cut="true">
           {% else %}
-            {% if forloop.counter == cut.capacity|add:"1" %}
-              <tr data-qualifies="false" data-cut="true">
-            {% else %}
-              <tr data-qualifies="false">
-            {% endif %}
+            <tr data-qualifies="false">
           {% endif %}
         {% else %}
           <tr>
         {% endif %}
-          <td class="mono">
-            {{ row.rank }}{% if row.resolved_by_fallback %}
-              <span class="pill mute" title="Ranked by fallback (start number / seed / id)">tie broken by start number</span>
-            {% endif %}
-          </td>
-          <td>{{ row.team.name }}</td>
+          <td class="mono">{{ row.rank }}</td>
+          <td>{{ row.team.name }}{% if row.resolved_by_fallback %}
+            <span class="pill mute" title="Ranked by fallback (start number / seed / id)">tie broken by start number</span>
+          {% endif %}</td>
           <td class="num">{{ row.played }}</td>
           <td class="num">{{ row.won }}</td>
           <td class="num">{{ row.drawn }}</td>
