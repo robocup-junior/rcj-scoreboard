@@ -1,13 +1,18 @@
 """Match reopen service (#29).
 
-Single public entry point :func:`reopen_match` — shared by the HTML
-view in this ticket and the API endpoint in #36. Everything the HTML
-view does *except* rendering lives here.
+Single public entry point :func:`reopen_match`. Keeps the reopen
+transaction out of the view so any future caller (e.g. an API
+endpoint) can wrap it without reimplementing the CAS + auditlog +
+toast dance.
 
-The CAS + audit log + toast + downstream propagation all run inside
-one :func:`django.db.transaction.atomic` block so the invariant "if
-the row shows scheduled, the toast exists (when applicable) and the
-audit entry exists" holds.
+The CAS + audit log + toast queue all run inside one
+:func:`django.db.transaction.atomic` block, so the invariant "if the
+row shows scheduled, the audit entry exists and (when applicable) the
+toast row exists" holds. Downstream placeholder propagation runs
+*after* the outer commit and is explicitly best-effort — a failure
+leaves dependent rows stale and surfaces via
+:attr:`ReopenOutcome.propagation_failed`, but does not roll the
+reopen back.
 """
 
 from __future__ import annotations
@@ -125,7 +130,13 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             pre_reporter_id=pre_reporter_id,
         )
 
-        propagation_failed = not _propagate_downstream(match, actor=actor)
+    # Propagation runs outside the outer transaction on purpose: it
+    # can fail (dependent row already terminal, concurrent write) and
+    # we want the reopen to stand in that case. Keeping it inside the
+    # atomic block would look transactional but the nested savepoint
+    # would silently absorb the failure — the stale-dependent state
+    # would commit either way. Surface it via the outcome instead.
+    propagation_failed = not _propagate_downstream(match, actor=actor)
 
     return ReopenOutcome(
         ok=True,
