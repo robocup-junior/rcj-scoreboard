@@ -17,6 +17,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
@@ -781,6 +782,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         )
 
 
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class MatchReopenView(HostRequiredMixin, View):
     """Host-only match-reopen flow (#29).
 
@@ -792,6 +794,13 @@ class MatchReopenView(HostRequiredMixin, View):
 
     URL names ``soccer:match_reopen_confirm`` (GET) and
     ``soccer:match_reopen`` (POST) both route here.
+
+    ``non_atomic_requests`` disables ATOMIC_REQUESTS for this view.
+    The reopen service uses ``transaction.atomic(durable=True)`` so
+    its outer block cannot live inside another atomic. Without this
+    decorator, a deployment that flips ``DATABASES["default"]
+    ["ATOMIC_REQUESTS"] = True`` would 500 on every reopen POST with
+    ``RuntimeError: A durable atomic block cannot be nested``.
     """
 
     def get_match(self) -> Match:

@@ -407,6 +407,33 @@ class TestReopenButtonOnEditPage:
         assert b"Reopen match" not in response.content
 
 
+class TestReopenUnderAtomicRequests:
+    def test_reopen_succeeds_with_atomic_requests_enabled(self, client, settings):
+        """ATOMIC_REQUESTS wraps the view's dispatch in an outer atomic.
+        The reopen service uses ``atomic(durable=True)``, which would
+        collide with the outer request-level atomic and 500 every
+        reopen POST. The view is decorated with
+        ``transaction.non_atomic_requests`` to opt out at dispatch —
+        pin that so a deployment can flip ATOMIC_REQUESTS safely."""
+        settings.DATABASES["default"]["ATOMIC_REQUESTS"] = True
+        try:
+            tournament, match = _completed_match()
+            host = _host(tournament)
+            client.force_login(host)
+            response = client.post(
+                reverse(
+                    "soccer:match_reopen",
+                    kwargs={"slug": tournament.slug, "code": match.code},
+                ),
+                {"version": match.version},
+            )
+            assert response.status_code == 302
+            match.refresh_from_db()
+            assert match.status == Match.Status.SCHEDULED
+        finally:
+            settings.DATABASES["default"]["ATOMIC_REQUESTS"] = False
+
+
 class TestReopenToastEndToEnd:
     """Toast delivery through the real request/response cycle — exercises
     the context processor + template render path that unit tests cannot."""
