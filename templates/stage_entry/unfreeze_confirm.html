@@ -16,15 +16,21 @@
 <h2 class="h4 mb-3">Unfreeze {{ stage.name }}?</h2>
 
 <div class="alert alert-warning">
-  <strong>This is a high-impact action.</strong>
+  <strong>This is a destructive action.</strong>
   <p class="mb-2 mt-2">
-    Unfreezing clears <code>frozen_at</code> on every entry in this
-    stage so the fixture generator can regenerate its fixtures.
+    Unfreezing resets this stage to its pre-generation state so you
+    can edit entries and regenerate fixtures.
   </p>
   <ul class="mb-0">
     <li>{{ frozen_count }} entry/entries currently frozen.</li>
-    <li>After unfreezing, existing fixtures and match results stay in
-        place until fixtures are actually regenerated.</li>
+    <li>
+      {% if match_count %}
+        <strong>{{ match_count }} match{{ match_count|pluralize:"es" }} will be deleted</strong>,
+        including any results entered on them.
+      {% else %}
+        No matches to remove.
+      {% endif %}
+    </li>
     <li>The action is audit-logged ({{ request.user.email }}).</li>
   </ul>
 </div>
@@ -32,7 +38,9 @@
 <form method="post" novalidate>
   {% csrf_token %}
   <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-warning">Yes, unfreeze {{ stage.name }}</button>
+    <button type="submit" class="btn btn-warning">
+      Yes, unfreeze {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
+    </button>
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
   </div>

@@ -742,7 +742,7 @@ def test_unfreeze_get_renders_confirmation_and_does_not_mutate(client):
 
     response = client.get(_unfreeze_url(stage))
     assert response.status_code == 200
-    assert b"high-impact" in response.content
+    assert b"destructive" in response.content
     assert b"Yes, unfreeze" in response.content
     entry.refresh_from_db()
     assert entry.frozen_at is not None  # GET is safe — no mutation
@@ -1072,3 +1072,124 @@ class TestGenerateFixturesCTA:
         client.force_login(user)
         resp = client.get(_list_url(stage))
         assert b"Generate fixtures" not in resp.content
+
+
+class TestUnfreezeDeletesMatches:
+    def test_unfreeze_deletes_matches_and_stage_rounds(self, client):
+        from django.urls import reverse
+
+        from core.models import StageRound
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_swiss_round
+        from soccer.models import STAGE_TYPE_SWISS, Match
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_swiss_round(stage)
+        assert Match.objects.filter(stage=stage).count() == 2
+        assert StageRound.objects.filter(stage=stage).count() == 1
+
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        url = reverse(
+            "tournament:stage_unfreeze",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        resp = client.post(url, follow=True)
+        assert resp.status_code == 200
+        # Matches deleted, StageRound rows deleted, frozen_at cleared.
+        assert Match.objects.filter(stage=stage).count() == 0
+        assert StageRound.objects.filter(stage=stage).count() == 0
+        assert stage.entries.filter(frozen_at__isnull=False).count() == 0
+        # Flash mentions both counts.
+        msgs = [m.message for m in resp.context["messages"]]
+        assert any("4" in m and "2 match" in m for m in msgs), msgs
+
+    def test_unfreeze_with_zero_matches_still_clears_frozen_at(self, client):
+        """Frozen entries + no matches (e.g. manually frozen via admin)
+        still unfreeze. Preserves the existing behavior.
+        """
+        import datetime
+
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type="round_robin")
+        entry = StageEntryFactory(
+            stage=stage,
+            frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC),
+        )
+
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        url = reverse(
+            "tournament:stage_unfreeze",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        resp = client.post(url, follow=True)
+        assert resp.status_code == 200
+        entry.refresh_from_db()
+        assert entry.frozen_at is None
+
+    def test_unfreeze_confirm_page_shows_match_count(self, client):
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_round_robin
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_round_robin(stage)
+
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user,
+            tournament=t,
+            role=TournamentMembership.Role.HOST,
+        )
+        client.force_login(user)
+        url = reverse(
+            "tournament:stage_unfreeze",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        resp = client.get(url)
+        assert b"6 match" in resp.content

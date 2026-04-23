@@ -552,11 +552,14 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
 
     def _context(self):
         stage = self.get_stage()
+        from soccer.models import Match
+
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
             "stage": stage,
             "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
+            "match_count": Match.objects.filter(stage=stage).count(),
         }
 
     def get(self, request, *args, **kwargs):
@@ -565,30 +568,38 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
+        from core.models import StageRound
+        from soccer.models import Match
+
         stage = self.get_stage()
         count = 0
+        match_count = 0
         with transaction.atomic():
-            # Same per-stage lock as every other StageEntry writer —
-            # serialises unfreeze against fixture-gen that might be
-            # setting ``frozen_at`` right now, and against two
-            # concurrent unfreeze clicks (each of which emits
-            # auditlog entries; without the lock the log ordering
-            # would interleave).
             _lock_stage_for_write(stage)
-            # Lock the targeted entry rows too, so an interleaved
-            # status-flip on one of them waits for us to finish
-            # clearing frozen_at and emits its audit entry after.
+            match_count = Match.objects.filter(stage=stage).count()
+            # Delete Match rows first; Match has the FK to StageRound,
+            # so StageRound won't cascade from Match deletion — we
+            # clean them up explicitly afterwards.
+            Match.objects.filter(stage=stage).delete()
+            StageRound.objects.filter(stage=stage).delete()
             entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))
             for entry in entries:
                 entry.frozen_at = None
                 entry.save(update_fields=["frozen_at"])
                 count += 1
 
-        if count == 0:
+        if count == 0 and match_count == 0:
             messages.info(request, "Nothing to unfreeze on this stage.")
+        elif match_count == 0:
+            messages.success(
+                request,
+                f"Unfroze {count} entry/entries. Regenerate fixtures from Entries.",
+            )
         else:
             messages.success(
                 request,
-                f"Unfroze {count} entry/entries. Fixtures may be regenerated.",
+                f"Unfroze {count} entry/entries and removed {match_count} "
+                f"match{'es' if match_count != 1 else ''}. "
+                f"Regenerate fixtures from Entries.",
             )
         return _list_redirect(self)
