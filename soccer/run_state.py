@@ -27,7 +27,12 @@ from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
 from soccer import standings
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+    SoccerStageConfig,
+)
 from soccer.services.auto_seed import _detect_cut_tie
 
 
@@ -47,6 +52,7 @@ class IneligibilityReason(enum.StrEnum):
     TARGET_FROZEN = "target_frozen"
     SOURCE_INCOMPLETE = "source_incomplete"
     UNDER_SUPPLY = "under_supply"
+    SOURCE_STANDINGS_UNORDERED = "source_standings_unordered"
 
 
 @dataclass(frozen=True)
@@ -176,7 +182,21 @@ def _eligibility_reason(
         return IneligibilityReason.SOURCE_INCOMPLETE
     if len(source_standings) < config.se_bracket_size:
         return IneligibilityReason.UNDER_SUPPLY
+    if not _is_rank_ascending(source_standings):
+        return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
     return None
+
+
+def _is_rank_ascending(rows: list[standings.Row]) -> bool:
+    """Check that ``rows`` come back in rank-ascending order.
+
+    ``standings.compute`` is contracted to return rows with
+    ``rank`` set 1..N in order. Mirror ``auto_seed`` 's
+    ``_assert_rank_ascending`` guard so that a future regression
+    in the standings engine is visible to the run-state consumer
+    (and the #51 preview does not render a stale cut).
+    """
+    return all(row.rank == i for i, row in enumerate(rows, start=1))
 
 
 def _compute_cut(
@@ -209,6 +229,8 @@ def _compute_cut(
         return None
     if config.seed_source_stage_id != source.id:
         return None
+    if not _is_rank_ascending(source_standings):
+        return None
 
     capacity = config.se_bracket_size
     qualifying = source_standings[:capacity]
@@ -232,13 +254,17 @@ def _standings_for(
     """Return ``(overall, by_group)`` for ``stage``.
 
     - Single-elim stages carry no round-robin standings: both empty.
-    - Other stages always get an overall list (all teams).
-    - Multi-group stages (distinct non-null ``group`` values on
-      ``StageEntry``) also get a per-group dict.
+    - Swiss stages return overall only — Swiss doesn't use groups
+      in this service; #49's progress view groups Swiss separately
+      by ``Match.stage_round``.
+    - Round-robin stages return both; groups discovered from distinct
+      non-null ``StageEntry.group`` values.
     """
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return [], {}
     overall = standings.compute(stage)
+    if stage.stage_type != STAGE_TYPE_ROUND_ROBIN:
+        return overall, {}
     groups = sorted(
         g
         for g in StageEntry.objects.filter(stage=stage, group__isnull=False)
@@ -281,17 +307,31 @@ def _match_counts(stage: Stage) -> tuple[int, dict[Match.Status, int], int, int]
 def current_stage_for_league(league: League) -> Stage | None:
     """Return the stage a league's standings view should default to.
 
-    Selection rule:
-    1. First stage by ``order`` that is not yet complete AND has at
-       least one non-bye match — the "live" stage hosts care about.
-    2. Else highest-ordered stage with any non-bye matches — falls
-       back to the most-recent reviewable stage when nothing's open.
+    Selection rule (matches issue #48's run-state definition of
+    completion, which is derived from matches, not from the persisted
+    ``Stage.status`` column):
+    1. Earliest-ordered stage in the league that still has at least
+       one non-bye SCHEDULED match — the "live" stage hosts care
+       about.
+    2. Else the highest-ordered stage with any non-bye matches
+       (the most-recent reviewable stage when nothing is live).
     3. Else ``None`` (empty state).
+
+    Deliberately does not consult ``Stage.status`` — a host who
+    toggled a stage's status out-of-band must still land on wherever
+    the match state actually says the action is.
     """
-    stages_with_matches = (
-        Stage.objects.filter(league=league).filter(matches__is_bye=False).distinct()
+    stages_with_nonbye_matches = Stage.objects.filter(
+        league=league, matches__is_bye=False
+    ).distinct()
+    live = (
+        stages_with_nonbye_matches.filter(
+            matches__is_bye=False, matches__status=Match.Status.SCHEDULED
+        )
+        .distinct()
+        .order_by("order")
+        .first()
     )
-    live = stages_with_matches.exclude(status=Stage.Status.COMPLETE).order_by("order").first()
     if live is not None:
         return live
-    return stages_with_matches.order_by("-order").first()
+    return stages_with_nonbye_matches.order_by("-order").first()

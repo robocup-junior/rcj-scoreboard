@@ -133,6 +133,34 @@ class TestCurrentStageForLeague:
         assert run_state.current_stage_for_league(league_b) is None
         assert run_state.current_stage_for_league(league_a) == sa
 
+    def test_complete_stage_with_scheduled_match_is_live(self):
+        """Stage.status=COMPLETE but a scheduled non-bye match exists.
+        The match-derived rule must still surface this stage as live —
+        stale status columns don't override run-state truth."""
+        league = LeagueFactory()
+        s0 = StageFactory(league=league, order=0, status=Stage.Status.COMPLETE)
+        MatchFactory(stage=s0, status=Match.Status.SCHEDULED)
+        assert run_state.current_stage_for_league(league) == s0
+
+    def test_open_stage_with_only_terminal_matches_is_not_live(self):
+        """Stage.status=OPEN but all matches are terminal. The live
+        predicate is purely match-derived — no SCHEDULED, not live."""
+        league = LeagueFactory()
+        s0 = StageFactory(league=league, order=0, status=Stage.Status.OPEN)
+        _completed(s0, 1, 0)
+        # Falls through to the 'highest-ordered with any non-bye matches'
+        # branch, which still returns s0 (no other stages in the league).
+        assert run_state.current_stage_for_league(league) == s0
+
+    def test_live_stage_beats_later_with_scheduled_match(self):
+        """Two stages both have scheduled matches; earliest wins."""
+        league = LeagueFactory()
+        s0 = StageFactory(league=league, order=0, status=Stage.Status.OPEN)
+        s1 = StageFactory(league=league, order=1, status=Stage.Status.OPEN)
+        MatchFactory(stage=s0, status=Match.Status.SCHEDULED)
+        MatchFactory(stage=s1, status=Match.Status.SCHEDULED)
+        assert run_state.current_stage_for_league(league) == s0
+
 
 @pytest.mark.django_db
 class TestMatchCounts:
@@ -289,6 +317,22 @@ class TestStandings:
         t1, t2 = [TeamFactory(league=stage.league) for _ in range(2)]
         StageEntryFactory(stage=stage, team=t1)
         StageEntryFactory(stage=stage, team=t2)
+        _played(stage, t1, t2, 1, 0, stage_round=round_1)
+        rs = run_state.get_stage_run_state(stage)
+        assert len(rs.standings_overall) == 2
+        assert rs.standings_by_group == {}
+
+    def test_swiss_with_entry_groups_still_returns_no_groups(self):
+        """Defensive: a Swiss stage whose entries somehow have non-null
+        group values (data bug / stale migration) must still return
+        standings_by_group == {}. Swiss is structurally round-less here."""
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        round_1 = StageRoundFactory(stage=stage, index=1)
+        t1, t2 = [TeamFactory(league=stage.league) for _ in range(2)]
+        # Force non-null group on the entries — would be a data bug in
+        # practice but must not leak bogus group standings.
+        StageEntryFactory(stage=stage, team=t1, group=1)
+        StageEntryFactory(stage=stage, team=t2, group=1)
         _played(stage, t1, t2, 1, 0, stage_round=round_1)
         rs = run_state.get_stage_run_state(stage)
         assert len(rs.standings_overall) == 2
@@ -565,7 +609,7 @@ class TestAutoSeedParity:
         """Adding a new IneligibilityReason should force reviewers to
         update the parity parametrize list (or explicitly mark the new
         reason as DB-unreachable / structurally out-of-scope)."""
-        assert len(list(run_state.IneligibilityReason)) == 12
+        assert len(list(run_state.IneligibilityReason)) == 13
 
     def test_happy_path_eligible_then_auto_seed_succeeds(self):
         league = LeagueFactory()
@@ -602,9 +646,13 @@ class TestAutoSeedParity:
                 run_state.IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES,
             ),
             ("target_frozen", run_state.IneligibilityReason.TARGET_FROZEN),
+            (
+                "source_standings_unordered",
+                run_state.IneligibilityReason.SOURCE_STANDINGS_UNORDERED,
+            ),
         ],
     )
-    def test_ineligible_reason_matches_auto_seed_refusal(self, gate, expected_reason):
+    def test_ineligible_reason_matches_auto_seed_refusal(self, gate, expected_reason, monkeypatch):
         league = LeagueFactory()
         source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = None
@@ -665,6 +713,25 @@ class TestAutoSeedParity:
             entry = StageEntryFactory(stage=target, team=TeamFactory(league=source.league))
             entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
             entry.save(update_fields=["frozen_at"])
+        elif gate == "source_standings_unordered":
+            target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+            SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+            _seed_source_link(target, source)
+            _complete_rr_source(source, n_teams=4)
+            # Monkeypatch standings.compute to return rows with bad ranks.
+            from soccer import standings as _standings_mod
+
+            orig = _standings_mod.compute
+
+            def _bad_compute(stage, group=None):
+                rows = orig(stage, group=group)
+                # Scramble: reverse order so ranks are N, N-1, ..., 1
+                for i, row in enumerate(reversed(rows), start=1):
+                    row.rank = i
+                # Return rows with ranks out of order vs their positions
+                return rows
+
+            monkeypatch.setattr(_standings_mod, "compute", _bad_compute)
 
         rs = run_state.get_stage_run_state(source)
         assert rs.ineligibility_reason == expected_reason, (
