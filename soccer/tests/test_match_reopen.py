@@ -460,6 +460,32 @@ class TestReopenToastEndToEnd:
 
 
 class TestReopenDownstreamPropagation:
+    def test_stale_feeder_skips_propagation(self, caplog):
+        """If a concurrent write advances the feeder past the version the
+        reopen just committed, the propagation helper must SKIP rather
+        than clear dependents based on the stale in-memory snapshot.
+        Otherwise the newer writer's propagation would be silently
+        undone."""
+        _, match = _completed_match()
+        host = UserFactory()
+        pre_version = match.version
+
+        from soccer.services.match_writes import (
+            resolve_downstream_placeholders_best_effort,
+        )
+
+        # Simulate a concurrent writer advancing the row by one version
+        # after our hypothetical reopen-CAS but before our propagation
+        # would run. The helper must detect the drift and skip cleanly.
+        Match.objects.filter(pk=match.pk).update(version=pre_version + 2)
+
+        with caplog.at_level(logging.INFO, logger="soccer.services.match_writes"):
+            ok = resolve_downstream_placeholders_best_effort(
+                match, actor=host, expected_version=pre_version + 1
+            )
+        assert ok is True  # skip is not a failure
+        assert any("skipping propagation" in rec.getMessage() for rec in caplog.records)
+
     def test_propagation_failure_does_not_fail_reopen(self, client):
         tournament, match = _completed_match()
         host = _host(tournament)

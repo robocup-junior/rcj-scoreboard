@@ -18,6 +18,7 @@ import logging
 from django.db import transaction
 
 from soccer.fixtures import resolve_downstream_placeholders
+from soccer.models import Match
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ MATCH_RESULT_AUDIT_FIELDS = (
 )
 
 
-def resolve_downstream_placeholders_best_effort(match, *, actor) -> bool:
+def resolve_downstream_placeholders_best_effort(match, *, actor, expected_version=None) -> bool:
     """Run downstream placeholder resolution in its own atomic block.
 
     The caller has already committed (or is about to commit) its own
@@ -50,12 +51,49 @@ def resolve_downstream_placeholders_best_effort(match, *, actor) -> bool:
     error under concurrent auto-placement. The feeder write stands;
     downstream rows just don't get the propagation.
 
-    Returns True on success, False on any failure — callers decide how
-    to surface that (flash for HTML, JSON flag for the API).
+    ``expected_version`` opts into a staleness guard: the helper
+    re-fetches the feeder under ``select_for_update()`` and skips
+    propagation when the feeder's version has moved past it. The
+    guard prevents this race: caller commits feeder at v=N, another
+    editor immediately writes and propagates v=N+1, then this
+    helper's propagation (still holding a stale in-memory snapshot
+    of v=N) clears downstream slots the newer write owned. When the
+    guard skips, it returns ``True`` (not a failure — the newer
+    write's propagation already owns the downstream state).
+
+    Returns True on success or a deliberate skip, False on any
+    exception.
     """
     try:
         with transaction.atomic():
-            resolve_downstream_placeholders(match, actor=actor)
+            if expected_version is None:
+                resolve_downstream_placeholders(match, actor=actor)
+                return True
+
+            try:
+                fresh = Match.objects.select_for_update().get(pk=match.pk)
+            except Match.DoesNotExist:
+                logger.exception(
+                    "Feeder match pk=%s disappeared before propagation.",
+                    match.pk,
+                )
+                return False
+
+            if fresh.version != expected_version:
+                logger.info(
+                    "Feeder match %s version moved %s→%s after our write; "
+                    "skipping propagation — the newer write owns "
+                    "downstream state.",
+                    match.code,
+                    expected_version,
+                    fresh.version,
+                )
+                return True
+
+            # Use the fresh (locked) instance so the resolver reads
+            # the row exactly as it exists now, not a possibly-stale
+            # in-memory copy.
+            resolve_downstream_placeholders(fresh, actor=actor)
     except Exception:
         logger.exception(
             "Downstream placeholder resolution failed for feeder %s; "

@@ -135,11 +135,15 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
 
     # Propagation runs outside the outer transaction on purpose: it
     # can fail (dependent row already terminal, concurrent write) and
-    # we want the reopen to stand in that case. Keeping it inside the
-    # atomic block would look transactional but the nested savepoint
-    # would silently absorb the failure — the stale-dependent state
-    # would commit either way. Surface it via the outcome instead.
-    propagation_failed = not resolve_downstream_placeholders_best_effort(match, actor=actor)
+    # we want the reopen to stand in that case. ``expected_version``
+    # opts into a staleness guard — if another writer has moved the
+    # feeder past the version we just committed, the helper SKIPS
+    # propagation (logs it) instead of clearing dependents based on
+    # our now-stale memory. That skip is not a failure; the newer
+    # write's own propagation owns the downstream state.
+    propagation_failed = not resolve_downstream_placeholders_best_effort(
+        match, actor=actor, expected_version=match.version
+    )
 
     return ReopenOutcome(
         toast_queued=toast_queued,
