@@ -2,14 +2,19 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
+    TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -132,3 +137,101 @@ class TestAdvancePermissions:
         t, league, stage = self._private()
         client, _ = _host_client(client, t)
         assert client.get(_confirm_url(t, league, stage)).status_code == 405
+
+
+def _make_advanceable_stage_pair(
+    *,
+    source_team_count=4,
+    se_bracket_size=4,
+    source_complete=True,
+    source_all_draws=False,
+    has_third_place_match=False,
+):
+    """Build a tournament with:
+      - one RR source stage (order=1), ``source_team_count`` teams
+      - one SE target stage (order=2), SoccerStageConfig with
+        ``se_bracket_size`` and ``seed_source_stage`` pointing back
+
+    Toggles:
+      - ``source_complete`` — if True every RR pairing is COMPLETED
+        with deterministic per-team goal differentials (team index 0
+        → rank 1). If False, matches stay SCHEDULED.
+      - ``source_all_draws`` — if True every COMPLETED match is 1-1
+        (tie-at-cut fixture: all teams tied on sporting keys,
+        fallback resolves by start number).
+      - ``has_third_place_match`` — Tournament-level default; False
+        in this helper so SE bracket sizes don't trip bronze.
+
+    Returns ``(tournament, league, source_stage, target_stage, teams)``.
+    """
+    t = TournamentFactory(
+        is_public=False,
+        has_third_place_match=has_third_place_match,
+    )
+    league = LeagueFactory(tournament=t)
+    source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+    SoccerStageConfigFactory(
+        stage=target,
+        se_bracket_size=se_bracket_size,
+        seed_source_stage=source,
+    )
+    teams = [
+        TeamFactory(league=league, name=f"Team{idx}", start_number=idx)
+        for idx in range(1, source_team_count + 1)
+    ]
+    for team in teams:
+        StageEntryFactory(stage=source, team=team)
+    pairings = [(teams[i], teams[j]) for i in range(len(teams)) for j in range(i + 1, len(teams))]
+    for seq, (home, away) in enumerate(pairings, start=1):
+        kwargs = {
+            "stage": source,
+            "group": 1,
+            "sequence": seq,
+            "home_team": home,
+            "away_team": away,
+            "status": Match.Status.COMPLETED if source_complete else Match.Status.SCHEDULED,
+        }
+        if source_complete:
+            if source_all_draws:
+                home_goals, away_goals = 1, 1
+                home_points, away_points = 1, 1
+            else:
+                home_wins = teams.index(home) < teams.index(away)
+                home_goals = 2 if home_wins else 0
+                away_goals = 0 if home_wins else 2
+                home_points = 3 if home_wins else 0
+                away_points = 0 if home_wins else 3
+            kwargs.update(
+                home_goals=home_goals,
+                away_goals=away_goals,
+                home_points=home_points,
+                away_points=away_points,
+                reported_by=UserFactory(),
+                reported_at=timezone.now(),
+            )
+        MatchFactory(**kwargs)
+    return t, league, source, target, teams
+
+
+class TestAdvancePreviewStandings:
+    def test_preview_shows_team_names(self, client):
+        t, league, _source, target, teams = _make_advanceable_stage_pair()
+        client, _ = _host_client(client, t)
+        resp = client.get(_preview_url(t, league, target))
+        assert resp.status_code == 200
+        html = resp.content.decode()
+        for team in teams:
+            assert team.name in html
+
+    def test_preview_marks_cut_line(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=6,
+            se_bracket_size=4,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.get(_preview_url(t, league, target))
+        html = resp.content.decode()
+        assert 'data-qualifies="true"' in html
+        assert 'data-qualifies="false"' in html
+        assert 'data-cut="true"' in html

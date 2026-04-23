@@ -17,7 +17,29 @@
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Advance preview</div>
+      <div class="panel-title">
+        {% if source_stage %}
+          Advance {{ source_stage.name }} → {{ target_stage.name }}
+        {% else %}
+          {{ target_stage.name }}
+        {% endif %}
+      </div>
     </div>
+
+    {% if state.reason and state.reason != "source_incomplete" %}
+      <div class="alert alert-warning" role="alert">
+        {{ state.reason_copy }}
+      </div>
+    {% elif state.reason == "source_incomplete" %}
+      <div class="alert alert-info" role="alert">
+        {{ state.reason_copy }}
+        <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=source_stage.pk %}">Open progress</a>
+      </div>
+    {% endif %}
+
+    {% if source_stage and standings_rows %}
+      <div class="panel-subhead">Source standings</div>
+      {% include "soccer/standings/_table.html" with rows=standings_rows cut=cut only %}
+    {% endif %}
   </div>
 {% endblock %}
