@@ -282,3 +282,40 @@ class TestAdvancePreviewWarnings:
         assert 'name="confirmed_cut_token"' not in html
         # Confirm button present.
         assert 'name="confirm"' in html or 'type="submit"' in html
+
+
+class TestAdvanceConfirmHappyPath:
+    def test_confirm_seeds_generates_redirects_to_report(self, client):
+        # 4 teams, bracket 4, no bronze → 2 SFs + 1 final = 3 matches.
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=4,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        assert "advance/report/" in resp.url
+
+        assert target.entries.count() == 4
+        se_matches = Match.objects.filter(stage=target)
+        assert se_matches.count() == 3
+
+        # Render the report.
+        report_resp = client.get(resp.url)
+        assert report_resp.status_code == 200
+        report_html = report_resp.content.decode()
+        assert "4" in report_html  # entries seeded
+        assert "3" in report_html  # matches generated
+
+    def test_confirm_ignores_autoplace_failures_leaving_report(self, client):
+        """Happy path does NOT require venues/referees. Without them,
+        autoplace returns an AutoplaceReport with placed_count=0 and
+        unplaced populated. Seed + fixture gen still stand."""
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=4,
+        )
+        client, _ = _host_client(client, t)
+        client.post(_confirm_url(t, league, target))
+        assert target.entries.count() == 4
+        assert Match.objects.filter(stage=target).count() == 3

@@ -17,7 +17,44 @@
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Advance report</div>
+      <div class="panel-title">Advance report · {{ target_stage.name }}</div>
     </div>
+
+    {% if not report %}
+      <div class="panel-empty">
+        No report yet. <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=target_stage.pk %}">Open the advance preview</a> to start the flow.
+      </div>
+    {% else %}
+      {% if report.failed_step %}
+        <div class="alert alert-error" role="alert">
+          Advance stopped at the <strong>{{ report.failed_step }}</strong> step.
+          <div class="mono">{{ report.failure_message }}</div>
+        </div>
+      {% endif %}
+
+      <div class="panel-subhead">Step 1 · Seed entries</div>
+      <div>{{ report.seeded_count }} entr{{ report.seeded_count|pluralize:"y,ies" }} seeded.
+        {% if report.tied_at_cut_names %}
+          Tied at cut: {{ report.tied_at_cut_names|join:", " }}.
+        {% endif %}
+      </div>
+
+      <div class="panel-subhead">Step 2 · Generate fixtures</div>
+      <div>{{ report.generated_count }} match{{ report.generated_count|pluralize:"es" }} generated.</div>
+
+      <div class="panel-subhead">Step 3 · Auto-place</div>
+      <div>{{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} placed.</div>
+      {% if report.unplaced %}
+        <div class="panel-subhead">Unplaced</div>
+        <ul class="progress-list">
+          {% for u in report.unplaced %}
+            <li class="progress-row">
+              <span class="mono">{{ u.match_code }}</span>
+              <span class="muted">· {{ u.reason }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% endif %}
   </div>
 {% endblock %}
