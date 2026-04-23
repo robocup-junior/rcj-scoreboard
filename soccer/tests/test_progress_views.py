@@ -485,3 +485,32 @@ class TestProgressRefresh:
         html = resp.content.decode()
         assert f'href="{url}"' in html
         assert "Refresh" in html
+
+
+class TestProgressQueryBudget:
+    """Ceiling contract: doubling the match count must NOT double
+    queries. Early warning for N+1 regressions."""
+
+    def test_query_count_bounded_on_rr(self, client, django_assert_max_num_queries):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        # Enough matches that an N+1 would blow past the budget.
+        for i in range(1, 11):
+            MatchFactory(stage=stage, group=1, sequence=i)
+        client, _ = _editor_client(client, t)
+        # Warm the client cache so auth/session queries don't pollute the count.
+        client.get(_progress_url(t, league, stage))
+        # Ceiling of 32: auth + session middleware (toast poll, tournament
+        # access list, region-admin check, membership lookup, league/stage
+        # sidebar, team count, session update savepoint), tournament /
+        # league / stage fetches, soccer stage config, run_state status
+        # counts, stage-entry grouping, next-stage lookup, completed-match
+        # results, matches queryset with select_related (stage_round,
+        # home_team, away_team, venue) as one JOIN, referee prefetch as a
+        # single IN query, plus a cushion. A regression that N+1s on
+        # matches (e.g. drops the prefetch_related or select_related) will
+        # blow past this.
+        with django_assert_max_num_queries(32):
+            resp = client.get(_progress_url(t, league, stage))
+            assert resp.status_code == 200
