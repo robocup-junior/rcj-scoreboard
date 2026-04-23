@@ -1,0 +1,30 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Standings</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Standings
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if stage %}
+          Stage · <span class="mono">{{ stage.name }}</span>
+        {% else %}
+          No active stage
+        {% endif %}
+      </div>
+    </div>
+    {% include "soccer/standings/_table.html" %}
+  </div>
+{% endblock %}

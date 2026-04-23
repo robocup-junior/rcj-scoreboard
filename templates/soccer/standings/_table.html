@@ -1,0 +1,49 @@
+{% comment %}
+  Renders one ranked standings table. Inputs:
+    - rows: iterable of soccer.standings.Row (rank, team, played, won,
+      drawn, lost, goals_for, goals_against, goal_diff, points,
+      resolved_by_fallback).
+    - cut: optional CutInfo; when provided, qualifying_team_ids
+      signals which rows are above the cut line.
+
+  Designed as a pure partial — no Django URL reversing, no role checks.
+  Consumers (host.html, later #30 public/html) provide their own
+  chrome. Absent ``rows`` renders an empty state.
+{% endcomment %}
+
+{% if rows %}
+  <table class="table standings">
+    <thead>
+      <tr>
+        <th style="width:48px">#</th>
+        <th>Team</th>
+        <th class="num">P</th>
+        <th class="num">W</th>
+        <th class="num">D</th>
+        <th class="num">L</th>
+        <th class="num">GF</th>
+        <th class="num">GA</th>
+        <th class="num">GD</th>
+        <th class="num">Pts</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="mono">{{ row.rank }}</td>
+          <td>{{ row.team.name }}</td>
+          <td class="num">{{ row.played }}</td>
+          <td class="num">{{ row.won }}</td>
+          <td class="num">{{ row.drawn }}</td>
+          <td class="num">{{ row.lost }}</td>
+          <td class="num">{{ row.goals_for }}</td>
+          <td class="num">{{ row.goals_against }}</td>
+          <td class="num">{{ row.goal_diff }}</td>
+          <td class="num">{{ row.points }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="panel-empty">No standings to show.</div>
+{% endif %}
