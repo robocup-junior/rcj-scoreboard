@@ -199,3 +199,44 @@ class TestProgressHeaderCounts:
         # Only SCHEDULED is outstanding.
         assert "3 of 4 matches reported" in html
         assert "1 outstanding" in html
+
+
+class TestProgressRoundRobinGrouping:
+    """RR stages group matches by Match.group."""
+
+    def _mk(self):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        return t, league, stage
+
+    def test_two_groups_render_as_separate_sections(self, client):
+        t, league, stage = self._mk()
+        MatchFactory(stage=stage, group=1, sequence=1)
+        MatchFactory(stage=stage, group=1, sequence=2)
+        MatchFactory(stage=stage, group=2, sequence=3)
+        MatchFactory(stage=stage, group=2, sequence=4)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Group 1" in html
+        assert "Group 2" in html
+        assert html.index("Group 1") < html.index("Group 2")
+
+    def test_matches_within_group_ordered_by_sequence(self, client):
+        t, league, stage = self._mk()
+        MatchFactory(stage=stage, group=1, sequence=3, code="RR-C")
+        MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
+        MatchFactory(stage=stage, group=1, sequence=2, code="RR-B")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert html.index("RR-A") < html.index("RR-B") < html.index("RR-C")
+
+    def test_single_group_still_renders_section(self, client):
+        t, league, stage = self._mk()
+        MatchFactory(stage=stage, group=1, sequence=1)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Group 1" in html

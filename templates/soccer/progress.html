@@ -21,5 +21,17 @@
         {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
       </div>
     </div>
+
+    {% for title, matches in sections %}
+      <div class="panel-subhead">{{ title }}</div>
+      <ul class="progress-list">
+        {% for m in matches %}
+          <li class="progress-row">
+            <span class="mono">{{ m.code }}</span>
+            <span class="status-pill status-{{ m.status }}">{{ m.get_status_display }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
   </div>
 {% endblock %}
