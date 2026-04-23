@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -120,6 +121,19 @@ class TestReopenServiceRejections:
         outcome = reopen_match(match=match, actor=host, submitted_version=match.version + 99)
         assert outcome.ok is False
         assert outcome.reason == "version_mismatch"
+
+    def test_nested_atomic_caller_is_refused(self):
+        """The service uses ``atomic(durable=True)`` so a caller that
+        wraps us in its own ``transaction.atomic()`` is rejected with
+        ``RuntimeError`` — otherwise our block becomes a savepoint and
+        the docstring's "outer commit then propagate" contract breaks.
+        """
+        _, match = _completed_match()
+        host = UserFactory()
+        with pytest.raises(RuntimeError), transaction.atomic():
+            reopen_match(match=match, actor=host, submitted_version=match.version)
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
 
 
 class TestReopenServiceToast:

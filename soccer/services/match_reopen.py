@@ -76,7 +76,16 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     pre_snapshot = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
     pre_reporter_id = match.reported_by_id
 
-    with transaction.atomic():
+    # ``durable=True`` rejects a caller that already opened an outer
+    # transaction.atomic() — otherwise our block becomes a nested
+    # SAVEPOINT, the docstring's "outer commit" promise becomes a lie
+    # (the real commit is the caller's), and the post-atomic
+    # propagation below would run before the reopen is actually
+    # durable on disk. The reopen service is designed for the
+    # request/response path (no surrounding ATOMIC_REQUESTS); a future
+    # bulk-reopen command must reshape the API rather than silently
+    # downgrade atomicity.
+    with transaction.atomic(durable=True):
         updated = Match.objects.filter(
             pk=match.pk,
             version=submitted_version,
