@@ -22,7 +22,6 @@ from core.csv_import import parse_teams_csv
 from core.forms import TeamImportUploadForm
 from core.mixins import HostRequiredMixin, _LeagueScopedMixin
 from core.models import League, Team
-from core.tournament_views import _nav_items
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +50,6 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
     def form_invalid(self, form):
@@ -99,7 +97,6 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
             {
                 "tournament": self.tournament,
                 "league": self.get_league(),
-                "nav_items": _nav_items(self.tournament),
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,

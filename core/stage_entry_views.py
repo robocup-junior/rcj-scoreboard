@@ -30,7 +30,6 @@ from core.forms import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _StageScopedMixin
 from core.models import Stage, StageEntry
 from core.scopes import can_edit_tournament
-from core.tournament_views import _nav_items
 
 
 def _list_url(view) -> str:
@@ -176,7 +175,6 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         ctx["is_frozen"] = _stage_has_frozen_entries(stage)
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
             stage, can_edit=ctx["can_edit"]
         )
@@ -210,7 +208,6 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.get_stage()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Add team to {self.get_stage().name}"
         ctx["submit_label"] = "Add"
         return ctx
@@ -285,7 +282,6 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.get_stage()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit entry: {self.object.team.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -353,7 +349,6 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.get_stage()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx.setdefault("delete_error", None)
         return ctx
 
@@ -562,7 +557,6 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
             "league": self.get_league(),
             "stage": stage,
             "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
-            "nav_items": _nav_items(self.tournament),
         }
 
     def get(self, request, *args, **kwargs):

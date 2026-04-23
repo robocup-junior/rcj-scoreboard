@@ -26,7 +26,6 @@ from core.forms import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import Venue
 from core.scopes import can_edit_tournament
-from core.tournament_views import _nav_items
 
 
 class _VenueScopedMixin(_LeagueScopedMixin):
@@ -72,7 +71,6 @@ class VenueListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
@@ -90,7 +88,6 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
         ctx["venue"] = venue
         ctx["availability"] = venue.availability.order_by("date", "starts_at")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
@@ -117,7 +114,6 @@ class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"New venue in {self.get_league().abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
@@ -164,7 +160,6 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit venue: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -211,7 +206,6 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["availability_count"] = self.object.availability.count()
         return ctx
 
@@ -248,7 +242,6 @@ class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, CreateView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["venue"] = self.get_venue()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"New window for {self.get_venue().name}"
         ctx["submit_label"] = "Create"
         return ctx
@@ -291,7 +284,6 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["venue"] = self.get_venue()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit window on {self.object.date}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -336,7 +328,6 @@ class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["venue"] = self.get_venue()
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
     def get_success_url(self):

@@ -10,7 +10,6 @@ from django.urls import reverse
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
-from core.tournament_views import _nav_items
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -145,7 +144,6 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             "cut_position": exc.cut_position,
             "tied_rows": rows,
             "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
-            "nav_items": _nav_items(self.tournament),
         }
 
     def _list_url(self):

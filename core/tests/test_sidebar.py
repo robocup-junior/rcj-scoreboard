@@ -442,3 +442,23 @@ class TestTournamentScopedSidebar:
         resp = client.get(f"/t/{tournament.slug}/")
         html = resp.content.decode()
         assert "Ada Lovelace · host" in html
+
+
+class TestNavItemsRemoved:
+    def test_nav_items_symbol_gone_from_core(self):
+        """nav_items context key is dead; grep the core package to catch
+        accidental resurrections in PRs."""
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parents[1]
+        offenders = []
+        for py in root.rglob("*.py"):
+            if py.name == "test_sidebar.py":
+                continue
+            text = py.read_text()
+            if "nav_items" in text or "_BASE_NAV_ITEMS" in text:
+                offenders.append(str(py))
+        assert not offenders, (
+            f"`nav_items` / `_BASE_NAV_ITEMS` should be fully removed "
+            f"but still referenced in: {offenders}"
+        )

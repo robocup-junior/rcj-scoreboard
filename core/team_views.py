@@ -22,7 +22,6 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 from core.forms import TeamForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.scopes import can_edit_tournament, can_enter_results
-from core.tournament_views import _nav_items
 
 
 class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
@@ -50,7 +49,6 @@ class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         ctx["can_see_member_fields"] = self.request.user.is_authenticated and can_enter_results(
             self.request.user, self.tournament
         )
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
@@ -80,7 +78,6 @@ class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"New team in {self.get_league().abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
@@ -133,7 +130,6 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit team: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -187,7 +183,6 @@ class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["stage_entry_count"] = self.object.stage_entries.count()
         # Match-count cannot be computed until #16 adds the Match model
         # with a FK to Team. Until then, zero is the accurate placeholder.

@@ -21,7 +21,6 @@ from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, StageEntry, Tournament
 from core.scopes import can_edit_tournament
-from core.tournament_views import _nav_items
 
 
 class LeagueListView(PublicOrMemberMixin, ListView):
@@ -42,7 +41,6 @@ class LeagueListView(PublicOrMemberMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
@@ -62,7 +60,6 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = "New league"
         ctx["submit_label"] = "Create"
         return ctx
@@ -125,7 +122,6 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
             .order_by("order")
         )
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        ctx["nav_items"] = _nav_items(self.tournament)
         return ctx
 
 
@@ -144,7 +140,6 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit {self.object.abbrev}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -210,7 +205,6 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.object
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx.setdefault("confirm_error", None)
         return ctx
 
@@ -389,7 +383,6 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"New stage in {self.get_league().abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
@@ -433,7 +426,6 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx["form_title"] = f"Edit stage: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -492,7 +484,6 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.object
-        ctx["nav_items"] = _nav_items(self.tournament)
         ctx.setdefault("delete_error", None)
         return ctx
 
