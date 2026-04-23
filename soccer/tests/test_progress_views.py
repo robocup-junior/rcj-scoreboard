@@ -471,3 +471,17 @@ class TestProgressRowFields:
         resp = client.get(_progress_url(t, league, stage))
         html = resp.content.decode()
         assert "AS" in html
+
+
+class TestProgressRefresh:
+    def test_refresh_link_targets_same_url(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        MatchFactory(stage=stage, group=1, sequence=1)
+        client, _ = _editor_client(client, t)
+        url = _progress_url(t, league, stage)
+        resp = client.get(url)
+        html = resp.content.decode()
+        assert f'href="{url}"' in html
+        assert "Refresh" in html

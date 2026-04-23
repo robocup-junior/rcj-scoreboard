@@ -14,6 +14,13 @@
   Progress · <span class="mono">{{ stage.name }}</span>
 {% endblock %}
 
+{% block tournament_actions %}
+  <a class="btn"
+     href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+    Refresh
+  </a>
+{% endblock %}
+
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
