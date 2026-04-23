@@ -370,3 +370,83 @@ class TestAdvanceConfirmTieAtCut:
         assert resp.status_code == 302
         assert "advance/preview/" in resp.url
         assert target.entries.count() == 0
+
+
+class TestAdvanceConfirmRejections:
+    def test_under_supply_rejection_renders_report(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=8,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        assert "advance/report/" in resp.url
+        assert target.entries.count() == 0
+        report_html = client.get(resp.url).content.decode()
+        assert "seed" in report_html.lower()
+        # Report renders _supply_short_message verbatim: cites the bracket
+        # size (N=8) vs available teams (A=4) — the actual supply-short
+        # signal a host reads in production.
+        assert "N=8" in report_html and "A=4" in report_html
+
+    def test_target_with_existing_matches_rejects(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+        MatchFactory(stage=target, sequence=1, code="SOC#2:F")
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        report_html = client.get(resp.url).content.decode()
+        assert "seed" in report_html.lower()
+        assert target.entries.count() == 0
+
+    def test_non_adjacent_target_rejected_by_confirm_guard(self, client):
+        """The preview refuses non-adjacent targets; AdvanceConfirmView
+        must refuse them too. auto_seed_from_source itself would
+        happily seed a non-adjacent config, so the view guard is the
+        one preventing that class of misuse."""
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+        # Insert a middle stage between source (order=1) and target
+        # (order=2), bumping target to order=3 — now non-adjacent.
+        # Bump target first to free up order=2 (unique per league).
+        target.order = 3
+        target.save(update_fields=["order"])
+        StageFactory(
+            league=league,
+            stage_type=STAGE_TYPE_ROUND_ROBIN,
+            order=2,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        # Zero entries committed — guard runs BEFORE auto_seed.
+        assert target.entries.count() == 0
+        assert Match.objects.filter(stage=target).count() == 0
+        report_html = client.get(resp.url).content.decode()
+        assert "direct-next" in report_html.lower() or "invariants" in report_html.lower()
+
+    def test_fixture_generation_failure_keeps_entries(self, client, monkeypatch):
+        """Step 2 failure after step 1 succeeds: seed entries persist
+        (committed by the service's own atomic block), no fixtures
+        exist, report names the failed step."""
+        from soccer.fixtures.errors import FixtureGenerationError
+
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+
+        def boom(stage, *, actor=None):
+            raise FixtureGenerationError("synthetic generator failure")
+
+        monkeypatch.setattr(
+            "soccer.advance_views.generate_single_elim",
+            boom,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        # Step 1 WROTE: 4 entries seeded.
+        assert target.entries.count() == 4
+        # Step 2 FAILED: no matches in the target.
+        assert Match.objects.filter(stage=target).count() == 0
+        report_html = client.get(resp.url).content.decode()
+        assert "generate" in report_html.lower()
+        assert "synthetic generator failure" in report_html
