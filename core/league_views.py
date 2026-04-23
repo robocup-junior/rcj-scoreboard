@@ -7,6 +7,7 @@ Mutating views use ``HostRequiredMixin``; read views use
 """
 
 import json
+from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, Max, OuterRef, ProtectedError, RestrictedError
@@ -22,6 +23,86 @@ from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMix
 from core.models import League, Stage, StageEntry, Tournament
 from core.scopes import can_edit_tournament
 from soccer.advance_views import _advance_state
+
+
+@dataclass
+class _FixtureSummary:
+    match_count: int
+    round_count: int | None
+
+
+def _fixture_summary(stage) -> _FixtureSummary | None:
+    """Return a summary of generated fixtures for ``stage``, or None
+    if no matches exist.
+
+    Round count is stage-type-dependent:
+    - Swiss: count distinct ``StageRound`` rows attached to the stage.
+    - Single-elim: count distinct round-prefix labels on the stage's
+      matches. ``F``, ``SF``, ``QF``, ``R{N}``, and ``3RD`` map to
+      distinct rounds (bronze counts as its own round per the
+      predicted-count formula).
+    - Round-robin: derived from per-group active-entry counts on the
+      Match rows themselves (rr_legs * (n - 1) when groups are equal-
+      sized). Reads the authoritative count from matches, not the
+      current StageEntry list — withdrawal after generation mustn't
+      retroactively change the round count.
+    """
+    from soccer.models import (
+        STAGE_TYPE_ROUND_ROBIN,
+        STAGE_TYPE_SINGLE_ELIM,
+        STAGE_TYPE_SWISS,
+        Match,
+    )
+
+    match_count = Match.objects.filter(stage=stage).count()
+    if match_count == 0:
+        return None
+
+    round_count: int | None = None
+
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        round_count = stage.stage_rounds.count()
+    elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        labels = Match.objects.filter(stage=stage).values_list("code", flat=True)
+        suffixes = set()
+        for code in labels:
+            if code and ":" in code:
+                suffixes.add(code.rsplit(":", 1)[-1])
+        if suffixes:
+            buckets: set[str] = set()
+            for s in suffixes:
+                if s.startswith("QF"):
+                    buckets.add("QF")
+                elif s.startswith("SF"):
+                    buckets.add("SF")
+                elif s.startswith("R") and ":" not in s:
+                    # "R16", "R32": treat each size as its own round.
+                    buckets.add(s)
+                else:
+                    buckets.add(s)  # "F", "3RD"
+            round_count = len(buckets)
+    elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
+        config = getattr(stage, "soccer_config", None)
+        if config is not None and config.rr_legs:
+            # Derive per-group participant sizes from Match rows so the
+            # count reflects what was actually generated, not the
+            # current (possibly withdrawn-since) StageEntry list.
+            group_teams: dict = {}
+            for m in Match.objects.filter(stage=stage).only(
+                "group", "home_team_id", "away_team_id"
+            ):
+                if m.home_team_id is None or m.away_team_id is None:
+                    continue
+                teams = group_teams.setdefault(m.group, set())
+                teams.add(m.home_team_id)
+                teams.add(m.away_team_id)
+            sizes = {g: len(ts) for g, ts in group_teams.items()}
+            if sizes and len(set(sizes.values())) == 1:
+                n = next(iter(sizes.values()))
+                if n >= 2:
+                    round_count = config.rr_legs * (n - 1)
+
+    return _FixtureSummary(match_count=match_count, round_count=round_count)
 
 
 class LeagueListView(PublicOrMemberMixin, ListView):
@@ -128,6 +209,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # standings+cut compute cost.
         can_edit = can_edit_tournament(self.request.user, self.tournament)
         for stage in stages:
+            stage.fixture_summary = _fixture_summary(stage)
             stage.advance_state = None
         if can_edit:
             for idx, stage in enumerate(stages[:-1]):

@@ -577,3 +577,133 @@ def test_league_detail_shows_teams_link(client):
     )
     assert expected_href.encode("utf-8") in response.content
     assert b"Teams" in response.content
+
+
+# ---------------------------------------------------------------------------
+# TestStageFixtureSummary
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestStageFixtureSummary:
+    def test_se_stage_with_matches_shows_match_and_round_counts(self, client):
+        """A frozen single-elim stage renders 'N matches · M rounds'
+        next to the ❄ frozen pill on the league detail page.
+        """
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_single_elim
+        from soccer.models import STAGE_TYPE_SINGLE_ELIM
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_single_elim(stage)  # creates matches + freezes entries
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        # 3 matches (2 SF + 1 F), 2 rounds.
+        assert b"3 matches" in resp.content
+        assert b"2 rounds" in resp.content
+
+    def test_rr_stage_with_matches_shows_counts(self, client):
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_round_robin
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_round_robin(stage)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        # 4 teams, rr_legs=1 → 6 matches, 3 rounds.
+        assert b"6 matches" in resp.content
+        assert b"3 rounds" in resp.content
+
+    def test_swiss_stage_with_matches_shows_counts(self, client):
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_swiss_round
+        from soccer.models import STAGE_TYPE_SWISS
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_swiss_round(stage)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        assert b"2 matches" in resp.content
+        assert b"1 round" in resp.content
+
+    def test_unfrozen_stage_shows_no_counts(self, client):
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        # No matches → no count phrase rendered (zero-match short-circuit).
+        # Check for digit+matches pattern to avoid false positives from
+        # other page text.
+        import re
+
+        body = resp.content.decode()
+        assert not re.search(r"\d+ matches", body)
+        assert not re.search(r"\d+ rounds?", body)

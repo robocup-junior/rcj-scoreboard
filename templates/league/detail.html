@@ -84,6 +84,12 @@
             <td>
               {% if stage.has_frozen_entries %}
                 <span class="pill warn" title="Fixtures have been generated">❄ frozen</span>
+                {% if stage.fixture_summary %}
+                  <span class="mono" style="color:var(--mute);margin-left:6px">
+                    · {{ stage.fixture_summary.match_count }} match{{ stage.fixture_summary.match_count|pluralize:"es" }}{% if stage.fixture_summary.round_count %}
+                    · {{ stage.fixture_summary.round_count }} round{{ stage.fixture_summary.round_count|pluralize }}{% endif %}
+                  </span>
+                {% endif %}
               {% else %}
                 <span style="color:var(--dim)">—</span>
               {% endif %}
