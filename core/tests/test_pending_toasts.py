@@ -109,3 +109,32 @@ class TestPendingToastContextProcessor:
         request = _prepared_request(bob)
         pending_toasts(request)
         assert list(get_messages(request)) == []
+
+    def test_concurrent_request_does_not_double_render(self):
+        """A second request starting after the first claimed rows must
+        render nothing — the UPDATE-first claim pattern guards against
+        duplicate toast display under concurrent page loads."""
+        user = UserFactory()
+        PendingToast.objects.create(recipient=user, level="warning", text="once")
+        first = _prepared_request(user)
+        pending_toasts(first)
+        assert [str(m) for m in get_messages(first)] == ["once"]
+
+        second = _prepared_request(user)
+        pending_toasts(second)
+        assert list(get_messages(second)) == []
+
+    def test_batch_size_caps_delivery(self):
+        """A pathological flood of pending toasts drains in stages; one
+        request is capped so the response cannot balloon without bound."""
+        from core.context_processors import _DRAIN_BATCH_SIZE
+
+        user = UserFactory()
+        for i in range(_DRAIN_BATCH_SIZE + 3):
+            PendingToast.objects.create(recipient=user, level="info", text=f"toast-{i}")
+        request = _prepared_request(user)
+        pending_toasts(request)
+        rendered = list(get_messages(request))
+        assert len(rendered) == _DRAIN_BATCH_SIZE
+        remaining = PendingToast.objects.filter(recipient=user, delivered_at__isnull=True).count()
+        assert remaining == 3

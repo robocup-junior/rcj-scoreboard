@@ -59,6 +59,12 @@ _LEVEL_MAP = {
 }
 
 
+# Upper bound on the number of toasts a single request will deliver.
+# Keeps the failure mode predictable if a producer goes berserk — the
+# excess rows stay undelivered and drain across subsequent requests.
+_DRAIN_BATCH_SIZE = 50
+
+
 def pending_toasts(request):
     """Drain undelivered :class:`core.models.PendingToast` rows for the
     authed user and push them onto ``django.contrib.messages`` so the
@@ -67,17 +73,39 @@ def pending_toasts(request):
     Returns an empty dict; the work is a side effect on ``messages``.
     Anonymous / unauthed requests are no-ops before any query runs.
 
-    Idempotent under a race: if two concurrent requests both read the
-    same undelivered rows, both would render them and both would issue
-    the same ``UPDATE`` — at worst a row is rendered twice, never lost.
+    Concurrency: two requests for the same user can both read the same
+    undelivered rows; to avoid rendering the same toast twice, we claim
+    rows first with a filtered ``UPDATE`` on ``delivered_at__isnull=True``
+    and only render the rows our own ``UPDATE`` actually won (matched by
+    the exact ``delivered_at`` timestamp we wrote). The second request
+    sees zero claimed rows and renders nothing.
+
+    At-most-once caveat: the claim happens before template render. If
+    rendering fails after the claim, the row is marked delivered but
+    never seen by the user. That failure mode is acceptable for flash
+    notifications and documented so the loss is not silent.
     """
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
+
+    candidate_ids = list(
+        PendingToast.objects.filter(recipient=user, delivered_at__isnull=True)
+        .order_by("created_at")
+        .values_list("pk", flat=True)[:_DRAIN_BATCH_SIZE]
+    )
+    if not candidate_ids:
+        return {}
+
+    now = timezone.now()
+    claimed = PendingToast.objects.filter(pk__in=candidate_ids, delivered_at__isnull=True).update(
+        delivered_at=now
+    )
+    if not claimed:
+        return {}
+
     rows = list(
-        PendingToast.objects.filter(recipient=user, delivered_at__isnull=True).order_by(
-            "created_at"
-        )
+        PendingToast.objects.filter(pk__in=candidate_ids, delivered_at=now).order_by("created_at")
     )
     for row in rows:
         messages.add_message(
@@ -85,6 +113,4 @@ def pending_toasts(request):
             _LEVEL_MAP.get(row.level, message_constants.INFO),
             row.text,
         )
-    if rows:
-        PendingToast.objects.filter(pk__in=[r.pk for r in rows]).update(delivered_at=timezone.now())
     return {}
