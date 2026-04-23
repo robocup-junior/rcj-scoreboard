@@ -322,3 +322,88 @@ class TestBuildPlanSwiss:
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["swiss_rounds is set"] == "fail"
+
+
+class TestPostHappyPath:
+    def test_post_rr_creates_matches_and_freezes(self, client):
+        from core.models import StageEntry as _SE
+        from soccer.models import Match
+
+        t, stage = _rr_stage_with_entries(n=4)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 302
+        assert resp["Location"].endswith("/entries/")
+        assert Match.objects.filter(stage=stage).count() == 6
+        # All active entries frozen by the generator.
+        assert (
+            stage.entries.filter(
+                status=_SE.Status.ACTIVE,
+                frozen_at__isnull=True,
+            ).count()
+            == 0
+        )
+
+    def test_post_swiss_r1_creates_stage_round_and_matches(self, client):
+        from core.models import StageRound
+        from soccer.models import Match
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 302
+        assert StageRound.objects.filter(stage=stage, index=1).exists()
+        assert Match.objects.filter(stage=stage).count() == 2
+
+    def test_post_se_creates_matches(self, client):
+        from soccer.models import Match
+
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 302
+        assert Match.objects.filter(stage=stage).count() == 3
+
+    def test_post_flashes_match_count(self, client):
+        t, stage = _rr_stage_with_entries(n=4)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage), follow=True)
+        messages_list = [m.message for m in resp.context["messages"]]
+        assert any("Generated 6 matches" in m for m in messages_list)
+        assert any("auto-place" in m.lower() for m in messages_list)
+
+
+class TestPostErrorRerender:
+    def test_fixture_generation_error_rerenders_with_inline_message(
+        self,
+        client,
+        monkeypatch,
+    ):
+        from core import fixture_generation_views
+        from soccer.fixtures import FixtureGenerationError
+        from soccer.models import Match
+
+        t, stage = _rr_stage_with_entries(n=4)
+
+        def _boom(stage, *, actor=None):
+            raise FixtureGenerationError("boom: simulated failure")
+
+        monkeypatch.setattr(fixture_generation_views, "generate_fixtures", _boom)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        # _first_message extracts the first message from ValidationError.messages.
+        assert resp.context["error_message"] == "boom: simulated failure"
+        assert Match.objects.filter(stage=stage).count() == 0
+        # Plan is still in context so the confirm page renders fully.
+        assert resp.context["plan"] is not None
