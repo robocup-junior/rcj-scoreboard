@@ -344,3 +344,34 @@ class TestStageSelector:
         body = client.get(url).content.decode()
         assert f'value="{s0.pk}"' in body
         assert "selected" in body
+
+
+@pytest.mark.django_db
+class TestLastUpdatedHeader:
+    def test_header_shows_timesince_for_latest_match(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        t1 = TeamFactory(league=lg)
+        t2 = TeamFactory(league=lg)
+        StageEntryFactory(stage=stage, team=t1)
+        StageEntryFactory(stage=stage, team=t2)
+        _completed(stage, 1, 0, home=t1, away=t2)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Updated" in body
+        assert "ago" in body
+
+    def test_header_absent_when_no_matches(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Updated" not in body

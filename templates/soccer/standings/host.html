@@ -15,6 +15,9 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% if last_updated_at %}
+    <span class="muted">Updated {{ last_updated_at|timesince }} ago</span>
+  {% endif %}
   {% if stages_for_selector %}
     <form method="get" class="inline-form"
           onchange="if(this.stage.value){window.location=this.stage.options[this.stage.selectedIndex].dataset.href}">

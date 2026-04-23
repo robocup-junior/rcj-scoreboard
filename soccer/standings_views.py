@@ -16,6 +16,7 @@ for reuse by the public views landing in #30 later — no coupling
 required, but no coupling prevented either.
 """
 
+from django.db.models import Max
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -25,36 +26,51 @@ from django.views.generic import TemplateView
 from core.mixins import PublicOrMemberMixin, _LeagueScopedMixin, _StageScopedMixin
 from core.models import Stage
 from soccer import run_state
+from soccer.models import Match
 
 
 def _selectable_stages(league):
     """Stages that should appear in the header selector.
 
-    Excludes stages with no matches at all — there's nothing to
-    navigate to. Ordered by ``Stage.order`` ascending.
+    Excludes stages with no non-bye matches — matches the bye-filter
+    used by ``run_state.current_stage_for_league`` so a stage that
+    the leaf-redirect view would never pick also never shows up here.
+    Ordered by ``Stage.order`` ascending.
     """
     return list(
         Stage.objects.filter(league=league)
-        .filter(matches__isnull=False)
+        .filter(matches__isnull=False, matches__is_bye=False)
         .distinct()
         .order_by("order")
     )
 
 
-def _host_context(*, tournament, league, stage, run_state):
+def _last_updated_at(stage):
+    """Return the max Match.updated_at for ``stage``'s matches, or
+    ``None`` when the stage has no matches.
+
+    Surfaced as a "Updated Xs ago" header so hosts can tell at a
+    glance how fresh the table is.
+    """
+    if stage is None:
+        return None
+    return Match.objects.filter(stage=stage).aggregate(m=Max("updated_at"))["m"]
+
+
+def _host_context(*, tournament, league, stage, run_state_value):
     """Shared context for both host views.
 
-    Extracted so that Tasks 6 (stage selector) and 7 (updated-at
-    header) can add keys in one place instead of mirroring them
-    across ``LeagueStandingsRedirectView``'s empty-state render and
-    ``StageStandingsView.get_context_data``.
+    ``run_state_value`` is named to avoid shadowing the imported
+    ``soccer.run_state`` module at call sites that might later need
+    to call ``run_state.get_stage_run_state`` from inside this helper.
     """
     return {
         "tournament": tournament,
         "league": league,
         "stage": stage,
-        "run_state": run_state,
+        "run_state": run_state_value,
         "stages_for_selector": _selectable_stages(league),
+        "last_updated_at": _last_updated_at(stage),
     }
 
 
@@ -90,7 +106,7 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View)
                 tournament=self.tournament,
                 league=league,
                 stage=None,
-                run_state=None,
+                run_state_value=None,
             ),
         )
 
@@ -111,7 +127,7 @@ class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
                 tournament=self.tournament,
                 league=self.get_league(),
                 stage=stage,
-                run_state=run_state.get_stage_run_state(stage),
+                run_state_value=run_state.get_stage_run_state(stage),
             )
         )
         return ctx
