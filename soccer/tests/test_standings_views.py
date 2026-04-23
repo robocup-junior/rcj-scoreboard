@@ -273,3 +273,38 @@ class TestCutLineAndFallbackBadges:
         # Both teams tied on points+GD; fallback will mark one with
         # resolved_by_fallback=True.
         assert "tie broken by start number" in body
+
+
+@pytest.mark.django_db
+class TestRoundRobinMultiGroup:
+    def test_multi_group_stage_renders_per_group_and_overall(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        # Two groups, two teams each
+        g1_teams = [TeamFactory(league=lg, name=f"G1_{i}") for i in range(2)]
+        g2_teams = [TeamFactory(league=lg, name=f"G2_{i}") for i in range(2)]
+        for team in g1_teams:
+            StageEntryFactory(stage=stage, team=team, group=1)
+        for team in g2_teams:
+            StageEntryFactory(stage=stage, team=team, group=2)
+        m1 = _completed(stage, 2, 0, home=g1_teams[0], away=g1_teams[1])
+        m2 = _completed(stage, 1, 1, home=g2_teams[0], away=g2_teams[1])
+        m1.group = 1
+        m1.save()
+        m2.group = 2
+        m2.save()
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        resp = client.get(url)
+        body = resp.content.decode()
+        # Per-group headers
+        assert "Group 1" in body
+        assert "Group 2" in body
+        # Overall header
+        assert "Overall" in body
+        # All four teams appear somewhere in the rendered body
+        for team in g1_teams + g2_teams:
+            assert team.name in body
