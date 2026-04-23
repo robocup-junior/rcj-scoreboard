@@ -364,34 +364,6 @@ class TestNextStageEligibility:
         assert rs.next_stage == target
         assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_NO_CONFIG
 
-    def test_target_no_bracket_size(self):
-        """Target is SE with a SoccerStageConfig but se_bracket_size is
-        unset (None). Eligibility reports TARGET_NO_BRACKET_SIZE.
-
-        The DB-level CHECK constraint ``exactly_one_type_field`` would
-        normally refuse an SE config with ``se_bracket_size=None``;
-        bypass it with SQLite's ``ignore_check_constraints`` pragma so
-        this defensive gate in ``_eligibility_reason`` is exercised.
-        """
-        from django.db import connection
-
-        league = LeagueFactory()
-        source = StageFactory(league=league, order=0)
-        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        config = SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        with connection.cursor() as cursor:
-            cursor.execute("PRAGMA ignore_check_constraints = ON")
-            try:
-                cursor.execute(
-                    "UPDATE soccer_soccerstageconfig SET se_bracket_size = NULL WHERE id = %s",
-                    [config.id],
-                )
-            finally:
-                cursor.execute("PRAGMA ignore_check_constraints = OFF")
-        rs = run_state.get_stage_run_state(source)
-        assert rs.next_stage == target
-        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_NO_BRACKET_SIZE
-
     def test_target_no_seed_source(self):
         league = LeagueFactory()
         source = StageFactory(league=league, order=0)

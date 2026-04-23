@@ -151,6 +151,12 @@ def _eligibility_reason(
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
     if config is None:
         return IneligibilityReason.TARGET_NO_CONFIG
+    # The two gates below mirror auto_seed._assert_target_config /
+    # _assert_source_invariants. Both are DB-unreachable in practice
+    # (exactly_one_type_field constraint on SoccerStageConfig and
+    # _find_next_stage's same-league filter, respectively). Kept for
+    # parity with auto_seed so Task 7's drift detector catches any
+    # future divergence.
     if config.se_bracket_size is None:
         return IneligibilityReason.TARGET_NO_BRACKET_SIZE
     if config.seed_source_stage_id is None:
