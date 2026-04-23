@@ -14,6 +14,24 @@
   Standings
 {% endblock %}
 
+{% block tournament_actions %}
+  {% if stages_for_selector %}
+    <form method="get" class="inline-form"
+          onchange="if(this.stage.value){window.location=this.stage.options[this.stage.selectedIndex].dataset.href}">
+      <label class="muted" for="stage-select">Stage:</label>
+      <select id="stage-select" name="stage">
+        {% for s in stages_for_selector %}
+          <option value="{{ s.pk }}"
+                  data-href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=s.pk %}"
+                  {% if stage and s.pk == stage.pk %}selected{% endif %}>
+            {{ s.name }}
+          </option>
+        {% endfor %}
+      </select>
+    </form>
+  {% endif %}
+{% endblock %}
+
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">

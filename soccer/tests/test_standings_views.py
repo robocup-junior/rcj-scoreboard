@@ -308,3 +308,39 @@ class TestRoundRobinMultiGroup:
         # All four teams appear somewhere in the rendered body
         for team in g1_teams + g2_teams:
             assert team.name in body
+
+
+@pytest.mark.django_db
+class TestStageSelector:
+    def test_selector_lists_reachable_stages_only(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0, name="Seeding")
+        s1 = StageFactory(league=lg, order=1, name="Groups")
+        # s2 is draft with no matches — should not appear in selector
+        s2 = StageFactory(league=lg, order=2, name="Playoffs")
+        _completed(s0, 1, 0)
+        MatchFactory(stage=s1)  # scheduled, default teams
+        # s2 intentionally has no matches
+        del s2
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s0.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "Seeding" in body
+        assert "Groups" in body
+        assert "Playoffs" not in body
+
+    def test_selector_marks_current_stage(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0, name="Seeding")
+        _completed(s0, 1, 0)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s0.pk},
+        )
+        body = client.get(url).content.decode()
+        assert f'value="{s0.pk}"' in body
+        assert "selected" in body

@@ -23,7 +23,39 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin, _LeagueScopedMixin, _StageScopedMixin
+from core.models import Stage
 from soccer import run_state
+
+
+def _selectable_stages(league):
+    """Stages that should appear in the header selector.
+
+    Excludes stages with no matches at all — there's nothing to
+    navigate to. Ordered by ``Stage.order`` ascending.
+    """
+    return list(
+        Stage.objects.filter(league=league)
+        .filter(matches__isnull=False)
+        .distinct()
+        .order_by("order")
+    )
+
+
+def _host_context(*, tournament, league, stage, run_state):
+    """Shared context for both host views.
+
+    Extracted so that Tasks 6 (stage selector) and 7 (updated-at
+    header) can add keys in one place instead of mirroring them
+    across ``LeagueStandingsRedirectView``'s empty-state render and
+    ``StageStandingsView.get_context_data``.
+    """
+    return {
+        "tournament": tournament,
+        "league": league,
+        "stage": stage,
+        "run_state": run_state,
+        "stages_for_selector": _selectable_stages(league),
+    }
 
 
 class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View):
@@ -54,12 +86,12 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View)
         return render(
             request,
             self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": league,
-                "stage": None,
-                "run_state": None,
-            },
+            _host_context(
+                tournament=self.tournament,
+                league=league,
+                stage=None,
+                run_state=None,
+            ),
         )
 
 
@@ -74,8 +106,12 @@ class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = self.get_stage()
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["stage"] = stage
-        ctx["run_state"] = run_state.get_stage_run_state(stage)
+        ctx.update(
+            _host_context(
+                tournament=self.tournament,
+                league=self.get_league(),
+                stage=stage,
+                run_state=run_state.get_stage_run_state(stage),
+            )
+        )
         return ctx
