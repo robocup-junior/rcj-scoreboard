@@ -34,11 +34,12 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 
-# PostgreSQL int4 upper bound. Used by `_coerce_nonneg_int` for both goals
-# (Match.home_goals / .away_goals are PositiveSmallIntegerField, but JSON
-# can send larger values that the DB driver would reject as overflow) and
-# version (an int counter). Cap before the CAS so the error surfaces as a
-# clean 422 instead of a 500 from the driver.
+# PostgreSQL int4 upper bound. Any user-supplied integer that reaches a
+# CAS filter or goals field must be capped before the query: PG rejects
+# out-of-range binds at the driver level and surfaces as a 500 unless
+# we clamp. Used by `_coerce_nonneg_int` (JSON goals / version) and by
+# `MatchReopenView._parse_version` (form version); the former returns a
+# per-field error, the latter routes to the 409-conflict template.
 _MAX_INT4 = 2_147_483_647
 
 
