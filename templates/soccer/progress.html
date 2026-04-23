@@ -22,13 +22,24 @@
       </div>
     </div>
 
-    {% for title, matches in sections %}
+    {% for title, rows in sections %}
       <div class="panel-subhead">{{ title }}</div>
       <ul class="progress-list">
-        {% for m in matches %}
+        {% for r in rows %}
           <li class="progress-row">
-            <span class="mono">{{ m.code }}</span>
-            <span class="status-pill status-{{ m.status }}">{{ m.get_status_display }}</span>
+            <a class="progress-row-link"
+               href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}">
+              <span class="mono">{{ r.code }}</span>
+              <span class="teams">
+                <span class="team-home">{{ r.home_label|default:"—" }}</span>
+                <span class="muted">vs</span>
+                <span class="team-away">{{ r.away_label|default:"—" }}</span>
+              </span>
+              <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
+              {% if r.venue_name %}<span class="muted">· {{ r.venue_name }}</span>{% endif %}
+              {% if r.scheduled_start %}<span class="muted">· {{ r.scheduled_start|date:"Y-m-d G:i" }}</span>{% endif %}
+              {% if r.referee_initials %}<span class="muted">· {{ r.referee_initials }}</span>{% endif %}
+            </a>
           </li>
         {% endfor %}
       </ul>

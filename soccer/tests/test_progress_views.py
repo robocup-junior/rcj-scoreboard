@@ -1,5 +1,7 @@
 """Tests for the stage progress view (#49)."""
 
+import datetime as dt
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -8,9 +10,11 @@ from core.models import StageRound
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
+    TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    VenueFactory,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -18,7 +22,14 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    VenueAvailabilityFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -328,3 +339,135 @@ class TestProgressSEGrouping:
         html = resp.content.decode()
         assert "Third place" in html
         assert html.index("Semi-finals") < html.index("Third place")
+
+
+class TestProgressRowFields:
+    """Each row exposes code, teams (or placeholders), status, venue,
+    scheduled_start, referee initials, and links to match_edit."""
+
+    def test_row_shows_team_names_when_resolved(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        home = TeamFactory(league=league, name="Red Giants")
+        away = TeamFactory(league=league, name="Blue Sharks")
+        MatchFactory(
+            stage=stage,
+            group=1,
+            sequence=1,
+            home_team=home,
+            away_team=away,
+            code="RR-A",
+        )
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Red Giants" in html
+        assert "Blue Sharks" in html
+
+    def test_row_shows_placeholder_when_unresolved(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        MatchFactory(
+            stage=stage,
+            sequence=1,
+            code="SOC#2:F",
+            home_team=None,
+            away_team=None,
+            home_placeholder="Winner of SF1",
+            away_placeholder="Winner of SF2",
+        )
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Winner of SF1" in html
+        assert "Winner of SF2" in html
+
+    def test_row_links_to_match_edit(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        match = MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        edit_url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": t.slug, "code": match.code},
+        )
+        html = resp.content.decode()
+        assert edit_url in html
+
+    def test_row_shows_status_pill(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        _reported(stage, Match.Status.COMPLETED, group=1, sequence=1)
+        MatchFactory(stage=stage, status=Match.Status.SCHEDULED, group=1, sequence=2)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "status-completed" in html
+        assert "status-scheduled" in html
+
+    def test_row_shows_venue_when_placed(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        venue = VenueFactory(tournament=t, name="Pitch A")
+        MatchFactory(stage=stage, group=1, sequence=1, venue=venue)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Pitch A" in html
+
+    def test_row_shows_scheduled_start_when_placed(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        start = timezone.make_aware(dt.datetime(2026, 5, 1, 9, 30))
+        MatchFactory(stage=stage, group=1, sequence=1, scheduled_start=start)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "2026" in html
+        # Accept either 09:30 or 9:30 depending on Django date format.
+        assert "9:30" in html or "09:30" in html
+
+    def test_row_shows_referee_initials_when_assigned(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        venue = VenueFactory(tournament=t)
+        start = timezone.make_aware(dt.datetime(2026, 5, 1, 9, 30))
+        date = start.date()
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=date,
+            starts_at=dt.time(9, 0),
+            ends_at=dt.time(17, 0),
+        )
+        match = MatchFactory(
+            stage=stage,
+            group=1,
+            sequence=1,
+            venue=venue,
+            scheduled_start=start,
+            duration=dt.timedelta(minutes=25),
+        )
+        referee = RefereeFactory(
+            tournament=t,
+            first_name="Alice",
+            last_name="Smith",
+        )
+        RefereeAvailabilityFactory(
+            referee=referee,
+            starts_at=timezone.make_aware(dt.datetime(2026, 5, 1, 8, 0)),
+            ends_at=timezone.make_aware(dt.datetime(2026, 5, 1, 18, 0)),
+        )
+        RefereeLeagueEligibilityFactory(referee=referee, league=league)
+        MatchRefereeFactory(match=match, referee=referee, role="main")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "AS" in html

@@ -80,18 +80,47 @@ def _se_sections(matches):
     return list(sections.items())
 
 
+def _referee_initials(match):
+    """Comma-separated initials for each referee assigned to ``match``."""
+    parts = []
+    for mr in match.match_referees.all():
+        fn = (mr.referee.first_name or "").strip()
+        ln = (mr.referee.last_name or "").strip()
+        initials = (fn[:1] + ln[:1]).upper()
+        if initials:
+            parts.append(initials)
+    return ", ".join(parts)
+
+
+def _row(match):
+    """Display-ready row dict for a match. Keeps the template dumb."""
+    return {
+        "code": match.code,
+        "status": match.status,
+        "status_display": match.get_status_display(),
+        "home_label": (match.home_team.name if match.home_team_id else match.home_placeholder),
+        "away_label": (match.away_team.name if match.away_team_id else match.away_placeholder),
+        "venue_name": match.venue.name if match.venue_id else "",
+        "scheduled_start": match.scheduled_start,
+        "referee_initials": _referee_initials(match),
+    }
+
+
 def _progress_sections(stage, matches):
     """Dispatch grouping by stage type. Always returns a list of
-    ``(section_title, matches)`` tuples where matches are display-ordered.
+    ``(section_title, rows)`` tuples where rows are display-ready dicts
+    (see :func:`_row`) in display order.
     """
     non_bye = [m for m in matches if not m.is_bye]
     if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        return _rr_sections(non_bye)
-    if stage.stage_type == STAGE_TYPE_SWISS:
-        return _swiss_sections(non_bye)
-    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return _se_sections(non_bye)
-    return [("All matches", non_bye)]
+        grouped = _rr_sections(non_bye)
+    elif stage.stage_type == STAGE_TYPE_SWISS:
+        grouped = _swiss_sections(non_bye)
+    elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        grouped = _se_sections(non_bye)
+    else:
+        grouped = [("All matches", non_bye)]
+    return [(title, [_row(m) for m in ms]) for title, ms in grouped]
 
 
 class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
@@ -117,7 +146,8 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
         ctx["reported_count"] = rs.total - rs.blocking_count
         matches = list(
             Match.objects.filter(stage=stage)
-            .select_related("stage_round")
+            .select_related("stage_round", "home_team", "away_team", "venue")
+            .prefetch_related("match_referees__referee")
             .order_by("sequence", "id")
         )
         ctx["sections"] = _progress_sections(stage, matches)
