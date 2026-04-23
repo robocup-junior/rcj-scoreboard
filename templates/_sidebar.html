@@ -36,11 +36,13 @@
     <span>Leagues</span>
     <span class="count">{{ nav_tournament_leagues|length }}</span>
   </a>
-  {# Teams renders as an inert div, not an <a>, because no tournament-wide
-     teams route exists — `tournament:team_list` requires an `abbrev`.
-     A follow-up issue can promote this to a linked row once a
-     `/t/<slug>/teams/` route lands. Matches the mockup at
-     docs/redesign-mockups/v3/linear-light/02-tournament-dashboard.html:145. #}
+  {% comment %}
+    Teams renders as an inert div, not an <a>, because no tournament-wide
+    teams route exists — `tournament:team_list` requires an `abbrev`.
+    A follow-up issue can promote this to a linked row once a
+    `/t/<slug>/teams/` route lands. Matches the mockup at
+    docs/redesign-mockups/v3/linear-light/02-tournament-dashboard.html:145.
+  {% endcomment %}
   <div class="side-item">
     <span class="icon">◍</span>
     <span>Teams</span>

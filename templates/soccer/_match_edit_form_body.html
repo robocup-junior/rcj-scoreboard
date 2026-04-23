@@ -1,10 +1,11 @@
-{# Shared form-body partial used by both:
-   - templates/soccer/match_edit.html (normal edit flow)
-   - templates/soccer/match_edit_conflict.html (409 conflict flow,
-     rendered below the "current vs yours" side-by-side table)
-   Changes here affect both — keep field widgets, IDs, and the
-   .match-edit-forfeit visibility-toggle hook in sync.
-#}
+{% comment %}
+  Shared form-body partial used by both:
+  - templates/soccer/match_edit.html (normal edit flow)
+  - templates/soccer/match_edit_conflict.html (409 conflict flow,
+    rendered below the "current vs yours" side-by-side table)
+  Changes here affect both — keep field widgets, IDs, and the
+  .match-edit-forfeit visibility-toggle hook in sync.
+{% endcomment %}
 <div class="row row-cols-1 row-cols-md-2 g-3">
   <div class="col">
     <div class="panel p-3">
