@@ -303,7 +303,13 @@ class TestBuildPlanSwiss:
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
-        assert labels["No existing matches (round 1 only)"] == "fail"
+        assert labels["No existing matches"] == "fail"
+        # Detail copy must explain where R2+ regeneration actually lives
+        # so the host knows why this view refuses.
+        fail_row = next(
+            p for p in plan.preconditions if p.label == "No existing matches" and p.status == "fail"
+        )
+        assert "separate action" in fail_row.detail.lower() or "unfreeze" in fail_row.detail.lower()
 
     def test_missing_swiss_rounds_fail(self, client):
         t = TournamentFactory(is_public=True)

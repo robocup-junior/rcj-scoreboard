@@ -231,16 +231,16 @@ def _build_plan_swiss(stage) -> _FixtureGenPlan:
     if existing_matches > 0:
         preconditions.append(
             _Precondition(
-                "No existing matches (round 1 only)",
+                "No existing matches",
                 _FAIL,
-                f"{existing_matches} match(es) exist; round-2+ generation is a "
-                f"separate flow (tracked in a follow-up issue).",
+                f"{existing_matches} match(es) exist; round-2+ generation "
+                f"uses a separate action. Unfreeze to regenerate from round 1.",
             )
         )
     else:
         preconditions.append(
             _Precondition(
-                "No existing matches (round 1 only)",
+                "No existing matches",
                 _OK,
                 "",
             )
