@@ -16,28 +16,51 @@ for reuse by the public views landing in #30 later — no coupling
 required, but no coupling prevented either.
 """
 
+from django.http import HttpResponseRedirect
+from django.shortcuts import render
+from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin, _LeagueScopedMixin, _StageScopedMixin
+from soccer import run_state
 
 
-class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
-    """Leaf URL: pick a default stage and redirect, else empty state.
+class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View):
+    """Leaf URL: pick the current stage and redirect, else render empty.
 
-    Task 2 implements the redirect + empty-state logic. Task 1
-    leaves the view as a minimal 200 so permissions plumbing can be
-    tested independently.
+    Uses ``run_state.current_stage_for_league`` so the default stage
+    matches issue #48's match-derived "live stage" rule: first stage
+    with a scheduled non-bye match, else highest-ordered stage with
+    any non-bye matches, else ``None`` (empty state).
     """
 
     template_name = "soccer/standings/host.html"
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["stage"] = None
-        ctx["run_state"] = None
-        return ctx
+    def get(self, request, *args, **kwargs):
+        league = self.get_league()
+        stage = run_state.current_stage_for_league(league)
+        if stage is not None:
+            return HttpResponseRedirect(
+                reverse(
+                    "soccer:stage_standings",
+                    kwargs={
+                        "slug": self.tournament.slug,
+                        "abbrev": league.abbrev,
+                        "pk": stage.pk,
+                    },
+                )
+            )
+        return render(
+            request,
+            self.template_name,
+            {
+                "tournament": self.tournament,
+                "league": league,
+                "stage": None,
+                "run_state": None,
+            },
+        )
 
 
 class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):

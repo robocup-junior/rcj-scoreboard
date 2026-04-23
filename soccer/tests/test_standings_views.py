@@ -2,12 +2,29 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TournamentFactory,
+    UserFactory,
 )
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
+
+
+def _completed(stage, home_goals, away_goals):
+    """Seed a COMPLETED match with the reported_by/reported_at fields
+    Match.clean() requires."""
+    return MatchFactory(
+        stage=stage,
+        status=Match.Status.COMPLETED,
+        home_goals=home_goals,
+        away_goals=away_goals,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
 
 
 @pytest.mark.django_db
@@ -67,3 +84,39 @@ class TestStandingsPermissions:
         )
         resp = client.get(url)
         assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+class TestLeafRedirect:
+    def test_redirects_to_current_stage(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        s0 = StageFactory(league=lg, order=0)
+        s1 = StageFactory(league=lg, order=1)
+        # s0 is complete; s1 has a scheduled match (live)
+        _completed(s0, 1, 0)
+        MatchFactory(stage=s1)  # default status SCHEDULED, default teams
+        leaf = reverse(
+            "soccer:league_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev},
+        )
+        resp = client.get(leaf)
+        assert resp.status_code == 302
+        stage_url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": s1.pk},
+        )
+        assert resp.url == stage_url
+
+    def test_empty_state_when_no_reviewable_stage(self, client):
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        StageFactory(league=lg, order=0)
+        # No matches at all → current_stage_for_league returns None
+        leaf = reverse(
+            "soccer:league_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev},
+        )
+        resp = client.get(leaf)
+        assert resp.status_code == 200
+        assert b"No active stage" in resp.content
