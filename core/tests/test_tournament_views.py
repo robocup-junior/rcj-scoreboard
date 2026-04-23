@@ -56,7 +56,11 @@ class TestHomeView:
         client.force_login(user)
         response = client.get("/")
         assert response.status_code == 200
-        assert b"Create a tournament" in response.content
+        # Pin the href to the create URL rather than button copy so
+        # the test survives redesigns. The button currently reads
+        # "+ New tournament"; the href is the stable contract.
+        create_url = reverse("core:tournament_create")
+        assert create_url.encode() in response.content
 
     def test_non_admin_user_does_not_see_create_button(self):
         user = UserFactory()
@@ -64,7 +68,8 @@ class TestHomeView:
         client.force_login(user)
         response = client.get("/")
         assert response.status_code == 200
-        assert b"Create a tournament" not in response.content
+        create_url = reverse("core:tournament_create")
+        assert create_url.encode() not in response.content
 
 
 class TestTournamentDashboardView:
