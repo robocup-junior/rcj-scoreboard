@@ -1,6 +1,7 @@
 """Tests for the match reopen service + HTML views (#29)."""
 
 import logging
+from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
@@ -398,3 +399,78 @@ class TestReopenButtonOnEditPage:
         assert response.status_code == 200
         # Cancelled renders match_edit_terminal.html, which has no Reopen button.
         assert b"Reopen match" not in response.content
+
+
+class TestReopenToastEndToEnd:
+    """Toast delivery through the real request/response cycle — exercises
+    the context processor + template render path that unit tests cannot."""
+
+    def test_editor_sees_toast_on_next_page_load(self, client):
+        reporter = UserFactory(email="alice@example.test")
+        tournament, match = _completed_match(reporter=reporter)
+        TournamentMembershipFactory(user=reporter, tournament=tournament, role="editor")
+        host = _host(tournament)
+
+        # Host reopens via the actual view.
+        client.force_login(host)
+        client.post(
+            reverse(
+                "soccer:match_reopen",
+                kwargs={"slug": tournament.slug, "code": match.code},
+            ),
+            {"version": match.version},
+        )
+        client.logout()
+
+        # Alice (the editor/reporter) hits a tournament-scoped page she
+        # can see and the toast renders through base.html's messages block.
+        client.force_login(reporter)
+        response = client.get(reverse("soccer:results_entry", kwargs={"slug": tournament.slug}))
+        assert response.status_code == 200
+        assert b"was reopened by" in response.content
+        assert match.code.encode() in response.content
+
+    def test_toast_only_appears_once(self, client):
+        reporter = UserFactory()
+        tournament, match = _completed_match(reporter=reporter)
+        TournamentMembershipFactory(user=reporter, tournament=tournament, role="editor")
+        host = _host(tournament)
+
+        client.force_login(host)
+        client.post(
+            reverse(
+                "soccer:match_reopen",
+                kwargs={"slug": tournament.slug, "code": match.code},
+            ),
+            {"version": match.version},
+        )
+        client.logout()
+
+        client.force_login(reporter)
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        first = client.get(url)
+        second = client.get(url)
+        assert b"was reopened by" in first.content
+        assert b"was reopened by" not in second.content
+
+
+class TestReopenDownstreamPropagation:
+    def test_propagation_failure_does_not_fail_reopen(self, client):
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        url = reverse(
+            "soccer:match_reopen",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        with patch(
+            "soccer.services.match_reopen.resolve_downstream_placeholders",
+            side_effect=RuntimeError("boom"),
+        ):
+            response = client.post(url, {"version": match.version})
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+        follow = client.get(response["Location"])
+        body = follow.content.lower()
+        assert b"propagation failed" in body or b"dependent matches" in body
