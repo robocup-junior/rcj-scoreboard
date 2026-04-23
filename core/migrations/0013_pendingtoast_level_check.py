@@ -3,15 +3,41 @@
 from django.db import migrations, models
 
 
-class Migration(migrations.Migration):
+_VALID_LEVELS = ("info", "success", "warning", "error")
 
+
+def _sanitise_bad_levels(apps, schema_editor):
+    """Normalise any existing row whose level is outside the enum
+    BEFORE the CheckConstraint is added. Without this a deployment
+    that had pre-constraint rows like ``level='bogus'`` would fail
+    ``AddConstraint`` outright. Bad rows become ``info`` — the
+    neutral default — so the history is preserved and still renders
+    for the user; a human can investigate which producer put them
+    there via the audit log on surrounding objects.
+    """
+    PendingToast = apps.get_model("core", "PendingToast")
+    PendingToast.objects.exclude(level__in=_VALID_LEVELS).update(level="info")
+
+
+def _noop_reverse(apps, schema_editor):
+    # Reverse is a no-op: removing the constraint cannot un-sanitise
+    # rows because the original bad values were lost in the forward
+    # migration. Keeping the rows as "info" is the correct outcome.
+    pass
+
+
+class Migration(migrations.Migration):
     dependencies = [
-        ('core', '0012_pendingtoast_level_choices'),
+        ("core", "0012_pendingtoast_level_choices"),
     ]
 
     operations = [
+        migrations.RunPython(_sanitise_bad_levels, _noop_reverse),
         migrations.AddConstraint(
-            model_name='pendingtoast',
-            constraint=models.CheckConstraint(condition=models.Q(('level__in', ['info', 'success', 'warning', 'error'])), name='core_pendingtoast_level_in_choices'),
+            model_name="pendingtoast",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("level__in", list(_VALID_LEVELS))),
+                name="core_pendingtoast_level_in_choices",
+            ),
         ),
     ]
