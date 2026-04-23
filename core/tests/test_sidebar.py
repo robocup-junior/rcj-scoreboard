@@ -286,3 +286,69 @@ class TestAccountRowPartial:
         resp = client.get("/")
         html = resp.content.decode()
         assert "Sign out" not in html
+
+
+class TestTopLevelSidebar:
+    @pytest.mark.django_db
+    def test_home_link_present(self, client):
+        from django.urls import reverse
+
+        user = UserFactory()
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert f'href="{reverse("core:home")}"' in html
+        assert "Workspace" in html
+
+    @pytest.mark.django_db
+    def test_your_tournaments_section_renders_nested_items(self, client):
+        user = UserFactory()
+        TournamentFactory(slug="alpha", is_public=True, name="Alpha Open")
+        TournamentFactory(slug="beta", is_public=True, name="Beta Cup")
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert "Your tournaments" in html
+        assert "Alpha Open" in html
+        assert "Beta Cup" in html
+        # Nested styling per mockup: both tournaments should use the
+        # `nested` class on their side-item.
+        assert html.count('class="side-item nested"') >= 2
+
+    @pytest.mark.django_db
+    def test_no_disabled_rows_rendered_for_regular_user(self, client):
+        # A logged-in plain user with no tournaments should see no
+        # "disabled" markers — the old sidebar emitted "No tournaments
+        # yet" as a disabled row; the new design omits the section
+        # entirely instead.
+        user = UserFactory()
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        # Scope check to the sidebar <aside> to avoid colliding with
+        # unrelated "disabled" tokens elsewhere.
+        aside_start = html.find('<aside class="sidebar"')
+        aside_end = html.find("</aside>", aside_start)
+        aside_html = html[aside_start:aside_end]
+        assert "disabled" not in aside_html.lower()
+
+    @pytest.mark.django_db
+    def test_new_tournament_link_for_region_admin(self, client):
+        from django.urls import reverse
+
+        user = UserFactory()
+        RegionAdminFactory(user=user)
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert f'href="{reverse("core:tournament_create")}"' in html
+
+    @pytest.mark.django_db
+    def test_new_tournament_link_absent_for_plain_user(self, client):
+        from django.urls import reverse
+
+        user = UserFactory()
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert f'href="{reverse("core:tournament_create")}"' not in html

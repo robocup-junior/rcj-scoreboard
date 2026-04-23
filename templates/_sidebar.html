@@ -1,17 +1,22 @@
 {% comment %}
   Sidebar partial for the Linear Light app shell.
 
-  Context expected (some optional):
-  - `tournament`          (optional) current Tournament in scope
-  - `league`              (optional) current League in scope
-  - `nav_items`           (optional) tournament-scope nav entries
-                          (set by _base_tournament.html-derived views)
-  - `nav_tournaments`     injected by core.context_processors.nav
-  - `current_tournament_slug` injected by the same
+  Context (injected by core.context_processors.nav):
+  - `nav_tournaments`               up to 10 tournaments visible to the user
+  - `current_tournament_slug`       set on /t/<slug>/... pages
+  - `nav_tournament_leagues`        leagues of the current tournament, each
+                                    decorated with `.nav_stages`
+  - `nav_tournament_team_count`     team count for the current tournament
+  - `display_name`, `role_label`    account-row labels
+  - `can_create_tournament`         gate for the "+ New tournament" link
+
+  Additional context read only when `tournament` is in scope (injected
+  by the view through the template render context):
+  - `tournament`                    the scoped Tournament
 {% endcomment %}
 
 {% if tournament %}
-  {# ─── Tournament-scoped sidebar ─── #}
+  {# ─── Tournament-scoped sidebar (rewritten in Task 6) ─── #}
   <div class="side-section">Tournament</div>
   <a class="side-item active"
      href="{% url 'tournament:dashboard' slug=tournament.slug %}">
@@ -39,31 +44,31 @@
 
 {% else %}
   {# ─── Top-level sidebar (home / account pages) ─── #}
-  <div class="side-section">Tournaments</div>
-  {% for t in nav_tournaments %}
-    <a class="side-item{% if current_tournament_slug == t.slug %} active{% endif %}"
-       href="{% url 'tournament:dashboard' slug=t.slug %}">
-      <span class="icon">◈</span>
-      <span>{{ t.name }}</span>
-    </a>
-  {% empty %}
-    <div class="side-item disabled" aria-disabled="true">
-      <span class="icon">◈</span>
-      <span>No tournaments yet</span>
-    </div>
-  {% endfor %}
+  <div class="side-section">Workspace</div>
+  <a class="side-item{% if request.resolver_match.view_name == 'core:home' %} active{% endif %}"
+     href="{% url 'core:home' %}">
+    <span class="icon">⌂</span>
+    <span>Home</span>
+  </a>
+
+  {% if nav_tournaments %}
+    <div class="side-sep"></div>
+    <div class="side-section">Your tournaments</div>
+    {% for t in nav_tournaments %}
+      <a class="side-item nested{% if current_tournament_slug == t.slug %} active{% endif %}"
+         href="{% url 'tournament:dashboard' slug=t.slug %}">
+        <span>▸ {{ t.name }}</span>
+      </a>
+    {% endfor %}
+  {% endif %}
 
   {% if can_create_tournament %}
-    <a class="side-item" href="{% url 'core:tournament_create' %}">
-      <span class="icon">＋</span>
-      <span>New tournament</span>
+    <a class="side-item nested" href="{% url 'core:tournament_create' %}">
+      <span>＋ New tournament</span>
     </a>
   {% endif %}
 {% endif %}
 
 <div class="side-sep"></div>
 <div class="side-section">Account</div>
-<div class="side-item disabled" aria-disabled="true">
-  <span class="icon">◉</span>
-  <span>{{ request.user.email }}</span>
-</div>
+{% include "accounts/_account_row.html" %}
