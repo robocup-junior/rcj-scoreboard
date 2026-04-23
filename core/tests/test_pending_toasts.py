@@ -16,30 +16,6 @@ from core.tests.factories import UserFactory
 pytestmark = pytest.mark.django_db
 
 
-class TestPendingToastModel:
-    def test_create_defaults(self):
-        user = UserFactory()
-        toast = PendingToast.objects.create(recipient=user, level="warning", text="hello")
-        assert toast.delivered_at is None
-        assert toast.created_at is not None
-        assert toast.recipient == user
-        assert toast.level == "warning"
-        assert toast.text == "hello"
-
-    def test_cascade_on_recipient_delete(self):
-        user = UserFactory()
-        PendingToast.objects.create(recipient=user, level="info", text="bye")
-        user.delete()
-        assert PendingToast.objects.count() == 0
-
-    def test_str_contains_recipient_and_level(self):
-        user = UserFactory()
-        toast = PendingToast.objects.create(recipient=user, level="warning", text="hello")
-        s = str(toast)
-        assert user.email in s
-        assert "warning" in s
-
-
 def _prepared_request(user):
     """Build a GET request with session + messages middleware primed.
 

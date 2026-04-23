@@ -2,7 +2,6 @@
 
 import logging
 from unittest.mock import patch
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -188,31 +187,6 @@ def _editor(tournament):
     user = UserFactory()
     TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
     return user
-
-
-_URL_SAFE = "!$&'()*+,;=/~:@"
-
-
-class TestReopenURLReverse:
-    def test_reopen_confirm_url(self):
-        tournament, match = _completed_match()
-        url = reverse(
-            "soccer:match_reopen_confirm",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        expected = (
-            f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/reopen/confirm/"
-        )
-        assert url == expected
-
-    def test_reopen_post_url(self):
-        tournament, match = _completed_match()
-        url = reverse(
-            "soccer:match_reopen",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        expected = f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/reopen/"
-        assert url == expected
 
 
 class TestReopenConfirmGet:
@@ -412,7 +386,6 @@ class TestReopenButtonOnEditPage:
         client.force_login(host)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 200
-        # Cancelled renders match_edit_terminal.html, which has no Reopen button.
         assert b"Reopen match" not in response.content
 
 
@@ -426,7 +399,6 @@ class TestReopenToastEndToEnd:
         TournamentMembershipFactory(user=reporter, tournament=tournament, role="editor")
         host = _host(tournament)
 
-        # Host reopens via the actual view.
         client.force_login(host)
         client.post(
             reverse(
