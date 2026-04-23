@@ -254,10 +254,17 @@ class MatchEditView(EditorRequiredMixin, View):
         return self._commit_payload(request, match, form)
 
     def _parse_submitted_version(self, post):
+        # Two separate except clauses, not ``except (TypeError,
+        # ValueError):`` — ruff 0.15 reformats the tuple form to the
+        # parenless Py2-looking ``except TypeError, ValueError:`` on
+        # Python 3.14, which is semantically equivalent but reads as
+        # a style bug. Split clauses survive the formatter.
         raw = post.get("version", "")
         try:
             return int(raw)
-        except TypeError, ValueError:
+        except TypeError:
+            return None
+        except ValueError:
             return None
 
     def _render_conflict(self, request, match, user_submission):
@@ -818,10 +825,13 @@ class MatchReopenView(HostRequiredMixin, View):
         )
 
     def _parse_version(self, post):
+        # See _parse_submitted_version for the two-clause rationale.
         raw = post.get("version", "")
         try:
             value = int(raw)
-        except TypeError, ValueError:
+        except TypeError:
+            return None
+        except ValueError:
             return None
         # PostgreSQL int4 upper bound. Out-of-range values would reach
         # the CAS filter and raise a DB-level overflow on some backends;

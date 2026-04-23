@@ -15,9 +15,16 @@ from django_countries.fields import CountryField
 
 def validate_timezone(value):
     """Reject values that are not valid IANA timezone names."""
+    # Three separate clauses, not a single tuple-except — ruff 0.15
+    # format reformats the tuple form to the parenless Py2-looking
+    # comma form on Python 3.14. Splitting survives the formatter.
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError, KeyError, ValueError:
+    except ZoneInfoNotFoundError:
+        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+    except KeyError:
+        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+    except ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
 
 
@@ -575,7 +582,9 @@ class StageEntry(models.Model):
         try:
             stage = self.stage
             team = self.team
-        except Stage.DoesNotExist, Team.DoesNotExist:
+        except Stage.DoesNotExist:
+            stage = team = None
+        except Team.DoesNotExist:
             stage = team = None
         if stage is not None and team is not None and stage.league_id != team.league_id:
             errors["team"] = "Team's league must match the stage's league."
