@@ -12,15 +12,18 @@ The bulk CSV import flow (upload + confirm) lives in
 lines of session / transaction plumbing and its own test module.
 """
 
+from collections import OrderedDict
+
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.views.generic import ListView
+from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import TeamForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.models import Team
 from core.scopes import can_edit_tournament, can_enter_results
 
 
@@ -45,6 +48,47 @@ class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
+        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
+        ctx["can_see_member_fields"] = self.request.user.is_authenticated and can_enter_results(
+            self.request.user, self.tournament
+        )
+        return ctx
+
+
+class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
+    """Tournament-wide roster grouped by league.
+
+    The per-league :class:`TeamListView` is the detail view; this one
+    is the sidebar's Teams-row destination and the natural landing
+    when a host wants to see everyone in one place without drilling
+    into each league.
+
+    Visibility mirrors the per-league view: public tournaments are
+    visible to anonymous callers (through ``PublicOrMemberMixin``),
+    private tournaments 404 for non-members. Host-only chrome is
+    gated on ``can_edit``; member-field PII is gated on
+    ``can_see_member_fields`` so anonymous viewers of a public
+    tournament never see mentor / member names.
+    """
+
+    template_name = "team/list_all.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        teams = (
+            Team.objects.filter(league__tournament=self.tournament)
+            .select_related("league")
+            .order_by("league__order", "league__abbrev", "name", "id")
+        )
+        # Preserve league ordering from the queryset; grouping by
+        # league keeps the page legible when a tournament has several
+        # leagues with overlapping team-name vocabularies.
+        groups: OrderedDict[object, list[Team]] = OrderedDict()
+        for team in teams:
+            groups.setdefault(team.league, []).append(team)
+        ctx["tournament"] = self.tournament
+        ctx["teams_by_league"] = list(groups.items())
+        ctx["total_count"] = len(teams)
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["can_see_member_fields"] = self.request.user.is_authenticated and can_enter_results(
             self.request.user, self.tournament

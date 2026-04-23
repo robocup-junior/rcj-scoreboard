@@ -131,6 +131,11 @@ urlpatterns = [
         name="stage_unfreeze",
     ),
     path(
+        "teams/",
+        team_views.TournamentTeamListView.as_view(),
+        name="team_list_all",
+    ),
+    path(
         "leagues/<str:abbrev>/teams/",
         team_views.TeamListView.as_view(),
         name="team_list",

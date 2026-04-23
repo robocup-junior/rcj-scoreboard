@@ -1,0 +1,86 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Teams</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  Teams <span class="muted">· {{ total_count }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+{% if teams_by_league %}
+  {% for league, teams in teams_by_league %}
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div class="panel-title">
+          <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
+            {{ league.abbrev }} · {{ league.name }}
+          </a>
+          <span class="muted">· {{ teams|length }}</span>
+        </div>
+        {% if can_edit %}
+          <div class="panel-actions">
+            <a class="btn btn-outline-secondary btn-sm me-2"
+               href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
+            <a class="btn btn-primary btn-sm"
+               href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">New team</a>
+          </div>
+        {% endif %}
+      </div>
+      <table class="table table-sm align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Country</th>
+            <th scope="col" class="text-end">Start #</th>
+            <th scope="col" class="text-end">Seed</th>
+            {% if can_see_member_fields %}
+              <th scope="col">Mentor</th>
+            {% endif %}
+            {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for team in teams %}
+            <tr>
+              <td>{{ team.name }}</td>
+              <td>
+                {% if team.country %}
+                  <span title="{{ team.country.name }}">{{ team.country.code }}</span>
+                {% endif %}
+              </td>
+              <td class="text-end">{{ team.start_number|default:"—" }}</td>
+              <td class="text-end">{{ team.seed|default:"—" }}</td>
+              {% if can_see_member_fields %}
+                <td>
+                  {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+                </td>
+              {% endif %}
+              {% if can_edit %}
+                <td class="text-end">
+                  <span class="btn-group btn-group-sm">
+                    <a class="btn btn-outline-secondary"
+                       href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
+                  </span>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endfor %}
+{% else %}
+  <div class="panel">
+    <div class="panel-empty">
+      No teams yet.
+      {% if can_edit %}
+        Create a league first, then add teams to it from the league page.
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
