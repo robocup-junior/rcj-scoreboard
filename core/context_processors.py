@@ -54,7 +54,9 @@ def nav(request):
         display_name = None
         role_label = None
     else:
-        nav_tournaments = list(tournaments_visible_to(user).order_by("-start_date")[:10])
+        nav_tournaments = list(
+            tournaments_visible_to(user).order_by("-start_date", "name", "id")[:10]
+        )
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         can_create_tournament = user.is_superuser or is_region_admin
         display_name = user.get_full_name() or user.email
@@ -69,7 +71,7 @@ def nav(request):
 
     match = getattr(request, "resolver_match", None)
     current_slug = None
-    if match is not None:
+    if match is not None and match.namespace == "tournament":
         current_slug = match.kwargs.get("slug")
 
     # Tournament-scoped override: HOST/EDITOR membership on *this*

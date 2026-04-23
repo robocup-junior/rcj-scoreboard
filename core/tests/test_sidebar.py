@@ -143,6 +143,31 @@ class TestNavTournamentScopedRoleLabel:
         assert ctx["role_label"] is None
 
 
+class TestNavTournamentOrdering:
+    @pytest.mark.django_db
+    def test_tie_date_ordering_is_deterministic(self):
+        """Tournaments with the same start_date must be returned in a
+        stable order (name, then id) so the sidebar list is reproducible
+        across calls."""
+        import datetime
+
+        user = UserFactory(is_superuser=True)
+        same_date = datetime.date(2025, 1, 1)
+        TournamentFactory(slug="zz", name="Zeta Cup", start_date=same_date, is_public=True)
+        TournamentFactory(slug="mm", name="Mu Open", start_date=same_date, is_public=True)
+        TournamentFactory(slug="aa", name="Alpha Cup", start_date=same_date, is_public=True)
+
+        req = _request(user=user)
+        ctx1 = nav(req)
+        ctx2 = nav(req)
+
+        names1 = [t.name for t in ctx1["nav_tournaments"]]
+        names2 = [t.name for t in ctx2["nav_tournaments"]]
+        assert names1 == names2, "nav_tournaments order changed between calls"
+        # Stable secondary sort is by name ascending
+        assert names1 == sorted(names1), "nav_tournaments should be sorted by name when dates tie"
+
+
 class TestNavTournamentLeagues:
     @pytest.mark.django_db
     def test_absent_when_no_slug(self):
@@ -158,6 +183,7 @@ class TestNavTournamentLeagues:
         req.user = user
 
         class _M:
+            namespace = "tournament"
             kwargs = {"slug": "does-not-exist"}
 
         req.resolver_match = _M()
@@ -179,6 +205,7 @@ class TestNavTournamentLeagues:
         req.user = user
 
         class _M:
+            namespace = "tournament"
             kwargs = {"slug": "scoped"}
 
         req.resolver_match = _M()
@@ -206,6 +233,7 @@ class TestNavTournamentLeagues:
         req.user = user
 
         class _M:
+            namespace = "tournament"
             kwargs = {"slug": "with-teams"}
 
         req.resolver_match = _M()
@@ -229,6 +257,7 @@ class TestNavTournamentLeagues:
         req.user = user
 
         class _M:
+            namespace = "tournament"
             kwargs = {"slug": "q-bound"}
 
         req.resolver_match = _M()
@@ -241,6 +270,31 @@ class TestNavTournamentLeagues:
             list(ctx["nav_tournament_leagues"])
             for lg in ctx["nav_tournament_leagues"]:
                 list(lg.nav_stages)
+
+    @pytest.mark.django_db
+    def test_non_tournament_namespace_does_not_populate_leagues(self):
+        """A request with resolver_match.namespace != 'tournament' but a
+        'slug' kwarg must NOT populate nav_tournament_leagues — the slug
+        belongs to a different URL domain (e.g. /articles/<slug>/)."""
+        user = UserFactory()
+        tournament = TournamentFactory(slug="other-slug", is_public=True)
+        LeagueFactory(tournament=tournament, order=1)
+
+        req = RequestFactory().get("/some-other-path/other-slug/")
+        req.user = user
+
+        class _M:
+            namespace = "articles"  # not "tournament"
+            kwargs = {"slug": "other-slug"}
+
+        req.resolver_match = _M()
+        ctx = nav(req)
+        assert ctx["nav_tournament_leagues"] == [], (
+            "nav_tournament_leagues must stay empty when namespace != 'tournament'"
+        )
+        assert ctx["current_tournament_slug"] is None, (
+            "current_tournament_slug must be None when namespace != 'tournament'"
+        )
 
 
 class TestAccountRowPartial:
@@ -344,6 +398,19 @@ class TestTopLevelSidebar:
         assert f'href="{reverse("core:tournament_create")}"' in html
 
     @pytest.mark.django_db
+    def test_your_tournaments_section_shown_for_region_admin_with_no_tournaments(self, client):
+        """Region admin with zero tournaments still sees the 'Your tournaments'
+        section header — it should not be silently omitted just because the
+        list is empty when the create button is present."""
+        user = UserFactory()
+        RegionAdminFactory(user=user)
+        # No TournamentFactory call — zero visible tournaments.
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert "Your tournaments" in html
+
+    @pytest.mark.django_db
     def test_new_tournament_link_absent_for_plain_user(self, client):
         from django.urls import reverse
 
@@ -445,20 +512,56 @@ class TestTournamentScopedSidebar:
 
 
 class TestNavItemsRemoved:
-    def test_nav_items_symbol_gone_from_core(self):
-        """nav_items context key is dead; grep the core package to catch
-        accidental resurrections in PRs."""
+    def test_no_production_module_references_nav_items(self):
+        """Structural check: no .py file in core/ imports `_nav_items`,
+        defines `_BASE_NAV_ITEMS`, calls `_nav_items(...)`, or assigns
+        `"nav_items"` as a template-context dict key.
+
+        This catches accidental resurrections without false-positiving
+        on the string appearing inside docstrings, comments, or — yes —
+        this very test's description.
+        """
+        import ast
         import pathlib
 
         root = pathlib.Path(__file__).resolve().parents[1]
-        offenders = []
+        offenders: list[str] = []
+
         for py in root.rglob("*.py"):
-            if py.name == "test_sidebar.py":
+            # Skip the test file itself and any __pycache__
+            if py.name == "test_sidebar.py" or "__pycache__" in py.parts:
                 continue
-            text = py.read_text()
-            if "nav_items" in text or "_BASE_NAV_ITEMS" in text:
-                offenders.append(str(py))
+            try:
+                tree = ast.parse(py.read_text())
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                # `from core.tournament_views import _nav_items`
+                if isinstance(node, ast.ImportFrom) and any(
+                    alias.name == "_nav_items" for alias in node.names
+                ):
+                    offenders.append(f"{py}:{node.lineno} (import _nav_items)")
+                # `_nav_items` or `_BASE_NAV_ITEMS` as an identifier in
+                # an expression context (calls, attribute access, etc.)
+                if isinstance(node, ast.Name) and node.id in (
+                    "_nav_items",
+                    "_BASE_NAV_ITEMS",
+                    "NavItem",
+                ):
+                    offenders.append(f"{py}:{node.lineno} (name {node.id})")
+
+            # Second pass: find subscripts or dict literals using "nav_items"
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Subscript):
+                    idx = node.slice
+                    if isinstance(idx, ast.Constant) and idx.value == "nav_items":
+                        offenders.append(f'{py}:{node.lineno} (subscript ["nav_items"])')
+                if isinstance(node, ast.Dict):
+                    for key in node.keys:
+                        if isinstance(key, ast.Constant) and key.value == "nav_items":
+                            offenders.append(f'{py}:{node.lineno} (dict key "nav_items")')
+
         assert not offenders, (
-            f"`nav_items` / `_BASE_NAV_ITEMS` should be fully removed "
-            f"but still referenced in: {offenders}"
+            "Found references to nav_items / _BASE_NAV_ITEMS / NavItem / _nav_items "
+            "in production code: " + ", ".join(offenders)
         )
