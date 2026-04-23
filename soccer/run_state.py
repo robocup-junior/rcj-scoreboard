@@ -105,8 +105,17 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
 def current_stage_for_league(league: League) -> Stage | None:
     """Return the stage a league's standings view should default to.
 
-    Selection rule: first stage by ``order`` with ``is_complete=False``
-    AND at least one non-bye match; else highest-ordered stage with
-    any matches; else ``None`` (empty state).
+    Selection rule:
+    1. First stage by ``order`` that is not yet complete AND has at
+       least one non-bye match — the "live" stage hosts care about.
+    2. Else highest-ordered stage with any non-bye matches — falls
+       back to the most-recent reviewable stage when nothing's open.
+    3. Else ``None`` (empty state).
     """
-    raise NotImplementedError
+    stages_with_matches = (
+        Stage.objects.filter(league=league).filter(matches__is_bye=False).distinct()
+    )
+    live = stages_with_matches.exclude(status=Stage.Status.COMPLETE).order_by("order").first()
+    if live is not None:
+        return live
+    return stages_with_matches.order_by("-order").first()
