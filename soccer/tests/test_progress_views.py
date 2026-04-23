@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StageRound
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -11,7 +12,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -240,3 +241,37 @@ class TestProgressRoundRobinGrouping:
         resp = client.get(_progress_url(t, league, stage))
         html = resp.content.decode()
         assert "Group 1" in html
+
+
+class TestProgressSwissGrouping:
+    """Swiss stages group matches by Match.stage_round.index."""
+
+    def _mk_swiss(self):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        return t, league, stage
+
+    def test_two_rounds_render_as_separate_sections(self, client):
+        t, league, stage = self._mk_swiss()
+        round1 = StageRound.objects.create(stage=stage, index=1)
+        round2 = StageRound.objects.create(stage=stage, index=2)
+        MatchFactory(stage=stage, stage_round=round1, sequence=1, code="R1-A")
+        MatchFactory(stage=stage, stage_round=round1, sequence=2, code="R1-B")
+        MatchFactory(stage=stage, stage_round=round2, sequence=3, code="R2-A")
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Round 1" in html
+        assert "Round 2" in html
+        assert html.index("Round 1") < html.index("Round 2")
+        assert html.index("R1-A") < html.index("R1-B") < html.index("R2-A")
+
+    def test_single_round_renders_as_round_1(self, client):
+        t, league, stage = self._mk_swiss()
+        round1 = StageRound.objects.create(stage=stage, index=1)
+        MatchFactory(stage=stage, stage_round=round1, sequence=1)
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+        assert "Round 1" in html

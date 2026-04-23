@@ -14,7 +14,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
 from soccer import run_state
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 
 
 def _rr_sections(matches):
@@ -31,6 +31,17 @@ def _rr_sections(matches):
     return [(f"Group {group}" if group is not None else "Ungrouped", ms) for group, ms in ordered]
 
 
+def _swiss_sections(matches):
+    """Group Swiss matches by ``stage_round.index``. Swiss matches
+    always have a non-null ``stage_round`` (enforced in Match.clean).
+    """
+    sections: OrderedDict[int, list[Match]] = OrderedDict()
+    for m in matches:
+        index = m.stage_round.index
+        sections.setdefault(index, []).append(m)
+    return [(f"Round {idx}", ms) for idx, ms in sorted(sections.items())]
+
+
 def _progress_sections(stage, matches):
     """Dispatch grouping by stage type. Always returns a list of
     ``(section_title, matches)`` tuples where matches are display-ordered.
@@ -38,7 +49,9 @@ def _progress_sections(stage, matches):
     non_bye = [m for m in matches if not m.is_bye]
     if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
         return _rr_sections(non_bye)
-    # Swiss + SE land in later tasks; render flat for now.
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        return _swiss_sections(non_bye)
+    # SE lands in Task 6; flat list until then.
     return [("All matches", non_bye)]
 
 
@@ -63,6 +76,10 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
         rs = run_state.get_stage_run_state(stage)
         ctx["run_state"] = rs
         ctx["reported_count"] = rs.total - rs.blocking_count
-        matches = list(Match.objects.filter(stage=stage).order_by("sequence", "id"))
+        matches = list(
+            Match.objects.filter(stage=stage)
+            .select_related("stage_round")
+            .order_by("sequence", "id")
+        )
         ctx["sections"] = _progress_sections(stage, matches)
         return ctx
