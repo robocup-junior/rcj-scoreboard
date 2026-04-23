@@ -6,6 +6,8 @@ from django.test import RequestFactory
 from core.context_processors import nav
 from core.tests.factories import (
     RegionAdminFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
     UserFactory,
 )
 
@@ -71,4 +73,69 @@ class TestNavTopLevelRoleLabel:
         from django.contrib.auth.models import AnonymousUser
 
         ctx = nav(_request(user=AnonymousUser()))
+        assert ctx["role_label"] is None
+
+
+class TestNavTournamentScopedRoleLabel:
+    def _request_with_slug(self, path, slug, user):
+        """Build a request whose resolver_match.kwargs carries `slug`."""
+        from django.urls import resolve
+
+        req = RequestFactory().get(path)
+        req.user = user
+        req.resolver_match = resolve(path)
+        # resolve() sets kwargs from the URL config; verify the slug is there
+        assert req.resolver_match.kwargs.get("slug") == slug
+        return req
+
+    @pytest.mark.django_db
+    def test_host_membership_label(self):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="t1", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t1", user)
+        ctx = nav(req)
+        assert ctx["role_label"] == "host"
+
+    @pytest.mark.django_db
+    def test_editor_membership_label(self):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="t2", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t2", user)
+        ctx = nav(req)
+        assert ctx["role_label"] == "editor"
+
+    @pytest.mark.django_db
+    def test_membership_outranks_site_admin(self):
+        user = UserFactory(is_superuser=True)
+        tournament = TournamentFactory(slug="t3", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t3", user)
+        ctx = nav(req)
+        assert ctx["role_label"] == "host"
+
+    @pytest.mark.django_db
+    def test_no_membership_falls_back_to_site_admin(self):
+        user = UserFactory(is_superuser=True)
+        tournament = TournamentFactory(slug="t4", is_public=True)
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t4", user)
+        ctx = nav(req)
+        assert ctx["role_label"] == "site admin"
+
+    @pytest.mark.django_db
+    def test_no_membership_falls_back_to_region_admin(self):
+        user = UserFactory()
+        RegionAdminFactory(user=user)
+        tournament = TournamentFactory(slug="t5", is_public=True)
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t5", user)
+        ctx = nav(req)
+        assert ctx["role_label"] == "region admin"
+
+    @pytest.mark.django_db
+    def test_no_membership_no_admin_no_label(self):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="t6", is_public=True)
+        req = self._request_with_slug(f"/t/{tournament.slug}/", "t6", user)
+        ctx = nav(req)
         assert ctx["role_label"] is None

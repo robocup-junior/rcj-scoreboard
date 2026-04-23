@@ -62,6 +62,21 @@ def nav(request):
     if match is not None:
         current_slug = match.kwargs.get("slug")
 
+    # Tournament-scoped override: HOST/EDITOR membership on *this*
+    # tournament takes precedence over site/region admin labels. Only
+    # runs when a slug is present in the URL, so no-scope requests pay
+    # zero query cost.
+    if authed and current_slug is not None:
+        from core.models import TournamentMembership
+
+        membership_role = (
+            TournamentMembership.objects.filter(user=user, tournament__slug=current_slug)
+            .values_list("role", flat=True)
+            .first()
+        )
+        if membership_role is not None:
+            role_label = membership_role
+
     return {
         "nav_tournaments": nav_tournaments,
         "current_tournament_slug": current_slug,
