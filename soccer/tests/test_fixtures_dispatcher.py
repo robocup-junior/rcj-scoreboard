@@ -67,3 +67,39 @@ def test_rejects_unsupported_stage_type():
 
     with pytest.raises(FixtureGenerationError, match="unsupported stage_type"):
         generate_fixtures(stage)
+
+
+def test_passes_actor_through_each_branch(monkeypatch):
+    """Every dispatch branch must thread ``actor`` to its generator.
+
+    A miswire (e.g. one branch dropping ``actor=actor`` or using the
+    wrong kwarg name) would silently drop auditlog attribution for
+    host-driven fixture generation. Cover all three branches with
+    one monkeypatched table so a regression is obvious.
+    """
+    import soccer.fixtures
+
+    sentinel = object()  # stand-in for the user; dispatcher shouldn't inspect it
+    captured: dict[str, object] = {}
+
+    def _capture_rr(stage, *, actor=None):
+        captured["rr"] = actor
+        return []
+
+    def _capture_swiss(stage, *, actor=None):
+        captured["swiss"] = actor
+        return None  # dispatcher returns whatever the branch returns
+
+    def _capture_se(stage, *, actor=None):
+        captured["se"] = actor
+        return []
+
+    monkeypatch.setattr(soccer.fixtures, "generate_round_robin", _capture_rr)
+    monkeypatch.setattr(soccer.fixtures, "generate_swiss_round", _capture_swiss)
+    monkeypatch.setattr(soccer.fixtures, "generate_single_elim", _capture_se)
+
+    generate_fixtures(StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN), actor=sentinel)
+    generate_fixtures(StageFactory(stage_type=STAGE_TYPE_SWISS), actor=sentinel)
+    generate_fixtures(StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM), actor=sentinel)
+
+    assert captured == {"rr": sentinel, "swiss": sentinel, "se": sentinel}
