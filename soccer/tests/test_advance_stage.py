@@ -1,5 +1,7 @@
 """Tests for the advance-stage flow (#51)."""
 
+import datetime as dt
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -12,9 +14,17 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    VenueFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    SoccerStageConfigFactory,
+    VenueAvailabilityFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -450,3 +460,66 @@ class TestAdvanceConfirmRejections:
         report_html = client.get(resp.url).content.decode()
         assert "generate" in report_html.lower()
         assert "synthetic generator failure" in report_html
+
+
+class TestAdvanceConfirmPlacementIntegration:
+    """End-to-end advance with real venue + ref provisioning. Verifies
+    step 3 actually places at least one match when the scheduling
+    graph is solvable for at least one SF."""
+
+    def test_partial_placement_reports_placed_and_unplaced(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=4,
+        )
+
+        # One venue with a day-long window.
+        venue = VenueFactory(tournament=t)
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=t.start_date,
+            starts_at=dt.time(9, 0),
+            ends_at=dt.time(17, 0),
+        )
+        # One ref with league eligibility and a wide availability window.
+        ref = RefereeFactory(tournament=t)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        day_start = timezone.make_aware(dt.datetime.combine(t.start_date, dt.time(9, 0)))
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - dt.timedelta(hours=1),
+            ends_at=day_start + dt.timedelta(hours=8),
+        )
+
+        client, _ = _host_client(client, t)
+        resp = client.post(_confirm_url(t, league, target))
+        assert resp.status_code == 302
+        assert "advance/report/" in resp.url
+
+        # Seeds + fixtures persisted.
+        assert target.entries.count() == 4
+        se_matches = Match.objects.filter(stage=target)
+        assert se_matches.count() == 3  # 2 SFs + final (no bronze)
+
+        # Assert DB state: both SFs placed with a venue + scheduled_start;
+        # final stays unscheduled because its teams are not resolved yet.
+        placed_sfs = Match.objects.filter(
+            stage=target,
+            scheduled_start__isnull=False,
+            venue__isnull=False,
+        )
+        assert placed_sfs.count() == 2, (
+            f"expected 2 SFs placed, got {placed_sfs.count()} — check venue/ref provisioning"
+        )
+        final_match = (
+            Match.objects.filter(stage=target)
+            .exclude(pk__in=placed_sfs.values_list("pk", flat=True))
+            .get()
+        )
+        assert final_match.scheduled_start is None
+
+        # Report HTML reflects the same counts.
+        report_html = client.get(resp.url).content.decode()
+        assert "2 matches placed" in report_html
+        # Final appears in the unplaced list with teams_not_resolved.
+        assert "teams_not_resolved" in report_html
