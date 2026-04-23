@@ -895,3 +895,28 @@ dl.kv .desc {
   padding: 4px 8px;
   font-size: 13px;
 }
+
+/* Sign-out form in the sidebar: looks like a side-item row but is a
+   POST form for CSRF safety. Button resets the default browser
+   styling so it matches surrounding side-item entries. */
+.side-logout-form {
+  padding: 0;
+  margin: 0;
+}
+.side-logout-button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.side-logout-button:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.04));
+}

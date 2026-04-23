@@ -241,3 +241,48 @@ class TestNavTournamentLeagues:
             list(ctx["nav_tournament_leagues"])
             for lg in ctx["nav_tournament_leagues"]:
                 list(lg.nav_stages)
+
+
+class TestAccountRowPartial:
+    @pytest.mark.django_db
+    def test_renders_display_name_with_role(self, client):
+        user = UserFactory(first_name="Marek", last_name="Šuppa", is_superuser=True)
+        client.force_login(user)
+        resp = client.get("/")
+        assert resp.status_code == 200
+        html = resp.content.decode()
+        assert "Marek Šuppa" in html
+        assert "site admin" in html
+
+    @pytest.mark.django_db
+    def test_renders_display_name_without_role(self, client):
+        user = UserFactory(first_name="Ada", last_name="Lovelace")
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert "Ada Lovelace" in html
+        # " · " separator should only render when role_label is present
+        assert "Ada Lovelace ·" not in html
+
+    @pytest.mark.django_db
+    def test_signout_button_posts_to_accounts_logout(self, client):
+        from django.urls import reverse
+
+        user = UserFactory()
+        client.force_login(user)
+        resp = client.get("/")
+        html = resp.content.decode()
+        logout_url = reverse("accounts:logout")
+        # The account-row partial must render a POST form to this URL.
+        assert f'action="{logout_url}"' in html
+        assert 'method="post"' in html
+        assert "csrfmiddlewaretoken" in html
+        assert "Sign out" in html
+
+    @pytest.mark.django_db
+    def test_anonymous_omits_account_row(self, client):
+        # Anonymous users get the no-sidebar layout (see base.html:23,69),
+        # so the sidebar isn't rendered and the account row is absent.
+        resp = client.get("/")
+        html = resp.content.decode()
+        assert "Sign out" not in html

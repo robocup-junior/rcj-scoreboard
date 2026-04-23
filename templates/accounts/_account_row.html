@@ -1,0 +1,20 @@
+{% comment %}
+  Account row for the Linear Light sidebar. Consumed by
+  `templates/_sidebar.html`. Renders display name (· role when present)
+  and a POST Sign-out button.
+
+  Expected context (all injected by core.context_processors.nav):
+  - `display_name`  — str or None
+  - `role_label`    — str or None
+{% endcomment %}
+<div class="side-item">
+  <span class="icon">◉</span>
+  <span>{{ display_name }}{% if role_label %} · {{ role_label }}{% endif %}</span>
+</div>
+<form method="post" action="{% url 'accounts:logout' %}" class="side-item side-logout-form">
+  {% csrf_token %}
+  <button type="submit" class="side-logout-button">
+    <span class="icon">⎋</span>
+    <span>Sign out</span>
+  </button>
+</form>
