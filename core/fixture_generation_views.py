@@ -24,6 +24,7 @@ from django.views import View
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
+from soccer.fixtures.common import group_sort_key
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
 _FAIL = "fail"
@@ -64,10 +65,9 @@ def _active_group_sizes(stage) -> Counter:
     """Return {group_key -> count} of active StageEntry rows grouped by
     ``StageEntry.group``. Ungrouped entries use ``None`` as key — same
     convention as the round-robin generator."""
-    sizes: Counter = Counter()
-    for entry in stage.entries.filter(status=StageEntry.Status.ACTIVE).only("group"):
-        sizes[entry.group] += 1
-    return sizes
+    return Counter(
+        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
+    )
 
 
 def _existing_match_count(stage) -> int:
@@ -106,7 +106,7 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
     else:
         for group_key, n in sorted(
             group_sizes.items(),
-            key=lambda kv: (kv[0] is not None, kv[0] or 0),
+            key=lambda kv: group_sort_key(kv[0]),
         ):
             label = f"Group {group_key}" if group_key is not None else "Ungrouped"
             if n == 0:
