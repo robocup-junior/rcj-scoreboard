@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
 from soccer import standings
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 
 
 class IneligibilityReason(enum.StrEnum):
@@ -102,6 +102,9 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     total, by_status, bye_count, blocking_count = _match_counts(stage)
     is_complete = blocking_count == 0
     standings_overall, standings_by_group = _standings_for(stage)
+    next_stage = _find_next_stage(stage)
+    reason = _eligibility_reason(stage, next_stage, is_complete, standings_overall)
+    next_stage_eligible = next_stage is not None and reason is None
     return StageRunState(
         stage=stage,
         total=total,
@@ -111,11 +114,64 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         is_complete=is_complete,
         standings_overall=standings_overall,
         standings_by_group=standings_by_group,
-        next_stage=None,
-        next_stage_eligible=False,
-        ineligibility_reason=None,
-        cut=None,
+        next_stage=next_stage,
+        next_stage_eligible=next_stage_eligible,
+        ineligibility_reason=reason,
+        cut=None,  # Task 6
     )
+
+
+def _find_next_stage(stage: Stage) -> Stage | None:
+    """The stage in the same league with the smallest order greater
+    than ``stage.order``. ``None`` when none exists.
+    """
+    return (
+        Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
+    )
+
+
+def _eligibility_reason(
+    source: Stage,
+    target: Stage | None,
+    source_is_complete: bool,
+    source_standings: list[standings.Row],
+) -> IneligibilityReason | None:
+    """Return the first failing eligibility gate, mirror-ordered to
+    ``auto_seed_from_source``. ``None`` means all gates pass.
+
+    Uses ``source_standings`` (the mixed overall list from
+    ``standings.compute(stage)``) for the supply check. This mirrors
+    ``auto_seed`` which also reads the mixed list — a multi-group RR
+    source contributes all entries to the supply count.
+    """
+    if target is None:
+        return IneligibilityReason.NO_NEXT_STAGE
+    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return IneligibilityReason.TARGET_NOT_SINGLE_ELIM
+    config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
+    if config is None:
+        return IneligibilityReason.TARGET_NO_CONFIG
+    if config.se_bracket_size is None:
+        return IneligibilityReason.TARGET_NO_BRACKET_SIZE
+    if config.seed_source_stage_id is None:
+        return IneligibilityReason.TARGET_NO_SEED_SOURCE
+    if config.seed_source_stage_id != source.id:
+        return IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE
+    if config.seed_source_stage.league_id != target.league_id:
+        return IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN
+    if Match.objects.filter(stage=target).exists():
+        return IneligibilityReason.TARGET_HAS_MATCHES
+    if target.entries.filter(
+        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
+    ).exists():
+        return IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES
+    if target.entries.filter(frozen_at__isnull=False).exists():
+        return IneligibilityReason.TARGET_FROZEN
+    if not source_is_complete:
+        return IneligibilityReason.SOURCE_INCOMPLETE
+    if len(source_standings) < config.se_bracket_size:
+        return IneligibilityReason.UNDER_SUPPLY
+    return None
 
 
 def _standings_for(

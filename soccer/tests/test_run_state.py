@@ -1,9 +1,11 @@
 """Tests for the stage run-state service (#48)."""
 
+import datetime
+
 import pytest
 from django.utils import timezone
 
-from core.models import Stage
+from core.models import Stage, StageEntry
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -19,7 +21,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
 def test_public_surface_exported():
@@ -300,3 +302,144 @@ class TestStandings:
         rs = run_state.get_stage_run_state(stage)
         assert rs.standings_overall == []
         assert rs.standings_by_group == {}
+
+
+def _seed_source_link(target, source):
+    """Wire ``target.soccer_config.seed_source_stage`` to ``source``."""
+    target.soccer_config.seed_source_stage = source
+    target.soccer_config.save(update_fields=["seed_source_stage"])
+
+
+def _complete_rr_source(source, *, n_teams=4):
+    """Build an RR source stage with ``n_teams`` all-completed matches.
+
+    Produces a full round-robin where teams[0] dominates, teams[-1]
+    trails. Ties at the cut are not guaranteed; tests that need a tie
+    should craft their own matches. Returns the teams in supply order.
+    """
+    teams = [TeamFactory(league=source.league) for _ in range(n_teams)]
+    for t in teams:
+        StageEntryFactory(stage=source, team=t)
+    # Round-robin all pairs once, deterministic scores for rank order.
+    for i, home in enumerate(teams):
+        for j, away in enumerate(teams):
+            if j <= i:
+                continue
+            _played(source, home, away, n_teams - i, j)
+    return teams
+
+
+@pytest.mark.django_db
+class TestNextStageEligibility:
+    def _setup_pair(self, *, bracket_size=4, source_type=STAGE_TYPE_ROUND_ROBIN):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0, stage_type=source_type)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=bracket_size)
+        _seed_source_link(target, source)
+        return source, target
+
+    def test_no_next_stage_returns_reason(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage is None
+        assert rs.next_stage_eligible is False
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.NO_NEXT_STAGE
+
+    def test_target_not_single_elim(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage == target
+        assert rs.next_stage_eligible is False
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_NOT_SINGLE_ELIM
+
+    def test_target_no_config(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage == target
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_NO_CONFIG
+
+    def test_target_no_seed_source(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target)
+        # leave seed_source_stage null
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_NO_SEED_SOURCE
+
+    def test_target_seed_source_other_stage(self):
+        league = LeagueFactory()
+        source = StageFactory(league=league, order=0)
+        intermediate = StageFactory(league=league, order=1)
+        target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+        _seed_source_link(target, intermediate)  # NOT source
+        rs = run_state.get_stage_run_state(source)
+        # next_stage is `intermediate` (first by order). We're testing
+        # that the stage immediately after `source` is surfaced, not
+        # some later single-elim stage that happens to be SE-configured.
+        assert rs.next_stage == intermediate
+
+    def test_target_has_matches(self):
+        source, target = self._setup_pair()
+        _complete_rr_source(source, n_teams=4)
+        # Target already has a match row — seeding refuses
+        t1 = TeamFactory(league=source.league)
+        t2 = TeamFactory(league=source.league)
+        MatchFactory(stage=target, home_team=t1, away_team=t2)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_HAS_MATCHES
+
+    def test_target_has_pipeline_entries(self):
+        source, target = self._setup_pair()
+        _complete_rr_source(source, n_teams=4)
+        StageEntryFactory(
+            stage=target,
+            team=TeamFactory(league=source.league),
+            status=StageEntry.Status.ADVANCED,
+        )
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES
+
+    def test_target_frozen(self):
+        source, target = self._setup_pair()
+        _complete_rr_source(source, n_teams=4)
+        entry = StageEntryFactory(
+            stage=target,
+            team=TeamFactory(league=source.league),
+        )
+        # Set frozen_at after creation so the CHECK constraint
+        # ``frozen_at >= entered_at`` sees a value that can't race
+        # with ``auto_now_add``.
+        entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
+        entry.save(update_fields=["frozen_at"])
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.TARGET_FROZEN
+
+    def test_source_incomplete(self):
+        source, _target = self._setup_pair()
+        _complete_rr_source(source, n_teams=4)
+        MatchFactory(stage=source, status=Match.Status.SCHEDULED)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.SOURCE_INCOMPLETE
+
+    def test_under_supply(self):
+        source, _target = self._setup_pair(bracket_size=8)
+        _complete_rr_source(source, n_teams=4)  # fewer than 8
+        rs = run_state.get_stage_run_state(source)
+        assert rs.ineligibility_reason == run_state.IneligibilityReason.UNDER_SUPPLY
+        assert rs.next_stage_eligible is False
+
+    def test_happy_path_eligible(self):
+        source, target = self._setup_pair(bracket_size=4)
+        _complete_rr_source(source, n_teams=4)
+        rs = run_state.get_stage_run_state(source)
+        assert rs.next_stage == target
+        assert rs.next_stage_eligible is True
+        assert rs.ineligibility_reason is None
