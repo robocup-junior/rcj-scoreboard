@@ -887,9 +887,15 @@ class MatchReopenView(HostRequiredMixin, View):
     def _parse_version(self, post):
         raw = post.get("version", "")
         try:
-            return int(raw)
+            value = int(raw)
         except TypeError, ValueError:
             return None
+        # PostgreSQL int4 upper bound. Out-of-range values would reach the
+        # CAS filter and raise a DB-level overflow on some backends; clamp
+        # here so the caller gets the same conflict path as a garbage value.
+        if value < 0 or value > _MAX_INT4:
+            return None
+        return value
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()

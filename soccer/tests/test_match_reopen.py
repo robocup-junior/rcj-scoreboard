@@ -348,6 +348,21 @@ class TestReopenPost:
         response = client.post(self._url(tournament, match), {})
         assert response.status_code == 409
 
+    def test_huge_version_renders_409_not_500(self, client):
+        # Values above int4 (2**31 - 1) would raise at the DB layer on
+        # PostgreSQL; the view must treat out-of-range as a conflict,
+        # same as garbage input.
+        tournament, match = _completed_match()
+        host = _host(tournament)
+        client.force_login(host)
+        response = client.post(
+            self._url(tournament, match),
+            {"version": 10**20},
+        )
+        assert response.status_code == 409
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+
     def test_non_reopenable_status_redirects_with_warning(self, client):
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament)
