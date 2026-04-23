@@ -523,3 +523,98 @@ class TestAdvanceConfirmPlacementIntegration:
         assert "2 matches placed" in report_html
         # Final appears in the unplaced list with teams_not_resolved.
         assert "teams_not_resolved" in report_html
+
+
+class TestLeagueDetailAdvanceCta:
+    def _league_detail_url(self, tournament, league):
+        return reverse(
+            "tournament:league_detail",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        )
+
+    def test_eligible_source_renders_primary_cta(self, client):
+        t, league, _source, _target, _teams = _make_advanceable_stage_pair()
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" in html
+        assert "Advance" in html
+
+    def test_incomplete_source_shows_progress_hint(self, client):
+        t, league, _source, _target, _teams = _make_advanceable_stage_pair(
+            source_complete=False,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "outstanding" in html.lower()
+        assert "progress/" in html
+
+    def test_target_with_matches_shows_disabled_cta(self, client):
+        t, league, _source, target, _teams = _make_advanceable_stage_pair()
+        MatchFactory(stage=target, sequence=1, code="SOC#2:F")
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "disabled" in html.lower() or "already" in html.lower()
+
+    def test_stage_without_next_stage_shows_no_cta(self, client):
+        t = TournamentFactory(is_public=False, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+
+    def test_target_without_config_shows_disabled_cta(self, client):
+        # Target exists but has no SoccerStageConfig → TARGET_NO_CONFIG.
+        t = TournamentFactory(is_public=False, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+        assert "disabled" in html.lower() or "unavailable" in html.lower()
+
+    def test_under_supply_shows_disabled_cta(self, client):
+        t, league, _source, _target, _teams = _make_advanceable_stage_pair(
+            source_team_count=4,
+            se_bracket_size=8,
+        )
+        client, _ = _host_client(client, t)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+        assert "disabled" in html.lower() or "unavailable" in html.lower()
+
+    def test_editor_sees_no_cta(self, client):
+        """The Advance flow is host-only; editors see the source
+        standings + manage entries, but no Advance affordance."""
+        t, league, _source, _target, _teams = _make_advanceable_stage_pair()
+        editor = UserFactory()
+        TournamentMembershipFactory(user=editor, tournament=t, role="editor")
+        client.force_login(editor)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html
+
+    def test_public_viewer_sees_no_cta(self, client):
+        """Non-members on a public tournament see stages but must not
+        see a host-only Advance button."""
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+        SoccerStageConfigFactory(
+            stage=target,
+            se_bracket_size=2,
+            seed_source_stage=source,
+        )
+        viewer = UserFactory()
+        client.force_login(viewer)
+        resp = client.get(self._league_detail_url(t, league))
+        html = resp.content.decode()
+        assert "advance/preview/" not in html

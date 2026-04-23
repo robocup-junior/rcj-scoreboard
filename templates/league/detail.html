@@ -93,6 +93,26 @@
                  href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
               <a class="btn btn-sm"
                  href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
+              {% if can_edit and stage.advance_state %}
+                {% with state=stage.advance_state %}
+                  {% if state.is_eligible %}
+                    <a class="btn btn-sm btn-primary"
+                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">
+                      Advance to {{ stage.advance_target_name }}
+                    </a>
+                  {% elif state.reason == "source_incomplete" %}
+                    <a class="btn btn-sm btn-outline-muted"
+                       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+                      {{ state.blocking_count }} outstanding
+                    </a>
+                  {% else %}
+                    <span class="btn btn-sm disabled" aria-disabled="true"
+                          title="{{ state.reason_copy }}">
+                      Advance unavailable
+                    </span>
+                  {% endif %}
+                {% endwith %}
+              {% endif %}
               {% if can_edit %}
                 {% if stage.has_frozen_entries %}
                   <a class="btn btn-sm btn-outline-warning"

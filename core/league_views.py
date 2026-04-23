@@ -21,6 +21,7 @@ from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, StageEntry, Tournament
 from core.scopes import can_edit_tournament
+from soccer.advance_views import _advance_state
 
 
 class LeagueListView(PublicOrMemberMixin, ListView):
@@ -112,7 +113,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # per stage row — cheaper than N+1 ``entries.filter(...).exists()``
         # calls the template would otherwise trigger to gate the
         # per-stage "Unfreeze" button.
-        ctx["stages"] = (
+        stages = list(
             self.get_league()
             .stages.annotate(
                 has_frozen_entries=Exists(
@@ -121,7 +122,21 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
             )
             .order_by("order")
         )
-        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
+        # The Advance CTA is host-only (template also gates on
+        # can_edit). Skip the expensive _advance_state computation for
+        # non-host viewers so public/viewer requests don't pay the
+        # standings+cut compute cost.
+        can_edit = can_edit_tournament(self.request.user, self.tournament)
+        for stage in stages:
+            stage.advance_state = None
+        if can_edit:
+            for idx, stage in enumerate(stages[:-1]):
+                nxt = stages[idx + 1]
+                stage.advance_state = _advance_state(nxt)
+                stage.advance_target_pk = nxt.pk
+                stage.advance_target_name = nxt.name
+        ctx["stages"] = stages
+        ctx["can_edit"] = can_edit
         return ctx
 
 
