@@ -13,13 +13,18 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
-def _completed(stage, home_goals, away_goals):
+def _completed(stage, home_goals, away_goals, *, home=None, away=None):
     """Seed a COMPLETED match with the reported_by/reported_at fields
-    Match.clean() requires."""
-    return MatchFactory(
+    Match.clean() requires.
+
+    Pass ``home=`` and ``away=`` to control team selection; leave
+    them None to let MatchFactory pick fresh teams in the stage's
+    league.
+    """
+    kwargs = dict(
         stage=stage,
         status=Match.Status.COMPLETED,
         home_goals=home_goals,
@@ -27,21 +32,11 @@ def _completed(stage, home_goals, away_goals):
         reported_by=UserFactory(),
         reported_at=timezone.now(),
     )
-
-
-def _played(stage, home, away, hg, ag):
-    """Completed match between specified teams. Auto-fills compute
-    home_points/away_points from the tournament's points scheme."""
-    return MatchFactory(
-        stage=stage,
-        home_team=home,
-        away_team=away,
-        status=Match.Status.COMPLETED,
-        home_goals=hg,
-        away_goals=ag,
-        reported_by=UserFactory(),
-        reported_at=timezone.now(),
-    )
+    if home is not None:
+        kwargs["home_team"] = home
+    if away is not None:
+        kwargs["away_team"] = away
+    return MatchFactory(**kwargs)
 
 
 @pytest.mark.django_db
@@ -150,9 +145,9 @@ class TestStageStandingsRender:
         t3 = TeamFactory(league=lg, name="Charlie")
         for team in (t1, t2, t3):
             StageEntryFactory(stage=stage, team=team)
-        _played(stage, t1, t2, 2, 0)
-        _played(stage, t1, t3, 2, 0)
-        _played(stage, t2, t3, 1, 1)
+        _completed(stage, 2, 0, home=t1, away=t2)
+        _completed(stage, 2, 0, home=t1, away=t3)
+        _completed(stage, 1, 1, home=t2, away=t3)
         url = reverse(
             "soccer:stage_standings",
             kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
@@ -190,3 +185,91 @@ class TestStageStandingsRender:
         )
         resp = client.get(url)
         assert resp.status_code == 404
+
+
+def _seed_source_link(target, source):
+    """Wire ``target.soccer_config.seed_source_stage`` to ``source``."""
+    target.soccer_config.seed_source_stage = source
+    target.soccer_config.save(update_fields=["seed_source_stage"])
+
+
+@pytest.mark.django_db
+class TestCutLineAndFallbackBadges:
+    def test_cut_line_renders_between_qualifiers_and_non(self, client):
+        """With capacity=2 and 4 teams, the template should emit a
+        data-cut="true" marker on the first non-qualifier row so CSS
+        can draw the accent rule. Qualifying rows carry
+        data-qualifies="true"; non-qualifying carry
+        data-qualifies="false"."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        source = StageFactory(league=lg, order=0, stage_type="round_robin")
+        target = StageFactory(league=lg, order=1, stage_type="single_elim")
+        SoccerStageConfigFactory(stage=target, se_bracket_size=2)
+        _seed_source_link(target, source)
+        t1 = TeamFactory(league=lg, name="Alpha")
+        t2 = TeamFactory(league=lg, name="Bravo")
+        t3 = TeamFactory(league=lg, name="Charlie")
+        t4 = TeamFactory(league=lg, name="Delta")
+        for team in (t1, t2, t3, t4):
+            StageEntryFactory(stage=source, team=team)
+        # All-pairs, deterministic so Alpha > Bravo > Charlie > Delta
+        _completed(source, 4, 0, home=t1, away=t2)
+        _completed(source, 4, 0, home=t1, away=t3)
+        _completed(source, 4, 0, home=t1, away=t4)
+        _completed(source, 3, 0, home=t2, away=t3)
+        _completed(source, 3, 0, home=t2, away=t4)
+        _completed(source, 2, 0, home=t3, away=t4)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": source.pk},
+        )
+        resp = client.get(url)
+        body = resp.content.decode()
+        assert 'data-qualifies="true"' in body  # Alpha, Bravo
+        assert 'data-qualifies="false"' in body  # Charlie, Delta
+        # The cut marker is on the first non-qualifier row
+        assert 'data-cut="true"' in body
+        # Exactly one cut row across the four data rows.
+        assert body.count('data-cut="true"') == 1
+
+    def test_no_cut_marker_when_stage_not_eligible_source(self, client):
+        """When cut is None (no SE-seeded next stage), rows should
+        NOT carry data-qualifies or data-cut markers."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        t1 = TeamFactory(league=lg)
+        t2 = TeamFactory(league=lg)
+        StageEntryFactory(stage=stage, team=t1)
+        StageEntryFactory(stage=stage, team=t2)
+        _completed(stage, 1, 0, home=t1, away=t2)
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        body = client.get(url).content.decode()
+        assert "data-cut=" not in body
+        assert "data-qualifies=" not in body
+
+    def test_fallback_badge_rendered_for_marked_rows(self, client):
+        """A row whose resolved_by_fallback=True should render the
+        'tie broken by start number' badge. Craft a RR where two
+        teams draw so standings.compute falls back to the
+        deterministic ordering."""
+        t = TournamentFactory(is_public=True)
+        lg = LeagueFactory(tournament=t)
+        stage = StageFactory(league=lg, stage_type="round_robin")
+        t1 = TeamFactory(league=lg, name="Alpha")
+        t2 = TeamFactory(league=lg, name="Bravo")
+        for team in (t1, t2):
+            StageEntryFactory(stage=stage, team=team)
+        _completed(stage, 1, 1, home=t1, away=t2)  # draw
+        url = reverse(
+            "soccer:stage_standings",
+            kwargs={"slug": t.slug, "abbrev": lg.abbrev, "pk": stage.pk},
+        )
+        body = client.get(url).content.decode()
+        # Both teams tied on points+GD; fallback will mark one with
+        # resolved_by_fallback=True.
+        assert "tie broken by start number" in body

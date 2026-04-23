@@ -26,8 +26,19 @@
       </div>
     </div>
 
+    {% comment %}
+      Two empty-state paths serve two distinct situations:
+      - Outer "Nothing to show yet" (run_state is None): leaf-redirect
+        fallback when the league has no reviewable stage at all.
+        Reachable only from LeagueStandingsRedirectView.
+      - Inner "No standings to show" inside _table.html: the stage
+        exists and run_state was computed, but standings_overall is
+        empty (no entries or no played matches). Reachable from
+        StageStandingsView.
+      Keep them both — the copy differs by situation.
+    {% endcomment %}
     {% if run_state %}
-      {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut %}
+      {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
     {% else %}
       <div class="panel-empty">
         Nothing to show yet. Stages with completed or scheduled matches

@@ -3,12 +3,14 @@
     - rows: iterable of soccer.standings.Row (rank, team, played, won,
       drawn, lost, goals_for, goals_against, goal_diff, points,
       resolved_by_fallback).
-    - cut: optional CutInfo; when provided, qualifying_team_ids
-      signals which rows are above the cut line.
+    - cut: optional CutInfo. When provided, rows with
+      team.id in cut.qualifying_team_ids get data-qualifies="true";
+      rows not in it get data-qualifies="false"; and the first row
+      with data-qualifies="false" (rank == cut.capacity + 1) gets
+      an additional data-cut="true" marker so CSS can draw the
+      accent rule between the last qualifier and first non-qualifier.
 
-  Designed as a pure partial — no Django URL reversing, no role checks.
-  Consumers (host.html, later #30 public/html) provide their own
-  chrome. Absent ``rows`` renders an empty state.
+  Designed as a pure partial — no URL reversing, no role checks.
 {% endcomment %}
 
 {% if rows %}
@@ -29,8 +31,24 @@
     </thead>
     <tbody>
       {% for row in rows %}
-        <tr>
-          <td class="mono">{{ row.rank }}</td>
+        {% if cut %}
+          {% if row.team.id in cut.qualifying_team_ids %}
+            <tr data-qualifies="true">
+          {% else %}
+            {% if forloop.counter == cut.capacity|add:"1" %}
+              <tr data-qualifies="false" data-cut="true">
+            {% else %}
+              <tr data-qualifies="false">
+            {% endif %}
+          {% endif %}
+        {% else %}
+          <tr>
+        {% endif %}
+          <td class="mono">
+            {{ row.rank }}{% if row.resolved_by_fallback %}
+              <span class="pill mute" title="Ranked by fallback (start number / seed / id)">tie broken by start number</span>
+            {% endif %}
+          </td>
           <td>{{ row.team.name }}</td>
           <td class="num">{{ row.played }}</td>
           <td class="num">{{ row.won }}</td>
