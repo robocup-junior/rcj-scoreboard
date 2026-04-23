@@ -5,7 +5,9 @@ from django.test import RequestFactory
 
 from core.context_processors import nav
 from core.tests.factories import (
+    LeagueFactory,
     RegionAdminFactory,
+    StageFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -139,3 +141,103 @@ class TestNavTournamentScopedRoleLabel:
         req = self._request_with_slug(f"/t/{tournament.slug}/", "t6", user)
         ctx = nav(req)
         assert ctx["role_label"] is None
+
+
+class TestNavTournamentLeagues:
+    @pytest.mark.django_db
+    def test_absent_when_no_slug(self):
+        user = UserFactory()
+        ctx = nav(_request(user=user))
+        assert ctx["nav_tournament_leagues"] == []
+        assert ctx["nav_tournament_team_count"] == 0
+
+    @pytest.mark.django_db
+    def test_absent_for_unknown_slug(self):
+        user = UserFactory()
+        req = RequestFactory().get("/t/does-not-exist/")
+        req.user = user
+
+        class _M:
+            kwargs = {"slug": "does-not-exist"}
+
+        req.resolver_match = _M()
+        ctx = nav(req)
+        assert ctx["nav_tournament_leagues"] == []
+        assert ctx["nav_tournament_team_count"] == 0
+
+    @pytest.mark.django_db
+    def test_leagues_and_stages_populated(self):
+        user = UserFactory()
+        tournament = TournamentFactory(slug="scoped", is_public=True)
+        l1 = LeagueFactory(tournament=tournament, name="Alpha", abbrev="A", order=1)
+        l2 = LeagueFactory(tournament=tournament, name="Beta", abbrev="B", order=2)
+        StageFactory(league=l1, name="RR", order=1)
+        StageFactory(league=l1, name="KO", order=2)
+        StageFactory(league=l2, name="RR", order=1)
+
+        req = RequestFactory().get("/t/scoped/")
+        req.user = user
+
+        class _M:
+            kwargs = {"slug": "scoped"}
+
+        req.resolver_match = _M()
+        ctx = nav(req)
+
+        leagues = ctx["nav_tournament_leagues"]
+        assert [lg.abbrev for lg in leagues] == ["A", "B"]
+        assert [s.name for s in leagues[0].nav_stages] == ["RR", "KO"]
+        assert [s.name for s in leagues[1].nav_stages] == ["RR"]
+
+    @pytest.mark.django_db
+    def test_team_count_across_leagues(self):
+        from core.tests.factories import TeamFactory
+
+        user = UserFactory()
+        tournament = TournamentFactory(slug="with-teams", is_public=True)
+        l1 = LeagueFactory(tournament=tournament, order=1)
+        l2 = LeagueFactory(tournament=tournament, order=2)
+        for _ in range(3):
+            TeamFactory(league=l1)
+        for _ in range(2):
+            TeamFactory(league=l2)
+
+        req = RequestFactory().get("/t/with-teams/")
+        req.user = user
+
+        class _M:
+            kwargs = {"slug": "with-teams"}
+
+        req.resolver_match = _M()
+        ctx = nav(req)
+        assert ctx["nav_tournament_team_count"] == 5
+
+    @pytest.mark.django_db
+    def test_query_count_bounded(self, django_assert_num_queries):
+        """One query for leagues, one prefetch for stages, one for team
+        count, one for membership role lookup, one for
+        tournaments_visible_to, one for RegionAdmin exists(). Total
+        observed: 6 queries — locked as upper bound against regressions."""
+        user = UserFactory()
+        tournament = TournamentFactory(slug="q-bound", is_public=True)
+        for i in range(3):
+            lg = LeagueFactory(tournament=tournament, order=i + 1)
+            StageFactory(league=lg, order=1)
+            StageFactory(league=lg, order=2)
+
+        req = RequestFactory().get("/t/q-bound/")
+        req.user = user
+
+        class _M:
+            kwargs = {"slug": "q-bound"}
+
+        req.resolver_match = _M()
+
+        # Warm model-class caches to avoid counting one-time import-time queries
+        nav(req)
+        with django_assert_num_queries(6):
+            ctx = nav(req)
+            # Force evaluation of any lazy structures
+            list(ctx["nav_tournament_leagues"])
+            for lg in ctx["nav_tournament_leagues"]:
+                list(lg.nav_stages)

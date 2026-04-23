@@ -19,12 +19,22 @@ Exposed keys
     Global role label — "site admin", "region admin", or ``None``. In
     tournament-scoped requests this is overridden by HOST/EDITOR
     membership when present (see Task 2).
+``nav_tournament_leagues``
+    List of :class:`core.models.League` objects for the current
+    tournament, ordered by ``(order, name)``. Each league is decorated
+    with a ``nav_stages`` attribute — a list of its stages ordered by
+    ``order`` — populated via ``prefetch_related``. Empty list when no
+    slug is in scope so home/accounts pages pay zero query cost.
+``nav_tournament_team_count``
+    Tournament-wide team count (sum across all leagues). Zero when no
+    slug is in scope.
 """
 
 import logging
 
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
+from django.db.models import Prefetch
 from django.utils import timezone
 
 from core.models import PendingToast, RegionAdmin
@@ -77,12 +87,33 @@ def nav(request):
         if membership_role is not None:
             role_label = membership_role
 
+    nav_tournament_leagues = []
+    nav_tournament_team_count = 0
+    if authed and current_slug is not None:
+        from core.models import League, Stage, Team
+
+        # Pull leagues for this tournament with their stages prefetched
+        # under `nav_stages` (avoids colliding with the default related
+        # manager and with any existing `stages_for_*` attributes on
+        # dashboard views).
+        stages_qs = Stage.objects.order_by("order")
+        nav_tournament_leagues = list(
+            League.objects.filter(tournament__slug=current_slug)
+            .order_by("order", "name")
+            .prefetch_related(Prefetch("stages", queryset=stages_qs, to_attr="nav_stages"))
+        )
+        nav_tournament_team_count = Team.objects.filter(
+            league__tournament__slug=current_slug
+        ).count()
+
     return {
         "nav_tournaments": nav_tournaments,
         "current_tournament_slug": current_slug,
         "can_create_tournament": can_create_tournament,
         "display_name": display_name,
         "role_label": role_label,
+        "nav_tournament_leagues": nav_tournament_leagues,
+        "nav_tournament_team_count": nav_tournament_team_count,
     }
 
 
