@@ -170,9 +170,13 @@ class TestReopenServiceAuditLog:
         entries = LogEntry.objects.filter(actor=host)
         assert entries.count() == pre_count + 1
         entry = entries.order_by("-timestamp").first()
+        # Reopen is tagged in additional_data so audit consumers can
+        # distinguish it from a normal amend without polluting the
+        # field-diff namespace.
+        assert entry.additional_data == {"event": "match_reopen"}
         changes = entry.changes_dict
-        assert changes.get("__action__") == ["", "reopen"]
-        assert "status" in changes
+        # Only real model fields appear in the diff — no synthetic keys.
+        assert "__action__" not in changes
         assert changes["status"][1] == Match.Status.SCHEDULED
         assert changes["version"][1] == str(pre_version + 1)
 

@@ -103,16 +103,17 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             for f in MATCH_RESULT_AUDIT_FIELDS
             if pre_snapshot[f] != getattr(match, f)
         }
-        # Synthetic marker so an audit UI can distinguish reopen from a
-        # normal amend. The exact key shape is a stopgap — a future
-        # auditlog-taxonomy pass can formalise it without a data
-        # migration because the real field diff is preserved alongside.
-        changes["__action__"] = ["", "reopen"]
+        # Audit consumers (admin UI, export/reporting) distinguish reopen
+        # from a normal amend via additional_data — NOT via a synthetic
+        # key in `changes`, which must stay a pure model-field diff so
+        # consumers iterating it can trust every key resolves via
+        # Match._meta.get_field().
         LogEntry.objects.log_create(
             match,
             action=LogEntry.Action.UPDATE,
             actor=actor,
             changes=changes,
+            additional_data={"event": "match_reopen"},
         )
 
         toast_queued = _queue_reopen_toast(
