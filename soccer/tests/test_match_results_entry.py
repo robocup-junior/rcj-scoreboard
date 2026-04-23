@@ -676,9 +676,9 @@ class TestJSONPropagation:
         def _boom(*args, **kwargs):
             raise RuntimeError("downstream exploded")
 
-        import soccer.views as views_module
+        import soccer.services.match_writes as writes_module
 
-        monkeypatch.setattr(views_module, "resolve_downstream_placeholders", _boom)
+        monkeypatch.setattr(writes_module, "resolve_downstream_placeholders", _boom)
 
         url = reverse(
             "soccer:match_result_json",

@@ -21,30 +21,17 @@ from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.scopes import can_edit_tournament
-from soccer.fixtures import resolve_downstream_placeholders
 from soccer.forms import MatchResultForm
 from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
+from soccer.services.match_writes import (
+    MATCH_RESULT_AUDIT_FIELDS,
+    resolve_downstream_placeholders_best_effort,
+)
 
 logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
-
-# Mutable Match fields snapshotted around every result-write CAS, used to
-# build the auditlog diff. Shared between MatchEditView and MatchResultJSONView
-# so an addition here protects both write paths from drift.
-MATCH_RESULT_AUDIT_FIELDS = (
-    "status",
-    "home_goals",
-    "away_goals",
-    "home_points",
-    "away_points",
-    "comment",
-    "reported_by_id",
-    "reported_at",
-    "version",
-    "updated_at",
-)
 
 # PostgreSQL int4 upper bound. Used by `_coerce_nonneg_int` for both goals
 # (Match.home_goals / .away_goals are PositiveSmallIntegerField, but JSON
@@ -114,33 +101,6 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
             actor=actor,
             changes=changes,
         )
-    return True
-
-
-def resolve_downstream_placeholders_best_effort(match, *, actor):
-    """Run downstream placeholder resolution in its own atomic block.
-
-    The feeder CAS has already committed by the time this is called; a
-    resolver failure must never surface as a 500 and make the user think
-    their score was lost. We catch broadly because the resolver's
-    ``dep.save()`` can raise ValidationError (model FK invariants),
-    IntegrityError (unique constraints), or any runtime error under
-    concurrent auto-placement. The feeder write stands; downstream rows
-    just don't get the propagation.
-
-    Returns True on success, False on any failure (caller decides how to
-    surface that — flash for HTML, JSON flag for the API).
-    """
-    try:
-        with transaction.atomic():
-            resolve_downstream_placeholders(match, actor=actor)
-    except Exception:
-        logger.exception(
-            "Downstream placeholder resolution failed for feeder %s; "
-            "feeder result saved, dependent matches not updated.",
-            match.code,
-        )
-        return False
     return True
 
 

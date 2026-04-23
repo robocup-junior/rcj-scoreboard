@@ -353,7 +353,7 @@ class TestMatchEditPostHappy:
         before_version = match.version
 
         with patch(
-            "soccer.views.resolve_downstream_placeholders",
+            "soccer.services.match_writes.resolve_downstream_placeholders",
             side_effect=FixtureGenerationError("downstream corruption"),
         ):
             response = self._post(client, tournament, match, home_goals=3, away_goals=1)
@@ -376,7 +376,7 @@ class TestMatchEditPostHappy:
         editor = _editor(tournament)
         client.force_login(editor)
         with patch(
-            "soccer.views.resolve_downstream_placeholders",
+            "soccer.services.match_writes.resolve_downstream_placeholders",
             side_effect=ValidationError("home_team and away_team must differ"),
         ):
             response = self._post(client, tournament, match, home_goals=3, away_goals=1)
@@ -400,7 +400,7 @@ class TestMatchEditPostHappy:
             status=Match.Status.SCHEDULED,
         )
 
-        with patch("soccer.views.resolve_downstream_placeholders") as mock_resolve:
+        with patch("soccer.services.match_writes.resolve_downstream_placeholders") as mock_resolve:
             self._post(client, tournament, match, home_goals=4, away_goals=1)
 
         assert mock_resolve.called

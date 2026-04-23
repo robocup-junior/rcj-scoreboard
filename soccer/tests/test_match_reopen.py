@@ -479,7 +479,7 @@ class TestReopenDownstreamPropagation:
             kwargs={"slug": tournament.slug, "code": match.code},
         )
         with patch(
-            "soccer.services.match_reopen.resolve_downstream_placeholders",
+            "soccer.services.match_writes.resolve_downstream_placeholders",
             side_effect=RuntimeError("boom"),
         ):
             response = client.post(url, {"version": match.version})

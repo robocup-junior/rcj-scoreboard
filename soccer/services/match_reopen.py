@@ -27,26 +27,13 @@ from django.db.models import F
 from django.utils import timezone
 
 from core.models import PendingToast, User
-from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
+from soccer.services.match_writes import (
+    MATCH_RESULT_AUDIT_FIELDS,
+    resolve_downstream_placeholders_best_effort,
+)
 
 logger = logging.getLogger(__name__)
-
-# Fields snapshotted pre-CAS to build the auditlog diff. Deliberately
-# narrower than MATCH_RESULT_AUDIT_FIELDS in soccer.views — reopen
-# writes a fixed shape, so only these fields can change.
-_REOPEN_AUDIT_FIELDS = (
-    "status",
-    "home_goals",
-    "away_goals",
-    "home_points",
-    "away_points",
-    "comment",
-    "reported_by_id",
-    "reported_at",
-    "version",
-    "updated_at",
-)
 
 _REOPENABLE_STATUSES = (Match.Status.COMPLETED, Match.Status.FORFEITED)
 
@@ -82,7 +69,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
         return ReopenOutcome(ok=False, match=match, reason="terminal_mismatch")
 
     tournament = match.stage.league.tournament
-    pre_snapshot = {f: getattr(match, f) for f in _REOPEN_AUDIT_FIELDS}
+    pre_snapshot = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
     pre_reporter_id = match.reported_by_id
 
     with transaction.atomic():
@@ -109,7 +96,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
 
         changes = {
             f: [str(pre_snapshot[f]), str(getattr(match, f))]
-            for f in _REOPEN_AUDIT_FIELDS
+            for f in MATCH_RESULT_AUDIT_FIELDS
             if pre_snapshot[f] != getattr(match, f)
         }
         # Synthetic marker — #38 will formalise the tag vocabulary.
@@ -136,7 +123,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     # atomic block would look transactional but the nested savepoint
     # would silently absorb the failure — the stale-dependent state
     # would commit either way. Surface it via the outcome instead.
-    propagation_failed = not _propagate_downstream(match, actor=actor)
+    propagation_failed = not resolve_downstream_placeholders_best_effort(match, actor=actor)
 
     return ReopenOutcome(
         ok=True,
@@ -180,26 +167,4 @@ def _queue_reopen_toast(*, match, actor, tournament, pre_reporter_id) -> bool:
         level="warning",
         text=text,
     )
-    return True
-
-
-def _propagate_downstream(match, *, actor) -> bool:
-    """Run downstream placeholder resolution in its own atomic block.
-
-    Mirrors
-    :func:`soccer.views.resolve_downstream_placeholders_best_effort`
-    but stays inside this module to keep the service self-contained.
-    Returns ``True`` on success, ``False`` on any failure — callers
-    decide how to surface that. The reopen itself stands either way.
-    """
-    try:
-        with transaction.atomic():
-            resolve_downstream_placeholders(match, actor=actor)
-    except Exception:
-        logger.exception(
-            "Downstream placeholder resolution failed for reopened "
-            "feeder %s; feeder reopen stood, dependent matches not updated.",
-            match.code,
-        )
-        return False
     return True
