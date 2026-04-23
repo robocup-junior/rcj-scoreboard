@@ -12,6 +12,13 @@ Exposed keys
 ``current_tournament_slug``
     Slug of the currently-scoped tournament resolved from the URL
     (``/t/<slug>/...``). ``None`` when not on a tournament-scoped page.
+``display_name``
+    ``user.get_full_name() or user.email`` for authed callers; ``None``
+    otherwise.
+``role_label``
+    Global role label — "site admin", "region admin", or ``None``. In
+    tournament-scoped requests this is overridden by HOST/EDITOR
+    membership when present (see Task 2).
 """
 
 import logging
@@ -29,19 +36,26 @@ logger = logging.getLogger(__name__)
 def nav(request):
     """Inject sidebar-nav context for the new Linear Light shell."""
     user = getattr(request, "user", None)
-    if user is None or not user.is_authenticated:
+    authed = bool(user is not None and user.is_authenticated)
+
+    if not authed:
         nav_tournaments = []
         can_create_tournament = False
+        display_name = None
+        role_label = None
     else:
-        # Newest-first, cap at 10 so the sidebar stays short. Hosts
-        # running many tournaments still get a ⌘K palette path later.
         nav_tournaments = list(tournaments_visible_to(user).order_by("-start_date")[:10])
-        # Region admins (or site admins) are the only principals who may
-        # create tournaments. Mirrors the predicate in
-        # core.scopes.can_create_tournament_in_region but without binding
-        # to a specific region — the sidebar surfaces the affordance; the
-        # form validates the chosen region.
-        can_create_tournament = user.is_superuser or RegionAdmin.objects.filter(user=user).exists()
+        is_region_admin = RegionAdmin.objects.filter(user=user).exists()
+        can_create_tournament = user.is_superuser or is_region_admin
+        display_name = user.get_full_name() or user.email
+        # Top-level role precedence: site admin > region admin > None.
+        # Tournament-scoped HOST/EDITOR override is added in Task 2.
+        if user.is_superuser:
+            role_label = "site admin"
+        elif is_region_admin:
+            role_label = "region admin"
+        else:
+            role_label = None
 
     match = getattr(request, "resolver_match", None)
     current_slug = None
@@ -52,6 +66,8 @@ def nav(request):
         "nav_tournaments": nav_tournaments,
         "current_tournament_slug": current_slug,
         "can_create_tournament": can_create_tournament,
+        "display_name": display_name,
+        "role_label": role_label,
     }
 
 
