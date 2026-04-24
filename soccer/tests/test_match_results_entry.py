@@ -812,3 +812,58 @@ class TestEndpointBulkSubmit:
         )
         post = client.get(grid_url)
         assert match.code.encode() not in post.content
+
+
+class TestCommitMatchResultCasStageLock:
+    """Regression: commit_match_result_cas must take a per-Stage SFU.
+
+    Without the lock, a concurrent unfreeze POST can wipe the row between
+    the CAS and the editor's "Saved" response, producing silent data loss.
+    With the lock, unfreeze-first serialisation drives the CAS to a miss
+    (0 rows updated → returns False → 409 to editor) rather than silently
+    destroying the editor's write.
+    """
+
+    def test_commit_match_result_cas_takes_stage_lock(self, monkeypatch):
+        from django.db.models import F
+
+        from core.models import Stage
+        from soccer.views import commit_match_result_cas
+
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+
+        calls = []
+        original_sfu = Stage.objects.select_for_update
+
+        def _capture_sfu(*args, **kwargs):
+            calls.append(True)
+            return original_sfu(*args, **kwargs)
+
+        monkeypatch.setattr(Stage.objects, "select_for_update", _capture_sfu)
+
+        payload = {
+            "status": Match.Status.COMPLETED,
+            "home_goals": 2,
+            "away_goals": 1,
+            "home_points": tournament.points_win,
+            "away_points": 0,
+            "comment": "",
+            "reported_by": editor,
+            "reported_at": _tz.now(),
+            "version": F("version") + 1,
+            "updated_at": _tz.now(),
+        }
+
+        ok = commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=match.version,
+            actor=editor,
+        )
+
+        assert ok is True
+        assert calls, (
+            "commit_match_result_cas must call Stage.objects.select_for_update() "
+            "to serialise with stage-level destructive operations (unfreeze, etc.)."
+        )

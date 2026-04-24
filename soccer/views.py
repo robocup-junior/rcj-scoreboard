@@ -21,6 +21,7 @@ from django.utils.decorators import method_decorator
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
+from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
 from soccer.models import Match
@@ -80,12 +81,25 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
     On success: refreshes ``match`` in place from the DB and returns True.
     On a CAS miss: returns False and leaves ``match`` unchanged; callers
     that need current row state for a 409 response must re-fetch.
+
+    A per-stage ``SELECT FOR UPDATE`` is taken before the CAS so the
+    write serialises with stage-level destructive operations (unfreeze,
+    fixture generation) that take the same lock. Without this, an
+    editor's successful save could be immediately undone by a concurrent
+    host unfreeze without the editor seeing any failure indication.
     """
     pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
     filters = {"pk": match.pk, "version": submitted_version}
     if extra_filters:
         filters.update(extra_filters)
     with transaction.atomic():
+        # Stage SFU: serialise with unfreeze / fixture-generation which
+        # can delete or rewrite matches on this stage. Without this,
+        # a concurrent unfreeze POST can wipe the row between the CAS
+        # and the editor's "Saved" response, producing silent data
+        # loss. On SQLite select_for_update is a no-op; the race is
+        # only fully guarded on PostgreSQL (production).
+        Stage.objects.select_for_update().filter(pk=match.stage_id).get()
         updated = Match.objects.filter(**filters).update(**payload)
         if updated != 1:
             return False
