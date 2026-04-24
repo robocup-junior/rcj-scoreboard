@@ -20,7 +20,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
-from core.models import League, Stage, StageEntry, Tournament
+from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
 from soccer.advance_views import _advance_state
 
@@ -31,41 +31,35 @@ class _FixtureSummary:
     round_count: int | None
 
 
-def _fixture_summary(stage) -> _FixtureSummary | None:
-    """Return a summary of generated fixtures for ``stage``, or None
-    if no matches exist.
+def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary | None:
+    """Build a ``_FixtureSummary`` from pre-fetched in-memory data for one
+    stage.
 
-    Round count is stage-type-dependent:
-    - Swiss: count distinct ``StageRound`` rows attached to the stage.
-    - Single-elim: count distinct round-prefix labels on the stage's
-      matches. ``F``, ``SF``, ``QF``, ``R{N}``, and ``3RD`` map to
-      distinct rounds (bronze counts as its own round per the
-      predicted-count formula).
-    - Round-robin: derived from per-group active-entry counts on the
-      Match rows themselves (rr_legs * (n - 1) when groups are equal-
-      sized). Reads the authoritative count from matches, not the
-      current StageEntry list — withdrawal after generation mustn't
-      retroactively change the round count.
+    ``match_rows`` is a list of dicts with keys ``code``, ``group``,
+    ``home_team_id``, ``away_team_id``.  ``stage_round_count`` is the
+    count of ``StageRound`` rows already tallied for this stage.
+
+    Returns ``None`` when ``match_rows`` is empty (zero-match
+    short-circuit mirrors the old per-stage helper).
     """
     from soccer.models import (
         STAGE_TYPE_ROUND_ROBIN,
         STAGE_TYPE_SINGLE_ELIM,
         STAGE_TYPE_SWISS,
-        Match,
     )
 
-    match_count = Match.objects.filter(stage=stage).count()
+    match_count = len(match_rows)
     if match_count == 0:
         return None
 
     round_count: int | None = None
 
     if stage.stage_type == STAGE_TYPE_SWISS:
-        round_count = stage.stage_rounds.count()
+        round_count = stage_round_count
     elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        labels = Match.objects.filter(stage=stage).values_list("code", flat=True)
         buckets: set[str] = set()
-        for code in labels:
+        for row in match_rows:
+            code = row.get("code")
             if not code or ":" not in code:
                 continue
             # Split on the FIRST colon — code_prefix is always
@@ -89,15 +83,14 @@ def _fixture_summary(stage) -> _FixtureSummary | None:
             # Derive per-group participant sizes from Match rows so the
             # count reflects what was actually generated, not the
             # current (possibly withdrawn-since) StageEntry list.
-            group_teams: dict = {}
-            for m in Match.objects.filter(stage=stage).only(
-                "group", "home_team_id", "away_team_id"
-            ):
-                if m.home_team_id is None or m.away_team_id is None:
+            group_teams: dict[int | None, set[int]] = {}
+            for row in match_rows:
+                h, a = row["home_team_id"], row["away_team_id"]
+                if h is None or a is None:
                     continue
-                teams = group_teams.setdefault(m.group, set())
-                teams.add(m.home_team_id)
-                teams.add(m.away_team_id)
+                teams = group_teams.setdefault(row["group"], set())
+                teams.add(h)
+                teams.add(a)
             sizes = {g: len(ts) for g, ts in group_teams.items()}
             if sizes and len(set(sizes.values())) == 1:
                 n = next(iter(sizes.values()))
@@ -105,6 +98,47 @@ def _fixture_summary(stage) -> _FixtureSummary | None:
                     round_count = config.rr_legs * (n - 1)
 
     return _FixtureSummary(match_count=match_count, round_count=round_count)
+
+
+def _fixture_summaries_for_league(league, stages) -> dict[int, _FixtureSummary]:
+    """Return ``{stage_id: _FixtureSummary}`` for every stage with matches.
+
+    Fetches at most two DB queries regardless of stage count: one for
+    all ``Match`` rows in the league, one for all ``StageRound`` rows.
+    Stages without matches are absent from the returned dict (callers
+    use ``.get()`` so missing == no fixtures).
+    """
+    from collections import defaultdict
+
+    from soccer.models import Match
+
+    stage_by_id = {s.id: s for s in stages}
+
+    match_rows_by_stage: dict[int, list[dict]] = defaultdict(list)
+    for row in Match.objects.filter(stage__league=league).values(
+        "stage_id", "code", "group", "home_team_id", "away_team_id"
+    ):
+        match_rows_by_stage[row["stage_id"]].append(row)
+
+    stage_round_count_by_stage: dict[int, int] = defaultdict(int)
+    for row in StageRound.objects.filter(stage__league=league).values("stage_id"):
+        stage_round_count_by_stage[row["stage_id"]] += 1
+
+    summaries: dict[int, _FixtureSummary] = {}
+    for stage_id, rows in match_rows_by_stage.items():
+        stage = stage_by_id.get(stage_id)
+        if stage is None:
+            # Stage was filtered out of ``stages`` before we got here;
+            # skip rather than build a summary for an un-rendered row.
+            continue
+        summary = _summarise_one(
+            stage,
+            match_rows=rows,
+            stage_round_count=stage_round_count_by_stage.get(stage_id, 0),
+        )
+        if summary is not None:
+            summaries[stage_id] = summary
+    return summaries
 
 
 class LeagueListView(PublicOrMemberMixin, ListView):
@@ -196,22 +230,32 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # per stage row — cheaper than N+1 ``entries.filter(...).exists()``
         # calls the template would otherwise trigger to gate the
         # per-stage "Unfreeze" button.
+        # ``select_related("soccer_config")`` avoids a lazy per-stage
+        # DB hit in ``_summarise_one`` when the RR branch reads
+        # ``stage.soccer_config.rr_legs``.
         stages = list(
             self.get_league()
-            .stages.annotate(
+            .stages.select_related("soccer_config")
+            .annotate(
                 has_frozen_entries=Exists(
                     StageEntry.objects.filter(stage=OuterRef("pk"), frozen_at__isnull=False)
                 )
             )
             .order_by("order")
         )
+        # ``_fixture_summaries_for_league`` fetches all Match and
+        # StageRound rows for the league in exactly two queries,
+        # regardless of how many stages exist.  The old
+        # ``_fixture_summary(stage)`` was called per-stage and issued
+        # 1-3 queries each, causing an O(stages) spike on a PUBLIC page.
+        summaries = _fixture_summaries_for_league(self.get_league(), stages)
         # The Advance CTA is host-only (template also gates on
         # can_edit). Skip the expensive _advance_state computation for
         # non-host viewers so public/viewer requests don't pay the
         # standings+cut compute cost.
         can_edit = can_edit_tournament(self.request.user, self.tournament)
         for stage in stages:
-            stage.fixture_summary = _fixture_summary(stage)
+            stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
         if can_edit:
             for idx, stage in enumerate(stages[:-1]):

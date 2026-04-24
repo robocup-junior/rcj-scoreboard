@@ -743,3 +743,68 @@ class TestStageFixtureSummary:
         # 16-team no-bronze: 8 R16 + 4 QF + 2 SF + 1 F = 15 matches, 4 rounds.
         assert b"15 matches" in resp.content
         assert b"4 rounds" in resp.content
+
+    def test_league_detail_query_budget_is_bounded(self, client, django_assert_max_num_queries):
+        """Regression: ``_fixture_summary`` was called per-stage in a
+        loop, producing O(stages) queries on a public page. The fix
+        batches into a bounded number of queries regardless of stage
+        count.
+        """
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import (
+            generate_round_robin,
+            generate_single_elim,
+            generate_swiss_round,
+        )
+        from soccer.models import (
+            STAGE_TYPE_ROUND_ROBIN,
+            STAGE_TYPE_SINGLE_ELIM,
+            STAGE_TYPE_SWISS,
+        )
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True, has_third_place_match=False)
+        league = LeagueFactory(tournament=t)
+        # Mix of all three stage types, all with generated fixtures.
+        for i in range(3):
+            rr = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=i * 3 + 1)
+            SoccerStageConfigFactory(stage=rr, rr_legs=1)
+            for _ in range(4):
+                StageEntryFactory(stage=rr)
+            generate_round_robin(rr)
+
+            se = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=i * 3 + 2)
+            SoccerStageConfigFactory(stage=se, se_bracket_size=4)
+            for _ in range(4):
+                StageEntryFactory(stage=se)
+            generate_single_elim(se)
+
+            sw = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS, order=i * 3 + 3)
+            SoccerStageConfigFactory(stage=sw, swiss_rounds=3)
+            for _ in range(4):
+                StageEntryFactory(stage=sw)
+            generate_swiss_round(sw)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        # 9 stages, 3 types. Before the batching fix, would be ~27+
+        # queries just for _fixture_summary. Budget allows up to 30 to
+        # leave headroom for base template queries (user, tournament,
+        # league, stages annotation, etc.) without pinning the exact
+        # count too tightly.
+        with django_assert_max_num_queries(30):
+            resp = client.get(url)
+        assert resp.status_code == 200
+        # Sanity: all stages rendered with counts.
+        assert b"6 matches" in resp.content  # RR 4-team
+        assert b"3 matches" in resp.content  # SE 4-team no-bronze
+        assert b"2 matches" in resp.content  # Swiss R1 4-team
