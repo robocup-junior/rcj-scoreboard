@@ -386,6 +386,59 @@ class TestBuildPlanSingleElim:
         actual = Match.objects.filter(stage=stage).count()
         assert plan.predicted_match_count == actual
 
+    @pytest.mark.parametrize(
+        "bracket,n_teams,has_bronze,expected_matches,expected_rounds",
+        [
+            # Full-field base cases (match_count already covered; pin round_count too).
+            (4, 4, False, 3, 2),  # 2 SF + 1 F = 2 rounds
+            (4, 4, True, 4, 3),  # + 3RD = 3 rounds
+            (8, 8, False, 7, 3),  # 4 QF + 2 SF + 1 F = 3 rounds
+            (8, 8, True, 8, 4),  # + 3RD = 4 rounds
+            # Undersized — early rounds collapse; log2() would overstate.
+            (8, 2, False, 1, 1),  # only F emitted
+            (8, 3, False, 2, 2),  # 1 SF + 1 F; the other SF collapses
+            (16, 2, False, 1, 1),  # only F
+            (16, 4, False, 3, 2),  # 2 SF + 1 F; QF + R16 collapse
+            (16, 5, False, 4, 3),  # 1 QF + 2 SF + 1 F; other R16s collapse
+        ],
+    )
+    def test_se_predicted_rounds_matches_generator_output(
+        self,
+        client,
+        bracket,
+        n_teams,
+        has_bronze,
+        expected_matches,
+        expected_rounds,
+    ):
+        """Regression: SE predicted_rounds used to be log2(bracket_size),
+        which over-counts rounds in undersized brackets where early
+        rounds collapse via byes. Derive rounds from emitted specs
+        instead.
+        """
+        from soccer.fixtures import generate_single_elim
+        from soccer.models import Match
+
+        t = TournamentFactory(
+            is_public=True,
+            has_third_place_match=has_bronze,
+        )
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=bracket)
+        for _ in range(n_teams):
+            StageEntryFactory(stage=stage)
+
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+        assert plan.predicted_match_count == expected_matches
+        assert plan.predicted_round_count == expected_rounds
+
+        # Run the real generator and confirm the match count matches
+        # the prediction — same invariant the RR matrix test pins.
+        generate_single_elim(stage)
+        assert Match.objects.filter(stage=stage).count() == expected_matches
+
 
 class TestBuildPlanSwiss:
     def _swiss_stage(self, *, n=4, swiss_rounds=3):

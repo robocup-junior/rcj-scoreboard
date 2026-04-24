@@ -12,7 +12,6 @@ without a full HTTP round-trip.
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -111,6 +110,28 @@ def _display_stage_type(stage) -> str:
     site.
     """
     return stage.stage_type.replace("_", " ").title()
+
+
+def _count_rounds_from_se_specs(specs) -> int:
+    """Count distinct SE rounds from a ``_bracket_plan`` result.
+
+    Buckets labels into their round-kind: ``F``, ``3RD``, ``QF``,
+    ``SF``, or ``R{N}`` (R16/R32/etc. bucket per-size). Mirrors the
+    bucketing done in ``core.league_views._summarise_one`` so the
+    predicted count and the post-generation count stay aligned.
+    """
+    buckets: set[str] = set()
+    for spec in specs:
+        label = spec.label
+        if label.startswith("QF"):
+            buckets.add("QF")
+        elif label.startswith("SF"):
+            buckets.add("SF")
+        elif label.startswith("R") and ":" in label:
+            buckets.add(label.split(":", 1)[0])
+        else:
+            buckets.add(label)  # "F", "3RD", or any future single-match label
+    return len(buckets)
 
 
 def _build_plan_rr(stage) -> _FixtureGenPlan:
@@ -404,7 +425,10 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
             )
         )
 
-    # Predicted match count: simulate the pure bracket planner.
+    # Predicted match count: simulate the pure bracket planner. Round
+    # count is derived from the emitted specs (not from log2(bracket_size))
+    # so undersized brackets — where early rounds collapse via byes —
+    # get the correct count.
     predicted_matches = 0
     predicted_rounds: int | None = None
     if bracket_size is not None and team_range_ok:
@@ -416,8 +440,7 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
             code_prefix="",
         )
         predicted_matches = len(specs)
-        bronze_emitted = any(s.label == "3RD" for s in specs)
-        predicted_rounds = int(math.log2(bracket_size)) + (1 if bronze_emitted else 0)
+        predicted_rounds = _count_rounds_from_se_specs(specs)
 
     return _FixtureGenPlan(
         stage_type_display=_display_stage_type(stage),
