@@ -1,5 +1,7 @@
 """Tests for the Single Elim fixture generator (#23)."""
 
+from unittest import mock
+
 import pytest
 
 from core.tests.factories import StageEntryFactory, StageFactory
@@ -63,6 +65,33 @@ class TestSingleElimGuards:
         for i in range(5):
             StageEntryFactory(stage=stage, seed=i + 1)
         with pytest.raises(FixtureGenerationError, match=r"5 teams.*bracket.*4"):
+            generate_single_elim(stage)
+
+    def test_refuses_unsupported_se_bracket_size(self):
+        """Regression: `_bracket_plan` raises ValueError for bracket_size
+        not in SUPPORTED_SE_BRACKET_SIZES, which would surface as a 500 on
+        POST because the view only catches FixtureGenerationError. The guard
+        must reject the row BEFORE the planner runs.
+
+        DB CHECK constraint prevents writing se_bracket_size=3 via the ORM,
+        so we monkeypatch the soccer_config property.
+        """
+        stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(3):
+            StageEntryFactory(stage=stage)
+
+        config = stage.soccer_config
+        fake_config = mock.MagicMock(spec=config, se_bracket_size=3)
+        with (
+            mock.patch.object(
+                type(stage),
+                "soccer_config",
+                new_callable=mock.PropertyMock,
+                return_value=fake_config,
+            ),
+            pytest.raises(FixtureGenerationError, match="not in"),
+        ):
             generate_single_elim(stage)
 
 

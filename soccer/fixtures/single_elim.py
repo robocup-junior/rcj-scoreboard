@@ -123,6 +123,15 @@ def _assert_se_config(stage):
             f"despite stage_type=single_elim — the row bypassed clean() "
             f"(check for a stray .update() that set rr_legs or swiss_rounds)."
         )
+    if config.se_bracket_size not in SUPPORTED_SE_BRACKET_SIZES:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {stage.name!r} has "
+            f"se_bracket_size={config.se_bracket_size}, not in "
+            f"{sorted(SUPPORTED_SE_BRACKET_SIZES)}. "
+            f"`_bracket_plan` requires a power-of-2 size in the supported "
+            f"range; larger or non-power-of-2 values would raise ValueError "
+            f"downstream and become a host-facing 500."
+        )
     return config
 
 
