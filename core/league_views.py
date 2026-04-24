@@ -78,25 +78,37 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
         if buckets:
             round_count = len(buckets)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        config = getattr(stage, "soccer_config", None)
-        if config is not None and config.rr_legs:
-            # Derive per-group participant sizes from Match rows so the
-            # count reflects what was actually generated, not the
-            # current (possibly withdrawn-since) StageEntry list.
-            group_teams: dict[int | None, set[int]] = {}
-            for row in match_rows:
-                h, a = row["home_team_id"], row["away_team_id"]
-                if h is None or a is None:
-                    continue
-                teams = group_teams.setdefault(row["group"], set())
-                teams.add(h)
-                teams.add(a)
-            sizes = {g: len(ts) for g, ts in group_teams.items()}
-            if sizes and len(set(sizes.values())) == 1:
-                n = next(iter(sizes.values()))
-                if n >= 2:
-                    rounds_per_leg = n if n % 2 else n - 1
-                    round_count = config.rr_legs * rounds_per_leg
+        # Derive per-group participant sizes from Match rows so the
+        # count reflects what was actually generated, not the
+        # current (possibly withdrawn-since) StageEntry list. Round
+        # count is derived the same way: we infer the number of legs
+        # from total_matches / (groups * C(n, 2)) rather than reading
+        # the mutable `soccer_config.rr_legs`, so a post-freeze config
+        # edit cannot retroactively shift the displayed round count.
+        group_teams: dict[int | None, set[int]] = {}
+        for row in match_rows:
+            h, a = row["home_team_id"], row["away_team_id"]
+            if h is None or a is None:
+                continue
+            teams = group_teams.setdefault(row["group"], set())
+            teams.add(h)
+            teams.add(a)
+        sizes = {g: len(ts) for g, ts in group_teams.items()}
+        if sizes and len(set(sizes.values())) == 1:
+            n = next(iter(sizes.values()))
+            if n >= 2:
+                groups_count = len(sizes)
+                matches_per_group = n * (n - 1) // 2  # C(n, 2)
+                expected_single_leg_total = groups_count * matches_per_group
+                if expected_single_leg_total > 0:
+                    ratio, remainder = divmod(match_count, expected_single_leg_total)
+                    # Only accept clean 1 or 2 legs; anything else
+                    # means the data doesn't match either Berger shape
+                    # we support, so leave round_count at None.
+                    if remainder == 0 and ratio in (1, 2):
+                        rr_legs_observed = ratio
+                        rounds_per_leg = n if n % 2 else n - 1
+                        round_count = rr_legs_observed * rounds_per_leg
 
     return _FixtureSummary(match_count=match_count, round_count=round_count)
 
@@ -231,9 +243,10 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # per stage row — cheaper than N+1 ``entries.filter(...).exists()``
         # calls the template would otherwise trigger to gate the
         # per-stage "Unfreeze" button.
-        # ``select_related("soccer_config")`` avoids a lazy per-stage
-        # DB hit in ``_summarise_one`` when the RR branch reads
-        # ``stage.soccer_config.rr_legs``.
+        # ``select_related("soccer_config")`` is kept for forward
+        # compatibility; the RR branch no longer reads rr_legs from
+        # config, but other callers may still access soccer_config
+        # attributes without an extra query.
         stages = list(
             self.get_league()
             .stages.select_related("soccer_config")

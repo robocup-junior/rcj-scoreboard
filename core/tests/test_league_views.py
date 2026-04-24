@@ -842,3 +842,47 @@ class TestStageFixtureSummary:
         assert b"6 matches" in resp.content  # RR 4-team
         assert b"3 matches" in resp.content  # SE 4-team no-bronze
         assert b"2 matches" in resp.content  # Swiss R1 4-team
+
+    def test_rr_round_count_is_stable_across_config_edits(self, client):
+        """Regression: `_summarise_one` previously multiplied by the
+        current mutable `soccer_config.rr_legs`. Editing the config
+        after freeze retroactively shifted the displayed round count
+        even though no fixtures changed. The fix derives rr_legs
+        from the persisted match data.
+        """
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_round_robin
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN, SoccerStageConfig
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        generate_round_robin(stage)  # 6 matches, 3 rounds
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp_before = client.get(url)
+        assert b"6 matches" in resp_before.content
+        assert b"3 rounds" in resp_before.content
+
+        # Now edit the config — but do not regenerate. Use .update()
+        # to bypass any clean() that might refuse an edit post-freeze.
+        SoccerStageConfig.objects.filter(stage=stage).update(rr_legs=2)
+        resp_after = client.get(url)
+        # Round count must stay 3, not jump to 6, because no new matches
+        # were generated.
+        assert b"6 matches" in resp_after.content
+        assert b"3 rounds" in resp_after.content
+        assert b"6 rounds" not in resp_after.content
