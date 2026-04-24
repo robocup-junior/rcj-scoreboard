@@ -70,12 +70,30 @@ _GENERATOR_NAMES = {
 
 
 def _active_group_sizes(stage) -> Counter:
-    """Return {group_key -> count} of active StageEntry rows grouped by
-    ``StageEntry.group``. Ungrouped entries use ``None`` as key — same
-    convention as the round-robin generator."""
+    """Return {group_key -> active_count} for active StageEntry rows
+    only. Groups whose entries are ALL withdrawn are absent from this
+    Counter — see ``_declared_group_keys`` for the declared set.
+
+    Ungrouped entries use ``None`` as key — same convention as the
+    round-robin generator.
+    """
     return Counter(
         stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
     )
+
+
+def _declared_group_keys(stage) -> list:
+    """Return the distinct ``group`` keys across all entries on
+    ``stage`` (regardless of status).
+
+    The RR generator's ``_active_entries_by_group`` keys its buckets
+    by declared groups — a group that exists but has only withdrawn
+    entries will still be flagged as an empty bucket by the generator's
+    guard. The UI planner must enumerate the same set so a zero-active
+    declared group surfaces as a visible precondition failure instead
+    of a generic POST error.
+    """
+    return list(stage.entries.values_list("group", flat=True).distinct().order_by("group"))
 
 
 def _existing_match_count(stage) -> int:
@@ -115,7 +133,8 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
         rr_legs = config.rr_legs
         preconditions.append(_Precondition("rr_legs is set", _OK, f"rr_legs = {rr_legs}"))
 
-    if not group_sizes:
+    declared_groups = _declared_group_keys(stage)
+    if not declared_groups:
         preconditions.append(
             _Precondition(
                 "At least one active entry",
@@ -124,12 +143,18 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
             )
         )
     else:
-        for group_key, n in sorted(
-            group_sizes.items(),
-            key=lambda kv: group_sort_key(kv[0]),
-        ):
+        for group_key in sorted(declared_groups, key=group_sort_key):
+            n = group_sizes.get(group_key, 0)
             label = f"Group {group_key}" if group_key is not None else "Ungrouped"
-            if n == 1:
+            if n == 0:
+                preconditions.append(
+                    _Precondition(
+                        label,
+                        _FAIL,
+                        "No active entries in this group (all withdrawn).",
+                    )
+                )
+            elif n == 1:
                 preconditions.append(
                     _Precondition(
                         label,

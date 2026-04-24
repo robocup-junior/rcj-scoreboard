@@ -242,6 +242,35 @@ class TestBuildPlanRoundRobin:
         generate_round_robin(stage)
         assert Match.objects.filter(stage=stage).count() == expected_matches
 
+    def test_rr_declared_group_with_all_withdrawn_is_fail(self, client):
+        """Regression: the generator's `_active_entries_by_group`
+        enumerates every declared group; a group with all-withdrawn
+        entries shows as empty-bucket and raises
+        FixtureGenerationError at POST time. The UI planner must
+        surface this BEFORE the host clicks Generate.
+        """
+        from core.models import StageEntry as _SE
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        # Group 1: 3 active.
+        for _ in range(3):
+            StageEntryFactory(stage=stage, group=1)
+        # Group 2: 2 withdrawn, 0 active.
+        for _ in range(2):
+            StageEntryFactory(stage=stage, group=2, status=_SE.Status.WITHDRAWN)
+
+        client.force_login(_make_host(t))
+        plan = client.get(_confirm_url(stage)).context["plan"]
+
+        # Group 2 should surface as a fail precondition even though
+        # _active_group_sizes only holds group 1.
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels.get("Group 2") == "fail", labels
+        assert plan.can_generate is False
+
 
 class TestBuildPlanSingleElim:
     def _se_stage(self, *, bracket=4, n_teams=4, has_bronze=False):
