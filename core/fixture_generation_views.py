@@ -27,7 +27,13 @@ from core.models import StageEntry, StageRound
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.fixtures.common import group_sort_key
 from soccer.fixtures.single_elim import _bracket_plan
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    SUPPORTED_SE_BRACKET_SIZES,
+    Match,
+)
 
 _FAIL = "fail"
 _WARN = "warn"
@@ -76,6 +82,18 @@ def _existing_match_count(stage) -> int:
     return Match.objects.filter(stage=stage).count()
 
 
+def _display_stage_type(stage) -> str:
+    """Human-readable label for ``stage.stage_type`` — used in the
+    summary card + defensive fallback plan.
+
+    ``core.models.Stage.stage_type`` has no ``choices=`` attribute,
+    so ``get_stage_type_display()`` is unavailable. Normalise in one
+    place instead of inlining ``.replace(...).title()`` at every call
+    site.
+    """
+    return stage.stage_type.replace("_", " ").title()
+
+
 def _build_plan_rr(stage) -> _FixtureGenPlan:
     config = getattr(stage, "soccer_config", None)
     group_sizes = _active_group_sizes(stage)
@@ -111,15 +129,7 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
             key=lambda kv: group_sort_key(kv[0]),
         ):
             label = f"Group {group_key}" if group_key is not None else "Ungrouped"
-            if n == 0:
-                preconditions.append(
-                    _Precondition(
-                        label,
-                        _FAIL,
-                        "No active entries in this group.",
-                    )
-                )
-            elif n == 1:
+            if n == 1:
                 preconditions.append(
                     _Precondition(
                         label,
@@ -168,7 +178,7 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
         predicted_rounds = None
 
     return _FixtureGenPlan(
-        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        stage_type_display=_display_stage_type(stage),
         generator_name=_GENERATOR_NAMES[STAGE_TYPE_ROUND_ROBIN],
         active_entry_count=active,
         predicted_match_count=predicted_matches,
@@ -250,7 +260,7 @@ def _build_plan_swiss(stage) -> _FixtureGenPlan:
     predicted_rounds = 1 if (active >= 2 and swiss_rounds) else None
 
     return _FixtureGenPlan(
-        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        stage_type_display=_display_stage_type(stage),
         generator_name=_GENERATOR_NAMES[STAGE_TYPE_SWISS],
         active_entry_count=active,
         predicted_match_count=predicted_matches,
@@ -272,6 +282,16 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
                 "se_bracket_size is set",
                 _FAIL,
                 "SoccerStageConfig.se_bracket_size is missing; edit the stage to set it.",
+            )
+        )
+        bracket_size = None
+    elif config.se_bracket_size not in SUPPORTED_SE_BRACKET_SIZES:
+        preconditions.append(
+            _Precondition(
+                "se_bracket_size is set",
+                _FAIL,
+                f"se_bracket_size={config.se_bracket_size} is not supported "
+                f"(expected one of {sorted(SUPPORTED_SE_BRACKET_SIZES)}).",
             )
         )
         bracket_size = None
@@ -357,7 +377,7 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
         predicted_rounds = int(math.log2(bracket_size)) + (1 if bronze_emitted else 0)
 
     return _FixtureGenPlan(
-        stage_type_display=stage.stage_type.replace("_", " ").title(),
+        stage_type_display=_display_stage_type(stage),
         generator_name=_GENERATOR_NAMES[STAGE_TYPE_SINGLE_ELIM],
         active_entry_count=active,
         predicted_match_count=predicted_matches,
@@ -380,7 +400,7 @@ def _build_plan(stage) -> _FixtureGenPlan:
         return _build_plan_swiss(stage)
     # Defensive: unknown stage type (e.g. a rogue DB update). Fail
     # with a visible precondition rather than a 500.
-    display = stage.stage_type.replace("_", " ").title() or stage.stage_type
+    display = _display_stage_type(stage) or stage.stage_type
     return _FixtureGenPlan(
         stage_type_display=display,
         generator_name="",

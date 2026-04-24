@@ -137,11 +137,6 @@ urlpatterns = [
         name="stage_generate_fixtures_confirm",
     ),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/fixtures/new/",
-        fixture_generation_views.StageGenerateFixturesView.as_view(),
-        name="stage_generate_fixtures",
-    ),
-    path(
         "teams/",
         team_views.TournamentTeamListView.as_view(),
         name="team_list_all",

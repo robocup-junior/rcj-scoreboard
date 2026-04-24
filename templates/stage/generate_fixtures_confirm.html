@@ -73,7 +73,7 @@
   {% endif %}
 
   <form method="post"
-        action="{% url 'tournament:stage_generate_fixtures' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+        action="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
         style="margin:0 28px 14px">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"

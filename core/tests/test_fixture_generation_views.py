@@ -39,7 +39,7 @@ def _confirm_url(stage):
 
 def _post_url(stage):
     return reverse(
-        "tournament:stage_generate_fixtures",
+        "tournament:stage_generate_fixtures_confirm",
         kwargs={
             "slug": stage.league.tournament.slug,
             "abbrev": stage.league.abbrev,
