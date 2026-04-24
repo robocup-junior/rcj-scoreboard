@@ -95,7 +95,8 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
             if sizes and len(set(sizes.values())) == 1:
                 n = next(iter(sizes.values()))
                 if n >= 2:
-                    round_count = config.rr_legs * (n - 1)
+                    rounds_per_leg = n if n % 2 else n - 1
+                    round_count = config.rr_legs * rounds_per_leg
 
     return _FixtureSummary(match_count=match_count, round_count=round_count)
 

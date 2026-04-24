@@ -170,10 +170,17 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
         predicted_matches = sum(rr_legs * n * (n - 1) // 2 for n in group_sizes.values() if n >= 2)
 
     # Predicted round count — only when every group has the same size
-    # (uneven groups make the "rounds" concept ill-defined).
+    # (uneven groups make the "rounds" concept ill-defined). Berger
+    # tables for odd n pad to n+1 seats, yielding n rounds; even n
+    # yields n-1 rounds. Formula must match the actual generator, not
+    # the naive "n-1" closed form.
     if rr_legs and group_sizes and len(set(group_sizes.values())) == 1:
         max_n = next(iter(group_sizes.values()))
-        predicted_rounds: int | None = rr_legs * (max_n - 1) if max_n >= 2 else 0
+        if max_n < 2:
+            predicted_rounds: int | None = 0
+        else:
+            rounds_per_leg = max_n if max_n % 2 else max_n - 1
+            predicted_rounds = rr_legs * rounds_per_leg
     else:
         predicted_rounds = None
 

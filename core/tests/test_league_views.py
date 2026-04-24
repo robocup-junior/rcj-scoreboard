@@ -744,6 +744,40 @@ class TestStageFixtureSummary:
         assert b"15 matches" in resp.content
         assert b"4 rounds" in resp.content
 
+    def test_rr_odd_n_shows_correct_round_count(self, client):
+        """Regression: the league-detail RR round-count formula used
+        (n-1) unconditionally, which is wrong for odd n. A 5-team
+        single-leg RR produces 5 Berger rounds, not 4.
+        """
+        from django.urls import reverse
+
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.fixtures import generate_round_robin
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(5):
+            StageEntryFactory(stage=stage)
+        generate_round_robin(stage)
+
+        url = reverse(
+            "tournament:league_detail",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev},
+        )
+        resp = client.get(url)
+        # 5 teams, rr_legs=1 → C(5,2) = 10 matches, 5 rounds (odd-n).
+        assert b"10 matches" in resp.content
+        assert b"5 rounds" in resp.content
+
     def test_league_detail_query_budget_is_bounded(self, client, django_assert_max_num_queries):
         """Regression: ``_fixture_summary`` was called per-stage in a
         loop, producing O(stages) queries on a public page. The fix

@@ -200,12 +200,14 @@ class TestBuildPlanRoundRobin:
     @pytest.mark.parametrize(
         "rr_legs,n,expected_matches,expected_rounds",
         [
-            (1, 3, 3, 2),  # C(3,2)=3 pairings, 2 rounds odd-n
-            (1, 5, 10, 4),  # C(5,2)=10 pairings, 4 rounds odd-n
-            (1, 7, 21, 6),
-            (2, 3, 6, 4),
-            (2, 5, 20, 8),
-            (2, 7, 42, 12),
+            (1, 3, 3, 3),  # C(3,2)=3 pairings, 3 rounds (odd-n)
+            (1, 4, 6, 3),  # C(4,2)=6 pairings, 3 rounds (even-n control)
+            (1, 5, 10, 5),  # C(5,2)=10 pairings, 5 rounds (odd-n)
+            (1, 7, 21, 7),  # C(7,2)=21 pairings, 7 rounds (odd-n)
+            (2, 3, 6, 6),
+            (2, 4, 12, 6),  # even-n control
+            (2, 5, 20, 10),
+            (2, 7, 42, 14),
         ],
     )
     def test_rr_predicted_matrix_matches_generator_output(
