@@ -170,6 +170,39 @@ class TestBuildPlanRoundRobin:
         labels = {p.label: p.status for p in plan.preconditions}
         assert labels["rr_legs is set"] == "fail"
 
+    def test_rr_invalid_rr_legs_is_fail(self, client):
+        """Regression: _berger_pairings_for_group silently treats
+        rr_legs > 1 as 2. Corrupted rows with rr_legs=3 would show a
+        3x predicted count in the UI but the generator would only
+        emit 2 legs. Validate against SUPPORTED_RR_LEGS in both
+        places so a bad row fails visibly.
+
+        The DB CHECK constraint prevents writing rr_legs=3 via the ORM,
+        so we use mock.patch to simulate an in-memory corrupted config.
+        """
+        from unittest.mock import patch
+
+        from soccer.models import SoccerStageConfig
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+
+        client.force_login(_make_host(t))
+        # Patch the rr_legs property on the model class to return 3,
+        # simulating a corrupted in-memory config object.
+        with patch.object(
+            SoccerStageConfig, "rr_legs", new_callable=lambda: property(lambda self: 3)
+        ):
+            plan = client.get(_confirm_url(stage)).context["plan"]
+
+        assert plan.can_generate is False
+        labels = {p.label: p.status for p in plan.preconditions}
+        assert labels.get("rr_legs is set") == "fail"
+
     def test_rr_group_of_1_is_warn_and_still_can_generate(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)

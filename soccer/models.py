@@ -29,6 +29,10 @@ _SOCCER_TYPE_FIELD = {
 # power-of-two cross-backend without bitwise expressions.
 SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
 
+# Berger table generator supports single- and double-round-robin only.
+# rr_legs > 2 would silently collapse to 2 legs in _berger_pairings_for_group.
+SUPPORTED_RR_LEGS = (1, 2)
+
 
 def max_rounds_for(n):
     """Maximum Swiss rounds for N teams without forcing rematches (§7.2).

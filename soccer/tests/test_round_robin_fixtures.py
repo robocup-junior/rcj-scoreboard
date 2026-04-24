@@ -83,6 +83,31 @@ class TestRoundRobinGuards:
         with pytest.raises(FixtureGenerationError, match="no rr_legs"):
             generate_round_robin(stage)
 
+    def test_refuses_unsupported_rr_legs(self):
+        """Regression: _berger_pairings_for_group silently treats
+        rr_legs > 1 as 2 legs, so rr_legs=3 would produce 2 legs
+        but predict 3x the match count.  _assert_rr_config must
+        reject unsupported values before the generator runs.
+
+        The DB CHECK constraint (soccer_stageconfig_rr_legs_valid)
+        prevents writing rr_legs=3 via the ORM, so we mock the
+        soccer_config attribute on the stage to return a config
+        with rr_legs=3 in-memory.
+        """
+        stage, _ = _rr_stage(count=4, rr_legs=1)
+        config = stage.soccer_config
+        fake_config = mock.MagicMock(spec=config, rr_legs=3)
+        with (
+            mock.patch.object(
+                type(stage),
+                "soccer_config",
+                new_callable=mock.PropertyMock,
+                return_value=fake_config,
+            ),
+            pytest.raises(FixtureGenerationError, match="not in"),
+        ):
+            generate_round_robin(stage)
+
     def test_refuses_stage_with_zero_stage_entries(self):
         """A stage with no StageEntry rows at all would silently
         return an empty match list under the old policy because

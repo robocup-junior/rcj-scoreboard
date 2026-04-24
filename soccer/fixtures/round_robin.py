@@ -15,7 +15,7 @@ from soccer.fixtures.common import (
     group_sort_key,
 )
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, SUPPORTED_RR_LEGS, Match
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +173,13 @@ def _assert_rr_config(stage):
             f"despite stage_type=round_robin — the row bypassed clean() "
             f"(check for a stray .update() that set swiss_rounds or "
             f"se_bracket_size on this row)."
+        )
+    if config.rr_legs not in SUPPORTED_RR_LEGS:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {stage.name!r} has "
+            f"rr_legs={config.rr_legs}, not in {sorted(SUPPORTED_RR_LEGS)}. "
+            f"The Berger table generator supports single- and double-round-robin "
+            f"only; larger leg counts would silently collapse to 2 legs."
         )
     return config
 

@@ -31,6 +31,7 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
 )
@@ -126,6 +127,16 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
                 "rr_legs is set",
                 _FAIL,
                 "SoccerStageConfig.rr_legs is missing; edit the stage to set it.",
+            )
+        )
+        rr_legs = None
+    elif config.rr_legs not in SUPPORTED_RR_LEGS:
+        preconditions.append(
+            _Precondition(
+                "rr_legs is set",
+                _FAIL,
+                f"rr_legs={config.rr_legs} is not supported "
+                f"(expected one of {sorted(SUPPORTED_RR_LEGS)}).",
             )
         )
         rr_legs = None
