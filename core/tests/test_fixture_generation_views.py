@@ -168,7 +168,7 @@ class TestBuildPlanRoundRobin:
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
-        assert labels["rr_legs is set"] == "fail"
+        assert labels["Round-robin format"] == "fail"
 
     def test_rr_invalid_rr_legs_is_fail(self, client):
         """Regression: _berger_pairings_for_group silently treats
@@ -201,7 +201,7 @@ class TestBuildPlanRoundRobin:
 
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
-        assert labels.get("rr_legs is set") == "fail"
+        assert labels.get("Round-robin format") == "fail"
 
     def test_rr_group_of_1_is_warn_and_still_can_generate(self, client):
         t = TournamentFactory(is_public=True)
@@ -359,7 +359,7 @@ class TestBuildPlanSingleElim:
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
-        assert labels["se_bracket_size is set"] == "fail"
+        assert labels["Bracket size"] == "fail"
 
     def test_se_undersized_field_is_ok_and_pred_includes_byes(self, client):
         """Fewer teams than the bracket (e.g. bracket=8, T=5) is a
@@ -506,7 +506,7 @@ class TestBuildPlanSwiss:
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
-        assert labels["swiss_rounds is set"] == "fail"
+        assert labels["Number of Swiss rounds"] == "fail"
 
 
 class TestPostHappyPath:

@@ -145,25 +145,31 @@ def _build_plan_rr(stage) -> _FixtureGenPlan:
     if config is None or config.rr_legs is None:
         preconditions.append(
             _Precondition(
-                "rr_legs is set",
+                "Round-robin format",
                 _FAIL,
-                "SoccerStageConfig.rr_legs is missing; edit the stage to set it.",
+                "Set how many times each pair should play — edit the stage to "
+                "choose single (1) or double (2) round-robin.",
             )
         )
         rr_legs = None
     elif config.rr_legs not in SUPPORTED_RR_LEGS:
         preconditions.append(
             _Precondition(
-                "rr_legs is set",
+                "Round-robin format",
                 _FAIL,
-                f"rr_legs={config.rr_legs} is not supported "
-                f"(expected one of {sorted(SUPPORTED_RR_LEGS)}).",
+                f"Stage has {config.rr_legs} legs per pair, but only single (1) "
+                f"and double (2) round-robin are supported.",
             )
         )
         rr_legs = None
     else:
         rr_legs = config.rr_legs
-        preconditions.append(_Precondition("rr_legs is set", _OK, f"rr_legs = {rr_legs}"))
+        detail = (
+            "Single round-robin (each pair plays once)."
+            if rr_legs == 1
+            else "Double round-robin (each pair plays twice — home and away)."
+        )
+        preconditions.append(_Precondition("Round-robin format", _OK, detail))
 
     declared_groups = _declared_group_keys(stage)
     if not declared_groups:
@@ -261,9 +267,10 @@ def _build_plan_swiss(stage) -> _FixtureGenPlan:
     if config is None or config.swiss_rounds is None:
         preconditions.append(
             _Precondition(
-                "swiss_rounds is set",
+                "Number of Swiss rounds",
                 _FAIL,
-                "SoccerStageConfig.swiss_rounds is missing; edit the stage to set it.",
+                "Set how many Swiss rounds the stage should run — "
+                "edit the stage to choose a number.",
             )
         )
         swiss_rounds = None
@@ -271,9 +278,9 @@ def _build_plan_swiss(stage) -> _FixtureGenPlan:
         swiss_rounds = config.swiss_rounds
         preconditions.append(
             _Precondition(
-                "swiss_rounds is set",
+                "Number of Swiss rounds",
                 _OK,
-                f"{swiss_rounds} rounds total (this action generates round 1).",
+                f"{swiss_rounds} rounds planned; this action generates round 1.",
             )
         )
 
@@ -343,26 +350,26 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
     if config is None or config.se_bracket_size is None:
         preconditions.append(
             _Precondition(
-                "se_bracket_size is set",
+                "Bracket size",
                 _FAIL,
-                "SoccerStageConfig.se_bracket_size is missing; edit the stage to set it.",
+                "Set the bracket size on the stage — 2, 4, 8, 16, 32, 64, 128, or 256 teams.",
             )
         )
         bracket_size = None
     elif config.se_bracket_size not in SUPPORTED_SE_BRACKET_SIZES:
         preconditions.append(
             _Precondition(
-                "se_bracket_size is set",
+                "Bracket size",
                 _FAIL,
-                f"se_bracket_size={config.se_bracket_size} is not supported "
-                f"(expected one of {sorted(SUPPORTED_SE_BRACKET_SIZES)}).",
+                f"Bracket size {config.se_bracket_size} isn't supported. "
+                f"Pick one of {', '.join(str(n) for n in sorted(SUPPORTED_SE_BRACKET_SIZES))}.",
             )
         )
         bracket_size = None
     else:
         bracket_size = config.se_bracket_size
         preconditions.append(
-            _Precondition("se_bracket_size is set", _OK, f"bracket = {bracket_size}")
+            _Precondition("Bracket size", _OK, f"{bracket_size}-team single-elimination bracket")
         )
 
     if bracket_size is None:
