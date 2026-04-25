@@ -190,7 +190,7 @@ def _format_unplaced_row(unplaced) -> _UnplacedRow:
     if unplaced.reason.value == UnplacedReason.INSUFFICIENT_REFEREES.value:
         detail_text = (
             f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
-            f"at venue id {detail.get('attempted_venue_id')} · "
+            f"at {detail.get('attempted_venue_name', '?')} · "
             f"{detail.get('attempted_start_iso', '')[:16].replace('T', ' ')}"
         )
     else:
@@ -342,14 +342,12 @@ def _build_plan(stage) -> _AutoplacePlan:
     if any(p.status == _FAIL for p in plan.preconditions):
         return plan
 
-    # Dry-run preview. Defensive: if the service raises ValueError
-    # (e.g., a precondition we don't yet model), surface a soft-fail
-    # rather than 500.
-    try:
-        preview = predict_autoplace(stage)
-    except ValueError:
-        return plan
-
+    # Dry-run preview. We deliberately do NOT catch ValueError here:
+    # every input that predict_autoplace rejects is already gated by
+    # a precondition above. If they ever drift, surface as a loud
+    # 500 — masking it with an empty preview leaves the host with a
+    # green "Auto-place" button that 500s on POST.
+    preview = predict_autoplace(stage)
     plan.proposed_placed = [_format_proposed_row(p) for p in preview.placed]
     plan.proposed_unplaced = [_format_unplaced_row(u) for u in preview.unplaced]
     return plan

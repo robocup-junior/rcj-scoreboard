@@ -317,6 +317,17 @@ class TestStageAutoplaceConfirmPreview:
         assert ref.last_name in row.referee_names
         assert plan.proposed_unplaced == []
 
+        # Match code should be the resolved match (only one in stage).
+        from soccer.models import Match
+
+        only_match = Match.objects.get(stage=stage)
+        assert row.match_code == only_match.code
+        # start_iso uses isoformat(timespec="minutes") so includes
+        # the timezone offset.
+        assert row.start_iso.startswith(tournament.start_date.isoformat())
+        assert "T" in row.start_iso  # date-time separator
+        assert ":" in row.start_iso.split("T", 1)[1]  # has hours:minutes
+
     def test_preview_partial_unplaceable(self, client):
         """Match with placeholder teams ends up in proposed_unplaced."""
         tournament, league, stage, _, _ = self._setup_happy()
@@ -342,6 +353,14 @@ class TestStageAutoplaceConfirmPreview:
         unplaced = plan.proposed_unplaced[0]
         assert unplaced.reason_label == "Teams not yet resolved"
 
+        # Pin the placed row is the resolved match, not the placeholder.
+        from soccer.models import Match
+
+        resolved = Match.objects.filter(stage=stage, home_team__isnull=False).get()
+        placeholder = Match.objects.filter(stage=stage, home_team__isnull=True).get()
+        assert plan.proposed_placed[0].match_code == resolved.code
+        assert plan.proposed_unplaced[0].match_code == placeholder.code
+
     def test_preview_skipped_when_preconditions_fail(self, client):
         """Dry-run not invoked when preconditions block the run —
         guards against burning DB round-trips on misconfigured stages."""
@@ -357,3 +376,52 @@ class TestStageAutoplaceConfirmPreview:
         assert plan.can_run is False
         assert plan.proposed_placed == []
         assert plan.proposed_unplaced == []
+
+
+class TestPredictPreconditionParity:
+    """Lock the contract that every ValueError predict_autoplace can
+    raise corresponds to a precondition row in _build_plan. If they
+    drift, _build_plan would either silently empty the preview or 500
+    on GET — both worse than a precondition row that fails loudly.
+    """
+
+    def test_predict_autoplace_raises_only_on_modelled_preconditions(self):
+        """For each ValueError path in predict_autoplace, the
+        corresponding state must produce a fail row in _build_plan
+        BEFORE predict_autoplace would be called.
+
+        Concretely: build the four states predict_autoplace rejects
+        and assert the precondition layer catches them first
+        (i.e., plan.can_run is False before dry-run runs).
+        """
+        from core.autoplace_views import _build_plan
+
+        # 1. autoplace_enabled=False
+        t = TournamentFactory(is_public=True)
+        t.schedule_template.autoplace_enabled = False
+        t.schedule_template.save()
+        league = LeagueFactory(tournament=t)
+        stage = _frozen_stage_with_matches(t, league)
+        plan = _build_plan(stage)
+        assert plan.can_run is False
+        assert any(
+            p.label == "Auto-placement enabled" and p.status == "fail" for p in plan.preconditions
+        )
+
+        # 2. invalid timezone
+        t2 = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
+        league2 = LeagueFactory(tournament=t2)
+        stage2 = _frozen_stage_with_matches(t2, league2)
+        plan2 = _build_plan(stage2)
+        assert plan2.can_run is False
+        assert any(p.label == "Timezone valid" and p.status == "fail" for p in plan2.preconditions)
+
+        # `league_app != soccer` is gated by URL routing (the autoplace
+        # view only mounts for soccer stages); not testable via _build_plan
+        # because the function signature presumes a soccer stage.
+        # `n_referees_per_match < 1` is unreachable from _build_plan —
+        # we always call predict_autoplace with the default value of 1.
+        # Missing ScheduleTemplate is unreachable in tests because
+        # TournamentFactory's post_save signal always creates one;
+        # production-only state, covered by the "Schedule template
+        # configured" precondition row in _build_plan.

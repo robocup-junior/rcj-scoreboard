@@ -94,6 +94,7 @@ class InsufficientRefereesDetail(TypedDict):
     required: int
     attempted_start_iso: str
     attempted_venue_id: int
+    attempted_venue_name: str
 
 
 @dataclass(frozen=True)
@@ -665,6 +666,7 @@ def _attempt_match(
             "required": n_referees_per_match,
             "attempted_start_iso": start.isoformat(),
             "attempted_venue_id": venue.id,
+            "attempted_venue_name": venue.name,
         }
         return Unplaced(match=match, reason=UnplacedReason.INSUFFICIENT_REFEREES, detail=detail)
 
