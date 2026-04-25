@@ -158,3 +158,118 @@ class TestStageAutoplaceConfirmGet:
         # Just sanity-check the form is present + Auto-place button is there.
         # Disabled-vs-not is best validated via plan.can_run (above).
         assert action in body
+
+
+class TestStageAutoplaceConfirmPreconditions:
+    """One test per precondition fail row, mirroring spec §6.1."""
+
+    def test_unfrozen_stage_fails(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(p.label == "Stage frozen" and p.status == "fail" for p in plan.preconditions)
+
+    def test_stage_without_matches_fails(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+        # Frozen entries but no matches.
+        team = TeamFactory(league=league)
+        StageEntryFactory(
+            stage=stage,
+            team=team,
+            frozen_at=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5),
+        )
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(
+            p.label == "Stage has matches" and p.status == "fail" for p in plan.preconditions
+        )
+
+    def test_autoplace_disabled_fails(self, client):
+        tournament = TournamentFactory(is_public=True)
+        tournament.schedule_template.autoplace_enabled = False
+        tournament.schedule_template.save()
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(
+            p.label == "Auto-placement enabled" and p.status == "fail" for p in plan.preconditions
+        )
+
+    def test_no_venue_availability_fails(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        # Add ref availability but skip venue availability.
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(
+            p.label == "Venue availability present" and p.status == "fail"
+            for p in plan.preconditions
+        )
+
+    def test_no_referee_availability_fails(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        # No refs; precondition should fail.
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(
+            p.label == "Referee availability present" and p.status == "fail"
+            for p in plan.preconditions
+        )
+
+    def test_invalid_timezone_fails(self, client):
+        tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        plan = response.context["plan"]
+        assert plan.can_run is False
+        assert any(p.label == "Timezone valid" and p.status == "fail" for p in plan.preconditions)
