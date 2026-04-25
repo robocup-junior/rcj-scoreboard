@@ -23,9 +23,12 @@ from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
-from soccer.fixtures import FixtureGenerationError, generate_fixtures
+from soccer.fixtures import (
+    FixtureGenerationError,
+    generate_fixtures,
+    predict_single_elim_specs,
+)
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.single_elim import _bracket_plan
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -113,7 +116,7 @@ def _display_stage_type(stage) -> str:
 
 
 def _count_rounds_from_se_specs(specs) -> int:
-    """Count distinct SE rounds from a ``_bracket_plan`` result.
+    """Count distinct SE rounds from a ``predict_single_elim_specs`` result.
 
     Buckets labels into their round-kind: ``F``, ``3RD``, ``QF``,
     ``SF``, or ``R{N}`` (R16/R32/etc. bucket per-size). Mirrors the
@@ -440,11 +443,8 @@ def _build_plan_se(stage) -> _FixtureGenPlan:
     predicted_rounds: int | None = None
     if bracket_size is not None and team_range_ok:
         has_bronze = stage.league.tournament.has_third_place_match
-        specs = _bracket_plan(
-            t=active,
-            bracket_size=bracket_size,
-            has_bronze=has_bronze,
-            code_prefix="",
+        specs = predict_single_elim_specs(
+            t=active, bracket_size=bracket_size, has_bronze=has_bronze
         )
         predicted_matches = len(specs)
         predicted_rounds = _count_rounds_from_se_specs(specs)

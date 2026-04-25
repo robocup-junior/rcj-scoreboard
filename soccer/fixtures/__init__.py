@@ -6,6 +6,9 @@ Public surface:
 - ``generate_round_robin`` (spec §7.1, issue #20)
 - ``generate_swiss_round`` (spec §7.2, issue #22)
 - ``generate_single_elim`` (spec §7.3, issue #23)
+- ``predict_single_elim_specs`` — pure dry-run planner used by the
+  fixture-generation UI to compute predicted match/round counts
+  without touching the DB
 - ``resolve_downstream_placeholders`` (spec §10.5, issue #24)
 - ``FixtureGenerationError`` (shared base)
 """
@@ -13,13 +16,28 @@ Public surface:
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.round_robin import generate_round_robin
-from soccer.fixtures.single_elim import generate_single_elim
+from soccer.fixtures.single_elim import _bracket_plan, generate_single_elim
 from soccer.fixtures.swiss import generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
 )
+
+
+def predict_single_elim_specs(*, t, bracket_size, has_bronze):
+    """Return the list of ``MatchSpec`` rows the SE generator would
+    emit for a stage with ``t`` active teams, ``bracket_size`` slots,
+    and ``has_bronze`` set to the tournament's third-place flag.
+
+    Pure read; does not touch the DB and does not raise on the typical
+    UI inputs the fixture-generation view feeds in (the view has
+    already validated bracket_size membership and the team-count
+    range before calling this). Wraps ``single_elim._bracket_plan``
+    with ``code_prefix=""`` so callers don't need to know about the
+    label-formatting plumbing.
+    """
+    return _bracket_plan(t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix="")
 
 
 def generate_fixtures(stage, *, actor=None):
@@ -53,5 +71,6 @@ __all__ = [
     "generate_round_robin",
     "generate_single_elim",
     "generate_swiss_round",
+    "predict_single_elim_specs",
     "resolve_downstream_placeholders",
 ]
