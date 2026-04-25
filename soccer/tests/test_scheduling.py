@@ -132,8 +132,7 @@ class TestReportTypes:
     def test_planned_placement_has_required_fields(self):
         """PlannedPlacement is a frozen dataclass holding the
         proposed (match, start, venue, assignments) tuple."""
-        # Just confirm the dataclass exists and is frozen — using
-        # MagicMock spares us building real Match/Venue/Referee here.
+        from dataclasses import FrozenInstanceError
         from unittest.mock import MagicMock
 
         from soccer.scheduling import PlannedPlacement
@@ -144,7 +143,7 @@ class TestReportTypes:
             venue=MagicMock(),
             assignments=[],
         )
-        with pytest.raises(Exception):  # noqa: B017 - FrozenInstanceError or AttributeError
+        with pytest.raises(FrozenInstanceError):
             pp.match = MagicMock()
 
 

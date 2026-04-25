@@ -38,8 +38,8 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from core.models import Stage
-    from soccer.models import Match, Referee
+    from core.models import Stage, Venue
+    from soccer.models import Match, MatchReferee, Referee
 
 
 # Public API (spec §6b primitives + §3 orchestrator + §10 report types).
@@ -118,8 +118,8 @@ class PlannedPlacement:
 
     match: Match
     start: datetime.datetime
-    venue: object  # core.Venue; kept untyped to avoid a runtime import.
-    assignments: list  # list[tuple[Referee, MatchReferee.Role]]
+    venue: Venue
+    assignments: list[tuple[Referee, MatchReferee.Role]]
 
 
 @dataclass
