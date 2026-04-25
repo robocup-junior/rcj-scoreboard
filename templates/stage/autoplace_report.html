@@ -17,9 +17,11 @@
 
 {% block tournament_content %}
   <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Last run</div>
-    </div>
+    {% if report %}
+      <div class="panel-head">
+        <div class="panel-title">Last run</div>
+      </div>
+    {% endif %}
 
     {% if not report %}
       <div class="panel-empty">
@@ -45,11 +47,7 @@
               <tr>
                 <td class="mono">{{ u.match_code }}</td>
                 <td>{{ u.reason_label }}</td>
-                <td class="muted">
-                  {% if u.reason == "insufficient_referees" %}
-                    {{ u.detail.available }} of {{ u.detail.required }} needed at {{ u.detail.attempted_venue_name }} · {{ u.detail.attempted_start_iso|slice:":16"|cut:"T" }}
-                  {% endif %}
-                </td>
+                <td class="muted">{{ u.detail_text }}</td>
               </tr>
             {% endfor %}
           </tbody>

@@ -109,6 +109,7 @@ class _AutoplaceReport:
                     "match_code": u.match.code,
                     "reason": u.reason.value,
                     "reason_label": _UNPLACED_REASON_LABELS.get(u.reason.value, u.reason.value),
+                    "detail_text": _format_unplaced_detail_text(u.reason.value, dict(u.detail)),
                     "detail": dict(u.detail),
                 }
                 for u in result.unplaced
@@ -187,17 +188,29 @@ def _format_proposed_row(placement) -> _ProposedRow:
     )
 
 
+def _format_unplaced_detail_text(reason: str, detail: dict) -> str:
+    """Human-readable secondary line for an unplaced row.
+
+    Empty for reasons that carry no per-row detail
+    (TEAMS_NOT_RESOLVED, NO_VALID_SLOT). For
+    INSUFFICIENT_REFEREES, render the venue name + slot start
+    so a host can correlate the row with the schedule.
+    """
+    if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
+        return ""
+    detail = detail or {}
+    iso = detail.get("attempted_start_iso", "")
+    when = iso[:16].replace("T", " ") if iso else ""
+    venue_name = detail.get("attempted_venue_name", "?")
+    return (
+        f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
+        f"at {venue_name} · {when}"
+    )
+
+
 def _format_unplaced_row(unplaced) -> _UnplacedRow:
     label = _UNPLACED_REASON_LABELS.get(unplaced.reason.value, unplaced.reason.value)
-    detail = unplaced.detail or {}
-    if unplaced.reason.value == UnplacedReason.INSUFFICIENT_REFEREES.value:
-        detail_text = (
-            f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
-            f"at {detail.get('attempted_venue_name', '?')} · "
-            f"{detail.get('attempted_start_iso', '')[:16].replace('T', ' ')}"
-        )
-    else:
-        detail_text = ""
+    detail_text = _format_unplaced_detail_text(unplaced.reason.value, unplaced.detail or {})
     return _UnplacedRow(
         match_code=unplaced.match.code,
         reason_label=label,
@@ -369,7 +382,6 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
             "league": self.get_league(),
             "stage": stage,
             "plan": _build_plan(stage),
-            "unplaced_reason_labels": _UNPLACED_REASON_LABELS,
         }
 
     def get(self, request, *args, **kwargs):
@@ -417,5 +429,4 @@ class StageAutoplaceReportView(HostRequiredMixin, _StageScopedMixin, TemplateVie
         ctx["stage"] = stage
         payload = self.request.session.pop(_session_key(stage), None)
         ctx["report"] = _AutoplaceReport.from_session(payload)
-        ctx["unplaced_reason_labels"] = _UNPLACED_REASON_LABELS
         return ctx

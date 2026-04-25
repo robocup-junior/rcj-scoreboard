@@ -557,12 +557,14 @@ class TestStageAutoplaceReportGet:
                     "match_code": "F1",
                     "reason": "no_valid_slot",
                     "reason_label": "No valid venue + time slot",
+                    "detail_text": "",
                     "detail": {},
                 },
                 {
                     "match_code": "SF1",
                     "reason": "insufficient_referees",
                     "reason_label": "Not enough eligible referees",
+                    "detail_text": "0 of 1 needed at Field 1 · 2026-04-25 14:00",
                     "detail": {
                         "available": 0,
                         "required": 1,
@@ -587,6 +589,7 @@ class TestStageAutoplaceReportGet:
         assert b"No valid venue + time slot" in body
         assert b"Not enough eligible referees" in body
         assert b"Field 1" in body  # venue name in the detail line
+        assert b"0 of 1 needed at Field 1" in body
 
         # Second GET: payload was popped on the first GET.
         response2 = client.get(_report_url(tournament, league, stage))
