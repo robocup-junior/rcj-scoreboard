@@ -23,7 +23,8 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from django.shortcuts import render
+from django.contrib import messages
+from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.views import View
 from django.views.generic import TemplateView
@@ -33,6 +34,7 @@ from soccer.models import Match
 from soccer.scheduling import (
     AutoplaceReport,
     UnplacedReason,
+    autoplace_stage,
     predict_autoplace,
 )
 
@@ -357,7 +359,7 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
     """GET renders the confirm plan; POST runs autoplace_stage."""
 
     template_name = "stage/autoplace_confirm.html"
-    http_method_names = ["get", "head", "options"]
+    http_method_names = ["get", "post", "head", "options"]
 
     def _context(self):
         stage = self.get_stage()
@@ -371,6 +373,34 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context())
+
+    def post(self, request, *args, **kwargs):
+        stage = self.get_stage()
+        try:
+            result = autoplace_stage(stage, mode="fill", actor=request.user)
+        except ValueError as exc:
+            ctx = self._context()
+            ctx["error_message"] = str(exc)
+            return render(request, self.template_name, ctx)
+        request.session[_session_key(stage)] = _AutoplaceReport.from_result(result).to_session()
+        if result.unplaced:
+            messages.warning(
+                request,
+                f"Auto-placed {result.placed_count} match"
+                f"{pluralize(result.placed_count, 'es')}; "
+                f"{len(result.unplaced)} couldn't be placed.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Auto-placed {result.placed_count} match{pluralize(result.placed_count, 'es')}.",
+            )
+        return redirect(
+            "tournament:stage_autoplace_report",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+            pk=stage.pk,
+        )
 
 
 class StageAutoplaceReportView(HostRequiredMixin, _StageScopedMixin, TemplateView):

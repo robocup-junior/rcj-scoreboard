@@ -425,3 +425,96 @@ class TestPredictPreconditionParity:
         # TournamentFactory's post_save signal always creates one;
         # production-only state, covered by the "Schedule template
         # configured" precondition row in _build_plan.
+
+
+class TestStageAutoplacePost:
+    """POST runs autoplace_stage, stashes the report, redirects."""
+
+    def _setup_happy(self):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        return tournament, league, stage
+
+    def test_post_happy_path_redirects_to_report(self, client):
+        tournament, league, stage = self._setup_happy()
+
+        client.force_login(_make_host(tournament))
+        response = client.post(_confirm_url(tournament, league, stage))
+
+        assert response.status_code == 302
+        assert response.url == reverse(
+            "tournament:stage_autoplace_report",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        # Match was actually placed.
+        from soccer.models import Match
+
+        m = Match.objects.get(stage=stage)
+        assert m.scheduled_start is not None
+        assert m.venue is not None
+        # Session stash carries the report.
+        session = client.session
+        key = f"autoplace_report_{stage.pk}"
+        assert key in session
+        assert session[key]["placed_count"] == 1
+        assert session[key]["unplaced"] == []
+
+    def test_post_partial_run_uses_warning_flash(self, client):
+        tournament, league, stage = self._setup_happy()
+        # Add an unresolvable match so the run is partial.
+        MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=None,
+            away_team=None,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        client.force_login(_make_host(tournament))
+        response = client.post(_confirm_url(tournament, league, stage), follow=False)
+        # Inspect messages on the redirect.
+        from django.contrib.messages import get_messages
+
+        msgs = list(get_messages(response.wsgi_request))
+        assert any("couldn't be placed" in str(m) for m in msgs)
+        assert any(m.level_tag == "warning" for m in msgs)
+
+    def test_post_value_error_re_renders_confirm(self, client, monkeypatch):
+        tournament, league, stage = self._setup_happy()
+
+        from core import autoplace_views
+
+        def _boom(*args, **kwargs):
+            raise ValueError("boom")
+
+        monkeypatch.setattr(autoplace_views, "autoplace_stage", _boom)
+
+        client.force_login(_make_host(tournament))
+        response = client.post(_confirm_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        assert b"boom" in response.content
+        # No DB write.
+        from soccer.models import Match
+
+        m = Match.objects.get(stage=stage)
+        assert m.scheduled_start is None
