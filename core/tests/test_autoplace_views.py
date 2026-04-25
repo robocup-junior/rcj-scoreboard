@@ -59,6 +59,14 @@ def _make_host(tournament):
     return user
 
 
+def _make_editor(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(
+        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    return user
+
+
 def _frozen_stage_with_matches(tournament, league):
     """Build a stage with frozen entries + one unplaced Match."""
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -595,3 +603,66 @@ class TestStageAutoplaceReportGet:
         response2 = client.get(_report_url(tournament, league, stage))
         assert response2.context["report"] is None
         assert b"No report yet" in response2.content
+
+
+class TestStageAutoplacePermissions:
+    """HostRequiredMixin: editor 403, viewer 404, anon login redirect."""
+
+    def test_editor_gets_403_on_get(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_editor(tournament))
+        assert client.get(_confirm_url(tournament, league, stage)).status_code == 403
+
+    def test_editor_gets_403_on_post(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_editor(tournament))
+        assert client.post(_confirm_url(tournament, league, stage)).status_code == 403
+
+    def test_viewer_gets_404(self, client):
+        # Private tournament; an unrelated logged-in user shouldn't even
+        # see it — visibility-first.
+        tournament = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(UserFactory())  # no membership
+        assert client.get(_confirm_url(tournament, league, stage)).status_code == 404
+
+    def test_anon_redirected_to_login(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        response = client.get(_confirm_url(tournament, league, stage))
+        assert response.status_code == 302
+        assert "/accounts/login/" in response["Location"]
+
+    def test_report_requires_host(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_editor(tournament))
+        assert client.get(_report_url(tournament, league, stage)).status_code == 403
+
+
+class TestUnplacedReasonLabelCompleteness:
+    """Meta-test: every UnplacedReason enum member has a human label.
+
+    Adding a new reason to soccer.scheduling.UnplacedReason without a
+    corresponding entry in _UNPLACED_REASON_LABELS would produce raw
+    enum values in the UI (e.g. "no_valid_slot" instead of "No valid
+    venue + time slot"). This test fails loudly so the dict is kept
+    in lockstep with the enum.
+    """
+
+    def test_every_enum_member_has_a_label(self):
+        from core.autoplace_views import _UNPLACED_REASON_LABELS
+        from soccer.scheduling import UnplacedReason
+
+        for member in UnplacedReason:
+            assert member.value in _UNPLACED_REASON_LABELS, (
+                f"UnplacedReason.{member.name} has no entry in "
+                f"_UNPLACED_REASON_LABELS — add one in core/autoplace_views.py."
+            )
