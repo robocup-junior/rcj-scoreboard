@@ -314,7 +314,7 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
     """GET renders the confirm plan; POST runs autoplace_stage."""
 
     template_name = "stage/autoplace_confirm.html"
-    http_method_names = ["get", "post", "head", "options"]
+    http_method_names = ["get", "head", "options"]
 
     def _context(self):
         stage = self.get_stage()
@@ -328,11 +328,6 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context())
-
-    def post(self, request, *args, **kwargs):
-        # POST handler is wired in Task 8; for now delegate to GET so
-        # the URL doesn't 405. The Task 8 work replaces this body.
-        return self.get(request, *args, **kwargs)
 
 
 class StageAutoplaceReportView(HostRequiredMixin, _StageScopedMixin, TemplateView):
