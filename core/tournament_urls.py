@@ -8,6 +8,7 @@ from django.urls import path
 
 from core import (
     auto_seed_views,
+    autoplace_views,
     fixture_generation_views,
     league_views,
     stage_entry_views,
@@ -135,6 +136,16 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/fixtures/new/",
         fixture_generation_views.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/autoplace/new/",
+        autoplace_views.StageAutoplaceView.as_view(),
+        name="stage_autoplace_confirm",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/autoplace/report/",
+        autoplace_views.StageAutoplaceReportView.as_view(),
+        name="stage_autoplace_report",
     ),
     path(
         "teams/",

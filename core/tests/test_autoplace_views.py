@@ -1,0 +1,117 @@
+"""Tests for core.autoplace_views (#55).
+
+See docs/superpowers/specs/2026-04-25-autoplace-schedule-ui-design.md.
+"""
+
+import datetime
+import zoneinfo
+
+import pytest
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+from core.tests.factories import (
+    VenueFactory as CoreVenueFactory,
+)
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    SoccerStageConfig,
+)
+from soccer.tests.factories import (
+    MatchFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    VenueAvailabilityFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def _confirm_url(tournament, league, stage):
+    return reverse(
+        "tournament:stage_autoplace_confirm",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+def _make_host(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(
+        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
+    )
+    return user
+
+
+def _frozen_stage_with_matches(tournament, league):
+    """Build a stage with frozen entries + one unplaced Match."""
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+    teams = [TeamFactory(league=league) for _ in range(2)]
+    # ``entered_at`` is auto_now_add so a wall-clock-now ``frozen_at``
+    # races the insert; pick a future time so the gte-entered check
+    # constraint passes deterministically.
+    frozen_at = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5)
+    for t in teams:
+        StageEntryFactory(
+            stage=stage,
+            team=t,
+            frozen_at=frozen_at,
+        )
+    MatchFactory(
+        stage=stage,
+        sequence=1,
+        home_team=teams[0],
+        away_team=teams[1],
+        scheduled_start=None,
+        venue=None,
+        duration=datetime.timedelta(minutes=25),
+    )
+    return stage
+
+
+class TestStageAutoplaceConfirmGet:
+    def test_get_renders_confirm_page_for_host(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_confirm_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        plan = response.context["plan"]
+        assert plan.pending_match_count == 1
+        assert plan.total_match_count == 1
+        assert plan.eligible_referee_count == 1
+        assert plan.venue_window_count == 1
+        # No precondition is fail — but plan.can_run depends on the
+        # dry-run wiring in Task 7. Without it, the view's `proposed_placed`
+        # is empty; can_run still depends on preconditions only here.
+        assert all(p.status != "fail" for p in plan.preconditions)
