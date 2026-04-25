@@ -797,6 +797,48 @@ class TestPredictAutoplace:
 
 
 @pytest.mark.django_db
+class TestPredictAutoplaceValidation:
+    """Validation parity with autoplace_stage. predict_autoplace
+    surfaces template / config / timezone errors at preview time so
+    the confirm page can render them inline rather than only at POST.
+    """
+
+    def test_raises_when_n_referees_below_one(self):
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        with pytest.raises(ValueError, match="n_referees_per_match must be >= 1"):
+            scheduling.predict_autoplace(stage, n_referees_per_match=0)
+
+    def test_raises_when_stage_is_not_soccer(self):
+        # Build a stage with a non-soccer league_app via direct DB write,
+        # mirroring TestAutoplacePreconditions::test_raises_when_stage_is_not_soccer.
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        stage.league_app = "not_soccer"
+        stage.save(update_fields=["league_app"])
+        with pytest.raises(ValueError, match=r"stage\.league_app must be"):
+            scheduling.predict_autoplace(stage)
+
+    def test_raises_when_autoplace_disabled(self):
+        tournament = TournamentFactory()
+        tournament.schedule_template.autoplace_enabled = False
+        tournament.schedule_template.save()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        with pytest.raises(ValueError, match="autoplace_enabled is False"):
+            scheduling.predict_autoplace(stage)
+
+    def test_raises_when_timezone_invalid(self):
+        tournament = TournamentFactory(timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league)
+        with pytest.raises(ValueError, match="invalid timezone"):
+            scheduling.predict_autoplace(stage)
+
+
+@pytest.mark.django_db
 class TestAutoplaceHappyPath:
     def test_places_three_matches_on_two_venues_with_two_refs(self):
         tournament = TournamentFactory()

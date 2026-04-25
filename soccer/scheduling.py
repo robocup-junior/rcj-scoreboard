@@ -618,18 +618,23 @@ def _record_unplaced(
     reason: UnplacedReason,
     detail: dict,
     unplaced: list[Unplaced],
+    *,
+    dry_run: bool = False,
 ) -> None:
-    """Append an :class:`Unplaced` entry AND emit a WARNING log line.
+    """Append an :class:`Unplaced` entry AND emit a log line.
 
-    Centralises the log-and-record pattern so all three unplaced
-    branches in :func:`autoplace_stage` (teams-not-resolved,
-    no-valid-slot, insufficient-referees) share a single format.
+    The real run logs at WARNING (operator-actionable: a persisted
+    decision left a match unplaced). The dry-run path logs at DEBUG —
+    it can fire on every confirm-page GET, and the structured entry
+    in the returned report is the authoritative record either way.
     """
-    logger.warning(
-        "autoplace.unplaced match=%s reason=%s detail=%s",
+    log = logger.debug if dry_run else logger.warning
+    log(
+        "autoplace.unplaced match=%s reason=%s detail=%s dry_run=%s",
         match.pk,
         reason.value,
         detail,
+        dry_run,
     )
     unplaced.append(Unplaced(match=match, reason=reason, detail=detail))
 
@@ -667,12 +672,12 @@ def _attempt_match(
 
 
 def _run(
-    stage,
+    stage: Stage,
     *,
     n_referees_per_match: int,
     mode: Literal["fill", "reset"],
     persist: bool,
-    actor,
+    actor: User | None,
 ) -> AutoplaceReport:
     """Shared core of autoplace_stage and predict_autoplace.
 
@@ -695,7 +700,8 @@ def _run(
         VenueAvailability,
     )
 
-    logger.info(
+    log = logger.info if persist else logger.debug
+    log(
         "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s persist=%s",
         stage.pk,
         stage.league.tournament_id,
@@ -732,7 +738,13 @@ def _run(
         for match in pending:
             outcome = _attempt_match(match, state, n_referees_per_match)
             if isinstance(outcome, Unplaced):
-                _record_unplaced(match, outcome.reason, outcome.detail, unplaced)
+                _record_unplaced(
+                    match,
+                    outcome.reason,
+                    outcome.detail,
+                    unplaced,
+                    dry_run=not persist,
+                )
                 continue
             if persist:
                 _place_match(match, outcome.start, outcome.venue, outcome.assignments, state)
@@ -748,7 +760,7 @@ def _run(
             placed.append(outcome)
             placed_count += 1
 
-        logger.info(
+        log(
             "autoplace.end stage=%s placed=%d unplaced=%d persist=%s",
             stage.pk,
             placed_count,
