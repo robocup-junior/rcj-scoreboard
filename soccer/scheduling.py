@@ -633,6 +633,38 @@ def _record_unplaced(
     unplaced.append(Unplaced(match=match, reason=reason, detail=detail))
 
 
+def _attempt_match(
+    match,
+    state: SchedulingState,
+    n_referees_per_match: int,
+) -> PlannedPlacement | Unplaced:
+    """Pure decision step for one match: try to find a candidate slot
+    on any eligible venue and pick referees. Returns either a
+    :class:`PlannedPlacement` (success) or an :class:`Unplaced` (with
+    a structured reason). Does NOT mutate ``state`` or the database;
+    callers are responsible for both.
+    """
+    if match.home_team_id is None or match.away_team_id is None:
+        return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
+
+    candidates = _iter_candidates_for_match(match, state)
+    if not candidates:
+        return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={})
+
+    start, venue = candidates[0]
+    assignments = _pick_referees(match, start, state, n_referees_per_match)
+    if len(assignments) < n_referees_per_match:
+        detail: InsufficientRefereesDetail = {
+            "available": len(assignments),
+            "required": n_referees_per_match,
+            "attempted_start_iso": start.isoformat(),
+            "attempted_venue_id": venue.id,
+        }
+        return Unplaced(match=match, reason=UnplacedReason.INSUFFICIENT_REFEREES, detail=detail)
+
+    return PlannedPlacement(match=match, start=start, venue=venue, assignments=assignments)
+
+
 def autoplace_stage(
     stage: Stage,
     *,
@@ -721,6 +753,7 @@ def autoplace_stage(
 
         state = _build_preload(stage)
         unplaced: list[Unplaced] = []
+        placed: list[PlannedPlacement] = []
         placed_count = 0
 
         pending = list(
@@ -734,28 +767,12 @@ def autoplace_stage(
         )
 
         for match in pending:
-            if match.home_team_id is None or match.away_team_id is None:
-                _record_unplaced(match, UnplacedReason.TEAMS_NOT_RESOLVED, {}, unplaced)
+            outcome = _attempt_match(match, state, n_referees_per_match)
+            if isinstance(outcome, Unplaced):
+                _record_unplaced(match, outcome.reason, outcome.detail, unplaced)
                 continue
-
-            candidates = _iter_candidates_for_match(match, state)
-            if not candidates:
-                _record_unplaced(match, UnplacedReason.NO_VALID_SLOT, {}, unplaced)
-                continue
-
-            start, venue = candidates[0]
-            assignments = _pick_referees(match, start, state, n_referees_per_match)
-            if len(assignments) < n_referees_per_match:
-                detail: InsufficientRefereesDetail = {
-                    "available": len(assignments),
-                    "required": n_referees_per_match,
-                    "attempted_start_iso": start.isoformat(),
-                    "attempted_venue_id": venue.id,
-                }
-                _record_unplaced(match, UnplacedReason.INSUFFICIENT_REFEREES, detail, unplaced)
-                continue
-
-            _place_match(match, start, venue, assignments, state)
+            _place_match(match, outcome.start, outcome.venue, outcome.assignments, state)
+            placed.append(outcome)
             placed_count += 1
 
         logger.info(
@@ -764,4 +781,8 @@ def autoplace_stage(
             placed_count,
             len(unplaced),
         )
-        return AutoplaceReport(placed_count=placed_count, unplaced=unplaced)
+        return AutoplaceReport(
+            placed_count=placed_count,
+            unplaced=unplaced,
+            placed=placed,
+        )

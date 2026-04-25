@@ -735,6 +735,58 @@ class TestAutoplaceHappyPath:
             assert m.venue is not None
             assert MatchReferee.objects.filter(match=m).count() == 1
 
+    def test_real_run_populates_placed_with_proposed_decisions(self):
+        """Regression: AutoplaceReport.placed should mirror placed_count
+        after a real run so callers can show per-match details."""
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        teams = [TeamFactory(league=league) for _ in range(2)]
+        match = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report = scheduling.autoplace_stage(stage)
+
+        assert report.placed_count == 1
+        assert len(report.placed) == 1
+        placement = report.placed[0]
+        assert placement.match == match
+        assert placement.start == day_start
+        assert placement.venue == venue
+        assert len(placement.assignments) == 1
+        assert placement.assignments[0][0] == ref
+        assert placement.assignments[0][1] == MatchReferee.Role.MAIN
+
 
 @pytest.mark.django_db
 class TestAutoplaceUnplacedReasons:
