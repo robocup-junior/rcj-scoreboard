@@ -634,7 +634,7 @@ def _record_unplaced(
 
 
 def _attempt_match(
-    match,
+    match: Match,
     state: SchedulingState,
     n_referees_per_match: int,
 ) -> PlannedPlacement | Unplaced:

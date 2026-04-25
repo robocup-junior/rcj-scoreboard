@@ -787,6 +787,64 @@ class TestAutoplaceHappyPath:
         assert placement.assignments[0][0] == ref
         assert placement.assignments[0][1] == MatchReferee.Role.MAIN
 
+    def test_real_run_partition_excludes_unplaced_from_placed(self):
+        """Pin the invariant: a match that ends up in `unplaced` must
+        NOT also appear in `placed`, and vice versa."""
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        teams = [TeamFactory(league=league) for _ in range(2)]
+        resolved = MatchFactory(
+            stage=stage,
+            sequence=1,
+            home_team=teams[0],
+            away_team=teams[1],
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+        placeholder = MatchFactory(
+            stage=stage,
+            sequence=2,
+            home_team=None,
+            away_team=None,
+            scheduled_start=None,
+            venue=None,
+            duration=datetime.timedelta(minutes=25),
+        )
+
+        report = scheduling.autoplace_stage(stage)
+
+        assert report.placed_count == 1
+        assert len(report.placed) == 1
+        assert len(report.unplaced) == 1
+
+        assert report.placed[0].match == resolved
+        assert report.unplaced[0].match == placeholder
+        assert report.unplaced[0].reason == scheduling.UnplacedReason.TEAMS_NOT_RESOLVED
+
 
 @pytest.mark.django_db
 class TestAutoplaceUnplacedReasons:
