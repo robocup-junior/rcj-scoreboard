@@ -666,3 +666,68 @@ class TestUnplacedReasonLabelCompleteness:
                 f"UnplacedReason.{member.name} has no entry in "
                 f"_UNPLACED_REASON_LABELS — add one in core/autoplace_views.py."
             )
+
+
+class TestEntryListAutoplaceCTA:
+    """The 'Auto-place schedule' CTA appears only when the host can
+    edit, the stage is frozen, and the stage has matches."""
+
+    def _entry_list_url(self, tournament, league, stage):
+        return reverse(
+            "tournament:entry_list",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+
+    def test_cta_visible_for_host_when_frozen_and_has_matches(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(self._entry_list_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        assert response.context["has_matches"] is True
+        assert b"Auto-place schedule" in response.content
+
+    def test_cta_hidden_when_no_matches(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+        team = TeamFactory(league=league)
+        StageEntryFactory(
+            stage=stage,
+            team=team,
+            frozen_at=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5),
+        )
+
+        client.force_login(_make_host(tournament))
+        response = client.get(self._entry_list_url(tournament, league, stage))
+
+        assert response.context["has_matches"] is False
+        assert b"Auto-place schedule" not in response.content
+
+    def test_cta_hidden_when_not_frozen(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(self._entry_list_url(tournament, league, stage))
+
+        assert b"Auto-place schedule" not in response.content
+
+    def test_cta_hidden_for_viewer(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        # Logged-in user with no membership can still see public tournament
+        # but the CTA shouldn't show.
+        client.force_login(UserFactory())
+        response = client.get(self._entry_list_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        assert b"Auto-place schedule" not in response.content

@@ -168,12 +168,15 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         return self.get_stage().entries.select_related("team").order_by("group", "seed", "id")
 
     def get_context_data(self, **kwargs):
+        from soccer.models import Match
+
         ctx = super().get_context_data(**kwargs)
         stage = self.get_stage()
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = stage
         ctx["is_frozen"] = _stage_has_frozen_entries(stage)
+        ctx["has_matches"] = Match.objects.filter(stage=stage).exists()
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
