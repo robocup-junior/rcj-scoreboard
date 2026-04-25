@@ -493,10 +493,21 @@ def _build_plan(stage) -> _FixtureGenPlan:
 def _summarise(result) -> int:
     """Return the match count produced by a generator result.
 
-    ``list[Match]`` → ``len(result)``. ``StageRound`` →
-    ``result.matches.count()`` (includes the bye row if any).
+    ``list[Match]`` → ``len(result)``. ``StageRound`` → prefer the
+    ``_created_match_count`` attribute the Swiss generator stashes
+    inside its transaction; fall back to a live query for older
+    callers that don't set it.
+
+    The stashed count is race-free because it's captured before the
+    generator commits, so a concurrent unfreeze that lands between
+    commit and flash-build can't lap us. The live-query fallback
+    keeps backward compatibility with callers that hand-craft a
+    ``StageRound`` (e.g. tests).
     """
     if isinstance(result, StageRound):
+        stashed = getattr(result, "_created_match_count", None)
+        if stashed is not None:
+            return stashed
         return result.matches.count()
     return len(result)
 

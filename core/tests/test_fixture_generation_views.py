@@ -628,3 +628,28 @@ class TestSummarise:
         assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
 
         assert _summarise(stage_round) == 3
+
+    def test_stage_round_count_is_race_free(self, client):
+        """Regression: previously _summarise re-queried `result.matches.count()`
+        AFTER the generator committed, so a concurrent unfreeze that
+        landed between commit and flash-build could under-report. The
+        generator now stashes the count on the returned StageRound
+        instance; even if every match for the stage is wiped before
+        _summarise runs, the stashed count survives.
+        """
+        from core.fixture_generation_views import _summarise
+        from soccer.fixtures import generate_swiss_round
+        from soccer.models import Match
+
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+
+        stage_round = generate_swiss_round(stage)
+        # Simulate a concurrent unfreeze that wiped the matches AFTER
+        # the generator transaction committed but BEFORE _summarise ran.
+        Match.objects.filter(stage=stage).delete()
+
+        # Stashed count is race-free.
+        assert _summarise(stage_round) == 2

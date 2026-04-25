@@ -110,6 +110,7 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         round_ = StageRound.objects.create(stage=locked_stage, index=next_index)
 
         next_seq = _next_sequence(locked_stage)
+        created_match_count = 0
         if bye_team is not None:
             # Match.save() auto-fills 10:0 / points_win and flips status
             # to COMPLETED for is_bye=True rows (soccer/models.py
@@ -125,6 +126,7 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
                 status=Match.Status.SCHEDULED,
             ).save()
             next_seq += 1
+            created_match_count += 1
         for pair_index, (a, b) in enumerate(pairing):
             home, away = (a, b) if pair_index % 2 == 0 else (b, a)
             Match(
@@ -138,8 +140,17 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
                 is_bye=False,
             ).save()
             next_seq += 1
+            created_match_count += 1
 
         freeze_active_entries(locked_stage)
+
+        # Stash the count on the returned instance so callers (e.g. the
+        # fixture-generation view's success flash) can report it without
+        # re-querying after the transaction commits — that re-query would
+        # race with a concurrent unfreeze and could under-report.
+        # Non-persistent: it's a Python instance attr, never written to
+        # the DB.
+        round_._created_match_count = created_match_count
     return round_
 
 
