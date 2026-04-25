@@ -541,3 +541,120 @@ Matches `HostRequiredMixin` semantics exactly — no per-view override.
   explicit `StageRound.objects.filter(stage=stage).delete()` is
   needed. A test-only Swiss fixture + assert-zero-StageRound
   afterwards catches a regression cheaply.
+
+## 16. As-built deviations + known limits (post-merge)
+
+This section captures decisions made during implementation that
+deviate from the original spec, and tech debt deliberately deferred
+past merge. Maintained so future readers don't have to reconstruct
+"why is X like this" from the commit log.
+
+### 16.1 As-built deviations
+
+- **`stage.get_stage_type_display()` doesn't exist.**
+  `core.models.Stage.stage_type` has no `choices=` attribute on the
+  field, so Django doesn't generate the display method. The view uses
+  a small `_display_stage_type(stage)` helper that does
+  `stage.stage_type.replace("_", " ").title()`. Same fallback the
+  existing `templates/league/detail.html` already uses.
+- **`generate_fixtures` heterogeneous return type kept.** The
+  dispatcher returns whatever the per-type generator returns:
+  `list[Match]` for RR/SE, `StageRound` for Swiss. The view's
+  `_summarise` branches on `isinstance(result, StageRound)`. A clean
+  `FixtureGenerationResult` dataclass would be more uniform but
+  would change three public generator signatures for one caller —
+  not justified at this scale.
+- **Two stage-level locks + one per-stage SFU on match writes.**
+  The unfreeze view takes a Stage SFU before deleting Match +
+  StageRound. The match-write CAS path
+  (`soccer.views.commit_match_result_cas`) ALSO takes the same
+  Stage SFU before its `.filter(...).update(...)`. This was added
+  during round-1 codex review to close a silent-data-loss race
+  (editor commits a result; concurrent unfreeze deletes the row;
+  editor sees "Saved" but data is gone). The lock is no-op on
+  SQLite; production runs Postgres where SFU is real.
+- **Defensive RR / SE config-value membership checks.** Both
+  `_assert_rr_config` (RR) and `_assert_se_config` (SE) validate
+  the leg-count / bracket-size against the supported set BEFORE
+  reaching the planner. The DB has CHECK constraints already, but
+  the generator-level guard converts `ValueError` → loud
+  `FixtureGenerationError` so a corrupted row surfaces visibly
+  instead of 500-ing.
+- **RR predicted round count formula corrected mid-implementation.**
+  The original spec implicitly assumed `n - 1` rounds per leg. For
+  odd `n`, Berger-with-phantom-padding actually produces `n`
+  rounds (one team sits out per round). Final formula:
+  `rr_legs * (n if n % 2 else n - 1)`. The matrix test pins both
+  parities.
+- **RR preflight enumerates declared groups, not active ones.** The
+  generator's `_active_entries_by_group` keys buckets by every
+  declared group (including ones with only withdrawn entries) and
+  fails on empty buckets. The view's `_build_plan_rr` mirrors that:
+  reads `_declared_group_keys(stage)` and counts active per group,
+  flagging zero-active declared groups as fail.
+- **SE predicted round count derived from emitted specs, not
+  `log2(bracket_size)`.** Undersized brackets (e.g. bracket=8 with
+  T=2) collapse early rounds via byes; the planner emits `["F"]`
+  only. The original `log2` formula would have over-counted.
+- **RR league-detail round count derived from match data, not
+  `soccer_config.rr_legs`.** Round 3 codex flagged that reading
+  the mutable config retroactively shifts the displayed round
+  count after a post-freeze admin edit. The fix infers leg count
+  from `match_count / (groups × C(n,2))`, accepting only ratios
+  in `{1, 2}`.
+- **Humanized preconditions copy.** Final pass replaced raw column
+  names (`rr_legs`, `se_bracket_size`, `swiss_rounds`) in the
+  preconditions table labels and details with prose ("Round-robin
+  format", "Bracket size", "Number of Swiss rounds"). The
+  generator-name row stays `mono`/muted as log-correlation debug
+  info.
+
+### 16.2 Known limits — deliberately deferred
+
+- **`_fixture_summaries_for_league` materializes every Match row
+  for the league in Python.** Acceptable at <5k matches per
+  league. Could be optimised via SQL aggregates if a tournament
+  ever has tens of thousands of matches in one league.
+- **`core.league_views._summarise_one` parses `Match.code` to
+  bucket SE round labels.** Duplicates the naming convention from
+  `soccer/fixtures/single_elim.py::_round_labels`. Will drift if
+  code formatting changes. Would benefit from a shared
+  classifier exposed from `soccer.fixtures` (similar to the
+  `_count_rounds_from_se_specs` helper that's already shared
+  between view and league summary internally).
+- **`LeagueDetailView` mutates `Stage` instances with ad-hoc
+  attrs** (`fixture_summary`, `advance_state`,
+  `advance_target_pk`, `advance_target_name`). The pattern is
+  hard to reason about; would be cleaner as a per-row view-model
+  builder. Not blocking; pre-dates #53.
+- **Tests pin literal byte-string copy** (`b"6 matches"`,
+  `b"destructive"`, etc.) in several places. Will break on
+  harmless wording edits. Would be more robust to assert
+  `response.context["plan"]` shape and DOM presence instead.
+- **Swiss next-round (R2+) generation has no UI yet.** Tracked as
+  a follow-up issue. The `_build_plan_swiss` "No existing
+  matches" precondition gates this view to R1 only.
+- **Auto-place schedule has no UI yet.** Success flash on
+  generation says "coming soon". Tracked as a follow-up issue.
+
+### 16.3 Production-safety regressions caught and fixed mid-flight
+
+These deserve their own entry because they were real
+correctness/data-loss bugs that codex review caught between merge
+candidates, not abstract tech debt:
+
+- **Unfreeze vs match-write race (silent data loss).** Editor
+  saves a result; host concurrently unfreezes; the editor's row
+  is wiped, editor sees "Saved" anyway. Fixed by taking a Stage
+  SFU at the top of `commit_match_result_cas`'s atomic block,
+  serialising with the unfreeze lock. After the fix:
+  unfreeze-first → editor's CAS misses → 409.
+  Editor-first → unfreeze still destroys (host explicitly chose
+  to), but at least the destruction is documented and the editor
+  isn't told the save survived.
+- **SE invalid bracket_size 500.** A corrupted row with
+  `se_bracket_size=3` reached `_bracket_plan` which raised
+  `ValueError`; the view only caught `FixtureGenerationError`,
+  so the host saw a 500. Fixed by adding the membership check to
+  `_assert_se_config` so the generator itself rejects with a
+  visible `FixtureGenerationError`.
