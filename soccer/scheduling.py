@@ -60,6 +60,7 @@ __all__ = [
     "check_team_availability",
     "check_venue_slot",
     "effective_match_duration",
+    "predict_autoplace",
 ]
 
 
@@ -665,85 +666,47 @@ def _attempt_match(
     return PlannedPlacement(match=match, start=start, venue=venue, assignments=assignments)
 
 
-def autoplace_stage(
-    stage: Stage,
+def _run(
+    stage,
     *,
-    n_referees_per_match: int = 1,
-    mode: Literal["fill", "reset"] = "fill",
-    actor: User | None = None,
+    n_referees_per_match: int,
+    mode: Literal["fill", "reset"],
+    persist: bool,
+    actor,
 ) -> AutoplaceReport:
-    """Greedy auto-placer for a stage's unscheduled matches.
+    """Shared core of autoplace_stage and predict_autoplace.
 
-    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    When ``persist=True``: holds Stage / Match / Availability locks,
+    runs the reset step if mode='reset', wraps the work in
+    ``transaction.atomic`` + ``actor_context``, and persists each
+    successful placement via :func:`_place_match`.
+
+    When ``persist=False``: skips locks, transaction, actor context,
+    and the reset step (always 'fill'). Each successful placement is
+    recorded in-memory via :meth:`SchedulingState.add_placement` so
+    later iterations see the proposed occupancy, but no DB writes
+    happen.
     """
-    # Local imports grouped here to keep soccer.scheduling ↔ soccer.models
-    # cycle-free: scheduling.py needs runtime access to several models,
-    # but soccer.models imports effective_match_duration from us (via
-    # MatchReferee.clean). The TYPE_CHECKING block at the top exposes the
-    # same names for static analysis.
     from core.models import Stage
     from soccer.models import (
         Match,
         MatchReferee,
         RefereeAvailability,
-        ScheduleTemplate,
         VenueAvailability,
     )
 
-    if n_referees_per_match < 1:
-        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
-    if stage.league_app != SOCCER_LEAGUE_APP:
-        raise ValueError(
-            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
-        )
-    try:
-        template = stage.league.tournament.schedule_template
-    except ScheduleTemplate.DoesNotExist as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; "
-            "cannot auto-place. Check the post_save signal fired when the "
-            "tournament was created (spec §5.2)."
-        ) from exc
-    if not template.autoplace_enabled:
-        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
-    try:
-        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has invalid timezone "
-            f"{stage.league.tournament.timezone!r}; cannot auto-place."
-        ) from exc
-    if mode not in ("fill", "reset"):
-        raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
-
     logger.info(
-        "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s",
+        "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s persist=%s",
         stage.pk,
         stage.league.tournament_id,
         mode,
         n_referees_per_match,
         getattr(actor, "pk", None),
+        persist,
     )
 
-    with transaction.atomic(), actor_context(actor):
-        # Lock the target stage + its matches per umbrella §10.5.
-        Stage.objects.select_for_update().filter(pk=stage.pk).first()
-        list(Match.objects.select_for_update().filter(stage=stage).order_by("pk"))
-        # Tournament-wide availability locks, pk-ascending for deadlock
-        # avoidance against concurrent runs on other stages.
-        tournament = stage.league.tournament
-        list(
-            VenueAvailability.objects.select_for_update()
-            .filter(venue__tournament=tournament)
-            .order_by("pk")
-        )
-        list(
-            RefereeAvailability.objects.select_for_update()
-            .filter(referee__tournament=tournament)
-            .order_by("pk")
-        )
-
-        if mode == "reset":
+    def _do_work() -> AutoplaceReport:
+        if persist and mode == "reset":
             MatchReferee.objects.filter(
                 match__stage=stage, match__status=Match.Status.SCHEDULED
             ).delete()
@@ -771,18 +734,150 @@ def autoplace_stage(
             if isinstance(outcome, Unplaced):
                 _record_unplaced(match, outcome.reason, outcome.detail, unplaced)
                 continue
-            _place_match(match, outcome.start, outcome.venue, outcome.assignments, state)
+            if persist:
+                _place_match(match, outcome.start, outcome.venue, outcome.assignments, state)
+            else:
+                duration = effective_match_duration(match)
+                state.add_placement(
+                    match=match,
+                    start=outcome.start,
+                    end=outcome.start + duration,
+                    venue=outcome.venue,
+                    referee_ids=[ref.id for ref, _role in outcome.assignments],
+                )
             placed.append(outcome)
             placed_count += 1
 
         logger.info(
-            "autoplace.end stage=%s placed=%d unplaced=%d",
+            "autoplace.end stage=%s placed=%d unplaced=%d persist=%s",
             stage.pk,
             placed_count,
             len(unplaced),
+            persist,
         )
         return AutoplaceReport(
             placed_count=placed_count,
             unplaced=unplaced,
             placed=placed,
         )
+
+    if not persist:
+        return _do_work()
+
+    with transaction.atomic(), actor_context(actor):
+        Stage.objects.select_for_update().filter(pk=stage.pk).first()
+        list(Match.objects.select_for_update().filter(stage=stage).order_by("pk"))
+        tournament = stage.league.tournament
+        list(
+            VenueAvailability.objects.select_for_update()
+            .filter(venue__tournament=tournament)
+            .order_by("pk")
+        )
+        list(
+            RefereeAvailability.objects.select_for_update()
+            .filter(referee__tournament=tournament)
+            .order_by("pk")
+        )
+        return _do_work()
+
+
+def autoplace_stage(
+    stage: Stage,
+    *,
+    n_referees_per_match: int = 1,
+    mode: Literal["fill", "reset"] = "fill",
+    actor: User | None = None,
+) -> AutoplaceReport:
+    """Greedy auto-placer for a stage's unscheduled matches.
+
+    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    """
+    from soccer.models import ScheduleTemplate
+
+    if n_referees_per_match < 1:
+        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
+    if stage.league_app != SOCCER_LEAGUE_APP:
+        raise ValueError(
+            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
+        )
+    try:
+        template = stage.league.tournament.schedule_template
+    except ScheduleTemplate.DoesNotExist as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; "
+            "cannot auto-place. Check the post_save signal fired when the "
+            "tournament was created (spec §5.2)."
+        ) from exc
+    if not template.autoplace_enabled:
+        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
+    try:
+        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has invalid timezone "
+            f"{stage.league.tournament.timezone!r}; cannot auto-place."
+        ) from exc
+    if mode not in ("fill", "reset"):
+        raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
+
+    return _run(
+        stage,
+        n_referees_per_match=n_referees_per_match,
+        mode=mode,
+        persist=True,
+        actor=actor,
+    )
+
+
+def predict_autoplace(
+    stage: Stage,
+    *,
+    n_referees_per_match: int = 1,
+) -> AutoplaceReport:
+    """Dry-run of :func:`autoplace_stage`.
+
+    Runs the same algorithm in memory and returns an
+    :class:`AutoplaceReport` whose ``.placed`` list contains the
+    proposed :class:`PlannedPlacement` for every match the algorithm
+    would place, alongside the same ``.unplaced`` entries the real
+    run would emit. Performs zero DB writes, no audit log entries,
+    no transaction, no SELECT FOR UPDATE locks.
+
+    Mode is implicitly ``"fill"``; dry-running ``"reset"`` would have
+    to simulate the reset in memory and is unneeded for the
+    confirm-page use case (#55).
+
+    Validation mirrors :func:`autoplace_stage` so the host is told
+    about misconfigured inputs at preview time, not just on POST.
+    """
+    from soccer.models import ScheduleTemplate
+
+    if n_referees_per_match < 1:
+        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
+    if stage.league_app != SOCCER_LEAGUE_APP:
+        raise ValueError(
+            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
+        )
+    try:
+        template = stage.league.tournament.schedule_template
+    except ScheduleTemplate.DoesNotExist as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; cannot auto-place."
+        ) from exc
+    if not template.autoplace_enabled:
+        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
+    try:
+        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError as exc:
+        raise ValueError(
+            f"tournament {stage.league.tournament_id} has invalid timezone "
+            f"{stage.league.tournament.timezone!r}; cannot auto-place."
+        ) from exc
+
+    return _run(
+        stage,
+        n_referees_per_match=n_referees_per_match,
+        mode="fill",
+        persist=False,
+        actor=None,
+    )

@@ -670,6 +670,133 @@ class TestRefereeFastPathParity:
 
 
 @pytest.mark.django_db
+class TestPredictAutoplace:
+    """Dry-run path. Same algorithm as autoplace_stage(mode='fill'),
+    but no DB writes, no transactions, no actor context."""
+
+    def _build_happy_stage(self):
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+        teams = [TeamFactory(league=league) for _ in range(3)]
+        for i, (h, a) in enumerate([(0, 1), (0, 2), (1, 2)]):
+            MatchFactory(
+                stage=stage,
+                sequence=i + 1,
+                home_team=teams[h],
+                away_team=teams[a],
+                scheduled_start=None,
+                venue=None,
+                duration=datetime.timedelta(minutes=25),
+            )
+        return tournament, league, stage, venue, ref, day_start
+
+    def test_dry_run_returns_proposed_placements(self):
+        _, _, stage, _, _, _ = self._build_happy_stage()
+
+        report = scheduling.predict_autoplace(stage)
+
+        assert report.placed_count == 3
+        assert len(report.placed) == 3
+        assert report.unplaced == []
+
+    def test_dry_run_writes_nothing_to_db(self):
+        _, _, stage, _, _, _ = self._build_happy_stage()
+        before_audit_count = LogEntry.objects.count()
+
+        scheduling.predict_autoplace(stage)
+
+        from soccer.models import Match
+
+        for m in Match.objects.filter(stage=stage):
+            assert m.scheduled_start is None
+            assert m.venue is None
+        assert MatchReferee.objects.filter(match__stage=stage).count() == 0
+        assert LogEntry.objects.count() == before_audit_count
+
+    def test_dry_run_parity_with_real_run(self):
+        """Predict, then run for real. Counts and unplaced rows
+        should match because the dry-run wrote nothing — the real run
+        sees the same input state."""
+        _, _, stage, _, _, _ = self._build_happy_stage()
+
+        dry = scheduling.predict_autoplace(stage)
+        real = scheduling.autoplace_stage(stage)
+
+        assert dry.placed_count == real.placed_count
+        assert len(dry.unplaced) == len(real.unplaced)
+        dry_codes = sorted(p.match.code for p in dry.placed)
+        real_codes = sorted(p.match.code for p in real.placed)
+        assert dry_codes == real_codes
+
+    def test_dry_run_honors_in_memory_occupancy(self):
+        """Two pending matches sharing a team must be placed in
+        non-overlapping slots in the dry-run too — i.e.,
+        state.add_placement runs in dry-run mode."""
+        tournament = TournamentFactory()
+        league = LeagueFactory(tournament=tournament)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        from soccer.models import SoccerStageConfig
+
+        SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        day_start = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
+        venue = CoreVenueFactory(tournament=tournament, name="Field 1")
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=tournament.start_date,
+            starts_at=datetime.time(9, 0),
+            ends_at=datetime.time(12, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - datetime.timedelta(hours=1),
+            ends_at=day_start + datetime.timedelta(hours=5),
+        )
+
+        teams = [TeamFactory(league=league) for _ in range(3)]
+        for i, (h, a) in enumerate([(0, 1), (0, 2)]):
+            MatchFactory(
+                stage=stage,
+                sequence=i + 1,
+                home_team=teams[h],
+                away_team=teams[a],
+                scheduled_start=None,
+                venue=None,
+                duration=datetime.timedelta(minutes=25),
+            )
+
+        report = scheduling.predict_autoplace(stage)
+
+        assert report.placed_count == 2
+        starts = sorted(p.start for p in report.placed)
+        assert (starts[1] - starts[0]) >= datetime.timedelta(minutes=25)
+
+
+@pytest.mark.django_db
 class TestAutoplaceHappyPath:
     def test_places_three_matches_on_two_venues_with_two_refs(self):
         tournament = TournamentFactory()
