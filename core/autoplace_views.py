@@ -33,6 +33,7 @@ from soccer.models import Match
 from soccer.scheduling import (
     AutoplaceReport,
     UnplacedReason,
+    predict_autoplace,
 )
 
 _FAIL = "fail"
@@ -173,6 +174,34 @@ def _venue_window_summary(stage) -> tuple[int, float]:
     return count, total_seconds / 3600.0
 
 
+def _format_proposed_row(placement) -> _ProposedRow:
+    refs = ", ".join(f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments)
+    return _ProposedRow(
+        match_code=placement.match.code,
+        start_iso=placement.start.isoformat(timespec="minutes"),
+        venue_name=placement.venue.name,
+        referee_names=refs,
+    )
+
+
+def _format_unplaced_row(unplaced) -> _UnplacedRow:
+    label = _UNPLACED_REASON_LABELS.get(unplaced.reason.value, unplaced.reason.value)
+    detail = unplaced.detail or {}
+    if unplaced.reason.value == UnplacedReason.INSUFFICIENT_REFEREES.value:
+        detail_text = (
+            f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
+            f"at venue id {detail.get('attempted_venue_id')} · "
+            f"{detail.get('attempted_start_iso', '')[:16].replace('T', ' ')}"
+        )
+    else:
+        detail_text = ""
+    return _UnplacedRow(
+        match_code=unplaced.match.code,
+        reason_label=label,
+        detail_text=detail_text,
+    )
+
+
 def _build_plan(stage) -> _AutoplacePlan:
     """Pure read; returns the view-model for the confirm page.
 
@@ -306,7 +335,23 @@ def _build_plan(stage) -> _AutoplacePlan:
             )
         )
 
-    # Dry-run preview wiring lands in Task 7.
+    # Skip the dry-run preview when any precondition failed — running
+    # the algorithm against a misconfigured stage produces all-unplaced
+    # rows with the same root cause repeated for every match, and
+    # wastes DB round-trips.
+    if any(p.status == _FAIL for p in plan.preconditions):
+        return plan
+
+    # Dry-run preview. Defensive: if the service raises ValueError
+    # (e.g., a precondition we don't yet model), surface a soft-fail
+    # rather than 500.
+    try:
+        preview = predict_autoplace(stage)
+    except ValueError:
+        return plan
+
+    plan.proposed_placed = [_format_proposed_row(p) for p in preview.placed]
+    plan.proposed_unplaced = [_format_unplaced_row(u) for u in preview.unplaced]
     return plan
 
 
