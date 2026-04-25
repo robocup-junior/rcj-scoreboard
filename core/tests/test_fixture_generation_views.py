@@ -560,12 +560,26 @@ class TestPostHappyPath:
         assert Match.objects.filter(stage=stage).count() == 3
 
     def test_post_flashes_match_count(self, client):
+        from django.urls import reverse
+
         t, stage = _rr_stage_with_entries(n=4)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage), follow=True)
+        autoplace_url = reverse(
+            "tournament:stage_autoplace_confirm",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+            },
+        )
         messages_list = [m.message for m in resp.context["messages"]]
         assert any("Generated 6 matches" in m for m in messages_list)
-        assert any("auto-place" in m.lower() for m in messages_list)
+        # Flash now contains a real link to the autoplace confirm page,
+        # not the "(coming soon)" stub.
+        assert not any("coming soon" in m for m in messages_list)
+        assert any(autoplace_url in m for m in messages_list)
+        assert any("Auto-place the schedule" in m for m in messages_list)
 
 
 class TestPostErrorRerender:

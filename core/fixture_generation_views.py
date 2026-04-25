@@ -19,6 +19,9 @@ from typing import NamedTuple
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
@@ -552,10 +555,20 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
             ctx["error_message"] = _first_message(exc)
             return render(request, self.template_name, ctx)
         match_count = _summarise(result)
+        autoplace_url = reverse(
+            "tournament:stage_autoplace_confirm",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+                "pk": stage.pk,
+            },
+        )
         messages.success(
             request,
-            f"Generated {match_count} match{pluralize(match_count, 'es')}. "
-            f"Next: auto-place the schedule (coming soon).",
+            mark_safe(
+                f"Generated {match_count} match{pluralize(match_count, 'es')}. "
+                f'<a href="{escape(autoplace_url)}">Auto-place the schedule.</a>'
+            ),
         )
         return redirect(
             "tournament:entry_list",
