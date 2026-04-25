@@ -44,6 +44,13 @@ def _confirm_url(tournament, league, stage):
     )
 
 
+def _report_url(tournament, league, stage):
+    return reverse(
+        "tournament:stage_autoplace_report",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
 def _make_host(tournament):
     user = UserFactory()
     TournamentMembershipFactory(
@@ -518,3 +525,70 @@ class TestStageAutoplacePost:
 
         m = Match.objects.get(stage=stage)
         assert m.scheduled_start is None
+
+
+class TestStageAutoplaceReportGet:
+    """Pop session payload + render."""
+
+    def test_empty_state_when_no_payload(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        client.force_login(_make_host(tournament))
+        response = client.get(_report_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        assert response.context["report"] is None
+        assert b"No report yet" in response.content
+
+    def test_payload_renders_and_is_popped(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+
+        client.force_login(_make_host(tournament))
+        # Stash a synthetic payload (resolved labels — matches Tasks 8/9 shape).
+        session = client.session
+        session[f"autoplace_report_{stage.pk}"] = {
+            "placed_count": 3,
+            "unplaced": [
+                {
+                    "match_code": "F1",
+                    "reason": "no_valid_slot",
+                    "reason_label": "No valid venue + time slot",
+                    "detail": {},
+                },
+                {
+                    "match_code": "SF1",
+                    "reason": "insufficient_referees",
+                    "reason_label": "Not enough eligible referees",
+                    "detail": {
+                        "available": 0,
+                        "required": 1,
+                        "attempted_start_iso": "2026-04-25T14:00:00+02:00",
+                        "attempted_venue_id": 7,
+                        "attempted_venue_name": "Field 1",
+                    },
+                },
+            ],
+        }
+        session.save()
+
+        response = client.get(_report_url(tournament, league, stage))
+
+        assert response.status_code == 200
+        report = response.context["report"]
+        assert report.placed_count == 3
+        assert len(report.unplaced) == 2
+        body = response.content
+        assert b"F1" in body
+        assert b"SF1" in body
+        assert b"No valid venue + time slot" in body
+        assert b"Not enough eligible referees" in body
+        assert b"Field 1" in body  # venue name in the detail line
+
+        # Second GET: payload was popped on the first GET.
+        response2 = client.get(_report_url(tournament, league, stage))
+        assert response2.context["report"] is None
+        assert b"No report yet" in response2.content

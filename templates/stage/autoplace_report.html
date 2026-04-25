@@ -17,9 +17,51 @@
 
 {% block tournament_content %}
   <div class="panel">
-    <div class="panel-empty">
-      No report yet.
-      <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the auto-place confirm page</a> to run.
+    <div class="panel-head">
+      <div class="panel-title">Last run</div>
     </div>
+
+    {% if not report %}
+      <div class="panel-empty">
+        No report yet.
+        <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the auto-place confirm page</a> to run.
+      </div>
+    {% else %}
+      <div style="padding:12px 18px">
+        Placed <strong>{{ report.placed_count }}</strong> match{{ report.placed_count|pluralize:"es" }}.
+        {% if report.unplaced %}
+          <strong>{{ report.unplaced|length }}</strong> couldn't be placed.
+        {% endif %}
+      </div>
+
+      {% if report.unplaced %}
+        <div class="panel-subhead" style="padding:0 18px">Unplaced matches</div>
+        <table class="table table-sm">
+          <thead>
+            <tr><th>Match</th><th>Reason</th><th>Detail</th></tr>
+          </thead>
+          <tbody>
+            {% for u in report.unplaced %}
+              <tr>
+                <td class="mono">{{ u.match_code }}</td>
+                <td>{{ u.reason_label }}</td>
+                <td class="muted">
+                  {% if u.reason == "insufficient_referees" %}
+                    {{ u.detail.available }} of {{ u.detail.required }} needed at {{ u.detail.attempted_venue_name }} · {{ u.detail.attempted_start_iso|slice:":16"|cut:"T" }}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endif %}
+
+      <div style="padding:12px 18px">
+        <a class="btn btn-outline-secondary"
+           href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to entries</a>
+        <a class="btn btn-primary"
+           href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Run again</a>
+      </div>
+    {% endif %}
   </div>
 {% endblock %}

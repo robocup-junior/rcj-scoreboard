@@ -108,6 +108,7 @@ class _AutoplaceReport:
                 {
                     "match_code": u.match.code,
                     "reason": u.reason.value,
+                    "reason_label": _UNPLACED_REASON_LABELS.get(u.reason.value, u.reason.value),
                     "detail": dict(u.detail),
                 }
                 for u in result.unplaced
