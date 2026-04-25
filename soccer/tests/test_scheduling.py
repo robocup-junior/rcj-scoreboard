@@ -123,6 +123,30 @@ class TestReportTypes:
         assert report.placed_count == 0
         assert report.unplaced == []
 
+    def test_autoplace_report_placed_defaults_to_empty_list(self):
+        from soccer.scheduling import AutoplaceReport
+
+        report = AutoplaceReport(placed_count=0, unplaced=[])
+        assert report.placed == []
+
+    def test_planned_placement_has_required_fields(self):
+        """PlannedPlacement is a frozen dataclass holding the
+        proposed (match, start, venue, assignments) tuple."""
+        # Just confirm the dataclass exists and is frozen — using
+        # MagicMock spares us building real Match/Venue/Referee here.
+        from unittest.mock import MagicMock
+
+        from soccer.scheduling import PlannedPlacement
+
+        pp = PlannedPlacement(
+            match=MagicMock(),
+            start=MagicMock(),
+            venue=MagicMock(),
+            assignments=[],
+        )
+        with pytest.raises(Exception):  # noqa: B017 - FrozenInstanceError or AttributeError
+            pp.match = MagicMock()
+
 
 def _dt(h, m=0):
     """Aware datetime at the given hour/minute on 2026-05-01 in UTC."""

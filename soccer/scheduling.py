@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AutoplaceReport",
     "InsufficientRefereesDetail",
+    "PlannedPlacement",
     "SchedulingState",
     "SlotCheckResult",
     "Unplaced",
@@ -104,10 +105,28 @@ class Unplaced:
     detail: dict | InsufficientRefereesDetail = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class PlannedPlacement:
+    """A proposed placement decision. Returned (in a list) by
+    :func:`autoplace_stage` and :func:`predict_autoplace` so callers
+    that want to preview / log / display per-match outcomes can do so
+    without re-running the algorithm.
+
+    ``assignments`` is the same shape :func:`_pick_referees` returns:
+    a list of ``(Referee, MatchReferee.Role)`` tuples in pick order.
+    """
+
+    match: Match
+    start: datetime.datetime
+    venue: object  # core.Venue; kept untyped to avoid a runtime import.
+    assignments: list  # list[tuple[Referee, MatchReferee.Role]]
+
+
 @dataclass
 class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
+    placed: list[PlannedPlacement] = field(default_factory=list)
 
 
 @dataclass
