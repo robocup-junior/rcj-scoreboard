@@ -14,6 +14,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
 from core.scopes import can_edit_tournament
+from core.swiss_round_views import build_next_round_plan
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
@@ -162,4 +163,14 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
         )
         ctx["sections"] = _progress_sections(stage, matches)
         ctx["is_host"] = can_edit_tournament(self.request.user, self.tournament)
+        # Hide the "Generate next round" CTA when the next round can't
+        # actually be generated right now (no round 1 yet, max reached, a
+        # round still in progress). The host can still reach the confirm
+        # page via direct URL; this just removes a dead-end click path
+        # from the Progress chrome. Only computed for Swiss stages -- the
+        # planner does a few small DB reads, no need to spend them on RR/SE.
+        if ctx["is_host"] and stage.stage_type == STAGE_TYPE_SWISS:
+            ctx["next_round_actionable"] = build_next_round_plan(stage).can_generate
+        else:
+            ctx["next_round_actionable"] = False
         return ctx

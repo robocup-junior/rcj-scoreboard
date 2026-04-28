@@ -6,10 +6,12 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StageRound
+from core.models import StageRound, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
+    StageRoundFactory,
     TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
@@ -28,6 +30,7 @@ from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
+    SoccerStageConfigFactory,
     VenueAvailabilityFactory,
 )
 
@@ -542,31 +545,40 @@ class TestProgressQueryBudget:
             assert resp.status_code == 200
 
 
+def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
+    """Return ``(tournament, league, stage)`` with a Swiss stage where
+    round 1 is complete (every match COMPLETED). The next-round CTA
+    should be visible to a host after this setup.
+    """
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    teams = [TeamFactory(league=stage.league, name=f"{name_prefix}{i}") for i in range(n_entries)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    rd1 = StageRoundFactory(stage=stage, index=1)
+    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
+    for home, away in pairs:
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+    return t, league, stage
+
+
 class TestNextRoundCta:
     def _swiss_stage(self):
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            StageRoundFactory,
-            TournamentFactory,
-        )
-        from soccer.models import STAGE_TYPE_SWISS
-        from soccer.tests.factories import SoccerStageConfigFactory
-
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        StageRoundFactory(stage=stage, index=1)
-        return t, league, stage
+        return _swiss_stage_with_completed_round_1()
 
     def _make_host(self, tournament):
-        from core.models import TournamentMembership
-        from core.tests.factories import TournamentMembershipFactory, UserFactory
-
         user = UserFactory()
         TournamentMembershipFactory(
             user=user, tournament=tournament, role=TournamentMembership.Role.HOST
@@ -579,11 +591,10 @@ class TestNextRoundCta:
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["is_host"] is True
+        assert resp.context["next_round_actionable"] is True
         body = resp.content.decode()
         assert "Generate next round" in body
         # CTA must point at the next-round confirm URL.
-        from django.urls import reverse
-
         confirm_url = reverse(
             "tournament:stage_next_round_confirm",
             kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
@@ -596,17 +607,10 @@ class TestNextRoundCta:
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["is_host"] is False
+        assert resp.context["next_round_actionable"] is False
         assert "Generate next round" not in resp.content.decode()
 
     def test_no_cta_on_round_robin_stage(self, client):
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            TournamentFactory,
-        )
-        from soccer.tests.factories import SoccerStageConfigFactory
-
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -615,17 +619,10 @@ class TestNextRoundCta:
             StageEntryFactory(stage=stage)
         client.force_login(self._make_host(t))
         resp = client.get(_progress_url(t, league, stage))
+        assert resp.context["next_round_actionable"] is False
         assert "Generate next round" not in resp.content.decode()
 
     def test_no_cta_on_single_elim_stage(self, client):
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            TournamentFactory,
-        )
-        from soccer.tests.factories import SoccerStageConfigFactory
-
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
@@ -634,4 +631,113 @@ class TestNextRoundCta:
             StageEntryFactory(stage=stage)
         client.force_login(self._make_host(t))
         resp = client.get(_progress_url(t, league, stage))
+        assert resp.context["next_round_actionable"] is False
         assert "Generate next round" not in resp.content.decode()
+
+
+class TestNextRoundCtaActionability:
+    """When ``next_round_actionable`` is False -- because some precondition
+    fails -- the CTA must be hidden, even for hosts on Swiss stages. Direct
+    URL access to the confirm page is still allowed (the host can read the
+    disabled-reason there).
+    """
+
+    def _make_host(self, tournament):
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user, tournament=tournament, role=TournamentMembership.Role.HOST
+        )
+        return user
+
+    def test_cta_hidden_when_no_round_1(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        # No StageRound -> "Round 1 has been generated" precondition fails.
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["next_round_actionable"] is False
+        assert "Generate next round" not in resp.content.decode()
+
+    def test_cta_hidden_when_previous_round_incomplete(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # One scheduled match in round 1 -> "Previous round complete" fails.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.SCHEDULED,
+        )
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["next_round_actionable"] is False
+        assert "Generate next round" not in resp.content.decode()
+
+    def test_cta_hidden_when_max_rounds_reached(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        # Three completed rounds -> target=4 exceeds max=3.
+        for round_index in (1, 2, 3):
+            rd = StageRoundFactory(stage=stage, index=round_index)
+            for home, away in ((teams[0], teams[1]), (teams[2], teams[3])):
+                MatchFactory(
+                    stage=stage,
+                    stage_round=rd,
+                    home_team=home,
+                    away_team=away,
+                    status=Match.Status.COMPLETED,
+                    home_goals=1,
+                    away_goals=0,
+                    reported_by=UserFactory(),
+                    reported_at=timezone.now(),
+                )
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["next_round_actionable"] is False
+        assert "Generate next round" not in resp.content.decode()
+
+    def test_cta_visible_when_round_1_complete_and_under_max(self, client):
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        for home, away in ((teams[0], teams[1]), (teams[2], teams[3])):
+            MatchFactory(
+                stage=stage,
+                stage_round=rd1,
+                home_team=home,
+                away_team=away,
+                status=Match.Status.COMPLETED,
+                home_goals=2,
+                away_goals=1,
+                reported_by=UserFactory(),
+                reported_at=timezone.now(),
+            )
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["next_round_actionable"] is True
+        assert "Generate next round" in resp.content.decode()

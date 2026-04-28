@@ -48,6 +48,11 @@ from soccer.models import STAGE_TYPE_SWISS
 
 logger = logging.getLogger(__name__)
 
+__all__ = [
+    "StageNextRoundView",
+    "build_next_round_plan",
+]
+
 
 class _Precondition(NamedTuple):
     label: str
@@ -80,8 +85,14 @@ class _NextRoundPlan:
         return all(p.status != "fail" for p in self.preconditions)
 
 
-def _build_next_round_plan(stage) -> _NextRoundPlan:
-    """Pure read; never writes. Safe on every confirm-page render."""
+def build_next_round_plan(stage) -> _NextRoundPlan:
+    """Pure read; never writes. Safe on every confirm-page render.
+
+    This is the canonical "can the next round be generated right now?"
+    predicate. ``plan.can_generate`` is True iff all preconditions pass.
+    Progress and any other read-only caller should import this symbol
+    rather than re-implementing the precondition logic.
+    """
     config = getattr(stage, "soccer_config", None)
     swiss_rounds_max = config.swiss_rounds if config is not None else None
 
@@ -298,14 +309,14 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
         """Build the template context. ``plan`` is optional: callers
         that have already built the plan (e.g. POST short-circuit)
         pass it in to avoid the extra DB round-trips that a second
-        ``_build_next_round_plan`` call would incur.
+        ``build_next_round_plan`` call would incur.
         """
         stage = self.get_stage()
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
             "stage": stage,
-            "plan": plan if plan is not None else _build_next_round_plan(stage),
+            "plan": plan if plan is not None else build_next_round_plan(stage),
         }
 
     def get(self, request, *args, **kwargs):
@@ -313,7 +324,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
-        plan = _build_next_round_plan(stage)
+        plan = build_next_round_plan(stage)
         if not plan.can_generate:
             # Re-check preconditions server-side before invoking the
             # generator. The disabled submit button is advisory UI; a
@@ -326,7 +337,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             # string here: this branch only runs when
             # plan.can_generate is False, which means at least one
             # precondition has status="fail", and every fail row in
-            # _build_next_round_plan sets a non-empty detail.
+            # build_next_round_plan sets a non-empty detail.
             ctx["error_message"] = _first_failing_detail(plan)
             return render(request, self.template_name, ctx)
         try:

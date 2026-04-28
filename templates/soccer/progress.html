@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if is_host and stage.stage_type == "swiss" %}
+  {% if next_round_actionable %}
     <a class="btn btn-primary"
        href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Generate next round
