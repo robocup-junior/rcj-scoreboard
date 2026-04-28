@@ -483,3 +483,157 @@ class TestPreconditions:
         resp = client.get(_confirm_url(stage))
         # The submit button must carry the `disabled` attribute.
         assert b"disabled" in resp.content
+
+
+class TestPostHappyPath:
+    def test_post_creates_round_n_plus_1_and_redirects_to_progress(self, client):
+        from django.utils import timezone
+
+        from core.models import StageRound
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league, name=f"T{i}") for i in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # Round 1: two completed matches.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[2],
+            away_team=teams[3],
+            status=Match.Status.COMPLETED,
+            home_goals=0,
+            away_goals=3,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 302
+        # Redirects to the Progress page.
+        progress_url = reverse(
+            "soccer:stage_progress",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert resp["Location"] == progress_url
+        # New StageRound with index=2 exists.
+        assert StageRound.objects.filter(stage=stage, index=2).exists()
+        # Two paired matches in round 2 (4 teams, no bye).
+        rd2 = StageRound.objects.get(stage=stage, index=2)
+        assert rd2.matches.filter(is_bye=False).count() == 2
+        assert rd2.matches.filter(is_bye=True).count() == 0
+
+    def test_success_flash_links_to_autoplace(self, client):
+        from django.contrib.messages import get_messages
+        from django.utils import timezone
+
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league, name=f"U{i}") for i in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.COMPLETED,
+            home_goals=1,
+            away_goals=0,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[2],
+            away_team=teams[3],
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=0,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage), follow=False)
+        # follow=False keeps messages on this response's request.
+        msgs = list(get_messages(resp.wsgi_request))
+        assert len(msgs) == 1
+        flash_text = str(msgs[0])
+        assert "round 2" in flash_text.lower()
+        assert "2 matches" in flash_text or "2 match" in flash_text
+        autoplace_url = reverse(
+            "tournament:stage_autoplace_confirm",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert autoplace_url in flash_text
+        assert "Auto-place" in flash_text
+
+    def test_post_with_odd_n_creates_bye_match(self, client):
+        from django.utils import timezone
+
+        from core.models import StageRound
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=4)
+        teams = [TeamFactory(league=stage.league, name=f"V{i}") for i in range(3)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=None,
+            is_bye=True,
+            status=Match.Status.COMPLETED,
+            home_goals=10,
+            away_goals=0,
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[1],
+            away_team=teams[2],
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 302
+        rd2 = StageRound.objects.get(stage=stage, index=2)
+        assert rd2.matches.filter(is_bye=True).count() == 1
+        assert rd2.matches.filter(is_bye=False).count() == 1

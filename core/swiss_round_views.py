@@ -12,13 +12,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from django.shortcuts import render
+from django.contrib import messages
+from django.shortcuts import redirect, render
+from django.template.defaultfilters import pluralize
+from django.urls import reverse
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
-from soccer.fixtures import prior_bye_team_ids, select_bye
+from soccer.fixtures import (
+    FixtureGenerationError,
+    first_message_of,
+    generate_swiss_round,
+    prior_bye_team_ids,
+    select_bye,
+)
 from soccer.models import STAGE_TYPE_SWISS
 
 
@@ -252,3 +263,35 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context())
+
+    def post(self, request, *args, **kwargs):
+        stage = self.get_stage()
+        try:
+            round_ = generate_swiss_round(stage, actor=request.user)
+        except FixtureGenerationError as exc:
+            ctx = self._context()
+            ctx["error_message"] = first_message_of(exc)
+            return render(request, self.template_name, ctx)
+        match_count = getattr(round_, "_created_match_count", None) or round_.matches.count()
+        autoplace_url = reverse(
+            "tournament:stage_autoplace_confirm",
+            kwargs={
+                "slug": self.tournament.slug,
+                "abbrev": self.get_league().abbrev,
+                "pk": stage.pk,
+            },
+        )
+        messages.success(
+            request,
+            mark_safe(
+                f"Generated round {round_.index} with {match_count} "
+                f"match{pluralize(match_count, 'es')}. "
+                f'<a href="{escape(autoplace_url)}">Auto-place the new matches.</a>'
+            ),
+        )
+        return redirect(
+            "soccer:stage_progress",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+            pk=stage.pk,
+        )
