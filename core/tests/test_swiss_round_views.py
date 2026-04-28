@@ -808,6 +808,68 @@ class TestPostErrorRerender:
         # No round 2 created.
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
 
+    def test_unexpected_validation_error_is_logged_at_error(self, client, monkeypatch, caplog):
+        """A plain ValidationError (NOT a FixtureGenerationError
+        subclass) is treated as an unexpected generator bug -- still
+        re-rendered inline, but ALSO logged at ERROR for monitoring.
+        FixtureGenerationError continues to log nothing (expected
+        domain rejection).
+        """
+        import logging
+
+        from django.core.exceptions import ValidationError
+
+        # _swiss_stage(n_entries=4) already creates round 1 with 2
+        # completed matches so all preconditions pass -- no extra
+        # round setup needed.
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+
+        def boom_unexpected(stage, *, actor=None):
+            # Plain ValidationError -- NOT FixtureGenerationError.
+            raise ValidationError("unexpected-from-match-save")
+
+        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom_unexpected)
+        with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
+            resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        # Inline message visible to host.
+        assert b"unexpected-from-match-save" in resp.content
+        # ERROR log captured for monitoring.
+        assert any(
+            "Unexpected ValidationError" in rec.getMessage()
+            and "unexpected-from-match-save" in rec.getMessage()
+            for rec in caplog.records
+        )
+
+    def test_fixture_generation_error_does_not_log_at_error(self, client, monkeypatch, caplog):
+        """FixtureGenerationError is the expected domain-rejection
+        path -- inline re-render only, no ERROR-level log noise. The
+        previous test pinned that ERROR is logged for plain
+        ValidationError; this one is the negative regression guard.
+        """
+        import logging
+
+        from soccer.fixtures import FixtureGenerationError
+
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+
+        def boom_domain(stage, *, actor=None):
+            raise FixtureGenerationError("domain-rejection")
+
+        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom_domain)
+        with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
+            resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        # No ERROR-level log records from our module.
+        records_from_us = [
+            rec
+            for rec in caplog.records
+            if rec.name == "core.swiss_round_views" and rec.levelno >= logging.ERROR
+        ]
+        assert records_from_us == []
+
 
 class TestPostPreconditionEnforcement:
     """Server-side enforcement of failing preconditions on POST.

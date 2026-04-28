@@ -37,6 +37,7 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
+    FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
     prior_bye_team_ids,
@@ -289,13 +290,18 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage/swiss_next_round_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def _context(self):
+    def _context(self, plan=None):
+        """Build the template context. ``plan`` is optional: callers
+        that have already built the plan (e.g. POST short-circuit)
+        pass it in to avoid the extra DB round-trips that a second
+        ``_build_next_round_plan`` call would incur.
+        """
         stage = self.get_stage()
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
             "stage": stage,
-            "plan": _build_next_round_plan(stage),
+            "plan": plan if plan is not None else _build_next_round_plan(stage),
         }
 
     def get(self, request, *args, **kwargs):
@@ -311,8 +317,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             # must still be rejected. Surfaces the first failing
             # precondition's detail as the error message so the host
             # sees the same reason the GET page would have shown.
-            ctx = self._context()
-            ctx["plan"] = plan
+            ctx = self._context(plan=plan)
             # _first_failing_detail is guaranteed to return a non-empty
             # string here: this branch only runs when
             # plan.can_generate is False, which means at least one
@@ -327,9 +332,20 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             # catches both the domain guard rejections from
             # generate_swiss_round itself AND any field-level
             # ValidationError raised by Match.save()._validate() when a
-            # generator-built row violates a model invariant. Both are
-            # safe to surface inline -- the atomic transaction has
-            # rolled back any partial writes.
+            # generator-built row violates a model invariant. The
+            # former is an expected domain-rejection path; the latter
+            # is an unexpected generator bug that operators should
+            # see at ERROR level (the host still gets the same inline
+            # re-render). The atomic transaction has rolled back any
+            # partial writes in either case.
+            if not isinstance(exc, FixtureGenerationError):
+                logger.error(
+                    "Unexpected ValidationError generating Swiss round for stage %s (pk=%s): %r",
+                    stage.name,
+                    stage.pk,
+                    exc,
+                    exc_info=True,
+                )
             ctx = self._context()
             ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
