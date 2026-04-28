@@ -7,14 +7,15 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.models import StageEntry, StageRound
-from core.tests.factories import StageEntryFactory, StageFactory
+from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory
 from soccer.fixtures import FixtureGenerationError, generate_swiss_round
+from soccer.fixtures.swiss import prior_bye_team_ids, select_bye
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 
 def _swiss_stage(*, n, swiss_rounds=3):
@@ -166,7 +167,7 @@ class TestDfsPair:
 
 class TestSelectBye:
     def test_no_prior_byes_picks_lowest_rank(self):
-        from soccer.fixtures.swiss import _select_bye
+        from soccer.fixtures.swiss import select_bye as _select_bye
 
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
         # active_ranked is highest-rank-first (spec convention).
@@ -175,14 +176,14 @@ class TestSelectBye:
         assert picked is t[-1]
 
     def test_skips_team_with_prior_bye(self):
-        from soccer.fixtures.swiss import _select_bye
+        from soccer.fixtures.swiss import select_bye as _select_bye
 
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
         picked = _select_bye(t, prior_bye_team_ids={t[-1].pk})
         assert picked is t[-2]
 
     def test_returns_none_when_all_had_byes(self):
-        from soccer.fixtures.swiss import _select_bye
+        from soccer.fixtures.swiss import select_bye as _select_bye
 
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(3)]
         picked = _select_bye(t, prior_bye_team_ids={x.pk for x in t})
@@ -743,3 +744,41 @@ class TestSwissDeletionSemantics:
         round_ = generate_swiss_round(stage)
         with pytest.raises(RestrictedError):
             round_.delete()
+
+
+# ---------------------------------------------------------------------------
+# Public helper tests (#54)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_prior_bye_team_ids_returns_team_ids_of_bye_rows():
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    e = StageEntryFactory(stage=stage)
+    rd = StageRoundFactory(stage=stage, index=1)
+    MatchFactory(
+        stage=stage,
+        stage_round=rd,
+        home_team=e.team,
+        away_team=None,
+        is_bye=True,
+        status=Match.Status.SCHEDULED,
+    )
+    assert prior_bye_team_ids(stage) == {e.team.pk}
+
+
+def test_select_bye_picks_lowest_ranked_team_without_prior_bye():
+    from types import SimpleNamespace
+
+    teams = [SimpleNamespace(pk=i) for i in (10, 11, 12, 13)]
+    # Highest-ranked first; team 13 already had a bye; team 12 should win.
+    chosen = select_bye(teams, prior_bye_team_ids={13})
+    assert chosen.pk == 12
+
+
+def test_select_bye_returns_none_when_every_team_has_had_a_bye():
+    from types import SimpleNamespace
+
+    teams = [SimpleNamespace(pk=i) for i in (10, 11)]
+    assert select_bye(teams, prior_bye_team_ids={10, 11}) is None

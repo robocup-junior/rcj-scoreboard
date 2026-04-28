@@ -62,10 +62,10 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         _assert_enough_active_entries(locked_stage)
 
         active_ranked = _active_ranked(locked_stage)
-        prior_bye_ids = _prior_bye_team_ids(locked_stage)
+        prior_bye_ids = prior_bye_team_ids(locked_stage)
         bye_team = None
         if len(active_ranked) % 2 == 1:
-            bye_team = _select_bye(active_ranked, prior_bye_team_ids=prior_bye_ids)
+            bye_team = select_bye(active_ranked, prior_bye_team_ids=prior_bye_ids)
             if bye_team is None:
                 raise FixtureGenerationError(
                     f"Swiss round {next_index} for stage {locked_stage.name!r}: "
@@ -200,7 +200,7 @@ def _active_ranked(stage):
     return ranked
 
 
-def _prior_bye_team_ids(stage):
+def prior_bye_team_ids(stage):
     return set(
         Match.objects.filter(stage=stage, is_bye=True).values_list("home_team_id", flat=True)
     )
@@ -375,7 +375,7 @@ def _dfs_pair(teams_by_rank, played_pairs):
     return _go(teams_by_rank, played_pairs)
 
 
-def _select_bye(active_ranked, *, prior_bye_team_ids):
+def select_bye(active_ranked, *, prior_bye_team_ids):
     """Pick the lowest-ranked team that has NOT yet had a bye.
 
     ``active_ranked`` is the active-entry team list ordered
