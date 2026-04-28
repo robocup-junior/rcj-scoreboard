@@ -272,12 +272,13 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             ctx = self._context()
             ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
+        league = self.get_league()
         match_count = getattr(round_, "_created_match_count", None) or round_.matches.count()
         autoplace_url = reverse(
             "tournament:stage_autoplace_confirm",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": league.abbrev,
                 "pk": stage.pk,
             },
         )
@@ -292,6 +293,6 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
         return redirect(
             "soccer:stage_progress",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=league.abbrev,
             pk=stage.pk,
         )

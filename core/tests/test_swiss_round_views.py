@@ -330,7 +330,7 @@ class TestPreconditions:
         statuses = [p.status for p in plan.preconditions]
         assert "fail" not in statuses
         # Submit must NOT be disabled.
-        assert b"disabled" not in resp.content or b"disabled=" not in resp.content
+        assert b"disabled" not in resp.content
 
     def test_non_swiss_stage_fails_stage_type_check(self, client):
         from soccer.models import STAGE_TYPE_ROUND_ROBIN
@@ -586,7 +586,7 @@ class TestPostHappyPath:
         assert len(msgs) == 1
         flash_text = str(msgs[0])
         assert "round 2" in flash_text.lower()
-        assert "2 matches" in flash_text or "2 match" in flash_text
+        assert "2 matches" in flash_text
         autoplace_url = reverse(
             "tournament:stage_autoplace_confirm",
             kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
