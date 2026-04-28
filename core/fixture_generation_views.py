@@ -28,6 +28,7 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import (
     FixtureGenerationError,
+    first_message_of,
     generate_fixtures,
     predict_single_elim_specs,
 )
@@ -515,13 +516,6 @@ def _summarise(result) -> int:
     return len(result)
 
 
-def _first_message(exc: FixtureGenerationError) -> str:
-    msgs = getattr(exc, "messages", None)
-    if msgs:
-        return msgs[0]
-    return str(exc)
-
-
 class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
     """GET renders the confirm plan; POST runs the generator.
 
@@ -552,7 +546,7 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
             result = generate_fixtures(stage, actor=request.user)
         except FixtureGenerationError as exc:
             ctx = self._context()
-            ctx["error_message"] = _first_message(exc)
+            ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
         match_count = _summarise(result)
         autoplace_url = reverse(

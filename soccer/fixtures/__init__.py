@@ -71,8 +71,23 @@ def generate_fixtures(stage, *, actor=None):
     )
 
 
+def first_message_of(exc):
+    """Return the first user-facing message from a ``FixtureGenerationError``.
+
+    ``FixtureGenerationError`` subclasses Django's ``ValidationError``,
+    which exposes a ``.messages`` list when constructed with a string
+    arg. Falls back to ``str(exc)`` for the rare case where ``.messages``
+    is unset (e.g. a hand-built error from a future caller).
+    """
+    msgs = getattr(exc, "messages", None)
+    if msgs:
+        return msgs[0]
+    return str(exc)
+
+
 __all__ = [
     "FixtureGenerationError",
+    "first_message_of",
     "generate_fixtures",
     "generate_round_robin",
     "generate_single_elim",
