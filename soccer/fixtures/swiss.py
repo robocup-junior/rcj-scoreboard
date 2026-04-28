@@ -295,16 +295,30 @@ def _assert_under_max_rounds(stage, config):
 
 
 def _assert_previous_round_complete(stage, next_index):
-    """Refuse if any match in the most recent round is still SCHEDULED.
+    """Refuse if any match in the most recent round is still SCHEDULED,
+    or if the previous round has no matches at all.
 
-    Acceptable prior-round statuses: completed / forfeited /
-    withdrawn_forfeit / cancelled.
+    Acceptable prior-round statuses for the per-match check:
+    completed / forfeited / withdrawn_forfeit / cancelled. An empty
+    round (zero matches in any state) is rejected: the generator
+    never creates one, so its presence indicates corrupted state
+    (admin shell, migration artifact, hand-created StageRound) and
+    advancing past it would silently preserve the row in tournament
+    history.
     """
     if next_index <= 1:
         return
     prev = StageRound.objects.filter(stage=stage, index=next_index - 1).first()
     if prev is None:
         return
+    total = prev.matches.count()
+    if total == 0:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
+            f"round {next_index - 1} has no matches. The round row "
+            f"appears to be hand-created or migration-corrupted; an "
+            f"operator should inspect or delete it before continuing."
+        )
     unplayed = prev.matches.filter(status=Match.Status.SCHEDULED).count()
     if unplayed:
         raise FixtureGenerationError(

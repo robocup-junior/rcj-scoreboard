@@ -76,6 +76,54 @@ class TestSwissGuards:
         with pytest.raises(FixtureGenerationError, match="unplayed match"):
             generate_swiss_round(stage)
 
+    def test_refuses_empty_previous_round(self):
+        """The generator must refuse to advance over an empty StageRound
+        (zero matches), even though such a row has zero unplayed matches.
+        Empty rounds indicate corrupted/hand-created state, not a
+        legitimately complete previous round.
+        """
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage, status=StageEntry.Status.ACTIVE)
+        # Hand-create an empty round 1.
+        StageRoundFactory(stage=stage, index=1)
+
+        with pytest.raises(FixtureGenerationError) as excinfo:
+            generate_swiss_round(stage)
+        assert "no matches" in str(excinfo.value).lower()
+
+    def test_accepts_all_cancelled_previous_round(self):
+        """An all-cancelled previous round IS legitimately complete --
+        it's the host's recovery path after a bad round was rolled back.
+        The guard must allow this case so a round of cancelled matches
+        does not block tournament progress.
+        """
+        stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [
+            StageEntryFactory(stage=stage, status=StageEntry.Status.ACTIVE).team for _ in range(4)
+        ]
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # All round-1 matches cancelled.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.CANCELLED,
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[2],
+            away_team=teams[3],
+            status=Match.Status.CANCELLED,
+        )
+
+        rd2 = generate_swiss_round(stage)
+        assert rd2.index == 2
+
     def test_fixture_generation_error_is_validation_error(self):
         stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfigFactory(stage=stage, rr_legs=1)

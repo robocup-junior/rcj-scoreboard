@@ -16,8 +16,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_SWISS
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -63,15 +63,50 @@ def _make_editor(tournament):
 def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
     """Returns ``(tournament, stage)`` with a Swiss stage that has
     round 1 generated and ready (no scheduled matches outstanding).
+
+    When ``with_round_1=True`` (the default), round 1 is populated with
+    completed matches so the "previous round complete" precondition passes.
+    The guard now rejects empty StageRound rows, so we must not leave round
+    1 matchless when we intend the stage to be in a "ready to generate
+    round 2" state.
     """
+    from django.utils import timezone
+
     t = TournamentFactory(is_public=public)
     league = LeagueFactory(tournament=t)
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-    for _ in range(n_entries):
-        StageEntryFactory(stage=stage)
+    entries = [StageEntryFactory(stage=stage) for _ in range(n_entries)]
     if with_round_1:
-        StageRoundFactory(stage=stage, index=1)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # Pair entries round-robin style into completed matches so the
+        # precondition "previous round complete" is satisfied.
+        teams = [e.team for e in entries]
+        reporter = UserFactory()
+        for i in range(0, len(teams) - 1, 2):
+            MatchFactory(
+                stage=stage,
+                stage_round=rd1,
+                home_team=teams[i],
+                away_team=teams[i + 1],
+                status=Match.Status.COMPLETED,
+                home_goals=1,
+                away_goals=0,
+                reported_by=reporter,
+                reported_at=timezone.now(),
+            )
+        # If odd number of teams, last team gets a bye.
+        if len(teams) % 2 == 1:
+            MatchFactory(
+                stage=stage,
+                stage_round=rd1,
+                home_team=teams[-1],
+                away_team=None,
+                is_bye=True,
+                status=Match.Status.COMPLETED,
+                home_goals=10,
+                away_goals=0,
+            )
     return t, stage
 
 
@@ -295,7 +330,11 @@ class TestTopStandingsPreview:
         assert "Bolts" in names_top3
 
     def test_no_matches_scored_yet_returns_all_teams_zero_points(self, client):
-        t, stage = _swiss_stage(with_round_1=True, n_entries=3)
+        # Use with_round_1=False: stage not yet started, so all points are 0.
+        # (with_round_1=True now creates completed matches, so winners have
+        # non-zero points — that's correct fixture behaviour, not this test's
+        # concern.)
+        t, stage = _swiss_stage(with_round_1=False, n_entries=3)
         client.force_login(_make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
@@ -475,6 +514,24 @@ class TestPreconditions:
         plan = resp.context["plan"]
         # Bye-candidate row only appears for odd N; all 3 had bye -> fail.
         assert _label_status(plan, "Bye candidate available") == "fail"
+        assert plan.can_generate is False
+
+    def test_empty_previous_round_fails_with_distinct_copy(self, client):
+        """An empty (zero-match) round 1 must NOT be reported as 'complete';
+        it must surface a distinct fail row pointing at hand-created state.
+        """
+        t, stage = _swiss_stage(with_round_1=False, n_entries=4)
+        # Hand-create an empty round 1 (no matches).
+        StageRoundFactory(stage=stage, index=1)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Previous round complete") == "fail"
+        for p in plan.preconditions:
+            if p.label == "Previous round complete":
+                assert "no matches" in p.detail.lower()
+                assert "hand-created" in p.detail.lower()
+                break
         assert plan.can_generate is False
 
     def test_disabled_submit_when_any_fail(self, client):

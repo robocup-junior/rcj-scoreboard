@@ -166,12 +166,20 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
     if current_round_index >= 1:
         from soccer.models import Match  # local import avoids top-of-file churn
 
-        outstanding = Match.objects.filter(
-            stage=stage,
-            stage_round__index=current_round_index,
-            status=Match.Status.SCHEDULED,
-        ).count()
-        if outstanding == 0:
+        prev_round_qs = Match.objects.filter(stage=stage, stage_round__index=current_round_index)
+        total_in_prev = prev_round_qs.count()
+        outstanding = prev_round_qs.filter(status=Match.Status.SCHEDULED).count()
+        if total_in_prev == 0:
+            preconditions.append(
+                _Precondition(
+                    "Previous round complete",
+                    "fail",
+                    f"Round {current_round_index} has no matches; the round "
+                    f"row appears to be hand-created. Ask an operator to "
+                    f"inspect or delete it.",
+                )
+            )
+        elif outstanding == 0:
             preconditions.append(
                 _Precondition(
                     "Previous round complete",
