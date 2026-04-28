@@ -374,6 +374,74 @@ class TestTopStandingsPreview:
         body = resp.content.decode()
         assert "Top of standings" in body
 
+    def test_withdrawn_team_excluded_from_preview(self, client):
+        """A withdrawn team that legitimately ranks high in the
+        standings (because it earned points before withdrawing) MUST
+        NOT appear in the next-round confirm page's top-3 preview --
+        the host's mental model is "who is going into round N+1 at
+        the top", and a withdrawn team is not.
+        """
+        from django.utils import timezone
+
+        from core.models import StageEntry
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        # Four teams: A wins (will withdraw); B, C, D continue.
+        teams = []
+        for name in ("A_winner", "B_active", "C_active", "D_active"):
+            team = TeamFactory(league=stage.league, name=name)
+            StageEntryFactory(stage=stage, team=team)
+            teams.append(team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # A beats B 5-0; C beats D 1-0. After round 1: A has 3 pts,
+        # B has 0 pts, C has 3 pts, D has 0 pts.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.COMPLETED,
+            home_goals=5,
+            away_goals=0,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[2],
+            away_team=teams[3],
+            status=Match.Status.COMPLETED,
+            home_goals=1,
+            away_goals=0,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        # Now A withdraws. A still has its earned standings row.
+        stage.entries.filter(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
+
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        names_in_preview = [row.team_name for row in plan.top_standings]
+        assert "A_winner" not in names_in_preview
+        assert set(names_in_preview) <= {"B_active", "C_active", "D_active"}
+        # Body must NOT contain the withdrawn team's name in the
+        # standings panel area. Tighter assertion would scope to the
+        # `<ol class="standings-preview">` block, but the team name is
+        # specific enough not to collide elsewhere.
+        body = resp.content.decode()
+        # Find the "Top of standings" panel and assert the withdrawn
+        # team name doesn't appear within it.
+        start = body.find('<div class="panel-title">Top of standings</div>')
+        end = body.find("</ol>", start)
+        assert start != -1 and end != -1
+        panel_html = body[start:end]
+        assert "A_winner" not in panel_html
+
 
 def _label_status(plan, label):
     """Return the status of the precondition row with the given label,

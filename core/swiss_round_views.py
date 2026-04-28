@@ -118,9 +118,17 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         chosen = select_bye(active_ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
         bye_recipient_name = chosen.name if chosen is not None else None
 
+    # Filter to active entries only -- withdrawn teams won't be paired
+    # in the upcoming round, so showing them in this "going into the
+    # next round" preview would mislead the host. The displayed `rank`
+    # is the absolute rank from full standings (including withdrawn),
+    # so filtering out a withdrawn team that ranks 2 leaves a gap
+    # (#1 then #3) which is the correct intent: a withdrawn team
+    # still earned its position; it just won't appear here.
+    active_rows = [row for row in rows if row.team.pk in active_team_ids]
     top_standings = [
         _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
-        for row in rows[:3]
+        for row in active_rows[:3]
     ]
 
     preconditions: list[_Precondition] = []
