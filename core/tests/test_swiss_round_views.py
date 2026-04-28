@@ -309,3 +309,177 @@ class TestTopStandingsPreview:
         resp = client.get(_confirm_url(stage))
         body = resp.content.decode()
         assert "Top of standings" in body
+
+
+def _label_status(plan, label):
+    """Return the status of the precondition row with the given label,
+    or None if absent."""
+    for p in plan.preconditions:
+        if p.label == label:
+            return p.status
+    return None
+
+
+class TestPreconditions:
+    def test_all_green_on_happy_swiss_stage(self, client):
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.can_generate is True
+        statuses = [p.status for p in plan.preconditions]
+        assert "fail" not in statuses
+        # Submit must NOT be disabled.
+        assert b"disabled" not in resp.content or b"disabled=" not in resp.content
+
+    def test_non_swiss_stage_fails_stage_type_check(self, client):
+        from soccer.models import STAGE_TYPE_ROUND_ROBIN
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Stage is Swiss") == "fail"
+        assert plan.can_generate is False
+
+    def test_missing_swiss_rounds_fails(self, client):
+        from soccer.models import SoccerStageConfig
+
+        t, stage = _swiss_stage(with_round_1=False, n_entries=4)
+        # Null out swiss_rounds without violating CheckConstraints
+        # by deleting the config row entirely (the planner treats
+        # "no config" the same as "swiss_rounds None").
+        SoccerStageConfig.objects.filter(stage=stage).delete()
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Number of Swiss rounds") == "fail"
+        assert plan.can_generate is False
+
+    def test_active_below_2_fails(self, client):
+        t, stage = _swiss_stage(with_round_1=False, n_entries=1)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "At least 2 active entries") == "fail"
+        assert plan.can_generate is False
+
+    def test_no_round_1_yet_fails(self, client):
+        t, stage = _swiss_stage(with_round_1=False, n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Round 1 has been generated") == "fail"
+        assert plan.can_generate is False
+
+    def test_previous_round_incomplete_fails(self, client):
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # One scheduled (i.e. unplayed) match in round 1.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.SCHEDULED,
+        )
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Previous round complete") == "fail"
+        # Issue copy must mention round and outstanding count.
+        for p in plan.preconditions:
+            if p.label == "Previous round complete":
+                assert "Round 1" in p.detail
+                assert "scheduled match" in p.detail
+                break
+        assert plan.can_generate is False
+
+    def test_max_rounds_reached_fails(self, client):
+        from core.tests.factories import StageRoundFactory
+
+        t, stage = _swiss_stage(with_round_1=True, n_entries=4)
+        # swiss_rounds_max defaulted to 3; bump current to 3 so target=4 exceeds.
+        StageRoundFactory(stage=stage, index=2)
+        StageRoundFactory(stage=stage, index=3)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Within max rounds") == "fail"
+        for p in plan.preconditions:
+            if p.label == "Within max rounds":
+                assert "exceeds" in p.detail
+                assert "3" in p.detail  # the configured max
+                break
+        assert plan.can_generate is False
+
+    def test_all_teams_had_a_bye_fails(self, client):
+        """Odd N where every active team has already had a bye."""
+        from django.utils import timezone
+
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=10)
+        teams = [TeamFactory(league=stage.league, name=f"T{i}") for i in range(3)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        # Three rounds, each with a different bye recipient. After
+        # round 3, every team has had a bye; round 4 with N=3 cannot
+        # produce a valid bye.
+        for i, team in enumerate(teams, start=1):
+            rd = StageRoundFactory(stage=stage, index=i)
+            MatchFactory(
+                stage=stage,
+                stage_round=rd,
+                home_team=team,
+                away_team=None,
+                is_bye=True,
+                status=Match.Status.COMPLETED,
+                home_goals=10,
+                away_goals=0,
+            )
+            # Add a "real" match between the other two teams so the
+            # round looks complete.
+            others = [x for x in teams if x is not team]
+            MatchFactory(
+                stage=stage,
+                stage_round=rd,
+                home_team=others[0],
+                away_team=others[1],
+                status=Match.Status.COMPLETED,
+                home_goals=2,
+                away_goals=0,
+                reported_by=UserFactory(),
+                reported_at=timezone.now(),
+            )
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        # Bye-candidate row only appears for odd N; all 3 had bye -> fail.
+        assert _label_status(plan, "Bye candidate available") == "fail"
+        assert plan.can_generate is False
+
+    def test_disabled_submit_when_any_fail(self, client):
+        t, stage = _swiss_stage(with_round_1=False, n_entries=1)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        # The submit button must carry the `disabled` attribute.
+        assert b"disabled" in resp.content

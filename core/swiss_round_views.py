@@ -19,6 +19,7 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import prior_bye_team_ids, select_bye
+from soccer.models import STAGE_TYPE_SWISS
 
 
 class _Precondition(NamedTuple):
@@ -81,6 +82,141 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
         for row in rows[:3]
     ]
 
+    preconditions: list[_Precondition] = []
+
+    # 1. Stage is Swiss
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        preconditions.append(_Precondition("Stage is Swiss", "ok", ""))
+    else:
+        preconditions.append(
+            _Precondition(
+                "Stage is Swiss",
+                "fail",
+                "This action only applies to Swiss stages.",
+            )
+        )
+
+    # 2. Number of Swiss rounds
+    if swiss_rounds_max is None:
+        preconditions.append(
+            _Precondition(
+                "Number of Swiss rounds",
+                "fail",
+                "Set how many Swiss rounds the stage should run — edit the "
+                "stage to choose a number.",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "Number of Swiss rounds",
+                "ok",
+                f"{swiss_rounds_max} rounds planned.",
+            )
+        )
+
+    # 3. At least 2 active entries
+    if active_entry_count >= 2:
+        preconditions.append(
+            _Precondition(
+                "At least 2 active entries",
+                "ok",
+                f"{active_entry_count} active",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "At least 2 active entries",
+                "fail",
+                "Swiss needs 2+ active teams.",
+            )
+        )
+
+    # 4. Round 1 has been generated
+    if current_round_index >= 1:
+        preconditions.append(
+            _Precondition(
+                "Round 1 has been generated",
+                "ok",
+                "",
+            )
+        )
+    else:
+        preconditions.append(
+            _Precondition(
+                "Round 1 has been generated",
+                "fail",
+                "Generate round 1 from Entries first.",
+            )
+        )
+
+    # 5. Previous round complete (only meaningful when current >= 1)
+    if current_round_index >= 1:
+        from soccer.models import Match  # local import avoids top-of-file churn
+
+        outstanding = Match.objects.filter(
+            stage=stage,
+            stage_round__index=current_round_index,
+            status=Match.Status.SCHEDULED,
+        ).count()
+        if outstanding == 0:
+            preconditions.append(
+                _Precondition(
+                    "Previous round complete",
+                    "ok",
+                    "",
+                )
+            )
+        else:
+            preconditions.append(
+                _Precondition(
+                    "Previous round complete",
+                    "fail",
+                    f"Round {current_round_index} has {outstanding} "
+                    f"scheduled match{'es' if outstanding != 1 else ''} outstanding.",
+                )
+            )
+
+    # 6. Within max rounds
+    if swiss_rounds_max is not None:
+        if target_round_index <= swiss_rounds_max:
+            preconditions.append(
+                _Precondition(
+                    "Within max rounds",
+                    "ok",
+                    f"Generating round {target_round_index} of {swiss_rounds_max}.",
+                )
+            )
+        else:
+            preconditions.append(
+                _Precondition(
+                    "Within max rounds",
+                    "fail",
+                    f"Round {target_round_index} exceeds configured max of {swiss_rounds_max}.",
+                )
+            )
+
+    # 7. Bye candidate available (odd N only)
+    if active_entry_count >= 2 and active_entry_count % 2 == 1:
+        if bye_recipient_name is not None:
+            preconditions.append(
+                _Precondition(
+                    "Bye candidate available",
+                    "ok",
+                    f"{bye_recipient_name} would receive the auto-bye.",
+                )
+            )
+        else:
+            preconditions.append(
+                _Precondition(
+                    "Bye candidate available",
+                    "fail",
+                    "Every active team has already received a bye; finish the "
+                    "stage early or drop a team.",
+                )
+            )
+
     return _NextRoundPlan(
         current_round_index=current_round_index,
         target_round_index=target_round_index,
@@ -89,6 +225,7 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
         predicted_match_count=predicted_match_count,
         bye_recipient_name=bye_recipient_name,
         top_standings=top_standings,
+        preconditions=preconditions,
     )
 
 

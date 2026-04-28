@@ -56,4 +56,35 @@
       {% endfor %}
     </ol>
   </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Preconditions</div>
+    </div>
+    <ul class="precond-list">
+      {% for p in plan.preconditions %}
+        <li class="precond precond-{{ p.status }}">
+          <span class="label">{{ p.label }}</span>
+          {% if p.detail %}<span class="muted">· {{ p.detail }}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  {% if error_message %}
+    <div class="alert alert-error">{{ error_message }}</div>
+  {% endif %}
+
+  <form method="post"
+        action="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary"
+            {% if not plan.can_generate %}disabled{% endif %}>
+      Generate round {{ plan.target_round_index }}
+    </button>
+    <a class="btn btn-outline-secondary"
+       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      Cancel
+    </a>
+  </form>
 {% endblock %}
