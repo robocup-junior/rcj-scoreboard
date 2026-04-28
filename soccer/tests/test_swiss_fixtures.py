@@ -167,26 +167,20 @@ class TestDfsPair:
 
 class TestSelectBye:
     def test_no_prior_byes_picks_lowest_rank(self):
-        from soccer.fixtures.swiss import select_bye as _select_bye
-
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
         # active_ranked is highest-rank-first (spec convention).
         # Lowest-ranked = last element.
-        picked = _select_bye(t, prior_bye_team_ids=set())
+        picked = select_bye(t, prior_bye_team_ids=set())
         assert picked is t[-1]
 
     def test_skips_team_with_prior_bye(self):
-        from soccer.fixtures.swiss import select_bye as _select_bye
-
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(5)]
-        picked = _select_bye(t, prior_bye_team_ids={t[-1].pk})
+        picked = select_bye(t, prior_bye_team_ids={t[-1].pk})
         assert picked is t[-2]
 
     def test_returns_none_when_all_had_byes(self):
-        from soccer.fixtures.swiss import select_bye as _select_bye
-
         t = [_FakeTeam(i + 1, f"T{i + 1}") for i in range(3)]
-        picked = _select_bye(t, prior_bye_team_ids={x.pk for x in t})
+        picked = select_bye(t, prior_bye_team_ids={x.pk for x in t})
         assert picked is None
 
 

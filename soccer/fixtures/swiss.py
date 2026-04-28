@@ -201,6 +201,12 @@ def _active_ranked(stage):
 
 
 def prior_bye_team_ids(stage):
+    """Return the set of ``team_id`` values that already hold a bye
+    in ``stage`` (i.e., rows where ``Match.is_bye=True``).
+
+    Pure read; does not acquire any lock. Safe to call outside the
+    generator's ``SELECT FOR UPDATE`` transaction.
+    """
     return set(
         Match.objects.filter(stage=stage, is_bye=True).values_list("home_team_id", flat=True)
     )
