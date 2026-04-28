@@ -32,4 +32,11 @@
       <dd>{{ plan.predicted_match_count }}</dd>
     </dl>
   </div>
+
+  {% if plan.bye_recipient_name %}
+    <div class="alert alert-info">
+      Odd team count: <strong>{{ plan.bye_recipient_name }}</strong>
+      will receive an auto-bye (created and auto-completed for this round).
+    </div>
+  {% endif %}
 {% endblock %}

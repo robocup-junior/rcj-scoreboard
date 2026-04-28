@@ -159,3 +159,85 @@ class TestSummaryCard:
         plan = resp.context["plan"]
         assert plan.current_round_index == 0
         assert plan.target_round_index == 1
+
+
+class TestByeRecipient:
+    def test_no_bye_alert_for_even_n(self, client):
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.bye_recipient_name is None
+        assert "auto-bye" not in resp.content.decode().lower()
+
+    def test_bye_recipient_named_for_odd_n(self, client):
+        from core.tests.factories import TeamFactory
+
+        t, stage = _swiss_stage(with_round_1=False, n_entries=0)
+        # Build 5 named teams in rank order so the assertion is stable.
+        teams = []
+        for name in ("Falcons", "Robotron", "Hexanauts", "Quanta", "Zelos"):
+            team = TeamFactory(league=stage.league, name=name)
+            from core.tests.factories import StageEntryFactory
+
+            StageEntryFactory(stage=stage, team=team)
+            teams.append(team)
+        # No matches scored yet -> standings ranks fall back to the
+        # deterministic tie-break (start_number/seed/id), which is
+        # insertion order. Lowest rank == last team == "Zelos".
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.bye_recipient_name == "Zelos"
+        body = resp.content.decode()
+        assert "Zelos" in body
+        assert "auto-bye" in body.lower()
+        assert "auto-completed" in body.lower()
+
+    def test_bye_recipient_skips_team_with_prior_bye(self, client):
+        """When the lowest-ranked team has already had a bye, the
+        next-lowest without a prior bye should be picked.
+        """
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=4)
+        teams = []
+        for name in ("A", "B", "C"):
+            team = TeamFactory(league=stage.league, name=name)
+            StageEntryFactory(stage=stage, team=team)
+            teams.append(team)
+        # Round 1 with C as the bye -> round 2 must skip C.
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[2],  # C
+            away_team=None,
+            is_bye=True,
+            status=Match.Status.COMPLETED,
+            home_goals=10,
+            away_goals=0,
+        )
+        # Plus a regular completed match between A and B so round 1
+        # is "complete".
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=__import__("django.utils.timezone", fromlist=["now"]).now(),
+        )
+
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.bye_recipient_name in ("A", "B")  # not "C"
