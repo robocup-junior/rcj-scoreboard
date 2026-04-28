@@ -12,6 +12,7 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     StageRoundFactory,
+    TeamFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -110,6 +111,42 @@ def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
     return t, stage
 
 
+def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
+    """Returns ``(tournament, league, stage, teams)`` with a Swiss stage that
+    has round 1 already complete (all matches in Match.Status.COMPLETED).
+
+    Distinct from ``_swiss_stage(with_round_1=True)``, which only
+    creates an empty StageRound row -- that no longer counts as a
+    complete previous round (see commit 50e6697).
+    """
+    from django.utils import timezone
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t)
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    teams = [TeamFactory(league=stage.league, name=f"{name_prefix}{i}") for i in range(n_entries)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    rd1 = StageRoundFactory(stage=stage, index=1)
+    # Pair off teams round-robin-style; for n_entries=4 that's
+    # (0v1) and (2v3), with the lower-indexed team winning each match.
+    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
+    for home, away in pairs:
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+    return t, league, stage, teams
+
+
 class TestPermissionMatrix:
     def test_host_get_returns_200(self, client):
         t, stage = _swiss_stage()
@@ -206,15 +243,11 @@ class TestByeRecipient:
         assert "auto-bye" not in resp.content.decode().lower()
 
     def test_bye_recipient_named_for_odd_n(self, client):
-        from core.tests.factories import TeamFactory
-
         t, stage = _swiss_stage(with_round_1=False, n_entries=0)
         # Build 5 named teams in rank order so the assertion is stable.
         teams = []
         for name in ("Falcons", "Robotron", "Hexanauts", "Quanta", "Zelos"):
             team = TeamFactory(league=stage.league, name=name)
-            from core.tests.factories import StageEntryFactory
-
             StageEntryFactory(stage=stage, team=team)
             teams.append(team)
         # No matches scored yet -> standings ranks fall back to the
@@ -233,10 +266,6 @@ class TestByeRecipient:
         """When the lowest-ranked team has already had a bye, the
         next-lowest without a prior bye should be picked.
         """
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
-
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
@@ -281,10 +310,6 @@ class TestByeRecipient:
 class TestTopStandingsPreview:
     def test_top_3_rendered_in_rank_order(self, client):
         from django.utils import timezone
-
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -415,10 +440,6 @@ class TestPreconditions:
         assert plan.can_generate is False
 
     def test_previous_round_incomplete_fails(self, client):
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
-
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
@@ -448,8 +469,6 @@ class TestPreconditions:
         assert plan.can_generate is False
 
     def test_max_rounds_reached_fails(self, client):
-        from core.tests.factories import StageRoundFactory
-
         t, stage = _swiss_stage(with_round_1=True, n_entries=4)
         # swiss_rounds_max defaulted to 3; bump current to 3 so target=4 exceeds.
         StageRoundFactory(stage=stage, index=2)
@@ -468,10 +487,6 @@ class TestPreconditions:
     def test_all_teams_had_a_bye_fails(self, client):
         """Odd N where every active team has already had a bye."""
         from django.utils import timezone
-
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -544,44 +559,9 @@ class TestPreconditions:
 
 class TestPostHappyPath:
     def test_post_creates_round_n_plus_1_and_redirects_to_progress(self, client):
-        from django.utils import timezone
-
         from core.models import StageRound
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-        teams = [TeamFactory(league=stage.league, name=f"T{i}") for i in range(4)]
-        for team in teams:
-            StageEntryFactory(stage=stage, team=team)
-        rd1 = StageRoundFactory(stage=stage, index=1)
-        # Round 1: two completed matches.
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=teams[0],
-            away_team=teams[1],
-            status=Match.Status.COMPLETED,
-            home_goals=2,
-            away_goals=1,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=teams[2],
-            away_team=teams[3],
-            status=Match.Status.COMPLETED,
-            home_goals=0,
-            away_goals=3,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
+        t, league, stage, _teams = _swiss_stage_with_completed_round_1(n_entries=4)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
@@ -600,42 +580,8 @@ class TestPostHappyPath:
 
     def test_success_flash_links_to_autoplace(self, client):
         from django.contrib.messages import get_messages
-        from django.utils import timezone
 
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
-
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-        teams = [TeamFactory(league=stage.league, name=f"U{i}") for i in range(4)]
-        for team in teams:
-            StageEntryFactory(stage=stage, team=team)
-        rd1 = StageRoundFactory(stage=stage, index=1)
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=teams[0],
-            away_team=teams[1],
-            status=Match.Status.COMPLETED,
-            home_goals=1,
-            away_goals=0,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=teams[2],
-            away_team=teams[3],
-            status=Match.Status.COMPLETED,
-            home_goals=2,
-            away_goals=0,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
+        t, league, stage, _teams = _swiss_stage_with_completed_round_1(name_prefix="U", n_entries=4)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage), follow=False)
         # follow=False keeps messages on this response's request.
@@ -655,9 +601,6 @@ class TestPostHappyPath:
         from django.utils import timezone
 
         from core.models import StageRound
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -770,7 +713,7 @@ class TestPostErrorRerender:
         assert "secret-schema-detail" not in body  # raw exception text suppressed
         # ERROR log captured for monitoring.
         assert any(
-            "IntegrityError" in rec.message and "secret-schema-detail" in rec.getMessage()
+            "IntegrityError" in rec.getMessage() and "secret-schema-detail" in rec.getMessage()
             for rec in caplog.records
         )
         # No StageRound created on the rejected POST.
@@ -778,9 +721,6 @@ class TestPostErrorRerender:
 
     def test_real_generator_raises_when_round_n_incomplete(self, client):
         from core.models import StageRound
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -895,9 +835,6 @@ class TestPostPreconditionEnforcement:
 
     def test_post_rejects_when_previous_round_incomplete(self, client):
         from core.models import StageRound
-        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
-        from soccer.models import Match
-        from soccer.tests.factories import MatchFactory
 
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -924,16 +861,40 @@ class TestPostPreconditionEnforcement:
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
 
     def test_post_rejects_when_max_rounds_reached(self, client):
-        from core.models import StageRound
-        from core.tests.factories import StageRoundFactory
+        """When current_round_index == swiss_rounds_max, a POST must
+        be rejected by the "Within max rounds" precondition. Rounds
+        1-3 are populated with real completed matches so the
+        empty-round / previous-round-complete checks all pass; the
+        only failing precondition is the max-rounds one.
+        """
+        from django.utils import timezone
 
-        t, stage = _swiss_stage(n_entries=4)
-        # swiss_rounds defaulted to 3; stage already has round 1, add 2+3.
-        StageRoundFactory(stage=stage, index=2)
-        StageRoundFactory(stage=stage, index=3)
+        from core.models import StageRound
+
+        t, _league, stage, teams = _swiss_stage_with_completed_round_1(name_prefix="X", n_entries=4)
+        # Add rounds 2 + 3 with completed matches so swiss_rounds_max
+        # is reached cleanly without tripping any other precondition.
+        for round_index in (2, 3):
+            rd = StageRoundFactory(stage=stage, index=round_index)
+            for home, away in ((teams[0], teams[1]), (teams[2], teams[3])):
+                MatchFactory(
+                    stage=stage,
+                    stage_round=rd,
+                    home_team=home,
+                    away_team=away,
+                    status=Match.Status.COMPLETED,
+                    home_goals=1,
+                    away_goals=0,
+                    reported_by=UserFactory(),
+                    reported_at=timezone.now(),
+                )
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
+        plan = resp.context["plan"]
+        # The ONLY failing precondition is the max-rounds one.
+        fails = [p for p in plan.preconditions if p.status == "fail"]
+        assert [p.label for p in fails] == ["Within max rounds"]
         body = resp.content.decode()
         assert "exceeds configured max" in body
         # No round 4 created.
