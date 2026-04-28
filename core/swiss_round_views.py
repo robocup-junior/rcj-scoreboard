@@ -9,10 +9,68 @@ See docs/superpowers/specs/2026-04-28-swiss-next-round-ui-design.md.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
 from django.shortcuts import render
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.models import StageEntry, StageRound
+
+
+class _Precondition(NamedTuple):
+    label: str
+    status: str  # "ok" | "warn" | "fail"
+    detail: str
+
+
+class _StandingsLine(NamedTuple):
+    rank: int
+    team_name: str
+    points: int
+
+
+@dataclass
+class _NextRoundPlan:
+    current_round_index: int
+    target_round_index: int
+    swiss_rounds_max: int | None
+    active_entry_count: int
+    predicted_match_count: int
+    bye_recipient_name: str | None = None
+    top_standings: list[_StandingsLine] = field(default_factory=list)
+    preconditions: list[_Precondition] = field(default_factory=list)
+
+    @property
+    def can_generate(self) -> bool:
+        return all(p.status != "fail" for p in self.preconditions)
+
+
+def _build_next_round_plan(stage) -> _NextRoundPlan:
+    """Pure read; never writes. Safe on every confirm-page render."""
+    config = getattr(stage, "soccer_config", None)
+    swiss_rounds_max = config.swiss_rounds if config is not None else None
+
+    last = (
+        StageRound.objects.filter(stage=stage)
+        .order_by("-index")
+        .values_list("index", flat=True)
+        .first()
+    )
+    current_round_index = last or 0
+    target_round_index = current_round_index + 1
+
+    active_entry_count = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+    predicted_match_count = (active_entry_count + 1) // 2 if active_entry_count >= 2 else 0
+
+    return _NextRoundPlan(
+        current_round_index=current_round_index,
+        target_round_index=target_round_index,
+        swiss_rounds_max=swiss_rounds_max,
+        active_entry_count=active_entry_count,
+        predicted_match_count=predicted_match_count,
+    )
 
 
 class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
@@ -27,10 +85,14 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage/swiss_next_round_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def get(self, request, *args, **kwargs):
-        ctx = {
+    def _context(self):
+        stage = self.get_stage()
+        return {
             "tournament": self.tournament,
             "league": self.get_league(),
-            "stage": self.get_stage(),
+            "stage": stage,
+            "plan": _build_next_round_plan(stage),
         }
-        return render(request, self.template_name, ctx)
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, self._context())

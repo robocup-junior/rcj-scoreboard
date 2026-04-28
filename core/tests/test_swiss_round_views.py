@@ -118,3 +118,44 @@ class TestPermissionMatrix:
         t, stage = _swiss_stage()
         client.force_login(_make_host(t))
         assert client.get(_post_url(stage)).status_code == 200
+
+
+class TestSummaryCard:
+    def test_renders_current_and_target_round(self, client):
+        t, stage = _swiss_stage(with_round_1=True, n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        body = resp.content.decode()
+        assert "Current round" in body
+        assert "1 of 3" in body  # current 1, max 3
+        assert "Target round" in body
+        # Target round 2 appears in the heading-area or summary;
+        # assert it appears as a number row.
+        assert ">2<" in body or " 2 " in body
+
+    def test_predicted_match_count_even_n(self, client):
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        # 4 active teams -> 2 paired matches, no bye.
+        assert "2" in resp.content.decode()
+        plan = resp.context["plan"]
+        assert plan.predicted_match_count == 2
+        assert plan.active_entry_count == 4
+
+    def test_predicted_match_count_odd_n_includes_bye(self, client):
+        t, stage = _swiss_stage(n_entries=5)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        # (5 + 1) // 2 = 3 (two paired matches + one bye row).
+        assert plan.predicted_match_count == 3
+        assert plan.active_entry_count == 5
+
+    def test_no_round_yet_target_is_1(self, client):
+        t, stage = _swiss_stage(with_round_1=False, n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert plan.current_round_index == 0
+        assert plan.target_round_index == 1

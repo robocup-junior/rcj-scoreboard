@@ -15,5 +15,21 @@
 {% endblock %}
 
 {% block tournament_content %}
-  <p>Coming soon.</p>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Round summary</div>
+    </div>
+    <dl class="kv">
+      <dt>Stage</dt>
+      <dd>{{ stage.name }} · Swiss</dd>
+      <dt>Current round</dt>
+      <dd>{% if plan.current_round_index %}{{ plan.current_round_index }}{% else %}—{% endif %} of {% if plan.swiss_rounds_max %}{{ plan.swiss_rounds_max }}{% else %}?{% endif %}</dd>
+      <dt>Target round</dt>
+      <dd>{{ plan.target_round_index }}</dd>
+      <dt>Active teams</dt>
+      <dd>{{ plan.active_entry_count }}</dd>
+      <dt>Matches to create</dt>
+      <dd>{{ plan.predicted_match_count }}</dd>
+    </dl>
+  </div>
 {% endblock %}
