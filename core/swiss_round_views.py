@@ -1,8 +1,18 @@
 """Host-facing Swiss next-round UI (#54).
 
-One view, GET + POST on two URL routes that both resolve to the same
-class (per spec §3.2). GET renders a confirm page; POST will (in a
-later task) call ``generate_swiss_round`` and redirect to Progress.
+One view (``StageNextRoundView``) handles GET and POST on two URL
+routes that both resolve to the same class (per spec §3.2):
+
+* GET ``/rounds/next/confirm/`` (``tournament:stage_next_round_confirm``)
+  renders a confirm page with a precondition list, summary card,
+  bye-recipient preview, and top-3 standings preview.
+* POST ``/rounds/next/`` (``tournament:stage_next_round``) re-checks
+  the planner's preconditions server-side, calls
+  ``generate_swiss_round`` inside its own ``transaction.atomic`` +
+  ``SELECT FOR UPDATE``, surfaces ``ValidationError`` /
+  ``IntegrityError`` / failing-precondition cases as inline re-renders,
+  and redirects to Progress on success with a flash that links to
+  the auto-place confirm page.
 
 See docs/superpowers/specs/2026-04-28-swiss-next-round-ui-design.md.
 """
@@ -32,14 +42,17 @@ from soccer.fixtures import (
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.models import STAGE_TYPE_SWISS
+from soccer.models import STAGE_TYPE_SWISS, Match
 
 logger = logging.getLogger(__name__)
 
 
 class _Precondition(NamedTuple):
     label: str
-    status: str  # "ok" | "warn" | "fail"
+    # "ok" or "fail". A "warn" status is reserved for future use --
+    # ``can_generate`` only blocks on "fail", so a future "warn" row
+    # would surface visually without disabling the submit button.
+    status: str
     detail: str
 
 
@@ -168,8 +181,6 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
 
     # 5. Previous round complete (only meaningful when current >= 1)
     if current_round_index >= 1:
-        from soccer.models import Match  # local import avoids top-of-file churn
-
         prev_round_qs = Match.objects.filter(stage=stage, stage_round__index=current_round_index)
         total_in_prev = prev_round_qs.count()
         outstanding = prev_round_qs.filter(status=Match.Status.SCHEDULED).count()
@@ -197,7 +208,7 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
                     "Previous round complete",
                     "fail",
                     f"Round {current_round_index} has {outstanding} "
-                    f"scheduled match{'es' if outstanding != 1 else ''} outstanding.",
+                    f"scheduled match{pluralize(outstanding, 'es')} outstanding.",
                 )
             )
 
@@ -253,10 +264,12 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
 
 
 def _first_failing_detail(plan: _NextRoundPlan) -> str | None:
-    """Return the detail of the first failing precondition, or None
-    if every precondition passes. Used by the POST handler to mirror
-    the disabled-button reason when rejecting a stale or direct
-    request server-side.
+    """Return the detail of the first failing precondition.
+
+    Callers that gate on ``not plan.can_generate`` are guaranteed a
+    non-empty string. Returns ``None`` only when every precondition
+    passes, which the POST handler never reaches because it short-
+    circuits on ``plan.can_generate is True``.
     """
     for precond in plan.preconditions:
         if precond.status == "fail":
@@ -300,9 +313,12 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             # sees the same reason the GET page would have shown.
             ctx = self._context()
             ctx["plan"] = plan
-            ctx["error_message"] = _first_failing_detail(plan) or (
-                "Cannot generate next round; one or more preconditions failed."
-            )
+            # _first_failing_detail is guaranteed to return a non-empty
+            # string here: this branch only runs when
+            # plan.can_generate is False, which means at least one
+            # precondition has status="fail", and every fail row in
+            # _build_next_round_plan sets a non-empty detail.
+            ctx["error_message"] = _first_failing_detail(plan)
             return render(request, self.template_name, ctx)
         try:
             round_ = generate_swiss_round(stage, actor=request.user)
