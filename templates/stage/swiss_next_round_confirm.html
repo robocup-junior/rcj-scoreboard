@@ -39,4 +39,21 @@
       will receive an auto-bye (created and auto-completed for this round).
     </div>
   {% endif %}
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Top of standings</div>
+    </div>
+    <ol class="standings-preview">
+      {% for row in plan.top_standings %}
+        <li>
+          <span class="rank">#{{ row.rank }}</span>
+          <span class="team">{{ row.team_name }}</span>
+          <span class="muted">· {{ row.points }} pt{{ row.points|pluralize }}</span>
+        </li>
+      {% empty %}
+        <li class="muted">No standings yet.</li>
+      {% endfor %}
+    </ol>
+  </div>
 {% endblock %}

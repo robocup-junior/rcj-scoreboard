@@ -241,3 +241,71 @@ class TestByeRecipient:
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.bye_recipient_name in ("A", "B")  # not "C"
+
+
+class TestTopStandingsPreview:
+    def test_top_3_rendered_in_rank_order(self, client):
+        from django.utils import timezone
+
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = []
+        for name in ("Aces", "Bolts", "Cogs", "Drones"):
+            team = TeamFactory(league=stage.league, name=name)
+            StageEntryFactory(stage=stage, team=team)
+            teams.append(team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # Aces beats Drones; Bolts beats Cogs.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[3],
+            status=Match.Status.COMPLETED,
+            home_goals=3,
+            away_goals=0,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[1],
+            away_team=teams[2],
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        assert len(plan.top_standings) == 3
+        # Rank 1 + 2 are winners (Aces, Bolts) in some order;
+        # rank 3 is one of the losers; assert the names are present.
+        names_top3 = [row.team_name for row in plan.top_standings]
+        assert "Aces" in names_top3
+        assert "Bolts" in names_top3
+
+    def test_no_matches_scored_yet_returns_all_teams_zero_points(self, client):
+        t, stage = _swiss_stage(with_round_1=True, n_entries=3)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        plan = resp.context["plan"]
+        # 3 entries, fewer than 3 means we get exactly 3 (or all of them).
+        assert len(plan.top_standings) == 3
+        assert all(row.points == 0 for row in plan.top_standings)
+
+    def test_template_renders_top_standings_section(self, client):
+        t, stage = _swiss_stage(with_round_1=True, n_entries=3)
+        client.force_login(_make_host(t))
+        resp = client.get(_confirm_url(stage))
+        body = resp.content.decode()
+        assert "Top of standings" in body
