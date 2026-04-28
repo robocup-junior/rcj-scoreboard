@@ -687,3 +687,72 @@ class TestPostErrorRerender:
         assert "round 1" in body.lower()
         # No round 2 created.
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+class TestPostPreconditionEnforcement:
+    """Server-side enforcement of failing preconditions on POST.
+
+    The disabled submit button is advisory UI; a direct curl POST or
+    a stale tab must still be rejected with the same reason the host
+    would have seen on GET. The cleanest way to break this is to
+    POST round-2 generation against a stage that has no round 1.
+    """
+
+    def test_post_rejects_when_no_round_1(self, client):
+        from core.models import StageRound
+
+        t, stage = _swiss_stage(with_round_1=False, n_entries=4)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "Generate round 1 from Entries first" in body
+        # Critical regression guard: no StageRound was created on the
+        # rejected POST.
+        assert not StageRound.objects.filter(stage=stage).exists()
+
+    def test_post_rejects_when_previous_round_incomplete(self, client):
+        from core.models import StageRound
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # One scheduled match -> round 1 incomplete.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.SCHEDULED,
+        )
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "scheduled match" in body
+        # No round 2 created.
+        assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+    def test_post_rejects_when_max_rounds_reached(self, client):
+        from core.models import StageRound
+        from core.tests.factories import StageRoundFactory
+
+        t, stage = _swiss_stage(n_entries=4)
+        # swiss_rounds defaulted to 3; stage already has round 1, add 2+3.
+        StageRoundFactory(stage=stage, index=2)
+        StageRoundFactory(stage=stage, index=3)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        assert "exceeds configured max" in body
+        # No round 4 created.
+        assert not StageRound.objects.filter(stage=stage, index=4).exists()

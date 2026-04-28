@@ -240,6 +240,18 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
     )
 
 
+def _first_failing_detail(plan: _NextRoundPlan) -> str | None:
+    """Return the detail of the first failing precondition, or None
+    if every precondition passes. Used by the POST handler to mirror
+    the disabled-button reason when rejecting a stale or direct
+    request server-side.
+    """
+    for precond in plan.preconditions:
+        if precond.status == "fail":
+            return precond.detail
+    return None
+
+
 class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     """GET renders the confirm plan; POST runs generate_swiss_round.
 
@@ -266,6 +278,20 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
+        plan = _build_next_round_plan(stage)
+        if not plan.can_generate:
+            # Re-check preconditions server-side before invoking the
+            # generator. The disabled submit button is advisory UI; a
+            # direct POST (curl, stale tab, race against an unfreeze)
+            # must still be rejected. Surfaces the first failing
+            # precondition's detail as the error message so the host
+            # sees the same reason the GET page would have shown.
+            ctx = self._context()
+            ctx["plan"] = plan
+            ctx["error_message"] = _first_failing_detail(plan) or (
+                "Cannot generate next round; one or more preconditions failed."
+            )
+            return render(request, self.template_name, ctx)
         try:
             round_ = generate_swiss_round(stage, actor=request.user)
         except FixtureGenerationError as exc:
