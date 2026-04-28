@@ -637,3 +637,53 @@ class TestPostHappyPath:
         rd2 = StageRound.objects.get(stage=stage, index=2)
         assert rd2.matches.filter(is_bye=True).count() == 1
         assert rd2.matches.filter(is_bye=False).count() == 1
+
+
+class TestPostErrorRerender:
+    def test_monkeypatched_error_renders_inline(self, client, monkeypatch):
+        t, stage = _swiss_stage(n_entries=4)
+        client.force_login(_make_host(t))
+
+        def boom(stage, *, actor=None):
+            from soccer.fixtures import FixtureGenerationError
+
+            raise FixtureGenerationError("boom")
+
+        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        assert b"boom" in resp.content
+        # Plan still rendered (regression: `_context()` recomputed on error path).
+        assert "plan" in resp.context
+
+    def test_real_generator_raises_when_round_n_incomplete(self, client):
+        from core.models import StageRound
+        from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
+        from soccer.models import Match
+        from soccer.tests.factories import MatchFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        teams = [TeamFactory(league=stage.league) for _ in range(4)]
+        for team in teams:
+            StageEntryFactory(stage=stage, team=team)
+        rd1 = StageRoundFactory(stage=stage, index=1)
+        # One scheduled match -> previous round NOT complete; the
+        # generator should raise when we POST.
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=teams[0],
+            away_team=teams[1],
+            status=Match.Status.SCHEDULED,
+        )
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        body = resp.content.decode()
+        # The generator's error mentions the round number and unplayed count.
+        assert "round 1" in body.lower()
+        # No round 2 created.
+        assert not StageRound.objects.filter(stage=stage, index=2).exists()
