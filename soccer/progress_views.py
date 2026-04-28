@@ -13,6 +13,7 @@ from collections import OrderedDict
 from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
+from core.scopes import can_edit_tournament
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
@@ -160,4 +161,5 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
             .order_by("sequence", "id")
         )
         ctx["sections"] = _progress_sections(stage, matches)
+        ctx["is_host"] = can_edit_tournament(self.request.user, self.tournament)
         return ctx

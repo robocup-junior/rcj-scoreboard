@@ -15,6 +15,12 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% if is_host and stage.stage_type == "swiss" %}
+    <a class="btn btn-primary"
+       href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      Generate next round
+    </a>
+  {% endif %}
   <a class="btn"
      href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
     Refresh

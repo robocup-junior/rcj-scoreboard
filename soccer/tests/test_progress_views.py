@@ -540,3 +540,98 @@ class TestProgressQueryBudget:
         with django_assert_max_num_queries(32):
             resp = client.get(_progress_url(t, league, stage))
             assert resp.status_code == 200
+
+
+class TestNextRoundCta:
+    def _swiss_stage(self):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            StageRoundFactory,
+            TournamentFactory,
+        )
+        from soccer.models import STAGE_TYPE_SWISS
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        StageRoundFactory(stage=stage, index=1)
+        return t, league, stage
+
+    def _make_host(self, tournament):
+        from core.models import TournamentMembership
+        from core.tests.factories import TournamentMembershipFactory, UserFactory
+
+        user = UserFactory()
+        TournamentMembershipFactory(
+            user=user, tournament=tournament, role=TournamentMembership.Role.HOST
+        )
+        return user
+
+    def test_host_sees_cta_on_swiss_progress(self, client):
+        t, league, stage = self._swiss_stage()
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["is_host"] is True
+        body = resp.content.decode()
+        assert "Generate next round" in body
+        # CTA must point at the next-round confirm URL.
+        from django.urls import reverse
+
+        confirm_url = reverse(
+            "tournament:stage_next_round_confirm",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert confirm_url in body
+
+    def test_editor_does_not_see_cta(self, client):
+        t, league, stage = self._swiss_stage()
+        client, _user = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        assert resp.status_code == 200
+        assert resp.context["is_host"] is False
+        assert "Generate next round" not in resp.content.decode()
+
+    def test_no_cta_on_round_robin_stage(self, client):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert "Generate next round" not in resp.content.decode()
+
+    def test_no_cta_on_single_elim_stage(self, client):
+        from core.tests.factories import (
+            LeagueFactory,
+            StageEntryFactory,
+            StageFactory,
+            TournamentFactory,
+        )
+        from soccer.tests.factories import SoccerStageConfigFactory
+
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+        for _ in range(4):
+            StageEntryFactory(stage=stage)
+        client.force_login(self._make_host(t))
+        resp = client.get(_progress_url(t, league, stage))
+        assert "Generate next round" not in resp.content.decode()
