@@ -9,10 +9,13 @@ See docs/superpowers/specs/2026-04-28-swiss-next-round-ui-design.md.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
@@ -24,13 +27,14 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
-    FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
     prior_bye_team_ids,
     select_bye,
 )
 from soccer.models import STAGE_TYPE_SWISS
+
+logger = logging.getLogger(__name__)
 
 
 class _Precondition(NamedTuple):
@@ -302,9 +306,39 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             return render(request, self.template_name, ctx)
         try:
             round_ = generate_swiss_round(stage, actor=request.user)
-        except FixtureGenerationError as exc:
+        except ValidationError as exc:
+            # FixtureGenerationError IS-A ValidationError, so this
+            # catches both the domain guard rejections from
+            # generate_swiss_round itself AND any field-level
+            # ValidationError raised by Match.save()._validate() when a
+            # generator-built row violates a model invariant. Both are
+            # safe to surface inline -- the atomic transaction has
+            # rolled back any partial writes.
             ctx = self._context()
             ctx["error_message"] = first_message_of(exc)
+            return render(request, self.template_name, ctx)
+        except IntegrityError as exc:
+            # DB-level constraint failure (CHECK / UNIQUE / FK) means
+            # the input rows were rejected by Postgres rather than by
+            # any Python validator -- usually a sign of corrupted
+            # state (admin shell mutation, migration artifact). Log
+            # at ERROR so production monitoring picks it up; show the
+            # host a generic actionable message rather than a stack
+            # trace. The transaction has rolled back, so no partial
+            # state survives.
+            logger.error(
+                "IntegrityError generating Swiss round for stage %s (pk=%s): %r",
+                stage.name,
+                stage.pk,
+                exc,
+                exc_info=True,
+            )
+            ctx = self._context()
+            ctx["error_message"] = (
+                "A database integrity error occurred while generating "
+                "the round. The stage state appears corrupted; please "
+                "contact an operator before retrying."
+            )
             return render(request, self.template_name, ctx)
         league = self.get_league()
         match_count = getattr(round_, "_created_match_count", None) or round_.matches.count()

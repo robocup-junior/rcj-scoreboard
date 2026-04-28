@@ -713,6 +713,69 @@ class TestPostErrorRerender:
         # Plan still rendered (regression: `_context()` recomputed on error path).
         assert "plan" in resp.context
 
+    def test_validation_error_from_match_save_renders_inline(self, client, monkeypatch):
+        """A ValidationError raised mid-generation (e.g. from
+        Match.save()._validate) must re-render the confirm page with
+        the message inline, not propagate to a 500.
+
+        FixtureGenerationError is-a ValidationError, so this test pins
+        the broader catch -- not just FixtureGenerationError -- by
+        raising plain ValidationError.
+        """
+        from django.core.exceptions import ValidationError
+
+        # _swiss_stage(n_entries=4) already creates round 1 with 2
+        # completed matches, so all preconditions pass. We just
+        # monkeypatch the generator to raise plain ValidationError.
+        t, stage = _swiss_stage(n_entries=4)
+
+        def boom(stage, *, actor=None):
+            raise ValidationError("boom-from-match-save")
+
+        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        client.force_login(_make_host(t))
+        resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        assert b"boom-from-match-save" in resp.content
+
+    def test_integrity_error_renders_generic_message_and_logs(self, client, monkeypatch, caplog):
+        """An IntegrityError from the generator (e.g. unique-constraint
+        race) must NOT show the raw exception text to the host (could
+        leak schema details). The host gets a generic actionable
+        message; the real exception lands in logs at ERROR.
+        """
+        import logging
+
+        from django.db import IntegrityError
+
+        from core.models import StageRound
+
+        # _swiss_stage(n_entries=4) sets up a ready-to-generate stage
+        # (round 1 complete, all preconditions green). The generator is
+        # monkeypatched to raise IntegrityError before any DB write.
+        t, stage = _swiss_stage(n_entries=4)
+
+        def boom(stage, *, actor=None):
+            raise IntegrityError("UNIQUE constraint failed: secret-schema-detail")
+
+        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        client.force_login(_make_host(t))
+        with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
+            resp = client.post(_post_url(stage))
+        assert resp.status_code == 200
+        # Generic message visible to host; raw IntegrityError text NOT visible.
+        body = resp.content.decode()
+        assert "database integrity error" in body.lower()
+        assert "contact an operator" in body.lower()
+        assert "secret-schema-detail" not in body  # raw exception text suppressed
+        # ERROR log captured for monitoring.
+        assert any(
+            "IntegrityError" in rec.message and "secret-schema-detail" in rec.getMessage()
+            for rec in caplog.records
+        )
+        # No StageRound created on the rejected POST.
+        assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
     def test_real_generator_raises_when_round_n_incomplete(self, client):
         from core.models import StageRound
         from core.tests.factories import StageEntryFactory, StageRoundFactory, TeamFactory
