@@ -12,6 +12,7 @@ from core import (
     fixture_generation_views,
     league_views,
     stage_entry_views,
+    swiss_round_views,
     team_import_views,
     team_views,
     tournament_views,
@@ -136,6 +137,16 @@ urlpatterns = [
         "leagues/<str:abbrev>/stages/<int:pk>/fixtures/new/",
         fixture_generation_views.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rounds/next/confirm/",
+        swiss_round_views.StageNextRoundView.as_view(),
+        name="stage_next_round_confirm",
+    ),
+    path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rounds/next/",
+        swiss_round_views.StageNextRoundView.as_view(),
+        name="stage_next_round",
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/autoplace/new/",
