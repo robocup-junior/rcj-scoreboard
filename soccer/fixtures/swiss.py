@@ -11,6 +11,7 @@ See ``docs/superpowers/specs/2026-04-21-swiss-fixture-generator-design.md``.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 from django.db import transaction
 
@@ -212,6 +213,60 @@ def prior_bye_team_ids(stage):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class PreviousRoundStatus:
+    """Result of inspecting the round preceding ``target_round_index``.
+
+    ``state`` is one of:
+
+    * ``"none"`` -- no previous round exists (target_round_index is 1
+      or the stage has no rounds yet). Callers treat this as
+      "vacuously complete" -- there is nothing to be incomplete.
+    * ``"empty"`` -- the previous StageRound row exists but has zero
+      matches in any state. Indicates corrupted/hand-created state;
+      the generator never produces this. Generation must NOT proceed.
+    * ``"incomplete"`` -- the previous round has at least one match
+      with status=SCHEDULED. Generation must NOT proceed; the host
+      should finish (or cancel) the outstanding matches first. The
+      ``outstanding`` count names how many.
+    * ``"ok"`` -- the previous round has matches and none are
+      SCHEDULED (cancelled/forfeited/completed/withdrawn-forfeit are
+      all acceptable). Generation may proceed.
+
+    ``previous_index`` is the index of the previous round (i.e.,
+    ``target_round_index - 1``), or ``None`` when ``state == "none"``
+    and target_round_index is 1.
+    """
+
+    state: str
+    previous_index: int | None
+    outstanding: int
+
+
+def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus:
+    """Inspect the round preceding ``target_round_index``.
+
+    Pure read; does not lock. Both the generator's authoritative
+    guard and the view planner's advisory precondition row consume
+    this so their semantics cannot drift.
+    """
+    if target_round_index <= 1:
+        return PreviousRoundStatus(state="none", previous_index=None, outstanding=0)
+    previous_index = target_round_index - 1
+    prev = StageRound.objects.filter(stage=stage, index=previous_index).first()
+    if prev is None:
+        return PreviousRoundStatus(state="none", previous_index=previous_index, outstanding=0)
+    total = prev.matches.count()
+    if total == 0:
+        return PreviousRoundStatus(state="empty", previous_index=previous_index, outstanding=0)
+    outstanding = prev.matches.filter(status=Match.Status.SCHEDULED).count()
+    if outstanding > 0:
+        return PreviousRoundStatus(
+            state="incomplete", previous_index=previous_index, outstanding=outstanding
+        )
+    return PreviousRoundStatus(state="ok", previous_index=previous_index, outstanding=0)
+
+
 def _played_pairs(stage):
     """Return every pair of team ids that already has a non-cancelled
     Swiss-round match in the stage.
@@ -295,37 +350,26 @@ def _assert_under_max_rounds(stage, config):
 
 
 def _assert_previous_round_complete(stage, next_index):
-    """Refuse if any match in the most recent round is still SCHEDULED,
-    or if the previous round has no matches at all.
-
-    Acceptable prior-round statuses for the per-match check:
-    completed / forfeited / withdrawn_forfeit / cancelled. An empty
-    round (zero matches in any state) is rejected: the generator
-    never creates one, so its presence indicates corrupted state
-    (admin shell, migration artifact, hand-created StageRound) and
-    advancing past it would silently preserve the row in tournament
-    history.
+    """Refuse generation when the previous round is empty or has any
+    scheduled matches outstanding. See ``previous_round_status`` for
+    the full state machine.
     """
-    if next_index <= 1:
+    status = previous_round_status(stage, next_index)
+    if status.state in ("none", "ok"):
         return
-    prev = StageRound.objects.filter(stage=stage, index=next_index - 1).first()
-    if prev is None:
-        return
-    total = prev.matches.count()
-    if total == 0:
+    if status.state == "empty":
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
-            f"round {next_index - 1} has no matches. The round row "
+            f"round {status.previous_index} has no matches. The round row "
             f"appears to be hand-created or migration-corrupted; an "
             f"operator should inspect or delete it before continuing."
         )
-    unplayed = prev.matches.filter(status=Match.Status.SCHEDULED).count()
-    if unplayed:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
-            f"round {next_index - 1} has {unplayed} unplayed match(es). "
-            f"Finish (or cancel) them first."
-        )
+    # state == "incomplete"
+    raise FixtureGenerationError(
+        f"Stage {stage.name!r}: cannot generate Swiss round {next_index}; "
+        f"round {status.previous_index} has {status.outstanding} unplayed match(es). "
+        f"Finish (or cancel) them first."
+    )
 
 
 def _assert_enough_active_entries(stage):

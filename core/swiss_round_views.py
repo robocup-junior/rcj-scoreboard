@@ -40,10 +40,11 @@ from soccer.fixtures import (
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
+    previous_round_status,
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.models import STAGE_TYPE_SWISS
 
 logger = logging.getLogger(__name__)
 
@@ -180,38 +181,41 @@ def _build_next_round_plan(stage) -> _NextRoundPlan:
             )
         )
 
-    # 5. Previous round complete (only meaningful when current >= 1)
-    if current_round_index >= 1:
-        prev_round_qs = Match.objects.filter(stage=stage, stage_round__index=current_round_index)
-        total_in_prev = prev_round_qs.count()
-        outstanding = prev_round_qs.filter(status=Match.Status.SCHEDULED).count()
-        if total_in_prev == 0:
-            preconditions.append(
-                _Precondition(
-                    "Previous round complete",
-                    "fail",
-                    f"Round {current_round_index} has no matches; the round "
-                    f"row appears to be hand-created. Ask an operator to "
-                    f"inspect or delete it.",
-                )
+    # 5. Previous round complete (only meaningful when target is round 2+)
+    prev_status = previous_round_status(stage, target_round_index)
+    if prev_status.state == "none":
+        # No previous round (round 1 not yet generated, OR target is 1
+        # because the stage has no rounds at all). The "Round 1 has been
+        # generated" precondition above already covered this; skip
+        # emitting a redundant row.
+        pass
+    elif prev_status.state == "empty":
+        preconditions.append(
+            _Precondition(
+                "Previous round complete",
+                "fail",
+                f"Round {prev_status.previous_index} has no matches; the round "
+                f"row appears to be hand-created. Ask an operator to inspect "
+                f"or delete it.",
             )
-        elif outstanding == 0:
-            preconditions.append(
-                _Precondition(
-                    "Previous round complete",
-                    "ok",
-                    "",
-                )
+        )
+    elif prev_status.state == "incomplete":
+        preconditions.append(
+            _Precondition(
+                "Previous round complete",
+                "fail",
+                f"Round {prev_status.previous_index} has {prev_status.outstanding} "
+                f"scheduled match{pluralize(prev_status.outstanding, 'es')} outstanding.",
             )
-        else:
-            preconditions.append(
-                _Precondition(
-                    "Previous round complete",
-                    "fail",
-                    f"Round {current_round_index} has {outstanding} "
-                    f"scheduled match{pluralize(outstanding, 'es')} outstanding.",
-                )
+        )
+    else:  # "ok"
+        preconditions.append(
+            _Precondition(
+                "Previous round complete",
+                "ok",
+                "",
             )
+        )
 
     # 6. Within max rounds
     if swiss_rounds_max is not None:

@@ -824,3 +824,87 @@ def test_select_bye_returns_none_when_every_team_has_had_a_bye():
 
     teams = [SimpleNamespace(pk=i) for i in (10, 11)]
     assert select_bye(teams, prior_bye_team_ids={10, 11}) is None
+
+
+@pytest.mark.django_db
+def test_previous_round_status_none_for_target_1():
+    from soccer.fixtures import previous_round_status
+
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    s = previous_round_status(stage, target_round_index=1)
+    assert s.state == "none"
+    assert s.previous_index is None
+
+
+@pytest.mark.django_db
+def test_previous_round_status_none_when_round_row_missing():
+    from soccer.fixtures import previous_round_status
+
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    # No StageRound exists, but caller asks about target 5.
+    s = previous_round_status(stage, target_round_index=5)
+    assert s.state == "none"
+    assert s.previous_index == 4
+
+
+@pytest.mark.django_db
+def test_previous_round_status_empty_for_zero_match_round():
+    from soccer.fixtures import previous_round_status
+
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    StageRoundFactory(stage=stage, index=1)  # no matches
+    s = previous_round_status(stage, target_round_index=2)
+    assert s.state == "empty"
+    assert s.previous_index == 1
+    assert s.outstanding == 0
+
+
+@pytest.mark.django_db
+def test_previous_round_status_incomplete_for_scheduled_match():
+    from soccer.fixtures import previous_round_status
+
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    e1 = StageEntryFactory(stage=stage)
+    e2 = StageEntryFactory(stage=stage)
+    rd1 = StageRoundFactory(stage=stage, index=1)
+    MatchFactory(
+        stage=stage,
+        stage_round=rd1,
+        home_team=e1.team,
+        away_team=e2.team,
+        status=Match.Status.SCHEDULED,
+    )
+    s = previous_round_status(stage, target_round_index=2)
+    assert s.state == "incomplete"
+    assert s.outstanding == 1
+
+
+@pytest.mark.django_db
+def test_previous_round_status_ok_when_all_completed():
+    from django.utils import timezone
+
+    from core.tests.factories import UserFactory
+    from soccer.fixtures import previous_round_status
+
+    stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    e1 = StageEntryFactory(stage=stage)
+    e2 = StageEntryFactory(stage=stage)
+    rd1 = StageRoundFactory(stage=stage, index=1)
+    MatchFactory(
+        stage=stage,
+        stage_round=rd1,
+        home_team=e1.team,
+        away_team=e2.team,
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=1,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
+    s = previous_round_status(stage, target_round_index=2)
+    assert s.state == "ok"

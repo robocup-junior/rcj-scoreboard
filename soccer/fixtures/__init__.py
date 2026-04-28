@@ -9,6 +9,9 @@ Public surface:
 - ``predict_single_elim_specs`` — pure dry-run planner used by the
   fixture-generation UI to compute predicted match/round counts
   without touching the DB
+- ``previous_round_status`` / ``PreviousRoundStatus`` -- pure read,
+  used by the next-round confirm view to mirror the generator's
+  previous-round-complete guard
 - ``prior_bye_team_ids`` — pure read, used by the next-round confirm view
 - ``resolve_downstream_placeholders`` (spec §10.5, issue #24)
 - ``select_bye`` — pure picker, used by the next-round confirm view
@@ -20,7 +23,9 @@ from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.round_robin import generate_round_robin
 from soccer.fixtures.single_elim import _bracket_plan, generate_single_elim
 from soccer.fixtures.swiss import (
+    PreviousRoundStatus,
     generate_swiss_round,
+    previous_round_status,
     prior_bye_team_ids,
     select_bye,
 )
@@ -87,12 +92,14 @@ def first_message_of(exc):
 
 __all__ = [
     "FixtureGenerationError",
+    "PreviousRoundStatus",
     "first_message_of",
     "generate_fixtures",
     "generate_round_robin",
     "generate_single_elim",
     "generate_swiss_round",
     "predict_single_elim_specs",
+    "previous_round_status",
     "prior_bye_team_ids",
     "resolve_downstream_placeholders",
     "select_bye",
