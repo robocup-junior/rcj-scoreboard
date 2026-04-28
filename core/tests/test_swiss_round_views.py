@@ -112,12 +112,14 @@ def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
 
 
 def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Returns ``(tournament, league, stage, teams)`` with a Swiss stage that
-    has round 1 already complete (all matches in Match.Status.COMPLETED).
+    """Build a Swiss stage with a round 1 already complete (every
+    match COMPLETED) and return ``(tournament, league, stage, teams)``.
 
-    Distinct from ``_swiss_stage(with_round_1=True)``, which only
-    creates an empty StageRound row -- that no longer counts as a
-    complete previous round (see commit 50e6697).
+    Use this helper instead of ``_swiss_stage`` when the test needs
+    direct handles to the team rows (e.g. to inspect specific
+    standings / pairings) or when ``n_entries`` differs from the
+    default. The ``_swiss_stage`` helper returns ``(t, stage)`` only
+    and is preferable for tests that don't care which team is which.
     """
     from django.utils import timezone
 
@@ -289,6 +291,8 @@ class TestByeRecipient:
         )
         # Plus a regular completed match between A and B so round 1
         # is "complete".
+        from django.utils import timezone
+
         MatchFactory(
             stage=stage,
             stage_round=rd1,
@@ -298,7 +302,7 @@ class TestByeRecipient:
             home_goals=2,
             away_goals=1,
             reported_by=UserFactory(),
-            reported_at=__import__("django.utils.timezone", fromlist=["now"]).now(),
+            reported_at=timezone.now(),
         )
 
         client.force_login(_make_host(t))

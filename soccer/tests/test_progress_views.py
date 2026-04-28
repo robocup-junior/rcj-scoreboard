@@ -546,9 +546,12 @@ class TestProgressQueryBudget:
 
 
 def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Return ``(tournament, league, stage)`` with a Swiss stage where
-    round 1 is complete (every match COMPLETED). The next-round CTA
-    should be visible to a host after this setup.
+    """Build a Swiss stage with a round 1 already complete (every
+    match COMPLETED) and return ``(tournament, league, stage)``.
+
+    Use this when a Progress-page test needs the next-round CTA to
+    be visible -- the actionability check requires a complete
+    previous round, not just an empty StageRound row.
     """
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t)

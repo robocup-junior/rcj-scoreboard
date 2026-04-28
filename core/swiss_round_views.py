@@ -8,11 +8,12 @@ routes that both resolve to the same class (per spec §3.2):
   bye-recipient preview, and top-3 standings preview.
 * POST ``/rounds/next/`` (``tournament:stage_next_round``) re-checks
   the planner's preconditions server-side, calls
-  ``generate_swiss_round`` inside its own ``transaction.atomic`` +
-  ``SELECT FOR UPDATE``, surfaces ``ValidationError`` /
-  ``IntegrityError`` / failing-precondition cases as inline re-renders,
-  and redirects to Progress on success with a flash that links to
-  the auto-place confirm page.
+  ``generate_swiss_round`` (which runs inside its own
+  ``transaction.atomic`` + ``SELECT FOR UPDATE`` on the Stage row),
+  surfaces ``ValidationError`` / ``IntegrityError`` /
+  failing-precondition cases as inline re-renders, and redirects to
+  Progress on success with a flash that links to the auto-place
+  confirm page.
 
 See docs/superpowers/specs/2026-04-28-swiss-next-round-ui-design.md.
 """
@@ -100,7 +101,17 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
     active_team_ids = set(
         stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
     )
-    active_ranked = [row.team for row in rows if row.team.pk in active_team_ids]
+    # One pass: keep the full Row objects for the standings preview;
+    # the bye-selection path only needs the .team attribute. Filter to
+    # active-only -- withdrawn teams won't be paired in the upcoming
+    # round, so showing them in the "going into the next round"
+    # preview would mislead the host. The displayed `rank` is the
+    # absolute rank from full standings (including withdrawn), so
+    # filtering out a withdrawn team that ranks 2 leaves a gap
+    # (#1 then #3) which is the correct intent: a withdrawn team still
+    # earned its position; it just won't appear here.
+    active_rows = [row for row in rows if row.team.pk in active_team_ids]
+    active_ranked = [row.team for row in active_rows]
 
     last = (
         StageRound.objects.filter(stage=stage)
@@ -118,14 +129,6 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         chosen = select_bye(active_ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
         bye_recipient_name = chosen.name if chosen is not None else None
 
-    # Filter to active entries only -- withdrawn teams won't be paired
-    # in the upcoming round, so showing them in this "going into the
-    # next round" preview would mislead the host. The displayed `rank`
-    # is the absolute rank from full standings (including withdrawn),
-    # so filtering out a withdrawn team that ranks 2 leaves a gap
-    # (#1 then #3) which is the correct intent: a withdrawn team
-    # still earned its position; it just won't appear here.
-    active_rows = [row for row in rows if row.team.pk in active_team_ids]
     top_standings = [
         _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
         for row in active_rows[:3]
@@ -237,6 +240,8 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         )
 
     # 6. Within max rounds
+    # When swiss_rounds_max is None, precondition #2 ("Number of Swiss
+    # rounds") already failed -- no need to emit a redundant row here.
     if swiss_rounds_max is not None:
         if target_round_index <= swiss_rounds_max:
             preconditions.append(
@@ -369,7 +374,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
                     exc,
                     exc_info=True,
                 )
-            ctx = self._context()
+            ctx = self._context(plan=plan)
             ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
         except IntegrityError as exc:
@@ -388,7 +393,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
                 exc,
                 exc_info=True,
             )
-            ctx = self._context()
+            ctx = self._context(plan=plan)
             ctx["error_message"] = (
                 "A database integrity error occurred while generating "
                 "the round. The stage state appears corrupted; please "
