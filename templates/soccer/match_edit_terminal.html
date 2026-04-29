@@ -11,9 +11,21 @@
 
   {% include "soccer/_match_edit_meta.html" %}
 
-  <div class="alert alert-info">
-    This match is in a <strong>terminal status</strong> ({{ match.get_status_display }}).
-    A host must reopen it before any further edits can be made.
+  <div class="alert alert-warning">
+    <p class="mb-1">
+      <strong>This match is {{ match.get_status_display|lower }}</strong> — a permanent
+      terminal status. It cannot be reopened or edited.
+    </p>
+    <p class="mb-0 small text-muted">
+      {% if match.status == "cancelled" %}
+        Cancelled matches are final by design. If this match was cancelled in error,
+        a site administrator can reset it via the Django admin.
+      {% else %}
+        Withdrawn-forfeit matches are final once a team has withdrawn from the
+        league. If this needs to change, a site administrator can reset it via
+        the Django admin.
+      {% endif %}
+    </p>
   </div>
 
   <table class="table table-sm w-auto">
