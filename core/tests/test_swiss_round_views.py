@@ -112,41 +112,10 @@ def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
 
 
 def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Build a Swiss stage with a round 1 already complete (every
-    match COMPLETED) and return ``(tournament, league, stage, teams)``.
+    """Thin wrapper around the canonical helper in soccer.tests.factories."""
+    from soccer.tests.factories import make_swiss_stage_with_completed_round_1
 
-    Use this helper instead of ``_swiss_stage`` when the test needs
-    direct handles to the team rows (e.g. to inspect specific
-    standings / pairings) or when ``n_entries`` differs from the
-    default. The ``_swiss_stage`` helper returns ``(t, stage)`` only
-    and is preferable for tests that don't care which team is which.
-    """
-    from django.utils import timezone
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t)
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-    teams = [TeamFactory(league=stage.league, name=f"{name_prefix}{i}") for i in range(n_entries)]
-    for team in teams:
-        StageEntryFactory(stage=stage, team=team)
-    rd1 = StageRoundFactory(stage=stage, index=1)
-    # Pair off teams round-robin-style; for n_entries=4 that's
-    # (0v1) and (2v3), with the lower-indexed team winning each match.
-    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
-    for home, away in pairs:
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=home,
-            away_team=away,
-            status=Match.Status.COMPLETED,
-            home_goals=2,
-            away_goals=1,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
-    return t, league, stage, teams
+    return make_swiss_stage_with_completed_round_1(name_prefix=name_prefix, n_entries=n_entries)
 
 
 class TestPermissionMatrix:

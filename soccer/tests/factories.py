@@ -229,3 +229,60 @@ class ScheduleTemplateFactory(factory.django.DjangoModelFactory):
         django_get_or_create = ("tournament",)
 
     tournament = factory.SubFactory(TournamentFactory)
+
+
+def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, public=True):
+    """Build a Swiss stage with round 1 already complete (every match
+    COMPLETED) and return ``(tournament, league, stage, teams)``.
+
+    Use this from any test that needs the next-round CTA / generator
+    to be unblocked. ``_swiss_stage(with_round_1=True)`` only seeds
+    an empty StageRound row, which no longer counts as a complete
+    previous round (see commit 50e6697); callers that want a
+    "ready-to-pair-round-2" fixture should reach for this helper
+    instead.
+
+    Pairing scheme: teams are paired off in input order, with the
+    lower-index team winning each match 2-1. Bye rows are not
+    created (callers needing odd-N can drop one entry post-hoc, or
+    extend this helper).
+
+    Lives in ``soccer.tests.factories`` rather than a per-app helper
+    so both ``core/tests/`` (next-round confirm view) and
+    ``soccer/tests/`` (Progress CTA visibility) can import a single
+    canonical fixture function.
+    """
+    from django.utils import timezone
+
+    from core.models import StageEntry  # noqa: F401  -- used via StageEntryFactory below
+    from core.tests.factories import (
+        LeagueFactory,
+        StageEntryFactory,
+        StageFactory,
+        StageRoundFactory,
+        TournamentFactory,
+        UserFactory,
+    )
+
+    tournament = TournamentFactory(is_public=public)
+    league = LeagueFactory(tournament=tournament)
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    teams = [TeamFactory(league=league, name=f"{name_prefix}{i}") for i in range(n_entries)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    rd1 = StageRoundFactory(stage=stage, index=1)
+    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
+    for home, away in pairs:
+        MatchFactory(
+            stage=stage,
+            stage_round=rd1,
+            home_team=home,
+            away_team=away,
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=UserFactory(),
+            reported_at=timezone.now(),
+        )
+    return tournament, league, stage, teams

@@ -546,34 +546,16 @@ class TestProgressQueryBudget:
 
 
 def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Build a Swiss stage with a round 1 already complete (every
-    match COMPLETED) and return ``(tournament, league, stage)``.
+    """Thin wrapper around the canonical helper in soccer.tests.factories.
 
-    Use this when a Progress-page test needs the next-round CTA to
-    be visible -- the actionability check requires a complete
-    previous round, not just an empty StageRound row.
+    Drops the ``teams`` element from the returned tuple to keep the
+    Progress-page test sites unchanged.
     """
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t)
-    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-    teams = [TeamFactory(league=stage.league, name=f"{name_prefix}{i}") for i in range(n_entries)]
-    for team in teams:
-        StageEntryFactory(stage=stage, team=team)
-    rd1 = StageRoundFactory(stage=stage, index=1)
-    pairs = [(teams[i], teams[i + 1]) for i in range(0, len(teams) - 1, 2)]
-    for home, away in pairs:
-        MatchFactory(
-            stage=stage,
-            stage_round=rd1,
-            home_team=home,
-            away_team=away,
-            status=Match.Status.COMPLETED,
-            home_goals=2,
-            away_goals=1,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
+    from soccer.tests.factories import make_swiss_stage_with_completed_round_1
+
+    t, league, stage, _teams = make_swiss_stage_with_completed_round_1(
+        name_prefix=name_prefix, n_entries=n_entries
+    )
     return t, league, stage
 
 
