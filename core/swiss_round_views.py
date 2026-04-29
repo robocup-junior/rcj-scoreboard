@@ -369,7 +369,13 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
                     exc,
                     exc_info=True,
                 )
-            ctx = self._context(plan=plan)
+            # Rebuild the plan after the rollback so the precondition
+            # rows reflect post-attempt state -- a racing change (e.g.
+            # an unfreeze) could have invalidated some preconditions
+            # between our pre-flight check and the generator's lock,
+            # and showing the stale snapshot would mislead the host
+            # about the current state.
+            ctx = self._context()
             ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
         except IntegrityError as exc:
@@ -388,7 +394,9 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
                 exc,
                 exc_info=True,
             )
-            ctx = self._context(plan=plan)
+            # Rebuild the plan after the rollback (see ValidationError
+            # handler comment).
+            ctx = self._context()
             ctx["error_message"] = (
                 "A database integrity error occurred while generating "
                 "the round. The stage state appears corrupted; please "
@@ -396,7 +404,14 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             )
             return render(request, self.template_name, ctx)
         league = self.get_league()
-        match_count = getattr(round_, "_created_match_count", None) or round_.matches.count()
+        # Use ``is None`` rather than ``or`` so a legitimate zero-match
+        # round (theoretically reachable if the generator's invariants
+        # ever change to allow it) does not fall through to a
+        # post-commit DB read that races with a concurrent unfreeze.
+        # Today the generator guarantees count >= 1 (n >= 2 active),
+        # but the explicit None-check survives that invariant changing.
+        stashed_count = getattr(round_, "_created_match_count", None)
+        match_count = stashed_count if stashed_count is not None else round_.matches.count()
         autoplace_url = reverse(
             "tournament:stage_autoplace_confirm",
             kwargs={
