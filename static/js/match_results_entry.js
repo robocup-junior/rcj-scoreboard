@@ -22,8 +22,9 @@
   }
 
   function statusCell(row) {
-    var tr = row.closest("tr");
-    return tr ? tr.querySelector(".mre-status") : null;
+    // The form element IS the row container in the scorecard layout, so
+    // the status slot is a direct child rather than a sibling cell.
+    return row.querySelector(".mre-status");
   }
 
   function clearStatus(cell) {
@@ -137,12 +138,28 @@
     }, 60000);
   }
 
+  function pruneOrphanGroupHeaders(container) {
+    // After a row is removed, a time-group header may be left with no
+    // rows underneath it. Hide any header whose immediate following
+    // sibling is another header or nothing.
+    var headers = container.querySelectorAll(".mre-time-group");
+    for (var i = 0; i < headers.length; i++) {
+      var h = headers[i];
+      var next = h.nextElementSibling;
+      if (!next || next.classList.contains("mre-time-group")) {
+        h.parentNode.removeChild(h);
+      }
+    }
+  }
+
   function focusNextRow(row) {
-    var tr = row.closest("tr");
-    if (!tr) return;
-    var next = tr.nextElementSibling;
+    // Walk forward through siblings (the .mre-rows container interleaves
+    // form rows with .mre-time-group separators and locked rows). Skip
+    // any element that doesn't contain a number input — group headers,
+    // empty-state messages, locked placeholder rows.
+    var next = row.nextElementSibling;
     while (next) {
-      var input = next.querySelector('input[type="number"]');
+      var input = next.querySelector && next.querySelector('input[type="number"]');
       if (input) {
         input.focus();
         return;
@@ -184,10 +201,13 @@
     }
     if (status === 200 && body.ok === true) {
       var editUrl = row.dataset.editUrl;
-      var tr = row.closest("tr");
+      var parent = row.parentNode;
       prependGhost(body, editUrl);
       focusNextRow(row);
-      if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
+      if (parent) {
+        parent.removeChild(row);
+        pruneOrphanGroupHeaders(parent);
+      }
       return;
     }
     if (status === 409 && body.reason === "conflict") {
@@ -261,9 +281,9 @@
         submitRow(row);
       });
     });
-    var table = document.querySelector(".mre-table");
-    if (table) {
-      table.addEventListener("keydown", function (event) {
+    var rowsContainer = document.querySelector(".mre-rows");
+    if (rowsContainer) {
+      rowsContainer.addEventListener("keydown", function (event) {
         if (event.key === "Enter" &&
             event.target &&
             event.target.matches('input[type="number"]')) {
@@ -275,6 +295,25 @@
         }
       });
     }
+
+    // "/" focuses the jump-to-match-code input. Skip when an input,
+    // textarea, or contenteditable already has focus so we don't
+    // hijack typing inside scores.
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "/") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      var t = event.target;
+      if (!t) return;
+      var tag = t.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (t.isContentEditable) return;
+      var jump = document.getElementById("mre-jump-code");
+      if (jump) {
+        event.preventDefault();
+        jump.focus();
+        jump.select();
+      }
+    });
   }
 
   if (document.readyState === "loading") {

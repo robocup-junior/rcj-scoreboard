@@ -4,19 +4,15 @@
 {% block title %}Enter results · {{ tournament.name }}{% endblock %}
 
 {% block content %}
-<h1>Enter results</h1>
-
-<form method="post"
-      action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}"
-      class="mre-jump panel p-2 mb-3 d-flex gap-2">
-  {% csrf_token %}
-  <label for="mre-jump-code" class="form-label mb-0 align-self-center">
-    Jump to match code
-  </label>
-  <input id="mre-jump-code" name="code" autocomplete="off"
-         class="form-control" placeholder="e.g. L030#1:01">
-  <button type="submit" class="btn btn-secondary">Open</button>
-</form>
+<div class="main-head">
+  <div>
+    <h1>Enter results</h1>
+    <div class="sub">
+      {% if effective_date %}{% timezone display_tz %}{{ effective_date|date:"D j M Y" }}{% endtimezone %}{% else %}All dates{% endif %}
+      · {{ tournament.timezone }}
+    </div>
+  </div>
+</div>
 
 <noscript>
   <div class="alert alert-warning">
@@ -25,117 +21,169 @@
   </div>
 </noscript>
 
-<form method="get" class="mre-filters panel p-2 mb-3">
-  <label>
-    League
-    <select name="league">
-      <option value="">All</option>
-      {% for lg in leagues %}
-        <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>
-          {{ lg.abbrev }} — {{ lg.name }}
-        </option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>
-    Venue
-    <select name="venue">
-      <option value="">All</option>
-      {% for v in venues %}
-        <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>
-          {{ v.name }}
-        </option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>
-    Date
-    <input type="date" name="date"
-           value="{% if filter_date != 'all' %}{{ filter_date }}{% endif %}">
-  </label>
-  <button type="submit" class="btn btn-sm btn-secondary">Filter</button>
-  <button type="submit" name="date" value="all" class="btn btn-sm btn-link">All dates</button>
-  {% if active_filters %}
-    <a href="{% url 'soccer:results_entry' slug=tournament.slug %}?date=all"
-       class="btn btn-sm btn-link">Clear filters</a>
-  {% endif %}
-</form>
+<div class="mre-toolbar">
+  <form method="get" class="mre-toolbar-group" role="search" aria-label="Filter matches"
+        style="display:contents">
+    <div class="mre-toolbar-group">
+      <span class="mre-toolbar-label">League</span>
+      <label>
+        <span class="visually-hidden">League</span>
+        <select name="league" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">All</option>
+          {% for lg in leagues %}
+            <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>
+              {{ lg.abbrev }} — {{ lg.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
 
-<table class="table table-sm mre-table">
-  <thead>
-    <tr>
-      <th scope="col">Code</th>
-      <th scope="col">League</th>
-      <th scope="col">Home</th>
-      <th scope="col">Score</th>
-      <th scope="col">Away</th>
-      <th scope="col">When / where</th>
-      <th scope="col">Status</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for m in rows %}
-      <tr class="mre-tr">
-        <th scope="row"><span class="lg-code">{{ m.code }}</span></th>
-        <td><small>{{ m.stage.league.abbrev }}</small></td>
+    <div class="mre-toolbar-group">
+      <span class="mre-toolbar-label">Venue</span>
+      <label>
+        <span class="visually-hidden">Venue</span>
+        <select name="venue" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">All</option>
+          {% for v in venues %}
+            <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>
+              {{ v.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+
+    <div class="mre-toolbar-group">
+      <span class="mre-toolbar-label">Date</span>
+      <input type="date" name="date" class="form-control form-control-sm"
+             value="{% if filter_date != 'all' %}{{ filter_date }}{% endif %}"
+             aria-label="Date">
+      <button type="submit" class="btn btn-sm btn-secondary">Filter</button>
+      <button type="submit" name="date" value="all" class="btn btn-sm btn-link">All dates</button>
+      {% if active_filters %}
+        <a href="{% url 'soccer:results_entry' slug=tournament.slug %}"
+           class="btn btn-sm btn-link">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="mre-toolbar-spacer"></div>
+
+  <form method="post"
+        action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}"
+        class="mre-jump">
+    {% csrf_token %}
+    <span class="mre-jump-prefix">Jump</span>
+    <input id="mre-jump-code" name="code" autocomplete="off"
+           type="text" placeholder="L030#1:01" aria-label="Match code">
+    <button type="submit">Open</button>
+  </form>
+</div>
+
+<section class="panel" aria-label="Matches awaiting results">
+  <div class="panel-head">
+    <div class="panel-title">
+      Scheduled matches
+      {% if total_count %}<span class="muted">— {{ total_count }} {{ total_count|pluralize:"match,matches" }}</span>{% endif %}
+    </div>
+    {% if remaining_count %}
+      <span class="pill warn big">{{ remaining_count }} of {{ total_count }} left to score</span>
+    {% elif total_count %}
+      <span class="pill ok big">All scored</span>
+    {% endif %}
+  </div>
+
+  <div class="panel-body padless mre-rows">
+    {% for group in time_groups %}
+      <div class="mre-time-group">
+        <span>{{ group.label }}</span>
+        <span class="mre-time-count">{{ group.matches|length }} {{ group.matches|length|pluralize:"match,matches" }}</span>
+      </div>
+      {% for m in group.matches %}
         {% if m.is_submittable %}
-          <td>{{ m.home_team.name }}</td>
-          <td>
-            <form class="mre-row"
-                  data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug code=m.code %}"
-                  data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">
-              <div class="input-group input-group-lg match-stepper">
-                <button type="button" class="btn btn-outline-secondary js-stepper-dec">−</button>
+          <form class="mre-row"
+                data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug code=m.code %}"
+                data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">
+            {% csrf_token %}
+            <div class="mre-team mre-team-home">{{ m.home_team.name }}</div>
+            <div class="mre-score">
+              <div class="match-stepper">
+                <button type="button" class="js-stepper-dec" aria-label="Decrement home goals">−</button>
                 <input type="number" inputmode="numeric" min="0" name="home_goals"
-                       class="form-control match-stepper-input" required>
-                <button type="button" class="btn btn-outline-secondary js-stepper-inc">+</button>
+                       class="match-stepper-input" placeholder="0" required
+                       aria-label="Home goals for {{ m.home_team.name }}">
+                <button type="button" class="js-stepper-inc" aria-label="Increment home goals">+</button>
               </div>
-              <span class="mre-sep">:</span>
-              <div class="input-group input-group-lg match-stepper">
-                <button type="button" class="btn btn-outline-secondary js-stepper-dec">−</button>
+              <span class="mre-colon">:</span>
+              <div class="match-stepper">
+                <button type="button" class="js-stepper-dec" aria-label="Decrement away goals">−</button>
                 <input type="number" inputmode="numeric" min="0" name="away_goals"
-                       class="form-control match-stepper-input" required>
-                <button type="button" class="btn btn-outline-secondary js-stepper-inc">+</button>
+                       class="match-stepper-input" placeholder="0" required
+                       aria-label="Away goals for {{ m.away_team.name }}">
+                <button type="button" class="js-stepper-inc" aria-label="Increment away goals">+</button>
               </div>
-              <input type="hidden" name="version" value="{{ m.version }}">
-              <button type="submit" class="btn btn-primary">Save</button>
-            </form>
-          </td>
-          <td>{{ m.away_team.name }}</td>
+            </div>
+            <div class="mre-team mre-team-away">{{ m.away_team.name }}</div>
+            <input type="hidden" name="version" value="{{ m.version }}">
+            <button type="submit" class="btn btn-primary mre-save">Save</button>
+
+            <div class="mre-meta">
+              <span class="lg-code">{{ m.code }}</span>
+              <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
+              <span class="mre-meta-sep">·</span>
+              <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
+              <span class="mre-meta-sep">·</span>
+              <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
+            </div>
+
+            <div class="mre-status" role="status"></div>
+          </form>
         {% else %}
-          <td class="text-muted">{{ m.home_placeholder|default:"—" }}</td>
-          <td class="text-muted">—</td>
-          <td class="text-muted">{{ m.away_placeholder|default:"—" }}</td>
+          <div class="mre-row is-locked">
+            <div class="mre-team mre-team-home">{{ m.home_placeholder|default:"—" }}</div>
+            <div class="mre-score">
+              <span class="mre-colon" aria-hidden="true">—</span>
+            </div>
+            <div class="mre-team mre-team-away">{{ m.away_placeholder|default:"—" }}</div>
+            <span></span>
+
+            <div class="mre-meta">
+              <span class="lg-code">{{ m.code }}</span>
+              <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
+              <span class="mre-meta-sep">·</span>
+              <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
+              <span class="mre-meta-sep">·</span>
+              <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
+              <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>
+            </div>
+          </div>
         {% endif %}
-        <td>
-          <small class="text-muted">
-            {% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}
-            · {{ m.venue.name|default:"—" }}
-          </small>
-        </td>
-        <td class="mre-status" role="status">
-          {% if not m.is_submittable %}
-            <a href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open</a>
-          {% endif %}
-        </td>
-      </tr>
+      {% endfor %}
     {% empty %}
-      <tr>
-        <td colspan="7" class="text-muted text-center" style="padding:24px">
-          {% if next_match_day and next_match_day != effective_date %}
-            No matches scheduled for {{ effective_date|date:"D j M" }}.
-            Next scheduled match day:
-            <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_venue %}&amp;venue={{ filter_venue }}{% endif %}">
-              {{ next_match_day|date:"D j M Y" }}
-            </a>.
-          {% else %}
-            No scheduled matches match these filters.
-          {% endif %}
-        </td>
-      </tr>
+      <div class="mre-empty">
+        {% if next_match_day and next_match_day != effective_date %}
+          No matches scheduled for {{ effective_date|date:"D j M" }}.
+          Next scheduled match day:
+          <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_venue %}&amp;venue={{ filter_venue }}{% endif %}">
+            {{ next_match_day|date:"D j M Y" }}
+          </a>.
+        {% else %}
+          No scheduled matches match these filters.
+        {% endif %}
+      </div>
     {% endfor %}
-  </tbody>
-</table>
+  </div>
+
+  {% if total_count %}
+    <div class="kb-hint">
+      <span><span class="k">↵</span>save &amp; next</span>
+      <span><span class="k">↑</span><span class="k">↓</span>step</span>
+      <span><span class="k">⇥</span>next field</span>
+      <span><span class="k">/</span>jump to code</span>
+    </div>
+  {% endif %}
+</section>
 
 <ul id="mre-ghost" class="mre-ghost" aria-live="polite"></ul>
 
