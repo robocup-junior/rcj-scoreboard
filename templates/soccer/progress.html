@@ -22,6 +22,10 @@
     </a>
   {% endif %}
   <a class="btn"
+     href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+    Standings
+  </a>
+  <a class="btn"
      href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
     Refresh
   </a>

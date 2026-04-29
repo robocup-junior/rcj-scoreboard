@@ -58,11 +58,7 @@
         ▸ {{ league.abbrev }} · {{ league.name }}
       </a>
       {% for stage in league.nav_stages %}
-        {# Editors land on Progress (the operational dashboard);
-           viewers land on Standings (read-only and visible to all).
-           The Progress view is EditorRequiredMixin -- a naive flip
-           would 403 viewers. `nav_can_enter_results` is the same
-           role flag the "Enter result" sidebar item uses. #}
+        {# Role-aware: editors go to Progress (operational dashboard); viewers go to Standings. Progress is EditorRequiredMixin so a naive flip would 403 viewers. #}
         {% if nav_can_enter_results %}
           <a class="side-item nested-2{% if request.resolver_match.view_name == 'soccer:stage_progress' and request.resolver_match.kwargs.pk == stage.pk %} active{% endif %}"
              href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
