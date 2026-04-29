@@ -29,6 +29,15 @@ from soccer.advance_views import _advance_state
 class _FixtureSummary:
     match_count: int
     round_count: int | None
+    #: Reported non-bye matches (completed / forfeited / withdrawn-forfeit).
+    #: Mirrors the numerator of the Progress page's "X of Y reported"
+    #: header (soccer/run_state.py:_match_counts) so the league-detail
+    #: row stays in lock-step with the dedicated Progress view.
+    reported_count: int = 0
+    #: Scheduled non-bye matches still awaiting a result. Mirrors
+    #: ``StageRunState.blocking_count`` -- cancelled matches are
+    #: deliberately excluded (hosts closed those out on purpose).
+    outstanding_count: int = 0
 
 
 def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary | None:
@@ -36,8 +45,9 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
     stage.
 
     ``match_rows`` is a list of dicts with keys ``code``, ``group``,
-    ``home_team_id``, ``away_team_id``.  ``stage_round_count`` is the
-    count of ``StageRound`` rows already tallied for this stage.
+    ``home_team_id``, ``away_team_id``, ``status``, ``is_bye``.
+    ``stage_round_count`` is the count of ``StageRound`` rows already
+    tallied for this stage.
 
     Returns ``None`` when ``match_rows`` is empty (zero-match
     short-circuit mirrors the old per-stage helper).
@@ -46,11 +56,33 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
         STAGE_TYPE_ROUND_ROBIN,
         STAGE_TYPE_SINGLE_ELIM,
         STAGE_TYPE_SWISS,
+        Match,
     )
 
     match_count = len(match_rows)
     if match_count == 0:
         return None
+
+    # Mirror soccer.run_state._match_counts exactly: byes excluded
+    # entirely (administrative, not playable); cancelled excluded from
+    # both reported and outstanding (hosts closed them out on purpose).
+    # Reported = COMPLETED / FORFEITED / WITHDRAWN_FORFEIT.
+    # Outstanding = SCHEDULED only.
+    reported_count = 0
+    outstanding_count = 0
+    _REPORTED_STATUSES = (
+        Match.Status.COMPLETED,
+        Match.Status.FORFEITED,
+        Match.Status.WITHDRAWN_FORFEIT,
+    )
+    for row in match_rows:
+        if row.get("is_bye"):
+            continue
+        s = row.get("status")
+        if s in _REPORTED_STATUSES:
+            reported_count += 1
+        elif s == Match.Status.SCHEDULED:
+            outstanding_count += 1
 
     round_count: int | None = None
 
@@ -110,7 +142,12 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
                         rounds_per_leg = n if n % 2 else n - 1
                         round_count = rr_legs_observed * rounds_per_leg
 
-    return _FixtureSummary(match_count=match_count, round_count=round_count)
+    return _FixtureSummary(
+        match_count=match_count,
+        round_count=round_count,
+        reported_count=reported_count,
+        outstanding_count=outstanding_count,
+    )
 
 
 def _fixture_summaries_for_league(league, stages) -> dict[int, _FixtureSummary]:
@@ -129,7 +166,7 @@ def _fixture_summaries_for_league(league, stages) -> dict[int, _FixtureSummary]:
 
     match_rows_by_stage: dict[int, list[dict]] = defaultdict(list)
     for row in Match.objects.filter(stage__league=league).values(
-        "stage_id", "code", "group", "home_team_id", "away_team_id"
+        "stage_id", "code", "group", "home_team_id", "away_team_id", "status", "is_bye"
     ):
         match_rows_by_stage[row["stage_id"]].append(row)
 
