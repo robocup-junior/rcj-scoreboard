@@ -90,19 +90,45 @@ class TestTournamentSidebarLinks:
         # The league name still appears in the row.
         assert "Soccer" in html
 
-    def test_stage_rows_are_links_to_stage_standings(self, client):
+    def test_stage_rows_link_host_to_progress(self, client):
+        # Hosts (and editors) land on Progress -- the operational
+        # dashboard. The sidebar's per-stage link is role-aware:
+        # nav_can_enter_results=True -> Progress, else Standings.
         t = TournamentFactory(is_public=False)
         league = LeagueFactory(tournament=t, abbrev="SOC")
         stage = StageFactory(league=league, name="Group stage", order=1)
-        _authed(client, t)
+        _authed(client, t)  # default role="host"
         resp = client.get(_dashboard_url(t))
         html = resp.content.decode()
-        stage_url = reverse(
+        progress_url = reverse(
+            "soccer:stage_progress",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert progress_url in html
+        assert "Group stage" in html
+
+    def test_stage_rows_link_viewer_to_standings(self, client):
+        # Viewers (no membership on a public tournament) cannot reach
+        # Progress (it is EditorRequiredMixin -> 403). The sidebar
+        # routes them to Standings instead so the link they see
+        # actually works.
+        t = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=t, abbrev="SOC")
+        stage = StageFactory(league=league, name="Group stage", order=1)
+        client.force_login(UserFactory())  # no membership = viewer
+        resp = client.get(_dashboard_url(t))
+        html = resp.content.decode()
+        standings_url = reverse(
             "soccer:stage_standings",
             kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
         )
-        assert stage_url in html
-        assert "Group stage" in html
+        progress_url = reverse(
+            "soccer:stage_progress",
+            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        assert standings_url in html
+        # Critical: viewers must NOT get linked to Progress (would 403).
+        assert progress_url not in html
 
     def test_inert_league_divs_are_gone(self, client):
         """Regression: the nested league row used to render as
