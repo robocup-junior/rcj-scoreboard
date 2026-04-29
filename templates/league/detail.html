@@ -146,4 +146,19 @@
     </div>
   {% endif %}
 </div>
+
+{% if featured_stage %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        Standings <span class="muted">· {{ featured_stage.name }}</span>
+      </div>
+      <a class="btn btn-sm"
+         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+        Full standings
+      </a>
+    </div>
+    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
+  </div>
+{% endif %}
 {% endblock %}

@@ -279,6 +279,22 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
                 stage.advance_target_name = nxt.name
         ctx["stages"] = stages
         ctx["can_edit"] = can_edit
+        # Inline standings panel: the league detail page is the natural
+        # "what's happening in this league" hub, so the standings of
+        # the most recently active stage belong on it. Pick the
+        # highest-order stage that has matches (the "current" stage in
+        # a Group → Knockout flow); skip the panel if no stage has
+        # matches yet (pre-fixtures-generated state). One extra
+        # standings.compute() call per page render -- 2 queries plus
+        # an O(n log n) Python sort. Acceptable at the per-league
+        # scale; the public-page query budget regression test pins
+        # this against future N+1 regressions.
+        from soccer import standings as _standings_mod
+
+        featured = next((s for s in reversed(stages) if s.fixture_summary), None)
+        if featured is not None:
+            ctx["featured_stage"] = featured
+            ctx["featured_standings_rows"] = _standings_mod.compute(featured)
         return ctx
 
 
