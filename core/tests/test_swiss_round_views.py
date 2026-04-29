@@ -456,12 +456,33 @@ class TestTopStandingsPreview:
 
 
 def _label_status(plan, label):
-    """Return the status of the precondition row with the given label,
-    or None if absent."""
+    """Return the status of the precondition row with the given label.
+
+    Raises ``AssertionError`` if no precondition row has that label.
+    The earlier ``return None`` form silently swallowed label
+    renames in build_next_round_plan: a test asserting
+    ``_label_status(plan, "Round 1 generated") == "fail"`` would
+    pass vacuously after a rename to "Round 1 has been generated"
+    because ``None == "fail"`` is False -- matching the explicit
+    fail assertion ``!= "fail"`` would also pass. Raise instead so
+    a label drift surfaces as a loud failure.
+    """
+    available = [p.label for p in plan.preconditions]
     for p in plan.preconditions:
-        if p.label == label:
+        if p.label == p_label_for(label):
             return p.status
-    return None
+    raise AssertionError(f"No precondition with label {label!r}. Available: {available!r}")
+
+
+def p_label_for(label):
+    """Pass-through identity used to centralise label resolution.
+
+    Inlined for now (one source of truth for label strings is the
+    view module). If precondition labels ever get extracted to a
+    shared constants module, this is the single call site to
+    update.
+    """
+    return label
 
 
 class TestPreconditions:
@@ -906,11 +927,18 @@ class TestPostPreconditionEnforcement:
         t, stage = _swiss_stage(with_round_1=False, n_entries=4)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage))
+        # Behavioural assertions: 200 response (re-render, not 302),
+        # the planner reports the round-1 precondition as failing,
+        # and no StageRound was persisted. Earlier this test pinned
+        # the literal copy "Generate round 1 from Entries first"; that
+        # broke whenever the UX wording changed even though the
+        # behaviour was correct. Pin the precondition label and the
+        # generic submission-blocked banner instead.
         assert resp.status_code == 200
-        body = resp.content.decode()
-        assert "Generate round 1 from Entries first" in body
-        # Critical regression guard: no StageRound was created on the
-        # rejected POST.
+        plan = resp.context["plan"]
+        assert _label_status(plan, "Round 1 has been generated") == "fail"
+        assert plan.can_generate is False
+        assert b"Submission blocked" in resp.content
         assert not StageRound.objects.filter(stage=stage).exists()
 
     def test_post_rejects_when_previous_round_incomplete(self, client):
