@@ -273,11 +273,17 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
     # 7. Bye candidate available (odd N only)
     if active_entry_count >= 2 and active_entry_count % 2 == 1:
         if bye_recipient_name is not None:
+            # Detail intentionally does NOT name the bye recipient: the
+            # alert above the standings panel already calls out
+            # ``{bye_recipient_name}`` prominently, and naming them
+            # here too just duplicates the heads-up. Keep the
+            # precondition row's role to "yes/no there is a viable
+            # candidate".
             preconditions.append(
                 _Precondition(
                     "Bye candidate available",
                     "ok",
-                    f"{bye_recipient_name} would receive the auto-bye.",
+                    "An eligible bye recipient is available.",
                 )
             )
         else:
