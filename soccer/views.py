@@ -591,6 +591,32 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
 
+        # Empty-state hint: when the date filter wiped the result set
+        # (typical first-visit pattern -- date defaults to today, but
+        # the tournament's matches are days out) surface the next
+        # tournament-wide scheduled match day so the host has a
+        # one-click jump instead of staring at "no matches".  Only
+        # computed when needed (avoids the extra query on populated
+        # pages).  Look across the whole tournament, ignoring any
+        # league/venue filters the host already applied -- the goal
+        # is "where in the calendar are matches at all", and a host
+        # who narrowed by venue should still see "nothing on this
+        # date for any venue you can pick".
+        next_match_day = None
+        if not rows and effective_date is not None:
+            earliest = (
+                Match.objects.filter(
+                    stage__league__tournament=tournament,
+                    status=Match.Status.SCHEDULED,
+                    scheduled_start__isnull=False,
+                )
+                .order_by("scheduled_start")
+                .values_list("scheduled_start", flat=True)
+                .first()
+            )
+            if earliest is not None:
+                next_match_day = earliest.astimezone(tz).date()
+
         return render(
             request,
             "soccer/match_results_entry.html",
@@ -603,6 +629,15 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
                 "filter_venue": venue_id,
                 "filter_date": date_value,
                 "active_filters": active_filters,
+                "effective_date": effective_date,
+                "next_match_day": next_match_day,
+                # Already-validated zoneinfo for time rendering. The
+                # raw `tournament.timezone` field may legally be junk
+                # (manual DB edit, fixture migration), in which case
+                # `tz` is the UTC fallback computed above. Pass the
+                # clean value so the template can `{% timezone %}`
+                # safely without crashing on invalid input.
+                "display_tz": tz,
             },
         )
 

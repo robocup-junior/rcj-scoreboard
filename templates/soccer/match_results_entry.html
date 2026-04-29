@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static tz %}
 
 {% block title %}Enter results · {{ tournament.name }}{% endblock %}
 
@@ -109,7 +109,7 @@
         {% endif %}
         <td>
           <small class="text-muted">
-            {{ m.scheduled_start|date:"H:i"|default:"TBA" }}
+            {% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}
             · {{ m.venue.name|default:"—" }}
           </small>
         </td>
@@ -121,8 +121,16 @@
       </tr>
     {% empty %}
       <tr>
-        <td colspan="7" class="text-muted text-center">
-          No scheduled matches match these filters.
+        <td colspan="7" class="text-muted text-center" style="padding:24px">
+          {% if next_match_day and next_match_day != effective_date %}
+            No matches scheduled for {{ effective_date|date:"D j M" }}.
+            Next scheduled match day:
+            <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_venue %}&amp;venue={{ filter_venue }}{% endif %}">
+              {{ next_match_day|date:"D j M Y" }}
+            </a>.
+          {% else %}
+            No scheduled matches match these filters.
+          {% endif %}
         </td>
       </tr>
     {% endfor %}
