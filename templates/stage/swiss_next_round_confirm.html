@@ -11,7 +11,7 @@
 
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  Generate next round · <span class="mono">{{ stage.name }}</span>
+  Generate next round · {{ stage.name }}
 {% endblock %}
 
 {% block tournament_content %}
@@ -40,22 +40,22 @@
     </div>
   {% endif %}
 
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Top of standings</div>
+  {% if plan.top_standings_has_results %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Top of standings</div>
+      </div>
+      <ol class="standings-preview">
+        {% for row in plan.top_standings %}
+          <li>
+            <span class="rank">#{{ row.rank }}</span>
+            <span class="team">{{ row.team_name }}</span>
+            <span class="muted">· {{ row.points }} pt{{ row.points|pluralize }}</span>
+          </li>
+        {% endfor %}
+      </ol>
     </div>
-    <ol class="standings-preview">
-      {% for row in plan.top_standings %}
-        <li>
-          <span class="rank">#{{ row.rank }}</span>
-          <span class="team">{{ row.team_name }}</span>
-          <span class="muted">· {{ row.points }} pt{{ row.points|pluralize }}</span>
-        </li>
-      {% empty %}
-        <li class="muted">No standings yet.</li>
-      {% endfor %}
-    </ol>
-  </div>
+  {% endif %}
 
   <div class="panel">
     <div class="panel-head">
@@ -72,11 +72,12 @@
   </div>
 
   {% if error_message %}
-    <div class="alert alert-error">{{ error_message }}</div>
+    <div class="alert alert-danger">{{ error_message }}</div>
   {% endif %}
 
   <form method="post"
-        action="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        action="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+        class="form-actions">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"
             {% if not plan.can_generate %}disabled{% endif %}>
@@ -86,5 +87,8 @@
        href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Cancel
     </a>
+    {% if not plan.can_generate %}
+      <span class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
+    {% endif %}
   </form>
 {% endblock %}

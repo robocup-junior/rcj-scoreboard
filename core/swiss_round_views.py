@@ -85,6 +85,16 @@ class _NextRoundPlan:
     def can_generate(self) -> bool:
         return all(p.status != "fail" for p in self.preconditions)
 
+    @property
+    def top_standings_has_results(self) -> bool:
+        """True iff at least one team in the preview has earned any
+        points -- i.e., at least one match has been scored. Suppresses
+        the standings panel on a stage with no results yet, where every
+        team would otherwise render as ``0 pts`` (visual noise that
+        masquerades as informational signal).
+        """
+        return any(row.points > 0 for row in self.top_standings)
+
 
 def build_next_round_plan(stage) -> _NextRoundPlan:
     """Pure read; never writes. Safe on every confirm-page render.
