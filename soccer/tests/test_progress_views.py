@@ -459,9 +459,14 @@ class TestProgressRowFields:
         client, _ = _editor_client(client, t)
         resp = client.get(_progress_url(t, league, stage))
         html = resp.content.decode()
-        assert "2026" in html
-        # Accept either 09:30 or 9:30 depending on Django date format.
-        assert "9:30" in html or "09:30" in html
+        # Tournament-day view: format is "D j M H:i" rendered in the
+        # tournament's own timezone (TournamentFactory default is
+        # Europe/London, which is BST = UTC+1 in May). The match start
+        # is stored aware-UTC at 09:30 -> 10:30 BST. Year is omitted
+        # because every match is in the same tournament year; leading
+        # zero on the hour keeps the grid aligned.
+        assert "Fri 1 May" in html
+        assert "10:30" in html
 
     def test_row_shows_referee_initials_when_assigned(self, client):
         t = TournamentFactory(is_public=False)

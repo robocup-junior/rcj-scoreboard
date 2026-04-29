@@ -162,6 +162,16 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
             .order_by("sequence", "id")
         )
         ctx["sections"] = _progress_sections(stage, matches)
+        # Unscheduled-match callout: any SCHEDULED non-bye match
+        # without a `scheduled_start` exists in the stage but has no
+        # time/venue assigned. Without this signal, hosts new to the
+        # workflow see match codes + teams + status but no times, and
+        # may not realise auto-place is the missing step.
+        ctx["unscheduled_count"] = sum(
+            1
+            for m in matches
+            if not m.is_bye and m.status == Match.Status.SCHEDULED and m.scheduled_start is None
+        )
         ctx["is_host"] = can_edit_tournament(self.request.user, self.tournament)
         # Hide the "Generate next round" CTA when the next round can't
         # actually be generated right now (no round 1 yet, max reached, a
