@@ -64,10 +64,7 @@
     <ul class="precond-list">
       {% for p in plan.preconditions %}
         <li class="precond precond-{{ p.status }}">
-          {# Visually-hidden status word so screen readers announce
-             "ok"/"fail" -- the visual indicator is a coloured circle
-             via .precond-{ok|fail}::before, which conveys nothing
-             without colour. #}
+          {# SR-only status word: visual indicator is a coloured circle, conveys nothing without colour. #}
           <span class="visually-hidden">{{ p.status|upper }}:</span>
           <span class="label">{{ p.label }}</span>
           {% if p.detail %}<span class="muted">· {{ p.detail }}</span>{% endif %}
