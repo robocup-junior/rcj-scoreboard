@@ -38,6 +38,7 @@ from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
+    GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
@@ -57,9 +58,12 @@ __all__ = [
 
 class _Precondition(NamedTuple):
     label: str
-    # "ok" or "fail". A "warn" status is reserved for future use --
-    # ``can_generate`` only blocks on "fail", so a future "warn" row
-    # would surface visually without disabling the submit button.
+    #: Always one of {"ok", "fail"} today. ``can_generate`` blocks on
+    #: "fail" only; a future non-blocking "warn" status would need a
+    #: matching CSS rule (``.precond-list .precond-warn::before``)
+    #: and a test pinning that warn does not disable the submit
+    #: button. Today no code path emits any other value -- adding one
+    #: should land alongside the test that pins the new contract.
     status: str
     detail: str
 
@@ -416,7 +420,9 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
         # post-commit DB read that races with a concurrent unfreeze.
         # Today the generator guarantees count >= 1 (n >= 2 active),
         # but the explicit None-check survives that invariant changing.
-        stashed_count = getattr(round_, "_created_match_count", None)
+        # The attribute name lives in soccer.fixtures (single source of
+        # truth shared with the producer in swiss.py).
+        stashed_count = getattr(round_, GENERATED_MATCH_COUNT_ATTR, None)
         match_count = stashed_count if stashed_count is not None else round_.matches.count()
         autoplace_url = reverse(
             "tournament:stage_autoplace_confirm",

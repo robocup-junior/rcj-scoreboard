@@ -24,6 +24,19 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 logger = logging.getLogger(__name__)
 
 
+#: Name of the Python instance attribute ``generate_swiss_round`` and
+#: ``generate_round_robin`` / ``generate_single_elim`` stash on their
+#: returned `StageRound` / `list[Match]` to carry the
+#: created-match count out of the transaction without a re-query that
+#: would race with a concurrent unfreeze. View-side success flashes
+#: read it via ``getattr(result, GENERATED_MATCH_COUNT_ATTR, None)``.
+#: Defining the string in one place keeps the producer
+#: (``generate_swiss_round``) and the consumers (``core.swiss_round_
+#: views`` and ``core.fixture_generation_views``) in lock-step; a
+#: rename here is the only place that needs to change.
+GENERATED_MATCH_COUNT_ATTR = "_created_match_count"
+
+
 def generate_swiss_round(stage, *, actor=None) -> StageRound:
     """Generate the next Swiss round for ``stage``.
 
@@ -150,8 +163,9 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         # re-querying after the transaction commits — that re-query would
         # race with a concurrent unfreeze and could under-report.
         # Non-persistent: it's a Python instance attr, never written to
-        # the DB.
-        round_._created_match_count = created_match_count
+        # the DB. The attribute name is GENERATED_MATCH_COUNT_ATTR so a
+        # rename only needs to change the constant.
+        setattr(round_, GENERATED_MATCH_COUNT_ATTR, created_match_count)
     return round_
 
 

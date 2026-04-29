@@ -27,6 +27,7 @@ from django.views import View
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import (
+    GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
     first_message_of,
     generate_fixtures,
@@ -498,18 +499,18 @@ def _summarise(result) -> int:
     """Return the match count produced by a generator result.
 
     ``list[Match]`` → ``len(result)``. ``StageRound`` → prefer the
-    ``_created_match_count`` attribute the Swiss generator stashes
-    inside its transaction; fall back to a live query for older
-    callers that don't set it.
+    ``GENERATED_MATCH_COUNT_ATTR`` attribute the Swiss generator
+    stashes inside its transaction; fall back to a live query for
+    test callers that hand-craft a ``StageRound`` without going
+    through the generator.
 
     The stashed count is race-free because it's captured before the
     generator commits, so a concurrent unfreeze that lands between
-    commit and flash-build can't lap us. The live-query fallback
-    keeps backward compatibility with callers that hand-craft a
-    ``StageRound`` (e.g. tests).
+    commit and flash-build can't lap us. The fallback path is
+    documented but should not be hit by the production generator.
     """
     if isinstance(result, StageRound):
-        stashed = getattr(result, "_created_match_count", None)
+        stashed = getattr(result, GENERATED_MATCH_COUNT_ATTR, None)
         if stashed is not None:
             return stashed
         return result.matches.count()

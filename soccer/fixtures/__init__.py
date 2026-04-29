@@ -5,6 +5,10 @@ Public surface:
 - ``generate_fixtures`` — type-dispatcher (spec §7, issue #53)
 - ``generate_round_robin`` (spec §7.1, issue #20)
 - ``generate_swiss_round`` (spec §7.2, issue #22)
+- ``GENERATED_MATCH_COUNT_ATTR`` — the Python instance-attribute
+  name the Swiss generator stashes the post-commit match count under;
+  view-side flash code reads it via ``getattr(result, ATTR, None)``.
+  Defining it once keeps the producer and consumers in lock-step.
 - ``generate_single_elim`` (spec §7.3, issue #23)
 - ``predict_single_elim_specs`` — pure dry-run planner used by the
   fixture-generation UI to compute predicted match/round counts
@@ -23,6 +27,7 @@ from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.round_robin import generate_round_robin
 from soccer.fixtures.single_elim import _bracket_plan, generate_single_elim
 from soccer.fixtures.swiss import (
+    GENERATED_MATCH_COUNT_ATTR,
     PreviousRoundStatus,
     generate_swiss_round,
     previous_round_status,
@@ -91,6 +96,7 @@ def first_message_of(exc):
 
 
 __all__ = [
+    "GENERATED_MATCH_COUNT_ATTR",
     "FixtureGenerationError",
     "PreviousRoundStatus",
     "first_message_of",

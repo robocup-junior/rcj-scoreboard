@@ -633,11 +633,9 @@ main .table-responsive {
   border: 1px solid var(--ok);
   box-shadow: inset 0 0 0 3px var(--ok-soft);
 }
-.precond-list .precond-warn::before {
-  background: var(--warn-soft);
-  border: 1px solid var(--warn);
-  box-shadow: inset 0 0 0 3px var(--warn-soft);
-}
+/* No `.precond-warn` rule today: no code path emits status="warn".
+   Add the rule alongside the first emit so the dead-code lifetime
+   is bounded. */
 .precond-list .precond-fail::before {
   background: var(--danger-soft);
   border: 1px solid var(--danger);
