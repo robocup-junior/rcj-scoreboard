@@ -193,6 +193,45 @@ class TestPermissionMatrix:
         client.force_login(_make_host(t))
         assert client.get(_post_url(stage)).status_code == 200
 
+    def test_superuser_with_no_membership_can_access(self, client):
+        # `can_edit_tournament` returns True for any superuser
+        # regardless of membership. Pin the behaviour so a future
+        # refactor of core.scopes that revoked the superuser shortcut
+        # would surface as a failing permission test.
+        from core.tests.factories import UserFactory
+
+        _t, stage = _swiss_stage()
+        superuser = UserFactory(is_superuser=True)
+        client.force_login(superuser)
+        assert client.get(_confirm_url(stage)).status_code == 200
+
+    def test_region_admin_for_tournament_region_can_access(self, client):
+        # A region admin whose region contains the tournament can
+        # edit it (per `core.scopes.can_edit_tournament`). Pin this
+        # so the region-admin shortcut survives refactors.
+        from core.models import RegionAdmin
+        from core.tests.factories import UserFactory
+
+        t, stage = _swiss_stage()
+        ra_user = UserFactory()
+        RegionAdmin.objects.create(user=ra_user, region=t.region)
+        client.force_login(ra_user)
+        assert client.get(_confirm_url(stage)).status_code == 200
+
+    def test_region_admin_for_other_region_returns_404_or_403(self, client):
+        # Region admin for a DIFFERENT region must NOT bypass the
+        # permission gate. Public tournament: viewer rules apply
+        # (visible -> 403). Pin both visibility and authorization.
+        from core.models import RegionAdmin
+        from core.tests.factories import RegionFactory, UserFactory
+
+        _t, stage = _swiss_stage(public=True)
+        other_region = RegionFactory()
+        ra_user = UserFactory()
+        RegionAdmin.objects.create(user=ra_user, region=other_region)
+        client.force_login(ra_user)
+        assert client.get(_confirm_url(stage)).status_code == 403
+
 
 class TestSummaryCard:
     def test_renders_current_and_target_round(self, client):
