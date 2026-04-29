@@ -18,7 +18,11 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    make_swiss_stage_with_completed_round_1,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -111,11 +115,11 @@ def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
     return t, stage
 
 
-def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Thin wrapper around the canonical helper in soccer.tests.factories."""
-    from soccer.tests.factories import make_swiss_stage_with_completed_round_1
-
-    return make_swiss_stage_with_completed_round_1(name_prefix=name_prefix, n_entries=n_entries)
+#: The canonical "Swiss stage with a complete round 1" fixture lives
+#: in soccer.tests.factories.make_swiss_stage_with_completed_round_1.
+#: New tests import it directly. The thin wrapper this file used to
+#: carry was removed -- it added a layer of indirection that hid the
+#: canonical name from grep.
 
 
 class TestPermissionMatrix:
@@ -662,7 +666,7 @@ class TestPostHappyPath:
     def test_post_creates_round_n_plus_1_and_redirects_to_progress(self, client):
         from core.models import StageRound
 
-        t, league, stage, _teams = _swiss_stage_with_completed_round_1(n_entries=4)
+        t, league, stage, _teams = make_swiss_stage_with_completed_round_1(n_entries=4)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
@@ -682,7 +686,9 @@ class TestPostHappyPath:
     def test_success_flash_links_to_autoplace(self, client):
         from django.contrib.messages import get_messages
 
-        t, league, stage, _teams = _swiss_stage_with_completed_round_1(name_prefix="U", n_entries=4)
+        t, league, stage, _teams = make_swiss_stage_with_completed_round_1(
+            name_prefix="U", n_entries=4
+        )
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage), follow=False)
         # follow=False keeps messages on this response's request.
@@ -979,7 +985,9 @@ class TestPostPreconditionEnforcement:
 
         from core.models import StageRound
 
-        t, _league, stage, teams = _swiss_stage_with_completed_round_1(name_prefix="X", n_entries=4)
+        t, _league, stage, teams = make_swiss_stage_with_completed_round_1(
+            name_prefix="X", n_entries=4
+        )
         # Add rounds 2 + 3 with completed matches so swiss_rounds_max
         # is reached cleanly without tripping any other precondition.
         for round_index in (2, 3):

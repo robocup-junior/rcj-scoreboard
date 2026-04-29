@@ -545,23 +545,12 @@ class TestProgressQueryBudget:
             assert resp.status_code == 200
 
 
-def _swiss_stage_with_completed_round_1(name_prefix="T", n_entries=4):
-    """Thin wrapper around the canonical helper in soccer.tests.factories.
-
-    Drops the ``teams`` element from the returned tuple to keep the
-    Progress-page test sites unchanged.
-    """
-    from soccer.tests.factories import make_swiss_stage_with_completed_round_1
-
-    t, league, stage, _teams = make_swiss_stage_with_completed_round_1(
-        name_prefix=name_prefix, n_entries=n_entries
-    )
-    return t, league, stage
-
-
 class TestNextRoundCta:
     def _swiss_stage(self):
-        return _swiss_stage_with_completed_round_1()
+        from soccer.tests.factories import make_swiss_stage_with_completed_round_1
+
+        t, league, stage, _teams = make_swiss_stage_with_completed_round_1()
+        return t, league, stage
 
     def _make_host(self, tournament):
         user = UserFactory()
