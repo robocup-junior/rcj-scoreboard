@@ -96,6 +96,8 @@
             </td>
             <td style="text-align:right;white-space:nowrap">
               <a class="btn btn-sm"
+                 href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+              <a class="btn btn-sm"
                  href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
               <a class="btn btn-sm"
                  href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
@@ -108,8 +110,9 @@
                     </a>
                   {% elif state.reason == "source_incomplete" %}
                     <a class="btn btn-sm btn-outline-muted"
-                       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-                      {{ state.blocking_count }} outstanding
+                       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+                       title="{{ state.blocking_count }} match(es) outstanding — open Progress">
+                      {{ state.blocking_count }} outstanding ↗
                     </a>
                   {% else %}
                     <span class="btn btn-sm disabled" aria-disabled="true"
