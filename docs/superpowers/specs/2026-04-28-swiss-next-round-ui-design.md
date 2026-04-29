@@ -3,7 +3,8 @@
 **Issue:** [#54](../../../issues/54) — Swiss next-round UI (host-triggered
 round-by-round advancement)
 
-**Status:** approved; implementation plan pending.
+**Status:** shipped (see §12 "as-built deviations" for the diffs
+between this spec and what landed).
 
 ## 1. Problem
 
@@ -551,3 +552,134 @@ without a request round-trip:
 | Success flash autoplace integration? | Link to autoplace confirm page, mirroring #53's flash. "Out of scope" in the issue meant *not coupling the operations*, not hiding the link. |
 | New file vs extend `fixture_generation_views.py`? | New file. Issue is explicit on separation; different operational mode. |
 | Where does the CTA visibility gate live? | Template-only (chrome). View stays `EditorRequiredMixin`. Direct URL access is host-gated by the confirm view's `HostRequiredMixin`. |
+
+## 12. As-built deviations
+
+This section captures decisions made during implementation that
+deviate from the spec above, so a future reader doesn't have to
+reconstruct "why is X like this?" from the commit log. Patterned on
+the `2026-04-24-fixture-generation-ui-design.md` §16.
+
+### 12.1 As-built deviations from the design
+
+- **`_first_message` was renamed to `first_message_of` and lifted to
+  `soccer.fixtures` public surface.** The spec's §4.1 said the helper
+  should be lifted but kept its private-prefix name; the as-built
+  exports it as `first_message_of` so both `core.fixture_generation_
+  views` (#53) and `core.swiss_round_views` (#54) consume the same
+  symbol.
+- **`_context()` gained an optional `plan` kwarg.** The spec's §6 view
+  signature was `def _context(self):`; the as-built is
+  `def _context(self, plan=None)`. The kwarg lets the POST short-
+  circuit pass the already-computed plan in to avoid a redundant
+  `build_next_round_plan` call. The error-rerender paths
+  (ValidationError / IntegrityError) intentionally call
+  `self._context()` with no kwarg so the planner re-runs against
+  post-rollback state — they are not the place where the optimization
+  applies.
+- **Server-side precondition enforcement on POST was added.** The
+  spec's §6.1 said the view's precondition computation on GET was
+  "advisory UI" and the generator's own guards were the authority.
+  Round-1 codex review caught a HIGH-severity gap: the only
+  precondition with no generator-side counterpart is "Round 1 has
+  been generated" (the generator happily creates round 1 from any
+  blank stage). A direct curl POST to `/rounds/next/` could bypass
+  the disabled UI and create round 1 from the next-round endpoint.
+  The fix re-runs `build_next_round_plan` at the top of POST and
+  short-circuits when `can_generate` is False (commit `758fc69`).
+- **Empty StageRound rows are rejected as "previous round complete".**
+  The spec's §5.1 precondition table treated "previous round
+  complete" as a 2-state predicate (0 outstanding scheduled = ok,
+  >0 = fail). Round-1 codex review caught a MEDIUM-severity hole:
+  a hand-created or migration-corrupted empty StageRound passes
+  the "0 outstanding" check vacuously. The as-built threads a
+  3-state `previous_round_status` helper through both the generator
+  guard and the planner row, with `state in {"none", "empty",
+  "incomplete", "ok"}`. An empty round is rejected with a distinct
+  "no matches; appears hand-created" detail.
+- **Broader exception handling in POST.** The spec showed a single
+  `except FixtureGenerationError as exc:` block. As-built catches
+  `ValidationError` (which `FixtureGenerationError` IS-A, so this
+  is a strict superset) and `IntegrityError` separately; logs the
+  unexpected branches at ERROR with `exc_info=True`; renders a
+  generic operator-targeted message for the IntegrityError case so
+  schema details never leak to the response.
+- **Progress-page CTA is gated on `next_round_actionable`, not
+  always shown.** The spec's §7.3 explicitly said "I deliberately
+  do NOT gate on `stage.stage_rounds.exists()`" and chose to keep
+  the CTA always-clickable when shown, with the host clicking
+  through to read the disabled-reason on the confirm page. As-built
+  deviates: codex round-1 flagged a tournament-day dead-end click
+  path, so the CTA is now hidden when `build_next_round_plan(
+  stage).can_generate` is False. The host can still reach the
+  confirm page via direct URL (the page itself remains accessible
+  to hosts so the disabled-reason is readable), but the CTA chrome
+  on Progress no longer leads to a no-op.
+- **Top-3 standings preview is filtered to active-only entries.**
+  The spec's §5.4 said the preview uses `standings.compute(stage)
+  [:3]` unfiltered, intentionally including withdrawn teams.
+  Codex round-1 flagged that withdrawn teams in the "going into
+  the next round" preview mislead the host. As-built filters to
+  active-only; the displayed `rank` stays absolute (a withdrawn
+  team that earned rank 2 leaves a #1 → #3 gap, which is the
+  correct intent — it earned its position, just won't appear here).
+- **`_swiss_stage_with_completed_round_1` lives in `soccer.tests.
+  factories` rather than per-test-file.** The spec did not
+  prescribe test fixture organisation. Round-2 codex maintainability
+  re-review flagged that the helper was duplicated across
+  `core/tests/` and `soccer/tests/`. As-built has the canonical
+  implementation in `soccer/tests/factories.py` as
+  `make_swiss_stage_with_completed_round_1`.
+- **`_NextRoundPlan.top_standings_has_results` property added.** Not
+  in the spec. UX walkthrough revealed the standings panel rendering
+  three zero-point rows on stages with no scored results yet (visual
+  noise). As-built adds the property and the template gates the
+  panel on it.
+- **`_swiss_stage(with_round_1=True)` now seeds completed matches,
+  not an empty StageRound.** Test-fixture detail. The spec did not
+  cover this. The empty-round guard (commit `50e6697`) made the
+  pre-existing seeding scheme break the "previous round complete"
+  precondition; the helper was updated alongside the guard.
+- **Submit-rejected re-render uses a generic banner, not the
+  precondition detail.** Round-2 UX walkthrough found that the
+  alert-danger banner on the precondition-rejection POST path
+  duplicated the failing precondition's detail (already shown in
+  red in the precondition row). As-built uses a generic "Submission
+  blocked: see the failing precondition above." that points back to
+  the canonical row instead of repeating it. ValidationError /
+  IntegrityError paths are unchanged: they still surface the actual
+  exception text.
+- **CSS additions for `.precond-list`, `.standings-preview`,
+  `.btn:disabled`, `.alert-error` (alias of `.alert-danger`) shipped
+  as part of #54.** Spec assumed existing theme classes were
+  sufficient; UX walkthrough revealed several missing styles
+  (precondition rows looked identical to plain bullets; disabled
+  buttons lacked the visual affordance).
+
+### 12.2 Known limits — deliberately deferred
+
+- **`select_for_update()` does not pass `of=("self",)`.** Locks the
+  joined League row in addition to the Stage row on PostgreSQL.
+  Bounded contention in practice; not changed because changing
+  `select_for_update` semantics needs Postgres-CI verification that
+  this codebase does not yet have. Tracked for the next perf pass.
+- **`standings.compute(stage)` is called twice per Swiss Progress
+  page render** — once via `run_state.get_stage_run_state(stage)`
+  and again via `build_next_round_plan(stage)`. At max scale (256
+  teams, ~1024 matches) this is 4 queries instead of 2 plus an
+  extra Python sort. Acceptable for the current target scale; a
+  follow-up could cache or thread the standings rows through the
+  view's context.
+- **No concurrency test on Postgres.** `select_for_update` is a
+  no-op on SQLite, so no CI test exercises the actual locking. The
+  documented serialisation is verified manually but not
+  regression-pinned.
+- **Round-rollback (let host roll back the most recently generated
+  round) is not addressed by #54.** The `previous_round_status`
+  helper, the `transaction.atomic` + `SELECT FOR UPDATE` scaffold,
+  and the precondition gates are reusable, but `freeze_active_
+  entries` has no inverse `unfreeze_active_entries` — that helper
+  needs to be written before rollback can ship.
+- **All user-facing strings are unprotected by `gettext`.** This is
+  consistent with the rest of the codebase; multi-language support
+  is a project-wide decision not addressed here.
