@@ -126,13 +126,21 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage/swiss_next_round_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def _context(self):
+    # NOTE: this code listing is the original spec sketch. The shipped
+    # post() is more elaborate -- it gained server-side precondition
+    # re-checking (round-A fix), broader exception handling
+    # (ValidationError + IntegrityError, round-1 fix), and an
+    # `is None` match-count guard (round-A fix). See the as-built
+    # source in core/swiss_round_views.py for the authoritative
+    # implementation, and §12.1 for the diff summary.
+
+    def _context(self, plan=None):
         stage = self.get_stage()
         return {
             "tournament": self.tournament,
             "league": self.get_league(),
             "stage": stage,
-            "plan": _build_next_round_plan(stage),
+            "plan": plan if plan is not None else build_next_round_plan(stage),
         }
 
     def get(self, request, *args, **kwargs):
@@ -140,60 +148,63 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
+        plan = build_next_round_plan(stage)
+        if not plan.can_generate:
+            # Server-side precondition re-check (round-A fix). The
+            # disabled submit is advisory UI; direct curl POST etc.
+            # must still be rejected.
+            ctx = self._context(plan=plan)
+            ctx["error_message"] = (
+                "Submission blocked: see the failing precondition above."
+            )
+            return render(request, self.template_name, ctx)
         try:
             round_ = generate_swiss_round(stage, actor=request.user)
-        except FixtureGenerationError as exc:
-            ctx = self._context()
-            ctx["error_message"] = _first_message(exc)
+        except ValidationError as exc:
+            # FixtureGenerationError IS-A ValidationError. The
+            # unexpected (non-FGE) branch logs at ERROR.
+            if not isinstance(exc, FixtureGenerationError):
+                logger.error(...)
+            ctx = self._context()  # rebuild plan post-rollback
+            ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
-        match_count = (
-            getattr(round_, "_created_match_count", None)
-            or round_.matches.count()
-        )
-        autoplace_url = reverse(
-            "tournament:stage_autoplace_confirm",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": stage.pk,
-            },
-        )
-        messages.success(
-            request,
-            mark_safe(
-                f"Generated round {round_.index} with {match_count} "
-                f"match{pluralize(match_count, 'es')}. "
-                f'<a href="{escape(autoplace_url)}">'
-                f"Auto-place the new matches.</a>"
-            ),
-        )
-        return redirect(
-            "soccer:stage_progress",
-            slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
-            pk=stage.pk,
-        )
+        except IntegrityError as exc:
+            # DB constraint failure: log, show generic message.
+            logger.error(...)
+            ctx = self._context()  # rebuild plan post-rollback
+            ctx["error_message"] = "A database integrity error ..."
+            return render(request, self.template_name, ctx)
+        league = self.get_league()
+        # Stashed by the generator; ``is None`` (not ``or``) so a
+        # legitimate zero-match round does not race-read post-commit.
+        stashed_count = getattr(round_, GENERATED_MATCH_COUNT_ATTR, None)
+        match_count = stashed_count if stashed_count is not None else round_.matches.count()
+        autoplace_url = reverse("tournament:stage_autoplace_confirm", ...)
+        messages.success(request, mark_safe(...))
+        return redirect("soccer:stage_progress", ...)
 ```
 
 Key choices:
 
 - **No `transaction.atomic` in the view.** `generate_swiss_round`
   already wraps itself in `transaction.atomic()` + `SELECT FOR
-  UPDATE` on the Stage row (`soccer/fixtures/swiss.py:48-57`). A
-  second transaction here would be redundant and would shift the
-  lock boundary.
-- **`_created_match_count` reuse.** The Swiss generator stashes a
-  non-persistent `_created_match_count` on the returned `StageRound`
-  (`soccer/fixtures/swiss.py:147-153`) so callers can report the
-  count without a re-query that races with a concurrent unfreeze.
-  We use it directly; fallback to a live count only if the attribute
+  UPDATE` on the Stage row. A second transaction here would be
+  redundant and would shift the lock boundary.
+- **`GENERATED_MATCH_COUNT_ATTR` reuse.** The Swiss generator
+  stashes a non-persistent count attribute on the returned
+  `StageRound` (the attribute name is exported from
+  `soccer.fixtures` as a constant — single source of truth across
+  the producer and the two view consumers in this codebase). We
+  use it directly; fallback to a live count only if the attribute
   is missing (test fakes).
 - **Success-flash autoplace link.** `mark_safe` + `escape(url)` —
   same pattern #53's success flash uses for the autoplace link.
-- **GET-style context recomputed on POST error.** Preconditions
-  reflect post-attempt state — a race may have changed them
-  between the click and the error. Mirrors how #53 handles its
-  error path.
+- **Plan recomputed on POST error.** ValidationError and
+  IntegrityError handlers call `self._context()` with no kwarg so
+  the planner re-runs against post-rollback state. The
+  precondition-fail short-circuit reuses its already-computed plan
+  via `self._context(plan=plan)` (no DB write happened, so the
+  plan is current).
 
 ### 4.1 `_first_message` re-use
 
@@ -212,7 +223,10 @@ drifts (one gets a tweak, the other doesn't). One source of truth.
 
 ## 5. View-model — `_NextRoundPlan`
 
-Built by `_build_next_round_plan(stage)` in
+Built by `build_next_round_plan(stage)` (note: shipped without the
+leading underscore so `soccer.progress_views` can import the
+canonical "can the next round be generated?" predicate without
+crossing a private boundary — see §12.1) in
 `core/swiss_round_views.py`. Pure read; no DB writes; safe to call
 on every confirm-page render.
 
@@ -225,12 +239,13 @@ class _NextRoundPlan:
     active_entry_count: int
     predicted_match_count: int              # (active + 1) // 2; counts the bye
     bye_recipient_name: str | None          # None when N is even
-    top_standings: list[_StandingsLine]     # top 3 by current standings
+    top_standings: list[_StandingsLine]     # top 3 active by current standings
     preconditions: list[_Precondition]
 
     @property
     def can_generate(self) -> bool:
-        return all(p.status != _FAIL for p in self.preconditions)
+        # As-built uses the literal "fail" rather than a _FAIL constant.
+        return all(p.status != "fail" for p in self.preconditions)
 
 
 class _StandingsLine(NamedTuple):

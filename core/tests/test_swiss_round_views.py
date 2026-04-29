@@ -462,31 +462,18 @@ class TestTopStandingsPreview:
 def _label_status(plan, label):
     """Return the status of the precondition row with the given label.
 
-    Raises ``AssertionError`` if no precondition row has that label.
-    The earlier ``return None`` form silently swallowed label
-    renames in build_next_round_plan: a test asserting
-    ``_label_status(plan, "Round 1 generated") == "fail"`` would
-    pass vacuously after a rename to "Round 1 has been generated"
-    because ``None == "fail"`` is False -- matching the explicit
-    fail assertion ``!= "fail"`` would also pass. Raise instead so
-    a label drift surfaces as a loud failure.
+    Raises ``AssertionError`` (with the available labels in the
+    message) if no precondition row matches. The earlier ``return
+    None`` form silently swallowed label renames in
+    build_next_round_plan -- a vacuously passing test that no
+    longer covered anything. Raising surfaces the drift loudly and
+    points at the exact text that changed.
     """
-    available = [p.label for p in plan.preconditions]
     for p in plan.preconditions:
-        if p.label == p_label_for(label):
+        if p.label == label:
             return p.status
+    available = [p.label for p in plan.preconditions]
     raise AssertionError(f"No precondition with label {label!r}. Available: {available!r}")
-
-
-def p_label_for(label):
-    """Pass-through identity used to centralise label resolution.
-
-    Inlined for now (one source of truth for label strings is the
-    view module). If precondition labels ever get extracted to a
-    shared constants module, this is the single call site to
-    update.
-    """
-    return label
 
 
 class TestPreconditions:
