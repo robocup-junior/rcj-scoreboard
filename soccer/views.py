@@ -590,6 +590,31 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         rows = list(qs)
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
+            if m.scheduled_start is not None:
+                m.time_label = m.scheduled_start.astimezone(tz).strftime("%H:%M")
+            else:
+                m.time_label = "Unscheduled"
+
+        # Time-grouped view of the same rows. Preserves DB order so the
+        # template can render groups inline without a second sort. The
+        # queryset is already ordered by scheduled_start, so consecutive
+        # matches share a time_label.
+        time_groups = []
+        current_label = None
+        current_list = None
+        for m in rows:
+            if m.time_label != current_label:
+                current_label = m.time_label
+                current_list = []
+                time_groups.append({"label": current_label, "matches": current_list})
+            current_list.append(m)
+
+        total_count = len(rows)
+        # "Remaining" reads as "matches the editor can still score" —
+        # locked rows (placeholders without resolved teams) don't count
+        # toward the remaining tally because the editor can't act on
+        # them from this page.
+        remaining_count = sum(1 for m in rows if m.is_submittable)
 
         # Empty-state hint: when the date filter wiped the result set
         # (typical first-visit pattern -- date defaults to today, but
@@ -623,6 +648,9 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             {
                 "tournament": tournament,
                 "rows": rows,
+                "time_groups": time_groups,
+                "total_count": total_count,
+                "remaining_count": remaining_count,
                 "leagues": tournament.leagues.order_by("order", "name"),
                 "venues": tournament.venues.order_by("name"),
                 "filter_league": league,
