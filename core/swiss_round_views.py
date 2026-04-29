@@ -302,20 +302,6 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
     )
 
 
-def _first_failing_detail(plan: _NextRoundPlan) -> str | None:
-    """Return the detail of the first failing precondition.
-
-    Callers that gate on ``not plan.can_generate`` are guaranteed a
-    non-empty string. Returns ``None`` only when every precondition
-    passes, which the POST handler never reaches because it short-
-    circuits on ``plan.can_generate is True``.
-    """
-    for precond in plan.preconditions:
-        if precond.status == "fail":
-            return precond.detail
-    return None
-
-
 class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     """GET renders the confirm plan; POST runs generate_swiss_round.
 
@@ -352,16 +338,15 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             # Re-check preconditions server-side before invoking the
             # generator. The disabled submit button is advisory UI; a
             # direct POST (curl, stale tab, race against an unfreeze)
-            # must still be rejected. Surfaces the first failing
-            # precondition's detail as the error message so the host
-            # sees the same reason the GET page would have shown.
+            # must still be rejected. The page re-renders with the
+            # precondition rows already showing the fail detail in
+            # red, so a duplicate alert-danger banner repeating the
+            # same text would just be noise -- emit a short
+            # "submission blocked" message instead and let the
+            # already-highlighted precondition row carry the
+            # specifics.
             ctx = self._context(plan=plan)
-            # _first_failing_detail is guaranteed to return a non-empty
-            # string here: this branch only runs when
-            # plan.can_generate is False, which means at least one
-            # precondition has status="fail", and every fail row in
-            # build_next_round_plan sets a non-empty detail.
-            ctx["error_message"] = _first_failing_detail(plan)
+            ctx["error_message"] = "Submission blocked: see the failing precondition above."
             return render(request, self.template_name, ctx)
         try:
             round_ = generate_swiss_round(stage, actor=request.user)

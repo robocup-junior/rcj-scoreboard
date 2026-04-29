@@ -675,7 +675,20 @@ main .table-responsive {
 button.btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-  pointer-events: none;
+  /* `pointer-events: none` would prevent the cursor from showing on
+     hover, defeating its own purpose. Keep events on, intercept the
+     click via `pointer-events` only on inner content if needed. */
+  filter: grayscale(0.4);
+}
+.btn:disabled:hover,
+.btn[disabled]:hover,
+button.btn:disabled:hover {
+  /* Hold the disabled visuals against the normal :hover overrides
+     (which would otherwise lighten/darken the background and undo
+     the muted look). */
+  background: inherit;
+  border-color: inherit;
+  color: inherit;
 }
 
 /* ═══ Form action row (#54 confirm pages: submit + cancel) ═══ */
