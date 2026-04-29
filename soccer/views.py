@@ -538,14 +538,15 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             active_filters = True
 
         # Date handling:
-        #   absent → default to today(tournament tz)
-        #   "all"  → no date filter
-        #   ISO   → that date
-        #   junk  → default to today (treat as absent)
+        #   absent → no date filter (show every scheduled match)
+        #   "all"  → no date filter (explicit form of the default)
+        #   ISO   → filter to that date in tournament tz
+        #   junk  → no date filter (treat as absent)
         # The tournament's IANA timezone — not the request/process timezone —
-        # decides what "today" means for an editor. A tournament running in
-        # Europe/London should see London-today regardless of where the
-        # editor's browser or the host happens to be.
+        # decides what "this date" means when an explicit ISO date is passed.
+        # A tournament running in Europe/London should compute that day's
+        # window in London-local time regardless of where the editor's
+        # browser or the host happens to be.
         try:
             tz = zoneinfo.ZoneInfo(tournament.timezone)
         except zoneinfo.ZoneInfoNotFoundError:
@@ -561,24 +562,16 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
                 tournament.timezone,
             )
             tz = zoneinfo.ZoneInfo("UTC")
-        today = timezone.now().astimezone(tz).date()
         effective_date = None
-        if date_raw is None or date_raw == "":
-            effective_date = today
-            date_value = today.isoformat()
-        elif date_raw == "all":
-            effective_date = None
+        if date_raw is None or date_raw == "" or date_raw == "all":
             date_value = "all"
-            active_filters = True
         else:
             try:
                 effective_date = datetime.date.fromisoformat(date_raw)
                 date_value = effective_date.isoformat()
-                if effective_date != today:
-                    active_filters = True
+                active_filters = True
             except ValueError:
-                effective_date = today
-                date_value = today.isoformat()
+                date_value = "all"
 
         if effective_date is not None:
             day_start = timezone.make_aware(

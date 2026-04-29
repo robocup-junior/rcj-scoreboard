@@ -222,11 +222,12 @@ class TestGridFilters:
         assert response.status_code == 200
         assert a.code.encode() in response.content
 
-    def test_default_date_is_today(self, client):
-        # Two matches: one today, one three days out. The default filter
-        # must keep today's row and hide the future one. Without the today
-        # match this assertion would also pass against an empty grid, so
-        # both rows are required.
+    def test_default_shows_all_dates(self, client):
+        # No date= param → no date filter. Editors landing on the page see
+        # every scheduled match across the tournament; nothing is hidden
+        # until they choose a specific date. Two matches on different days
+        # are both required so this assertion would not silently pass on
+        # an empty grid.
         tournament, future_match = _tournament_with_match()
         today = _today_in(tournament)
         other = today + _dt.timedelta(days=3)
@@ -246,7 +247,7 @@ class TestGridFilters:
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
         assert today_match.code.encode() in response.content
-        assert future_match.code.encode() not in response.content
+        assert future_match.code.encode() in response.content
 
     def test_default_date_uses_tournament_timezone(self, client):
         # 22:00 UTC on 2026-04-22 is 09:00 on 2026-04-23 in Asia/Tokyo. The
@@ -277,7 +278,7 @@ class TestGridFilters:
         response = client.get(url, {"date": "2026-04-22"})
         assert match.code.encode() not in response.content
 
-    def test_date_all_bypasses_default(self, client):
+    def test_date_all_returns_all_rows(self, client):
         tournament, a = _tournament_with_match()
         today = _today_in(tournament)
         other = today + _dt.timedelta(days=3)
@@ -294,10 +295,10 @@ class TestGridFilters:
         # A corrupted tournament.timezone (e.g. via direct DB edit or
         # fixture import) must not 500 the grid; we log + render against
         # UTC so editors keep working while a host fixes the value.
-        # Probe BOTH halves of the contract: the page returns 200 and the
-        # default-date filter is computed in UTC (not Django's TIME_ZONE).
-        # We compare against UTC-today so the test does not need to freeze
-        # time and remains stable across DST boundaries.
+        # Probe BOTH halves of the contract: the page returns 200 with no
+        # filter applied, and an explicit `?date=` filter still computes
+        # in UTC (not Django's TIME_ZONE). UTC-today is used so the test
+        # stays stable across DST boundaries without freezing time.
         tournament = TournamentFactory(is_public=True)
         # Bypass the model validator with a raw .update() so an invalid
         # IANA string actually lands in the row (full_clean would reject it).
@@ -323,10 +324,15 @@ class TestGridFilters:
         editor = _editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        # No date= param → default-date filter must compute UTC-today since
-        # the tournament's tz is unparseable. UTC-today appears, UTC-tomorrow
-        # does not.
+        # No date= param → no filter; both matches appear regardless of tz.
         response = client.get(url)
+        assert response.status_code == 200
+        assert match_today_utc.code.encode() in response.content
+        assert match_tomorrow_utc.code.encode() in response.content
+        # Explicit `?date=<utc-today>` filter must compute the day window
+        # in UTC since the tournament's tz is unparseable. UTC-today
+        # appears, UTC-tomorrow does not.
+        response = client.get(url, {"date": utc_today.isoformat()})
         assert response.status_code == 200
         assert match_today_utc.code.encode() in response.content
         assert match_tomorrow_utc.code.encode() not in response.content
