@@ -12,6 +12,7 @@ dependencies = [
     "whitenoise",
     "django-sesame>=3.2.3",
     "django-ratelimit>=4.1.0",
+    "pillow>=12.2.0",
 ]
 
 [dependency-groups]
