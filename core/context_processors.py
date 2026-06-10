@@ -114,8 +114,14 @@ def nav(request):
         nav_tournament_leagues = list(
             League.objects.filter(tournament__slug=current_slug)
             .order_by("order", "name")
+            # Reverse OneToOne to soccer's LeagueInspectionProfile; joined
+            # here so the sidebar's per-league "Inspection" link costs no
+            # extra query.
+            .select_related("inspection_profile")
             .prefetch_related(Prefetch("stages", queryset=stages_qs, to_attr="nav_stages"))
         )
+        for league in nav_tournament_leagues:
+            league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
         nav_tournament_team_count = Team.objects.filter(
             league__tournament__slug=current_slug
         ).count()

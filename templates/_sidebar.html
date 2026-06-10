@@ -57,6 +57,12 @@
          href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
         ▸ {{ league.abbrev }} · {{ league.name }}
       </a>
+      {% if nav_can_enter_results and league.nav_inspectable %}
+        <a class="side-item nested-2{% if request.resolver_match.view_name == 'soccer:inspection_dashboard' and request.resolver_match.kwargs.abbrev == league.abbrev %} active{% endif %}"
+           href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">
+          Inspection
+        </a>
+      {% endif %}
       {% for stage in league.nav_stages %}
         {# Role-aware: editors go to Progress (operational dashboard); viewers go to Standings. Progress is EditorRequiredMixin so a naive flip would 403 viewers. #}
         {% if nav_can_enter_results %}

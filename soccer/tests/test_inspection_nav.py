@@ -115,3 +115,30 @@ def test_dashboard_host_sees_edit_profile_link(client):
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
     assert profile_url.encode() in resp.content
+
+
+def test_sidebar_shows_inspection_link_for_inspectable_league(client):
+    profile = LeagueInspectionProfileFactory()
+    league = profile.league
+    client.force_login(_editor(league.tournament))
+    url = reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
+    resp = client.get(url)
+    dash_url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert dash_url.encode() in resp.content
+
+
+def test_sidebar_no_inspection_link_without_profile(client):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory()  # no inspection profile
+    client.force_login(_editor(league.tournament))
+    url = reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
+    resp = client.get(url)
+    dash_url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert dash_url.encode() not in resp.content
