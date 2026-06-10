@@ -1,7 +1,7 @@
 import pytest
 
-from core.tests.factories import LeagueFactory
-from soccer.models import LeagueInspectionProfile
+from core.tests.factories import LeagueFactory, TeamFactory
+from soccer.models import LeagueInspectionProfile, Robot
 
 pytestmark = pytest.mark.django_db
 
@@ -26,3 +26,18 @@ def test_profile_is_one_to_one_with_league():
             league=league,
             category=LeagueInspectionProfile.Category.INFRARED,
         )
+
+
+def test_robot_number_unique_per_team():
+    team = TeamFactory()
+    Robot.objects.create(team=team, number=1)
+    with pytest.raises(Exception):  # noqa: B017
+        Robot.objects.create(team=team, number=1)
+
+
+def test_same_number_allowed_across_teams():
+    team_a = TeamFactory()
+    team_b = TeamFactory()
+    Robot.objects.create(team=team_a, number=1)
+    Robot.objects.create(team=team_b, number=1)  # must not raise
+    assert Robot.objects.filter(number=1).count() == 2

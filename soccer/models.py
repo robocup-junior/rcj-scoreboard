@@ -1745,6 +1745,28 @@ class LeagueInspectionProfile(models.Model):
         return f"Inspection profile for {self.league.name}"
 
 
+class Robot(models.Model):
+    """A single robot fielded by a team. Auto-created from the league
+    profile's ``robots_per_team`` (see soccer.inspection.ensure_robots)."""
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
+    number = models.PositiveSmallIntegerField(help_text="1-based index within the team.")
+    name = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["team", "number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["team", "number"],
+                name="soccer_robot_team_number_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.team.name} — robot {self.number}"
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).
