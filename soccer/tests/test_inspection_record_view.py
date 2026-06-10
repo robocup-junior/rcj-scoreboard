@@ -1,0 +1,113 @@
+import pytest
+from django.urls import reverse
+
+from core.tests.factories import (
+    TeamFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+from soccer.models import Inspection, InspectionMeasurement
+from soccer.tests.factories import LeagueInspectionProfileFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _editor(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    return user
+
+
+def _setup():
+    profile = LeagueInspectionProfileFactory(category="infrared", robots_per_team=1)
+    team = TeamFactory(league=profile.league)
+    return profile.league, team
+
+
+def _url(league, team, number=1):
+    return reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": number,
+        },
+    )
+
+
+def test_get_renders_form(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.get(_url(league, team))
+    assert resp.status_code == 200
+    assert b"crit_diameter_cm" in resp.content
+
+
+def test_post_creates_inspection_and_measurements(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(
+        _url(league, team),
+        {
+            "crit_diameter_cm": "21.5",
+            "crit_height_cm": "20.0",
+            "crit_weight_g": "1490",
+            "crit_ball_zone_cm": "1.4",
+            "crit_no_ir_emission": "true",
+            "crit_voltage_v": "12",
+            "crit_top_marker": "true",
+            "crit_handle": "true",
+            "crit_kicker_compliant": "true",
+            "crit_colors_ok": "true",
+            "result": Inspection.Result.PASS,
+            "notes": "",
+        },
+    )
+    assert resp.status_code in (302, 303)
+    robot = team.robots.get(number=1)
+    insp = Inspection.objects.get(robot=robot)
+    assert insp.result == Inspection.Result.PASS
+    assert insp.inspected_by is not None
+    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
+    assert float(diameter.value_number) == 21.5
+    assert diameter.passed is True  # 21.5 <= 22.0
+
+
+def test_post_records_failing_measurement(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(
+        _url(league, team),
+        {
+            "crit_diameter_cm": "23.0",  # over the 22cm limit
+            "crit_no_ir_emission": "true",
+            "result": Inspection.Result.FAIL,
+        },
+    )
+    robot = team.robots.get(number=1)
+    insp = Inspection.objects.get(robot=robot)
+    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
+    assert diameter.passed is False
+
+
+def test_reinspection_edits_same_record(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    url = _url(league, team)
+    client.post(url, {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
+    client.post(url, {"crit_diameter_cm": "20", "result": Inspection.Result.CONDITIONAL})
+    robot = team.robots.get(number=1)
+    assert Inspection.objects.filter(robot=robot).count() == 1
+    insp = Inspection.objects.get(robot=robot)
+    assert insp.result == Inspection.Result.CONDITIONAL
+    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
+    assert float(diameter.value_number) == 20
+
+
+def test_editor_cannot_inspect_in_other_tournament(client):
+    league, _team = _setup()
+    other_team = TeamFactory()  # different tournament
+    client.force_login(_editor(league.tournament))
+    resp = client.get(_url(league, other_team))
+    assert resp.status_code == 404

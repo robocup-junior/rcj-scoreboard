@@ -1,0 +1,32 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }} · Robot {{ robot.number }}</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  {{ team.name }} — Robot {{ robot.number }}
+{% endblock %}
+
+{% block tournament_actions %}
+  <span class="muted">{{ today }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Inspection</div>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">Save inspection</button>
+    </form>
+  </div>
+{% endblock %}
