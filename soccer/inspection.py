@@ -1,10 +1,13 @@
 """Domain helpers for soccer robot inspection."""
 
 import datetime
+import logging
 import re
 import zoneinfo
 
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 _MAC_HEX_RE = re.compile(r"[0-9A-Fa-f]")
 MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
@@ -46,6 +49,14 @@ def tournament_today(tournament) -> datetime.date:
     try:
         tz = zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError:
+        # Mirrors soccer/views.py: the model validates timezone, but a manual
+        # DB edit / fixture corruption can persist an invalid string. Fall
+        # back to UTC so the page stays usable, but surface the bad value.
+        logger.warning(
+            "Tournament %s has invalid timezone %r; falling back to UTC",
+            tournament.slug,
+            tournament.timezone,
+        )
         tz = zoneinfo.ZoneInfo("UTC")
     return timezone.now().astimezone(tz).date()
 
