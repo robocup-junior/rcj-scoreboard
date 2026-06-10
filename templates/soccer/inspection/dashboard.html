@@ -79,9 +79,12 @@
                 {% for robot in row.robots %}
                   {% if is_today %}
                     <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
+                  {% elif is_past %}
+                    {# Read-only history: open the record for that day, not #}
+                    {# today's editable form. #}
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}?date={{ view_date|date:'Y-m-d' }}">Robot {{ robot.number }}</a>
                   {% else %}
-                    {# Non-today view: the recording form is today-only, so a #}
-                    {# link here would silently edit today's record. #}
+                    {# Future: nothing recorded yet, nothing to open. #}
                     <span>Robot {{ robot.number }}</span>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}

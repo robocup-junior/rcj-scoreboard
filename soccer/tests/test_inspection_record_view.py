@@ -170,3 +170,53 @@ def test_conditional_result_with_failing_measurement_is_allowed(client):
     assert resp.status_code in (302, 303)
     robot = team.robots.get(number=1)
     assert Inspection.objects.get(robot=robot).result == Inspection.Result.CONDITIONAL
+
+
+def test_past_date_robot_page_is_readonly(client):
+    import datetime
+
+    from soccer.inspection import tournament_today
+
+    league, team = _setup()  # infrared, robots_per_team=1; diameter limit 22
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team))  # ensure robot #1 exists
+    robot = team.robots.get(number=1)
+    past = tournament_today(league.tournament) - datetime.timedelta(days=1)
+    insp = Inspection.objects.create(
+        robot=robot, inspection_date=past, result=Inspection.Result.PASS, notes="looked good"
+    )
+    InspectionMeasurement.objects.create(
+        inspection=insp, criterion_key="diameter_cm", value_number=20, passed=True
+    )
+
+    resp = client.get(_url(league, team), {"date": past.isoformat()})
+    assert resp.status_code == 200
+    assert b"read-only" in resp.content  # banner
+    assert b"Save inspection" not in resp.content  # not the editable form
+    assert b"20" in resp.content and b"looked good" in resp.content  # recorded state shown
+
+
+def test_post_with_past_date_still_writes_today(client):
+    # The recording POST ignores ?date= and always writes today, so viewing
+    # a past day can never let an edit leak onto the historical record.
+    import datetime
+
+    from soccer.inspection import tournament_today
+
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team))
+    robot = team.robots.get(number=1)
+    today = tournament_today(league.tournament)
+    past = today - datetime.timedelta(days=1)
+    past_insp = Inspection.objects.create(
+        robot=robot, inspection_date=past, result=Inspection.Result.PASS
+    )
+
+    client.post(
+        _url(league, team) + f"?date={past.isoformat()}",
+        {"crit_diameter_cm": "21", "result": Inspection.Result.FAIL},
+    )
+    past_insp.refresh_from_db()
+    assert past_insp.result == Inspection.Result.PASS  # untouched
+    assert Inspection.objects.filter(robot=robot, inspection_date=today).count() == 1

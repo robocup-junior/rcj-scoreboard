@@ -1,5 +1,7 @@
 """Views for the soccer robot inspection feature."""
 
+import datetime
+
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
@@ -75,8 +77,6 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
     template_name = "soccer/inspection/dashboard.html"
 
     def get_context_data(self, **kwargs):
-        import datetime
-
         ctx = super().get_context_data(**kwargs)
         league = self.get_league()
         today = tournament_today(self.tournament)
@@ -161,16 +161,60 @@ class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
 
 
 class RobotInspectionView(_RobotScopedMixin, TemplateView):
-    """Record today's inspection for one robot. Host+Editor."""
+    """Record today's inspection for one robot (editable), or view a
+    past day's record read-only via ?date=<ISO>. Host+Editor."""
 
     template_name = "soccer/inspection/robot.html"
+    readonly_template_name = "soccer/inspection/robot_readonly.html"
 
     def get(self, request, *args, **kwargs):
         profile = self._get_profile()
         robot = self.get_robot()
+        today = tournament_today(self.tournament)
+        view_date = self._view_date(today)
+        if view_date != today:
+            # Recording is today-only; other days are shown read-only so a
+            # historical record can be inspected without risking an edit to
+            # today's row.
+            return self._render_readonly(request, profile, robot, view_date, today)
         form_class = build_inspection_form_class(profile.category)
         form = form_class(initial=self._initial_from_existing(robot))
         return self._render(request, profile, robot, form)
+
+    def _view_date(self, today):
+        raw = self.request.GET.get("date")
+        if not raw:
+            return today
+        try:
+            return datetime.date.fromisoformat(raw)
+        except ValueError:
+            return today
+
+    def _render_readonly(self, request, profile, robot, view_date, today):
+        inspection = robot.inspections.filter(inspection_date=view_date).first()
+        measurements = (
+            {m.criterion_key: m for m in inspection.measurements.all()} if inspection else {}
+        )
+        crit_rows = [
+            {"crit": crit, "measurement": measurements.get(crit.key)}
+            for crit in template_for(profile.category)
+        ]
+        return render(
+            request,
+            self.readonly_template_name,
+            {
+                "tournament": self.tournament,
+                "league": self.get_league(),
+                "robot": robot,
+                "team": robot.team,
+                "inspection": inspection,
+                "crit_rows": crit_rows,
+                "photos": inspection.photos.all() if inspection else [],
+                "view_date": view_date,
+                "today": today,
+                "is_past": view_date < today,
+            },
+        )
 
     def post(self, request, *args, **kwargs):
         profile = self._get_profile()

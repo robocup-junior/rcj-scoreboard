@@ -86,9 +86,9 @@ def test_dashboard_anonymous_redirected(client):
     assert "/accounts/login" in resp["Location"]
 
 
-def test_dashboard_past_date_renders_no_recording_links(client):
-    # The recording form is today-only, so the history view must not link
-    # to it — a "fix yesterday" click would silently edit today's record.
+def test_dashboard_past_date_links_to_readonly_record(client):
+    # Past days link to the read-only record for THAT day (carrying ?date=),
+    # never the bare today-only editing form.
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
     team = TeamFactory(league=league)
@@ -107,10 +107,11 @@ def test_dashboard_past_date_renders_no_recording_links(client):
             "number": 1,
         },
     )
-    assert robot_url.encode() not in resp.content
-    # Today's view still links.
+    dated = f"{robot_url}?date={past.isoformat()}".encode()
+    assert dated in resp.content
+    # Today's view links to the bare editable form (no ?date=).
     resp_today = client.get(_url(league))
-    assert robot_url.encode() in resp_today.content
+    assert f'"{robot_url}"'.encode() in resp_today.content
 
 
 def test_dashboard_future_date_is_read_only_upcoming(client):
