@@ -79,8 +79,8 @@ Auto-created per team from `robots_per_team`.
 - `unique_together(team, number)`
 - **Lazy creation:** `ensure_robots(team)` runs `get_or_create` for
   `1..robots_per_team` when a team's inspection page is first opened.
-  Raising the profile count adds robots; lowering it **never deletes**
-  robots that already have inspection/photo/module data.
+  Raising the profile count adds robots; lowering it **never deletes
+  anything** — surplus robots simply remain (surfaced as "extra").
 
 ### `Module`
 MAC registry, **tournament-scoped**.
@@ -98,14 +98,19 @@ MAC registry, **tournament-scoped**.
 ### `Inspection`
 One daily record per robot.
 - `robot` → `FK(Robot, related_name="inspections")`
-- `inspection_date` → `DateField` (defaults to "today" in the tournament
-  timezone)
-- `result` → `TextChoices`: `PASS`, `FAIL`, `CONDITIONAL`
+- `inspection_date` → `DateField`, set to "today" in the tournament
+  timezone
+- `result` → `TextChoices`: `PASS`, `FAIL`, `CONDITIONAL` (CONDITIONAL =
+  cleared with a minor caveat; counts as OK for the match flag, §8)
 - `inspected_by` → `FK(User, null=True, on_delete=SET_NULL)`
 - `notes` → `TextField`, blank
 - `created_at`, `updated_at`
 - `unique_together(robot, inspection_date)` — re-inspection on the same day
-  edits the same record (latest wins).
+  edits the same record (latest wins; auditlog keeps the edit history).
+- **Today-only:** records can be created/edited **only for the current
+  tournament day** (in tournament tz). Earlier days are read-only — no
+  backfill or after-midnight correction. Random re-checks during the day
+  edit the same day's record.
 
 ### `InspectionMeasurement`
 One row per criterion of an inspection.
@@ -173,8 +178,8 @@ prevent cross-tournament leakage; visibility → auth → authorization order.
 
 | View | URL | Permission |
 |---|---|---|
-| League inspection dashboard (teams→robots, today's status badges; `?date=` defaults to today in tz) | `/t/<slug>/<abbrev>/inspection/` | `EditorRequiredMixin` |
-| Robot inspection page (daily criteria form + photo upload + module assignment, one screen) | `/t/<slug>/<abbrev>/inspection/<team_pk>/<robot_no>/` | `EditorRequiredMixin` |
+| League inspection dashboard (teams→robots, today's status badges; prior days viewable read-only via `?date=`) | `/t/<slug>/<abbrev>/inspection/` | `EditorRequiredMixin` |
+| Robot inspection page (today's criteria form + photo upload + module assignment, one screen) | `/t/<slug>/<abbrev>/inspection/<team_pk>/<robot_no>/` | `EditorRequiredMixin` |
 | Module registry (list / create / assign / unassign) | `/t/<slug>/inspection/modules/` | `EditorRequiredMixin` |
 | Photo upload / delete | endpoints under the robot page | `EditorRequiredMixin` |
 | Profile setup (category + robots_per_team) | under league config | `HostRequiredMixin` |
@@ -196,15 +201,19 @@ ImageField support does not exist yet. Required setup:
   as an infra note (out of scope for the feature code, but called out).
 - Mobile capture via `<input type="file" accept="image/*"
   capture="environment">`.
+- **Photos are optional** — an inspection saves with zero photos; they
+  never block recording a result.
 
 ## 8. Match flag (soft warning)
 
 A read-only helper `team_inspection_status(team, date) -> {ok | missing |
-failed}`: for the team's robots, is there a passing `Inspection` for that
-date? Called from soccer match & schedule views to render a warning badge
-when a scheduled match's date has a robot without a passing inspection. No
-hard block. Unscheduled matches (no date) are skipped. The match's date is
-derived from its scheduled time in the tournament timezone.
+failed}`: for the team's robots, does each have an `Inspection` for that
+date with `result in {PASS, CONDITIONAL}`? (`PASS` and `CONDITIONAL` both
+count as OK; `FAIL` or no record → not OK.) Called from soccer match &
+schedule views to render a warning badge when a scheduled match's date has
+a robot that isn't OK. No hard block. Unscheduled matches (no date) are
+skipped. The match's date is derived from its scheduled time in the
+tournament timezone.
 
 ## 9. Testing (pytest + factory-boy, `soccer/tests/`)
 
@@ -219,9 +228,14 @@ Coverage:
   reuse allowed).
 - One-inspection-per-robot-per-day constraint; re-inspection edits in
   place.
+- Today-only enforcement: recording/editing a non-current tournament day
+  is rejected; prior days are read-only.
+- Lowering `robots_per_team` deletes nothing (surplus robots remain).
+- Photos optional: an inspection (including PASS) saves with zero photos.
+- `team_inspection_status`: `PASS` and `CONDITIONAL` → ok; `FAIL` and
+  missing record → not ok.
 - Permission enforcement: editor can record, anon cannot, editor cannot
   edit the profile (host-only).
-- `team_inspection_status` returns ok/missing/failed correctly.
 
 ## 10. Suggested implementation phases (for the plan)
 
