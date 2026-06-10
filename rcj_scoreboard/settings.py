@@ -133,6 +133,12 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
+# User-uploaded media (robot inspection photos). Served by Django only in
+# DEBUG (see rcj_scoreboard/urls.py); production needs a real media route
+# (WhiteNoise serves static only) — tracked as a deployment concern.
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
