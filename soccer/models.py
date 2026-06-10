@@ -1973,6 +1973,25 @@ class RobotPhoto(models.Model):
     def __str__(self):
         return f"Photo of {self.robot}"
 
+    def save(self, *args, **kwargs):
+        # Django's save() skips validation; run the cross-robot invariant
+        # explicitly so it cannot persist via the programmatic path (fail
+        # loudly), not only through forms/full_clean(). Mirrors
+        # Module.save().
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        # The feature views always derive inspection from the photo's own
+        # robot, but admin and programmatic writes bypass that: a photo
+        # tagged to another robot's inspection renders on that robot's
+        # read-only history page while the authorized image URL (scoped
+        # to the photo's robot) 404s.
+        if self.inspection is not None and self.inspection.robot_id != self.robot_id:
+            raise ValidationError(
+                {"inspection": "Inspection must belong to the same robot as the photo."}
+            )
+
 
 @receiver(post_delete, sender=RobotPhoto)
 def _delete_robot_photo_file(sender, instance, **kwargs):

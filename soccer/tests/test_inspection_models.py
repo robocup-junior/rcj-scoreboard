@@ -155,3 +155,32 @@ def test_robot_number_zero_is_rejected():
     team = TeamFactory()
     with pytest.raises(IntegrityError), transaction.atomic():
         Robot.objects.create(team=team, number=0)
+
+
+def test_photo_accepts_same_robot_inspection():
+    from soccer.tests.factories import InspectionFactory
+
+    inspection = InspectionFactory()
+    photo = RobotPhoto.objects.create(
+        robot=inspection.robot, image="robots/x.png", inspection=inspection
+    )
+    assert photo.pk is not None
+
+
+def test_photo_accepts_no_inspection():
+    from soccer.tests.factories import RobotFactory
+
+    photo = RobotPhoto.objects.create(robot=RobotFactory(), image="robots/x.png")
+    assert photo.inspection is None
+
+
+def test_photo_rejects_other_robots_inspection():
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from soccer.tests.factories import InspectionFactory, RobotFactory
+
+    inspection = InspectionFactory()
+    other_robot = RobotFactory()
+    with pytest.raises(DjangoValidationError) as exc:
+        RobotPhoto.objects.create(robot=other_robot, image="robots/x.png", inspection=inspection)
+    assert "inspection" in exc.value.message_dict
