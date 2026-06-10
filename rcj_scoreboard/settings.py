@@ -157,7 +157,50 @@ STORAGES = {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        # Production: hashed filenames + pre-compressed (gzip/brotli)
+        # variants so WhiteNoise serves immutable, far-future-cached
+        # assets. Dev/tests keep the plain backend — the manifest
+        # backend requires a prior collectstatic run and breaks any
+        # template render of a not-yet-collected asset.
+        "BACKEND": (
+            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        ),
+    },
+}
+
+# --- Logging --------------------------------------------------------------
+# Structured JSON to stdout in production (issue #37: one line per event,
+# machine-parseable by `docker logs` shippers); human-readable lines in
+# dev. LOG_JSON overrides the DEBUG-derived default either way, e.g.
+# LOG_JSON=1 to preview JSON locally.
+LOG_JSON = env.bool("LOG_JSON", default=not DEBUG)
+LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {
+            "()": "pythonjsonlogger.json.JsonFormatter",
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+        "plain": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "stdout": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "json" if LOG_JSON else "plain",
+        },
+    },
+    "root": {"handlers": ["stdout"], "level": LOG_LEVEL},
+    "loggers": {
+        # Quieten the per-request dev server noise at INFO; real request
+        # logging in production comes from gunicorn's access log.
+        "django.server": {"level": "WARNING"},
     },
 }
 
