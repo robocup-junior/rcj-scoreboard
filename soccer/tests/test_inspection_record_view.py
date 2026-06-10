@@ -130,3 +130,12 @@ def test_robot_inspection_404_when_league_has_no_profile(client):
     client.force_login(_editor(league.tournament))
     resp = client.get(_url(league, team))
     assert resp.status_code == 404
+
+
+def test_robot_number_outside_profile_404s_and_creates_nothing(client):
+    league, team = _setup()  # robots_per_team=1
+    client.force_login(_editor(league.tournament))
+    for number in (0, 2, 999):
+        resp = client.get(_url(league, team, number=number))
+        assert resp.status_code == 404
+    assert not team.robots.exclude(number=1).exists()

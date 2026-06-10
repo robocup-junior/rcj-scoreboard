@@ -77,3 +77,24 @@ def test_editor_can_delete_photo(client, settings, tmp_path):
     resp = client.post(del_url)
     assert resp.status_code in (302, 303)
     assert not RobotPhoto.objects.filter(pk=photo.pk).exists()
+
+
+def test_photo_upload_404_when_league_has_no_profile(client, settings, tmp_path):
+    from core.tests.factories import LeagueFactory
+
+    settings.MEDIA_ROOT = tmp_path
+    league = LeagueFactory()  # no LeagueInspectionProfile
+    team = TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    resp = client.post(_upload_url(league, team), {"image": _png_upload()})
+    assert resp.status_code == 404
+    assert not team.robots.exists()
+
+
+def test_photo_upload_404_for_out_of_profile_robot_number(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()  # robots_per_team=1
+    client.force_login(_editor(league.tournament))
+    resp = client.post(_upload_url(league, team, number=7), {"image": _png_upload()})
+    assert resp.status_code == 404
+    assert not team.robots.filter(number=7).exists()

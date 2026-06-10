@@ -118,15 +118,29 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
 class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
     """Resolve a robot scoped to the league/tournament; reject cross-scope."""
 
+    def _get_profile(self):
+        league = self.get_league()
+        profile = getattr(league, "inspection_profile", None)
+        if profile is None:
+            raise Http404("League is not inspectable.")
+        return profile
+
     def get_robot(self):
         # Scope the team to this league/tournament so a foreign team pk 404s
         # rather than leaking. The robot row may not exist yet (the dashboard
         # auto-creates them on first visit), so get_or_create it here too —
-        # consistent with RobotInspectionView and ensure_robots idempotency.
+        # consistent with ensure_robots idempotency — but only for numbers
+        # the league profile actually fields: an arbitrary URL number must
+        # not mint a permanent Robot row that team_inspection_status would
+        # forever count as uninspected.
         from core.models import Team
 
+        profile = self._get_profile()
+        number = self.kwargs["number"]
+        if not 1 <= number <= profile.robots_per_team:
+            raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
-        robot, _ = Robot.objects.get_or_create(team=team, number=self.kwargs["number"])
+        robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
     def _redirect_to_robot(self):
@@ -143,13 +157,6 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot. Host+Editor."""
 
     template_name = "soccer/inspection/robot.html"
-
-    def _get_profile(self):
-        league = self.get_league()
-        profile = getattr(league, "inspection_profile", None)
-        if profile is None:
-            raise Http404("League is not inspectable.")
-        return profile
 
     def get(self, request, *args, **kwargs):
         profile = self._get_profile()
