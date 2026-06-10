@@ -9,22 +9,26 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-_MAC_HEX_RE = re.compile(r"[0-9A-Fa-f]")
+_MAC_SEPARATOR_RE = re.compile(r"[:\-.\s]")
 MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
 
 
 def normalize_mac(raw: str) -> str:
     """Normalise a MAC to uppercase colon-separated form.
 
-    Accepts colon/dash/dot/space/no separators. If the input does not
-    contain exactly 12 hex digits, returns the stripped uppercase string
-    unchanged; ``Module.save()`` then runs the field's MAC validator,
-    which rejects it.
+    Accepts colon/dash/dot/space/no separators. Anything else — including
+    inputs that merely *contain* 12 hex digits among other characters —
+    is returned stripped/uppercased but otherwise unchanged, so the
+    field's MAC validator rejects it. Harvesting hex from arbitrary junk
+    (e.g. "xxA1B2C3D4E5F6yy") would make copy-paste contamination
+    indistinguishable from an intentional MAC.
     """
-    hex_only = "".join(_MAC_HEX_RE.findall(raw)).upper()
-    if len(hex_only) == 12:
-        return ":".join(hex_only[i : i + 2] for i in range(0, 12, 2))
-    return raw.strip().upper()
+    stripped = raw.strip()
+    candidate = _MAC_SEPARATOR_RE.sub("", stripped)
+    if re.fullmatch(r"[0-9A-Fa-f]{12}", candidate):
+        candidate = candidate.upper()
+        return ":".join(candidate[i : i + 2] for i in range(0, 12, 2))
+    return stripped.upper()
 
 
 def ensure_robots(team):
