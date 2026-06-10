@@ -2,12 +2,18 @@ from django.contrib import admin
 from django.db import models
 
 from soccer.models import (
+    Inspection,
+    InspectionMeasurement,
+    LeagueInspectionProfile,
     Match,
     MatchReferee,
+    Module,
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
+    Robot,
+    RobotPhoto,
     ScheduleTemplate,
     SoccerStageConfig,
     VenueAvailability,
@@ -315,3 +321,53 @@ class ScheduleTemplateAdmin(admin.ModelAdmin):
         if obj is not None and "tournament" not in base:
             base.append("tournament")
         return tuple(base)
+
+
+@admin.register(LeagueInspectionProfile)
+class LeagueInspectionProfileAdmin(admin.ModelAdmin):
+    list_display = ("league", "category", "robots_per_team", "created_at")
+    list_filter = ("category", "league__tournament")
+    list_select_related = ("league", "league__tournament")
+
+
+@admin.register(Robot)
+class RobotAdmin(admin.ModelAdmin):
+    """Recovery path for robot rows: the feature UI auto-creates robots
+    from the league profile and deliberately never deletes them, so a
+    stray or surplus row can only be removed here."""
+
+    list_display = ("team", "number", "name", "created_at")
+    list_filter = ("team__league__tournament",)
+    list_select_related = ("team",)
+    search_fields = ("team__name", "name")
+
+
+@admin.register(Module)
+class ModuleAdmin(admin.ModelAdmin):
+    list_display = ("mac_address", "module_type", "label", "tournament", "robot")
+    list_filter = ("tournament", "module_type")
+    list_select_related = ("tournament", "robot", "robot__team")
+    search_fields = ("mac_address", "label")
+
+
+@admin.register(Inspection)
+class InspectionAdmin(admin.ModelAdmin):
+    list_display = ("robot", "inspection_date", "result", "inspected_by")
+    list_filter = ("result", "robot__team__league__tournament")
+    # `robot.__str__` reads team.name — without this the changelist is
+    # an N+1 trap, same as the configs above.
+    list_select_related = ("robot", "robot__team", "inspected_by")
+    date_hierarchy = "inspection_date"
+
+
+@admin.register(InspectionMeasurement)
+class InspectionMeasurementAdmin(admin.ModelAdmin):
+    list_display = ("inspection", "criterion_key", "value_number", "value_bool", "passed")
+    list_filter = ("passed", "criterion_key")
+    list_select_related = ("inspection", "inspection__robot", "inspection__robot__team")
+
+
+@admin.register(RobotPhoto)
+class RobotPhotoAdmin(admin.ModelAdmin):
+    list_display = ("robot", "caption", "inspection", "uploaded_by", "created_at")
+    list_select_related = ("robot", "robot__team", "inspection", "uploaded_by")
