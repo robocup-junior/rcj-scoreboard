@@ -13,6 +13,8 @@ dependencies = [
     "django-sesame>=3.2.3",
     "django-ratelimit>=4.1.0",
     "pillow>=12.2.0",
+    "gunicorn>=26.0.0",
+    "python-json-logger>=4.1.0",
 ]
 
 [dependency-groups]
