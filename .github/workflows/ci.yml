@@ -26,3 +26,15 @@ jobs:
 
       - name: pytest
         run: uv run pytest -v -n auto --cov
+
+  deploy:
+    # Redeploy the Portainer stack on every green main build. The
+    # webhook URL is the stack's own webhook (Portainer > Stacks >
+    # rcj-scoreboard > "Webhooks"); it pulls the repo and rebuilds.
+    # See docs/deploy.md.
+    needs: [lint-and-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    steps:
+      - name: Trigger Portainer stack redeploy
+        run: curl --fail --silent --show-error -X POST "${{ secrets.PORTAINER_WEBHOOK_URL }}"
