@@ -144,3 +144,14 @@ def test_robots_per_team_is_capped():
     with pytest.raises(DjangoValidationError) as exc:
         profile.full_clean(exclude=["league"])
     assert "robots_per_team" in exc.value.message_dict
+
+
+def test_robot_number_zero_is_rejected():
+    from django.db import IntegrityError, transaction
+
+    from core.tests.factories import TeamFactory
+    from soccer.models import Robot
+
+    team = TeamFactory()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Robot.objects.create(team=team, number=0)

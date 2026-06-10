@@ -1772,7 +1772,10 @@ class Robot(models.Model):
     profile's ``robots_per_team`` (see soccer.inspection.ensure_robots)."""
 
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
-    number = models.PositiveSmallIntegerField(help_text="1-based index within the team.")
+    number = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)],
+        help_text="1-based index within the team.",
+    )
     name = models.CharField(max_length=100, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1782,6 +1785,13 @@ class Robot(models.Model):
             models.UniqueConstraint(
                 fields=["team", "number"],
                 name="soccer_robot_team_number_uniq",
+            ),
+            # PositiveSmallIntegerField only enforces >= 0; the whole
+            # feature (URL bounds, fielded-robot queries) assumes 1-based
+            # numbers, and admin is a supported write path.
+            models.CheckConstraint(
+                condition=models.Q(number__gte=1),
+                name="soccer_robot_number_gte_1",
             ),
         ]
 
