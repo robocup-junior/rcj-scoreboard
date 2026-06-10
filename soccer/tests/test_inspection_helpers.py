@@ -3,9 +3,18 @@ import datetime
 import pytest
 
 from core.tests.factories import TeamFactory, TournamentFactory
-from soccer.inspection import ensure_robots, suggest_result, tournament_today
+from soccer.inspection import (
+    ensure_robots,
+    suggest_result,
+    team_inspection_status,
+    tournament_today,
+)
 from soccer.models import Inspection, Robot
-from soccer.tests.factories import LeagueInspectionProfileFactory
+from soccer.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionProfileFactory,
+    RobotFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -82,3 +91,39 @@ def test_suggest_result_any_fail():
 def test_suggest_result_unknown_values_ignored_for_pass():
     # None = not yet measured; treated as not-failing for the suggestion.
     assert suggest_result([True, None, True]) == Inspection.Result.PASS
+
+
+def test_status_missing_when_no_robots():
+    team = TeamFactory()
+    assert team_inspection_status(team, datetime.date(2026, 6, 10)) == "missing"
+
+
+def test_status_missing_when_a_robot_has_no_record():
+    team = TeamFactory()
+    RobotFactory(team=team, number=1)
+    RobotFactory(team=team, number=2)
+    day = datetime.date(2026, 6, 10)
+    InspectionFactory(
+        robot=team.robots.get(number=1), inspection_date=day, result=Inspection.Result.PASS
+    )
+    assert team_inspection_status(team, day) == "missing"
+
+
+def test_status_failed_when_any_robot_failed():
+    team = TeamFactory()
+    r1 = RobotFactory(team=team, number=1)
+    r2 = RobotFactory(team=team, number=2)
+    day = datetime.date(2026, 6, 10)
+    InspectionFactory(robot=r1, inspection_date=day, result=Inspection.Result.PASS)
+    InspectionFactory(robot=r2, inspection_date=day, result=Inspection.Result.FAIL)
+    assert team_inspection_status(team, day) == "failed"
+
+
+def test_status_ok_when_pass_or_conditional():
+    team = TeamFactory()
+    r1 = RobotFactory(team=team, number=1)
+    r2 = RobotFactory(team=team, number=2)
+    day = datetime.date(2026, 6, 10)
+    InspectionFactory(robot=r1, inspection_date=day, result=Inspection.Result.PASS)
+    InspectionFactory(robot=r2, inspection_date=day, result=Inspection.Result.CONDITIONAL)
+    assert team_inspection_status(team, day) == "ok"

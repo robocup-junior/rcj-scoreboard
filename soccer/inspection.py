@@ -61,3 +61,27 @@ def suggest_result(passed_values):
     if any(p is False for p in passed_values):
         return Inspection.Result.FAIL
     return Inspection.Result.PASS
+
+
+def team_inspection_status(team, date) -> str:
+    """Soft inspection status for all of a team's robots on ``date``.
+
+    Returns:
+      "missing" — team has no robots, or any robot lacks a record that day
+      "failed"  — all robots have records but at least one is FAIL
+      "ok"      — every robot has a PASS or CONDITIONAL record that day
+    """
+    from soccer.models import Inspection
+
+    robots = list(team.robots.all())
+    if not robots:
+        return "missing"
+    results = []
+    for robot in robots:
+        insp = robot.inspections.filter(inspection_date=date).first()
+        if insp is None:
+            return "missing"
+        results.append(insp.result)
+    if any(r == Inspection.Result.FAIL for r in results):
+        return "failed"
+    return "ok"
