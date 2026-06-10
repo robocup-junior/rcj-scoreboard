@@ -35,3 +35,37 @@ class Criterion:
                 return None
             return value_bool == self.expected
         return None
+
+
+# Shared across both categories (rules 6.1.x safety, 3.5 marker, 3.4 handle,
+# 6.2.3 kicker, 3.1 colours/lights).
+_SHARED = (
+    Criterion("voltage_v", "Voltage (max)", NUMBER, "V", limit=48.0),
+    Criterion("top_marker", "Top marker present", BOOL),
+    Criterion("handle", "Handle present", BOOL),
+    Criterion("kicker_compliant", "Kicker compliant", BOOL),
+    Criterion("colors_ok", "No interfering colours/lights", BOOL),
+)
+
+# Rule 6.2.1 dimensions differ by category.
+TEMPLATES = {
+    "vision": (
+        Criterion("diameter_cm", "Diameter (max)", NUMBER, "cm", limit=18.0),
+        Criterion("height_cm", "Height (max)", NUMBER, "cm", limit=18.0),
+        Criterion("ball_zone_cm", "Ball-capturing zone (max)", NUMBER, "cm", limit=1.5),
+        *_SHARED,
+    ),
+    "infrared": (
+        Criterion("diameter_cm", "Diameter (max)", NUMBER, "cm", limit=22.0),
+        Criterion("height_cm", "Height (max)", NUMBER, "cm", limit=22.0),
+        Criterion("weight_g", "Weight (max)", NUMBER, "g", limit=1500.0),
+        Criterion("ball_zone_cm", "Ball-capturing zone (max)", NUMBER, "cm", limit=1.5),
+        Criterion("no_ir_emission", "No IR-emitting components", BOOL),
+        *_SHARED,
+    ),
+}
+
+
+def template_for(category: str) -> tuple[Criterion, ...]:
+    """Ordered criteria for a category. Raises KeyError on unknown category."""
+    return TEMPLATES[category]
