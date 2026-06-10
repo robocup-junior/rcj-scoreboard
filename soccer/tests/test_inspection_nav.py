@@ -13,6 +13,12 @@ def _editor(tournament):
     return user
 
 
+def _host(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    return user
+
+
 def test_dashboard_links_to_modules(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
@@ -59,3 +65,53 @@ def test_league_detail_no_inspection_link_for_non_inspectable_league(client):
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
     )
     assert dashboard_url.encode() not in resp.content
+
+
+def test_league_detail_host_sees_setup_link_when_no_profile(client):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory()  # no inspection profile
+    client.force_login(_host(league.tournament))
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    profile_url = reverse(
+        "soccer:inspection_profile",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert profile_url.encode() in resp.content
+
+
+def test_league_detail_editor_no_setup_link_when_no_profile(client):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory()  # no inspection profile
+    client.force_login(_editor(league.tournament))
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    profile_url = reverse(
+        "soccer:inspection_profile",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert profile_url.encode() not in resp.content
+
+
+def test_dashboard_host_sees_edit_profile_link(client):
+    profile = LeagueInspectionProfileFactory()
+    league = profile.league
+    client.force_login(_host(league.tournament))
+    url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    profile_url = reverse(
+        "soccer:inspection_profile",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert profile_url.encode() in resp.content

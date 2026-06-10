@@ -14,6 +14,10 @@
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
+  {% if can_edit %}
+    <a class="btn"
+       href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Edit profile</a>
+  {% endif %}
   <span class="muted">{{ today }}</span>
 {% endblock %}
 

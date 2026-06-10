@@ -29,9 +29,15 @@
   <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
   {# Inspection is a scorekeeper tool, gated like the other editor links, and #}
   {# only shown for leagues a Host opted into inspection (has a profile). #}
-  {% if nav_can_enter_results and league.inspection_profile %}
+  {% if league.inspection_profile %}
+    {% if nav_can_enter_results %}
+      <a class="btn"
+         href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+    {% endif %}
+  {% elif can_edit %}
+    {# No profile yet: a Host can set one up to turn this league inspectable. #}
     <a class="btn"
-       href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+       href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up inspection</a>
   {% endif %}
   {% if can_edit %}
     <a class="btn"

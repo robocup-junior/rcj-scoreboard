@@ -12,6 +12,7 @@ from core.mixins import (
     _LeagueScopedMixin,
     _TournamentScopedMixin,
 )
+from core.scopes import can_edit_tournament
 from soccer.inspection import ensure_robots, team_inspection_status, tournament_today
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
 from soccer.inspection_forms import (
@@ -95,6 +96,7 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         ctx["today"] = today
         ctx["rows"] = rows
         ctx["has_profile"] = hasattr(league, "inspection_profile")
+        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         return ctx
 
 
