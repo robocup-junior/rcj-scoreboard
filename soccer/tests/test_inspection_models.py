@@ -133,3 +133,14 @@ def test_inspection_models_are_audited():
     assert Inspection in registered
     assert InspectionMeasurement in registered
     assert RobotPhoto in registered
+
+
+def test_robots_per_team_is_capped():
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from soccer.tests.factories import LeagueInspectionProfileFactory
+
+    profile = LeagueInspectionProfileFactory.build(robots_per_team=5000)
+    with pytest.raises(DjangoValidationError) as exc:
+        profile.full_clean(exclude=["league"])
+    assert "robots_per_team" in exc.value.message_dict

@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
     MaxLengthValidator,
+    MaxValueValidator,
     MinValueValidator,
     RegexValidator,
 )
@@ -1735,10 +1736,16 @@ class LeagueInspectionProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="inspection_profile",
     )
+    #: Hard domain cap: RCJ soccer is 2v2, so even with spares no league
+    #: fields more robots than this. ensure_robots() inserts one row per
+    #: team per number from an editor-facing GET, so an uncapped typo
+    #: (e.g. 5000) would mass-insert rows mid-tournament.
+    MAX_ROBOTS_PER_TEAM = 10
+
     category = models.CharField(max_length=16, choices=Category.choices)
     robots_per_team = models.PositiveSmallIntegerField(
         default=2,
-        validators=[MinValueValidator(1)],
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1748,6 +1755,10 @@ class LeagueInspectionProfile(models.Model):
             models.CheckConstraint(
                 condition=models.Q(category__in=["vision", "infrared"]),
                 name="soccer_inspectionprofile_category_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
+                name="soccer_inspectionprofile_robots_per_team_range",
             ),
         ]
 
