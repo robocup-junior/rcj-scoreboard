@@ -3,7 +3,7 @@
 from django import forms
 
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
-from soccer.models import Inspection, LeagueInspectionProfile, RobotPhoto
+from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
 
 class LeagueInspectionProfileForm(forms.ModelForm):
@@ -40,3 +40,14 @@ def build_inspection_form_class(category: str):
     fields["notes"] = forms.CharField(required=False, widget=forms.Textarea)
 
     return type("InspectionRecordForm", (forms.Form,), fields)
+
+
+class ModuleForm(forms.ModelForm):
+    class Meta:
+        model = Module
+        fields = ["mac_address", "label", "module_type", "robot"]
+
+    def clean_mac_address(self):
+        from soccer.inspection import normalize_mac
+
+        return normalize_mac(self.cleaned_data["mac_address"])
