@@ -24,7 +24,7 @@ from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
-from soccer.inspection import team_inspection_status
+from soccer.inspection import team_inspection_statuses
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
@@ -587,30 +587,26 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         # opted into inspection (those with a LeagueInspectionProfile) are
         # flagged — surfacing "missing" for every team in non-inspected
         # leagues (Entry, or any league without a profile) would be noise.
-        # One query resolves the inspectable leagues for the whole grid
-        # (a per-row `hasattr(league, "inspection_profile")` would hit the
-        # DB per match: select_related materializes a fresh League instance
-        # per row, so the reverse-OneToOne cache never helps). Statuses are
-        # memoized per (team, date) — the same team plays many matches a
-        # day and recomputing per row multiplies the helper's queries.
-        inspectable_league_ids = set(
-            LeagueInspectionProfile.objects.filter(league__tournament=tournament).values_list(
-                "league_id", flat=True
-            )
-        )
-        inspection_status_cache = {}
+        # One query resolves the inspectable leagues' profiles for the
+        # whole grid (a per-row `hasattr(league, "inspection_profile")`
+        # would hit the DB per match: select_related materializes a fresh
+        # League instance per row, so the reverse-OneToOne cache never
+        # helps). Statuses for all (team, match-day) pairs resolve in one
+        # batched call — the grid's default view is *all* dates, so a
+        # per-pair helper fans out to hundreds of queries on a multi-day
+        # tournament.
+        profiles_by_league = {
+            p.league_id: p
+            for p in LeagueInspectionProfile.objects.filter(league__tournament=tournament)
+        }
         # Recording is today-only, so a future match can never be
         # "cleared" ahead of time — flagging tomorrow's matches would put
         # a warning on every upcoming row and train editors to ignore the
         # marker. Mirrors the inspection dashboard's future-date clamp.
         inspection_today = timezone.now().astimezone(tz).date()
 
-        def _inspection_status(team, date):
-            key = (team.pk, date)
-            if key not in inspection_status_cache:
-                inspection_status_cache[key] = team_inspection_status(team, date)
-            return inspection_status_cache[key]
-
+        status_pairs = set()
+        profile_by_team = {}
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
             if m.scheduled_start is not None:
@@ -618,16 +614,26 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             else:
                 m.time_label = "Unscheduled"
 
-            inspectable = m.stage.league_id in inspectable_league_ids
+            profile = profiles_by_league.get(m.stage.league_id)
             match_date = m.scheduled_start.astimezone(tz).date() if m.scheduled_start else None
             if (
-                inspectable
+                profile is not None
                 and match_date is not None
                 and match_date <= inspection_today
                 and m.is_submittable
             ):
-                m.home_inspection = _inspection_status(m.home_team, match_date)
-                m.away_inspection = _inspection_status(m.away_team, match_date)
+                m.inspection_date = match_date
+                for team_id in (m.home_team_id, m.away_team_id):
+                    profile_by_team[team_id] = profile
+                    status_pairs.add((team_id, match_date))
+            else:
+                m.inspection_date = None
+
+        statuses = team_inspection_statuses(status_pairs, profile_by_team) if status_pairs else {}
+        for m in rows:
+            if m.inspection_date is not None:
+                m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
+                m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
             else:
                 m.home_inspection = None
                 m.away_inspection = None

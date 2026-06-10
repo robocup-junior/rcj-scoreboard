@@ -99,3 +99,42 @@ def test_results_entry_no_marker_for_future_match(client):
     resp = client.get(url + f"?date={future.isoformat()}")
     assert resp.status_code == 200
     assert b"inspection-missing" not in resp.content
+
+
+def test_results_entry_inspection_queries_constant_across_grid_size(client):
+    """The all-dates grid resolves inspection statuses in a batched call:
+    query count must not grow with the number of (team, match-day)
+    pairs. Guards against the per-pair fan-out (4 queries x teams x
+    days) this page shipped with."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def _grid_queries(n_days):
+        match = MatchFactory()
+        league = match.stage.league
+        tournament = league.tournament
+        LeagueInspectionProfileFactory(league=league, robots_per_team=1)
+        RobotFactory(team=match.home_team, number=1)
+        RobotFactory(team=match.away_team, number=1)
+        _schedule_on(match, datetime.date(2026, 6, 10))
+        stage = match.stage
+        for offset in range(1, n_days):
+            extra = MatchFactory(
+                stage=stage,
+                home_team=TeamFactory(league=league),
+                away_team=TeamFactory(league=league),
+            )
+            RobotFactory(team=extra.home_team, number=1)
+            RobotFactory(team=extra.away_team, number=1)
+            _schedule_on(extra, datetime.date(2026, 6, 10) + datetime.timedelta(days=offset))
+
+        client.force_login(_editor(tournament))
+        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+        with CaptureQueriesContext(connection) as ctx:
+            resp = client.get(url)  # no ?date= -> all days
+        assert resp.status_code == 200
+        client.logout()
+        return len(ctx)
+
+    # 1 day/2 teams vs 4 days/8 teams: same query count once batched.
+    assert _grid_queries(1) == _grid_queries(4)

@@ -79,6 +79,60 @@ def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
     return start, start + datetime.timedelta(days=1)
 
 
+def team_inspection_statuses(pairs, profile_by_team) -> dict:
+    """Batch form of :func:`team_inspection_status`.
+
+    Resolves every ``(team_id, date)`` pair in ``pairs`` with two queries
+    total (robots, inspections) — the results-entry grid asks about
+    teams x match-days pairs, and the per-pair helper's queries multiply
+    on the busiest editor page.
+
+    ``profile_by_team`` maps team_id to its league's
+    LeagueInspectionProfile (or None — those pairs report "missing").
+    Semantics per pair match the single helper: only fielded robots
+    (number <= robots_per_team) count, every fielded robot needs a
+    record, and any non-OK result means "failed".
+    """
+    from soccer.models import Inspection, Robot
+
+    pairs = set(pairs)
+    team_ids = {team_id for team_id, _ in pairs}
+    dates = {date for _, date in pairs}
+    robots_by_team = {}
+    for team_id, robot_id, number in Robot.objects.filter(team_id__in=team_ids).values_list(
+        "team_id", "id", "number"
+    ):
+        robots_by_team.setdefault(team_id, []).append((robot_id, number))
+    robot_ids = [rid for robots in robots_by_team.values() for rid, _ in robots]
+    # (robot, date) is unique, so one row per key at most.
+    results = {
+        (robot_id, date): result
+        for robot_id, date, result in Inspection.objects.filter(
+            robot_id__in=robot_ids, inspection_date__in=dates
+        ).values_list("robot_id", "inspection_date", "result")
+    }
+
+    statuses = {}
+    for team_id, date in pairs:
+        profile = profile_by_team.get(team_id)
+        fielded = [
+            rid
+            for rid, number in robots_by_team.get(team_id, [])
+            if profile is not None and number <= profile.robots_per_team
+        ]
+        if profile is None or not fielded:
+            statuses[(team_id, date)] = "missing"
+            continue
+        day_results = [results.get((rid, date)) for rid in fielded]
+        if any(r is None for r in day_results):
+            statuses[(team_id, date)] = "missing"
+        elif any(r not in Inspection.OK_RESULTS for r in day_results):
+            statuses[(team_id, date)] = "failed"
+        else:
+            statuses[(team_id, date)] = "ok"
+    return statuses
+
+
 def team_inspection_status(team, date) -> str:
     """Soft inspection status for a team's fielded robots on ``date``.
 
@@ -91,24 +145,5 @@ def team_inspection_status(team, date) -> str:
       "failed"  — all fielded robots have records but at least one is FAIL
       "ok"      — every fielded robot has a PASS or CONDITIONAL record
     """
-    from soccer.models import Inspection
-
     profile = getattr(team.league, "inspection_profile", None)
-    if profile is None:
-        return "missing"
-    robots = list(team.robots.filter(number__lte=profile.robots_per_team))
-    if not robots:
-        return "missing"
-    # One query for the day's records of all robots — (robot, date) is
-    # unique, so one row per robot at most. Callers invoke this per team
-    # in a loop (dashboard, match grid), so per-robot queries multiply.
-    results = dict(
-        Inspection.objects.filter(robot__in=robots, inspection_date=date).values_list(
-            "robot_id", "result"
-        )
-    )
-    if len(results) < len(robots):
-        return "missing"
-    if any(r not in Inspection.OK_RESULTS for r in results.values()):
-        return "failed"
-    return "ok"
+    return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
