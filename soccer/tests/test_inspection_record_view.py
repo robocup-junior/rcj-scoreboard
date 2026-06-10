@@ -139,3 +139,34 @@ def test_robot_number_outside_profile_404s_and_creates_nothing(client):
         resp = client.get(_url(league, team, number=number))
         assert resp.status_code == 404
     assert not team.robots.exclude(number=1).exists()
+
+
+def test_pass_result_with_failing_measurement_is_rejected(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(
+        _url(league, team),
+        {
+            "crit_diameter_cm": "23.0",  # over the infrared 22cm limit
+            "result": Inspection.Result.PASS,
+        },
+    )
+    assert resp.status_code == 200  # re-rendered with errors
+    assert b"contradicts the failing measurement" in resp.content
+    robot = team.robots.get(number=1)
+    assert not Inspection.objects.filter(robot=robot).exists()
+
+
+def test_conditional_result_with_failing_measurement_is_allowed(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(
+        _url(league, team),
+        {
+            "crit_diameter_cm": "23.0",
+            "result": Inspection.Result.CONDITIONAL,
+        },
+    )
+    assert resp.status_code in (302, 303)
+    robot = team.robots.get(number=1)
+    assert Inspection.objects.get(robot=robot).result == Inspection.Result.CONDITIONAL

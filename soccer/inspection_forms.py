@@ -39,6 +39,29 @@ def build_inspection_form_class(category: str):
     fields["result"] = forms.ChoiceField(choices=Inspection.Result.choices)
     fields["notes"] = forms.CharField(required=False, widget=forms.Textarea)
 
+    def clean(self):
+        # The overall result is the inspector's judgment and measurements
+        # stay optional (None = not measured), but PASS alongside a
+        # measurement that evaluates as failing is contradictory data —
+        # the dashboard would show the robot cleared while its own record
+        # says otherwise. CONDITIONAL is the explicit override path.
+        cleaned = forms.Form.clean(self)
+        if cleaned.get("result") != Inspection.Result.PASS:
+            return cleaned
+        for crit in template_for(category):
+            raw = cleaned.get(f"crit_{crit.key}")
+            value_number = raw if crit.kind == NUMBER else None
+            value_bool = raw if crit.kind == BOOL else None
+            if crit.evaluate(value_number=value_number, value_bool=value_bool) is False:
+                raise forms.ValidationError(
+                    f"Result 'Pass' contradicts the failing measurement "
+                    f"'{crit.label}'. Record Fail, or Conditional for an "
+                    f"explicit override."
+                )
+        return cleaned
+
+    fields["clean"] = clean
+
     return type("InspectionRecordForm", (forms.Form,), fields)
 
 
