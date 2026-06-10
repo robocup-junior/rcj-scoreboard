@@ -22,7 +22,7 @@
     <input type="date" name="date" value="{{ view_date|date:'Y-m-d' }}" aria-label="View date">
     <button class="btn btn-sm" type="submit">View</button>
   </form>
-  <span class="muted">{{ today }}</span>
+  <span class="muted">Today · {{ today }}</span>
 {% endblock %}
 
 {% block tournament_content %}
