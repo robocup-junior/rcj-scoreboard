@@ -17,6 +17,7 @@ from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 
 from core.models import League, Stage, StageEntry, Team, Tournament, Venue
+from soccer.inspection import MAC_PATTERN, normalize_mac
 
 SOCCER_LEAGUE_APP = "soccer"
 
@@ -1804,7 +1805,7 @@ class Module(models.Model):
         max_length=17,
         validators=[
             RegexValidator(
-                r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$",
+                MAC_PATTERN,
                 "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).",
             )
         ],
@@ -1835,8 +1836,6 @@ class Module(models.Model):
         return f"{self.mac_address} ({self.module_type})"
 
     def save(self, *args, **kwargs):
-        from soccer.inspection import normalize_mac
-
         if self.mac_address:
             self.mac_address = normalize_mac(self.mac_address)
         # Django's save() skips validation; run the MAC field validators
@@ -1897,7 +1896,6 @@ class InspectionMeasurement(models.Model):
     criterion_key = models.CharField(max_length=40)
     value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
-    value_text = models.CharField(max_length=200, blank=True)
     passed = models.BooleanField(null=True, blank=True)
 
     class Meta:

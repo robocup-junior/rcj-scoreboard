@@ -36,7 +36,6 @@ class Migration(migrations.Migration):
                 ('criterion_key', models.CharField(max_length=40)),
                 ('value_number', models.DecimalField(blank=True, decimal_places=2, max_digits=7, null=True)),
                 ('value_bool', models.BooleanField(blank=True, null=True)),
-                ('value_text', models.CharField(blank=True, max_length=200)),
                 ('passed', models.BooleanField(blank=True, null=True)),
                 ('inspection', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='measurements', to='soccer.inspection')),
             ],

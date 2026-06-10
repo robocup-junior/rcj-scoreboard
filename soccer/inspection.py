@@ -84,6 +84,6 @@ def team_inspection_status(team, date) -> str:
     )
     if len(results) < len(robots):
         return "missing"
-    if any(r == Inspection.Result.FAIL for r in results.values()):
+    if any(r not in Inspection.OK_RESULTS for r in results.values()):
         return "failed"
     return "ok"
