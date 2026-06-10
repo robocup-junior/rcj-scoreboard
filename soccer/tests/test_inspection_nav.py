@@ -1,0 +1,61 @@
+import pytest
+from django.urls import reverse
+
+from core.tests.factories import TournamentMembershipFactory, UserFactory
+from soccer.tests.factories import LeagueInspectionProfileFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _editor(tournament):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    return user
+
+
+def test_dashboard_links_to_modules(client):
+    profile = LeagueInspectionProfileFactory()
+    league = profile.league
+    client.force_login(_editor(league.tournament))
+    url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    modules_url = reverse("soccer:inspection_modules", kwargs={"slug": league.tournament.slug})
+    assert modules_url.encode() in resp.content
+
+
+def test_league_detail_links_to_inspection_for_inspectable_league(client):
+    profile = LeagueInspectionProfileFactory()
+    league = profile.league
+    client.force_login(_editor(league.tournament))
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    dashboard_url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert dashboard_url.encode() in resp.content
+
+
+def test_league_detail_no_inspection_link_for_non_inspectable_league(client):
+    from core.tests.factories import LeagueFactory
+
+    user = UserFactory()
+    league = LeagueFactory()
+    TournamentMembershipFactory(user=user, tournament=league.tournament, role="editor")
+    client.force_login(user)
+    url = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    resp = client.get(url)
+    dashboard_url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert dashboard_url.encode() not in resp.content

@@ -13,6 +13,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
   <span class="muted">{{ today }}</span>
 {% endblock %}
 
