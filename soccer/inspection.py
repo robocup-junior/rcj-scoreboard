@@ -18,3 +18,20 @@ def normalize_mac(raw: str) -> str:
     if len(hex_only) == 12:
         return ":".join(hex_only[i : i + 2] for i in range(0, 12, 2))
     return raw.strip().upper()
+
+
+def ensure_robots(team):
+    """Create Robot rows 1..robots_per_team for ``team``, idempotently.
+
+    Returns the team's robots ordered by number. If the team's league has no
+    inspection profile, creates nothing and returns an empty queryset.
+    Never deletes — lowering robots_per_team leaves surplus robots in place.
+    """
+    from soccer.models import Robot
+
+    profile = getattr(team.league, "inspection_profile", None)
+    if profile is None:
+        return Robot.objects.none()
+    for number in range(1, profile.robots_per_team + 1):
+        Robot.objects.get_or_create(team=team, number=number)
+    return team.robots.order_by("number")
