@@ -53,6 +53,7 @@
     {% endif %}
 
     {% if rows %}
+      <div class="table-wrap">
       <table class="table">
         <thead>
           <tr>
@@ -90,6 +91,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <div class="panel-empty">No teams in this league yet.</div>
     {% endif %}

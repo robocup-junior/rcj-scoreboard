@@ -48,6 +48,7 @@
       <a class="btn btn-sm" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
     </div>
     {% if modules %}
+      <div class="table-wrap">
       <table class="table mb-0">
         <thead>
           <tr>
@@ -78,6 +79,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <div class="panel-empty muted">No modules assigned to this robot.</div>
     {% endif %}
