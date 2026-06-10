@@ -367,25 +367,37 @@ class RobotPhotoDeleteView(_RobotScopedMixin, View):
         return self._redirect_to_robot()
 
 
+def _save_module(module) -> bool:
+    """Save ``module``, absorbing the duplicate-MAC race.
+
+    ModuleForm already rejects duplicates during validation, but two
+    racing requests can both pass that check; the Upper("mac_address")
+    functional unique constraint then raises IntegrityError on the
+    loser. Returns False in that case so the caller can surface
+    ModuleForm.DUPLICATE_MAC_ERROR through its own channel.
+    """
+    try:
+        with transaction.atomic():
+            module.save()
+    except IntegrityError:
+        return False
+    return True
+
+
 class RobotModuleRegisterView(_RobotScopedMixin, View):
     """Register a new module directly assigned to this robot."""
 
     def post(self, request, *args, **kwargs):
         robot = self.get_robot()
-        form = ModuleForm(request.POST)
+        form = ModuleForm(request.POST, tournament=self.tournament)
         if form.is_valid():
             module = form.save(commit=False)
             module.tournament = self.tournament
             module.robot = robot
-            try:
-                with transaction.atomic():
-                    module.save()
-            except IntegrityError:
-                # The Upper("mac_address") functional unique constraint,
-                # which full_clean cannot see.
-                messages.error(request, "This MAC is already registered for this tournament.")
-            else:
+            if _save_module(module):
                 messages.success(request, f"Module {module.mac_address} registered.")
+            else:
+                messages.error(request, ModuleForm.DUPLICATE_MAC_ERROR)
         else:
             details = "; ".join(e for errors in form.errors.values() for e in errors)
             messages.error(request, f"Could not register module: {details}")
@@ -445,19 +457,14 @@ class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
         return self._render(request, ModuleForm())
 
     def post(self, request, *args, **kwargs):
-        form = ModuleForm(data=request.POST)
+        form = ModuleForm(data=request.POST, tournament=self.tournament)
         if not form.is_valid():
             return self._render(request, form)
 
         module = form.save(commit=False)
         module.tournament = self.tournament
-        try:
-            with transaction.atomic():
-                module.save()
-        except IntegrityError:
-            # Catches the Upper("mac_address") functional unique constraint,
-            # which full_clean cannot see.
-            form.add_error("mac_address", "This MAC is already registered for this tournament.")
+        if not _save_module(module):
+            form.add_error("mac_address", ModuleForm.DUPLICATE_MAC_ERROR)
             return self._render(request, form)
         messages.success(request, "Module saved.")
         return redirect("soccer:inspection_modules", slug=self.tournament.slug)
@@ -503,13 +510,8 @@ class ModuleEditView(EditorRequiredMixin, _TournamentScopedMixin, View):
         form = ModuleForm(data=request.POST, instance=module)
         if not form.is_valid():
             return self._render(request, form, module)
-        try:
-            with transaction.atomic():
-                form.save()
-        except IntegrityError:
-            # Catches the Upper("mac_address") functional unique constraint,
-            # which full_clean cannot see.
-            form.add_error("mac_address", "This MAC is already registered for this tournament.")
+        if not _save_module(form.save(commit=False)):
+            form.add_error("mac_address", ModuleForm.DUPLICATE_MAC_ERROR)
             return self._render(request, form, module)
         messages.success(request, f"Module {module.mac_address} updated.")
         return redirect(self._back_url())

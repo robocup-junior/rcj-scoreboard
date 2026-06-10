@@ -90,11 +90,30 @@ class ModuleForm(forms.ModelForm):
     rest of the feature treats as non-existent.
     """
 
+    DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
+
     class Meta:
         model = Module
         fields = ["mac_address", "label", "module_type"]
 
+    def __init__(self, *args, tournament=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Create views pass the tournament; edit views get it from the
+        # instance. Needed for the duplicate-MAC check below, which the
+        # Upper("mac_address") functional unique constraint hides from
+        # ModelForm.validate_unique.
+        self.tournament = tournament or (
+            self.instance.tournament if self.instance.tournament_id else None
+        )
+
     def clean_mac_address(self):
         from soccer.inspection import normalize_mac
 
-        return normalize_mac(self.cleaned_data["mac_address"])
+        mac = normalize_mac(self.cleaned_data["mac_address"])
+        if self.tournament is not None:
+            duplicates = Module.objects.filter(tournament=self.tournament, mac_address=mac)
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(self.DUPLICATE_MAC_ERROR)
+        return mac
