@@ -1,7 +1,15 @@
+import datetime
+
 import pytest
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.models import LeagueInspectionProfile, Module, Robot
+from soccer.models import (
+    Inspection,
+    InspectionMeasurement,
+    LeagueInspectionProfile,
+    Module,
+    Robot,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -63,3 +71,35 @@ def test_same_mac_allowed_across_tournaments():
     Module.objects.create(tournament=t1, mac_address="A1:B2:C3:D4:E5:F6")
     Module.objects.create(tournament=t2, mac_address="A1:B2:C3:D4:E5:F6")  # no raise
     assert Module.objects.count() == 2
+
+
+def _robot():
+    return Robot.objects.create(team=TeamFactory(), number=1)
+
+
+def test_one_inspection_per_robot_per_day():
+    robot = _robot()
+    day = datetime.date(2026, 6, 10)
+    Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.PASS)
+    with pytest.raises(Exception):  # noqa: B017
+        Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.FAIL)
+
+
+def test_measurement_unique_per_criterion():
+    robot = _robot()
+    insp = Inspection.objects.create(
+        robot=robot, inspection_date=datetime.date(2026, 6, 10), result=Inspection.Result.PASS
+    )
+    InspectionMeasurement.objects.create(
+        inspection=insp, criterion_key="diameter_cm", value_number=17
+    )
+    with pytest.raises(Exception):  # noqa: B017
+        InspectionMeasurement.objects.create(
+            inspection=insp, criterion_key="diameter_cm", value_number=18
+        )
+
+
+def test_ok_results_constant():
+    assert Inspection.Result.PASS in Inspection.OK_RESULTS
+    assert Inspection.Result.CONDITIONAL in Inspection.OK_RESULTS
+    assert Inspection.Result.FAIL not in Inspection.OK_RESULTS

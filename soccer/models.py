@@ -1823,6 +1823,68 @@ class Module(models.Model):
         super().save(*args, **kwargs)
 
 
+class Inspection(models.Model):
+    """One daily inspection record per robot (latest edit wins)."""
+
+    class Result(models.TextChoices):
+        PASS = "pass", "Pass"
+        FAIL = "fail", "Fail"
+        CONDITIONAL = "conditional", "Conditional"
+
+    #: Results that count as "cleared" for the soft match-flag warning.
+    OK_RESULTS = frozenset({Result.PASS, Result.CONDITIONAL})
+
+    robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
+    inspection_date = models.DateField()
+    result = models.CharField(max_length=12, choices=Result.choices)
+    inspected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-inspection_date", "robot"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["robot", "inspection_date"],
+                name="soccer_inspection_robot_date_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.robot} on {self.inspection_date}: {self.result}"
+
+
+class InspectionMeasurement(models.Model):
+    """One recorded value per inspection criterion (see inspection_criteria)."""
+
+    inspection = models.ForeignKey(
+        Inspection, on_delete=models.CASCADE, related_name="measurements"
+    )
+    criterion_key = models.CharField(max_length=40)
+    value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    value_bool = models.BooleanField(null=True, blank=True)
+    value_text = models.CharField(max_length=200, blank=True)
+    passed = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["inspection", "criterion_key"],
+                name="soccer_measurement_inspection_key_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.criterion_key} = {self.value_number or self.value_bool}"
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).
