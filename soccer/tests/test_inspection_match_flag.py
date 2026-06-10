@@ -81,3 +81,21 @@ def test_results_entry_no_marker_when_league_not_inspectable(client):
     resp = client.get(url + "?date=2026-06-10")
     assert resp.status_code == 200
     assert b"inspection-missing" not in resp.content
+
+
+def test_results_entry_no_marker_for_future_match(client):
+    """Recording is today-only, so future matches can never be cleared
+    ahead of time — they must not carry a warning marker."""
+    match = MatchFactory()
+    LeagueInspectionProfileFactory(league=match.stage.league)
+    RobotFactory(team=match.home_team, number=1)  # uninspected
+    tournament = match.stage.league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    future = timezone.now().astimezone(tz).date() + datetime.timedelta(days=2)
+    _schedule_on(match, future)
+
+    client.force_login(_editor(tournament))
+    url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    resp = client.get(url + f"?date={future.isoformat()}")
+    assert resp.status_code == 200
+    assert b"inspection-missing" not in resp.content

@@ -599,6 +599,11 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             )
         )
         inspection_status_cache = {}
+        # Recording is today-only, so a future match can never be
+        # "cleared" ahead of time — flagging tomorrow's matches would put
+        # a warning on every upcoming row and train editors to ignore the
+        # marker. Mirrors the inspection dashboard's future-date clamp.
+        inspection_today = timezone.now().astimezone(tz).date()
 
         def _inspection_status(team, date):
             key = (team.pk, date)
@@ -615,7 +620,12 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
 
             inspectable = m.stage.league_id in inspectable_league_ids
             match_date = m.scheduled_start.astimezone(tz).date() if m.scheduled_start else None
-            if inspectable and match_date is not None and m.is_submittable:
+            if (
+                inspectable
+                and match_date is not None
+                and match_date <= inspection_today
+                and m.is_submittable
+            ):
                 m.home_inspection = _inspection_status(m.home_team, match_date)
                 m.away_inspection = _inspection_status(m.away_team, match_date)
             else:
