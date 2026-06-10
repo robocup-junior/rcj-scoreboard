@@ -120,7 +120,13 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
             for rid, number in robots_by_team.get(team_id, [])
             if profile is not None and number <= profile.robots_per_team
         ]
-        if profile is None or not fielded:
+        # Fewer rows than the profile fields is also "missing": Robot rows
+        # are minted lazily (dashboard ensure_robots / robot-page visits),
+        # so after a Host raises robots_per_team mid-tournament a team's
+        # not-yet-minted robot must flag the team exactly like an existing
+        # uninspected one — otherwise the results grid keeps reporting a
+        # stale "ok" until someone happens to open the dashboard.
+        if profile is None or len(fielded) < profile.robots_per_team:
             statuses[(team_id, date)] = "missing"
             continue
         day_results = [results.get((rid, date)) for rid in fielded]

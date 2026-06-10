@@ -148,3 +148,21 @@ def test_lowered_robots_per_team_excludes_surplus_from_fielded_set():
         Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.PASS)
     # Robot 3 has no record but is no longer fielded: status can reach ok.
     assert team_inspection_status(team, day) == "ok"
+
+
+def test_status_missing_when_profile_raised_above_existing_robots():
+    """Raising robots_per_team mid-tournament must flag teams whose new
+    robot row hasn't been minted yet (rows are created lazily by the
+    dashboard/robot pages): a not-yet-existing robot is exactly as
+    uninspected as an existing one without a record."""
+    day = datetime.date(2026, 6, 10)
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    team = TeamFactory(league=profile.league)
+    robot = RobotFactory(team=team, number=1)
+    InspectionFactory(robot=robot, inspection_date=day, result=Inspection.Result.PASS)
+    assert team_inspection_status(team, day) == "ok"
+
+    profile.robots_per_team = 2
+    profile.save()
+    team.refresh_from_db()
+    assert team_inspection_status(team, day) == "missing"
