@@ -154,3 +154,28 @@ def test_robot_page_renders_photo_through_authorized_url(client, settings, tmp_p
     resp = client.get(page)
     assert _image_url(league, team, photo).encode() in resp.content
     assert photo.image.url.encode() not in resp.content
+
+
+def test_deleting_photo_removes_file_from_storage(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    stored = photo.image.path
+    assert (tmp_path / photo.image.name).exists()
+    del_url = reverse(
+        "soccer:robot_photo_delete",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+            "photo_pk": photo.pk,
+        },
+    )
+    client.post(del_url)
+    assert not RobotPhoto.objects.filter(pk=photo.pk).exists()
+    import pathlib
+
+    assert not pathlib.Path(stored).exists()
