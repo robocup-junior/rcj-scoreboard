@@ -15,6 +15,8 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Inspection,
+    LeagueInspectionProfile,
     Match,
     RefereeAvailability,
     RefereeLeagueEligibility,
@@ -286,3 +288,38 @@ def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, pub
             reported_at=timezone.now(),
         )
     return tournament, league, stage, teams
+
+
+class LeagueInspectionProfileFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.LeagueInspectionProfile"
+
+    league = factory.SubFactory("core.tests.factories.LeagueFactory")
+    category = LeagueInspectionProfile.Category.INFRARED
+    robots_per_team = 2
+
+
+class RobotFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.Robot"
+
+    team = factory.SubFactory(TeamFactory)
+    number = factory.Sequence(lambda n: n + 1)
+
+
+class ModuleFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.Module"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    mac_address = factory.Sequence(lambda n: f"A1:B2:C3:D4:E5:{n % 100:02X}")
+    module_type = "comm"
+
+
+class InspectionFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.Inspection"
+
+    robot = factory.SubFactory(RobotFactory)
+    inspection_date = factory.LazyFunction(datetime.date.today)
+    result = Inspection.Result.PASS
