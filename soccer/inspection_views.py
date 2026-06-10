@@ -80,17 +80,17 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         league = self.get_league()
         today = tournament_today(self.tournament)
 
-        # Recording stays today-only; the dashboard, however, can show PRIOR
-        # days read-only via ?date=<ISO>. Mirror MatchResultsEntryView's
+        # Recording stays today-only, but the dashboard can show any date
+        # via ?date=<ISO>: past days as read-only history, future days as
+        # a read-only "upcoming" preview (everything Pending until that
+        # day arrives). Only today is editable — see is_today below, which
+        # gates the robot recording links. Mirror MatchResultsEntryView's
         # tolerant parsing: junk/absent falls back to today (no error).
-        # Future dates clamp to today — there is nothing to show ahead of
-        # time, and rendering one would show every team as "missing"
-        # without the history banner.
         view_date = today
         date_raw = self.request.GET.get("date")
         if date_raw:
             try:
-                view_date = min(datetime.date.fromisoformat(date_raw), today)
+                view_date = datetime.date.fromisoformat(date_raw)
             except ValueError:
                 view_date = today
 
@@ -112,7 +112,9 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         ctx["league"] = league
         ctx["today"] = today
         ctx["view_date"] = view_date
+        ctx["is_today"] = view_date == today
         ctx["is_past"] = view_date < today
+        ctx["is_future"] = view_date > today
         ctx["rows"] = rows
         ctx["has_profile"] = hasattr(league, "inspection_profile")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)

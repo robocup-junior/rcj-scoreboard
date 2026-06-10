@@ -113,14 +113,28 @@ def test_dashboard_past_date_renders_no_recording_links(client):
     assert robot_url.encode() in resp_today.content
 
 
-def test_dashboard_future_date_clamps_to_today(client):
+def test_dashboard_future_date_is_read_only_upcoming(client):
+    # A future date is viewable read-only as "upcoming" (everything
+    # Pending), not silently snapped back to today, and carries no
+    # recording links.
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
-    TeamFactory(league=league)
+    team = TeamFactory(league=league)
     client.force_login(_editor(league.tournament))
+    client.get(_url(league))  # create robot #1
     today = tournament_today(league.tournament)
     future = today + datetime.timedelta(days=3)
     resp = client.get(_url(league), {"date": future.isoformat()})
     assert resp.status_code == 200
-    assert b"read-only history" not in resp.content  # treated as today
-    assert today.isoformat().encode() in resp.content
+    assert b"upcoming" in resp.content
+    assert future.isoformat().encode() in resp.content
+    robot_url = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+    assert robot_url.encode() not in resp.content  # read-only, no edit links

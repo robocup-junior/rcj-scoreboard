@@ -33,6 +33,8 @@
 
     {% if is_past %}
       <div class="panel-empty muted">Viewing {{ view_date }} (read-only history)</div>
+    {% elif is_future %}
+      <div class="panel-empty muted">Viewing {{ view_date }} (upcoming — recording opens that day)</div>
     {% endif %}
 
     {% if not has_profile %}
@@ -65,12 +67,12 @@
               </td>
               <td>
                 {% for robot in row.robots %}
-                  {% if is_past %}
-                    {# History view: the recording form is today-only, so a #}
+                  {% if is_today %}
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
+                  {% else %}
+                    {# Non-today view: the recording form is today-only, so a #}
                     {# link here would silently edit today's record. #}
                     <span>Robot {{ robot.number }}</span>
-                  {% else %}
-                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}
