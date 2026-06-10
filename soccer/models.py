@@ -8,10 +8,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import (
     MaxLengthValidator,
     MinValueValidator,
-    RegexValidator,
 )
 from django.db import models
-from django.db.models.functions import Upper
 from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 
@@ -1716,6 +1714,35 @@ def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
     if raw or not created:
         return
     ScheduleTemplate.objects.get_or_create(tournament=instance)
+
+
+class LeagueInspectionProfile(models.Model):
+    """Per-league inspection config. Marks a soccer league inspectable.
+
+    Resolves the fact that ``core.League`` has no machine-readable type:
+    a Host picks the ``category`` (which selects the criteria template)
+    and declares how many robots each team fields.
+    """
+
+    class Category(models.TextChoices):
+        VISION = "vision", "Soccer Vision"
+        INFRARED = "infrared", "Soccer Infrared"
+
+    league = models.OneToOneField(
+        League,
+        on_delete=models.CASCADE,
+        related_name="inspection_profile",
+    )
+    category = models.CharField(max_length=16, choices=Category.choices)
+    robots_per_team = models.PositiveSmallIntegerField(
+        default=2,
+        validators=[MinValueValidator(1)],
+        help_text="Robots auto-created per team. Lowering never deletes.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Inspection profile for {self.league.name}"
 
 
 # Audit-log registration — placed at module bottom so the import happens
