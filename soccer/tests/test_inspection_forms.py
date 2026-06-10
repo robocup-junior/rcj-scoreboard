@@ -4,6 +4,7 @@ from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
     ModuleForm,
     RobotPhotoForm,
+    build_inspection_form_class,
 )
 from soccer.models import LeagueInspectionProfile
 
@@ -37,3 +38,20 @@ def test_module_form_accepts_unseparated_mac():
     # 17 chars and the model validator runs on save. The raw 12-char input is
     # accepted by the form (no separators), then normalised on save.
     assert form.is_valid(), form.errors
+
+
+def test_result_has_no_preselected_choice():
+    """An untouched form must not certify the robot: the result select
+    starts blank and blank is rejected, so Pass is an explicit choice."""
+    form_class = build_inspection_form_class("vision")
+    assert form_class().fields["result"].choices[0][0] == ""
+    form = form_class({"result": ""})
+    assert not form.is_valid()
+    assert "result" in form.errors
+
+
+def test_negative_measurement_is_rejected():
+    form_class = build_inspection_form_class("vision")
+    form = form_class({"crit_diameter_cm": "-21", "result": "pass"})
+    assert not form.is_valid()
+    assert "crit_diameter_cm" in form.errors

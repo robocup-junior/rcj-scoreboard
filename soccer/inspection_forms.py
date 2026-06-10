@@ -40,13 +40,19 @@ def build_inspection_form_class(category: str):
         name = f"crit_{crit.key}"
         if crit.kind == NUMBER:
             label = f"{crit.label} ({crit.unit})" if crit.unit else crit.label
+            # All criteria are max-limits on physical quantities: a sign
+            # typo like -21 must not record a "passing" measurement.
             fields[name] = forms.DecimalField(
-                label=label, required=False, max_digits=7, decimal_places=2
+                label=label, required=False, min_value=0, max_digits=7, decimal_places=2
             )
         elif crit.kind == BOOL:
             fields[name] = forms.NullBooleanField(label=crit.label, required=False)
 
-    fields["result"] = forms.ChoiceField(choices=Inspection.Result.choices)
+    # Blank first choice: without it the <select> preselects "Pass" and an
+    # untouched form submit certifies the robot (measurements are all
+    # optional, so nothing else would stop it). The field stays required,
+    # so the blank option is rejected with a validation error.
+    fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
     fields["notes"] = forms.CharField(required=False, widget=forms.Textarea)
 
     def clean(self):
