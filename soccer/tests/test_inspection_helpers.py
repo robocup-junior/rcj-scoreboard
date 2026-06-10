@@ -1,7 +1,9 @@
+import datetime
+
 import pytest
 
-from core.tests.factories import TeamFactory
-from soccer.inspection import ensure_robots
+from core.tests.factories import TeamFactory, TournamentFactory
+from soccer.inspection import ensure_robots, tournament_today
 from soccer.models import Robot
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
@@ -37,3 +39,33 @@ def test_lowering_count_never_deletes():
     profile.save()
     ensure_robots(team)  # must not delete robots 2 and 3
     assert Robot.objects.filter(team=team).count() == 3
+
+
+def test_tournament_today_uses_tournament_tz():
+    # Kiribati (UTC+14) vs Honolulu (UTC-10): pick a UTC instant where the
+    # local date differs across the two zones, then assert per-zone date.
+    fixed = datetime.datetime(2026, 6, 10, 23, 0, tzinfo=datetime.UTC)
+    t_east = TournamentFactory(timezone="Pacific/Kiritimati")  # UTC+14 -> 11 Jun
+    t_west = TournamentFactory(timezone="Pacific/Honolulu")  # UTC-10 -> 10 Jun
+
+    class _Fixed:
+        @staticmethod
+        def now():
+            return fixed
+
+    # Patch timezone.now used inside the helper.
+    import soccer.inspection as mod
+
+    orig = mod.timezone.now
+    mod.timezone.now = _Fixed.now
+    try:
+        assert tournament_today(t_east) == datetime.date(2026, 6, 11)
+        assert tournament_today(t_west) == datetime.date(2026, 6, 10)
+    finally:
+        mod.timezone.now = orig
+
+
+def test_tournament_today_invalid_tz_falls_back_to_utc():
+    t = TournamentFactory(timezone="Not/AZone")
+    # Should not raise; returns a date.
+    assert isinstance(tournament_today(t), datetime.date)

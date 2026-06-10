@@ -1,6 +1,10 @@
 """Domain helpers for soccer robot inspection."""
 
+import datetime
 import re
+import zoneinfo
+
+from django.utils import timezone
 
 _MAC_HEX_RE = re.compile(r"[0-9A-Fa-f]")
 MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
@@ -35,3 +39,12 @@ def ensure_robots(team):
     for number in range(1, profile.robots_per_team + 1):
         Robot.objects.get_or_create(team=team, number=number)
     return team.robots.order_by("number")
+
+
+def tournament_today(tournament) -> datetime.date:
+    """Current date in the tournament's IANA timezone (UTC fallback)."""
+    try:
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError:
+        tz = zoneinfo.ZoneInfo("UTC")
+    return timezone.now().astimezone(tz).date()
