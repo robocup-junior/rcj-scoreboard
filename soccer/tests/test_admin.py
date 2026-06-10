@@ -524,3 +524,18 @@ def test_scheduletemplate_change_form_post_cannot_swap_tournament(admin_client):
     assert response.status_code == 302  # successful no-op save
     tmpl.refresh_from_db()
     assert tmpl.tournament_id == original_tournament_id
+
+
+@pytest.mark.django_db
+def test_inspection_profile_league_readonly_on_change_but_editable_on_add():
+    """The admin freezes ``league`` post-creation so operators cannot
+    swap the OneToOne target: moving the profile strands the old
+    league's robots/inspections/photos under a non-inspectable league.
+    Mirrors the SoccerStageConfig/ScheduleTemplate freeze tests."""
+    from soccer.models import LeagueInspectionProfile
+    from soccer.tests.factories import LeagueInspectionProfileFactory
+
+    ma = admin.site._registry[LeagueInspectionProfile]
+    profile = LeagueInspectionProfileFactory()
+    assert "league" in ma.get_readonly_fields(request=None, obj=profile)
+    assert "league" not in ma.get_readonly_fields(request=None, obj=None)

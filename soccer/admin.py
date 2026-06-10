@@ -329,6 +329,22 @@ class LeagueInspectionProfileAdmin(admin.ModelAdmin):
     list_filter = ("category", "league__tournament")
     list_select_related = ("league", "league__tournament")
 
+    def get_readonly_fields(self, request, obj=None):
+        """Freeze ``league`` on the change form.
+
+        ``league`` is the OneToOne target. Moving the profile to another
+        league either collides with that league's existing profile
+        (IntegrityError) or strands the old league's robots, inspections,
+        photos, and module assignments under a league the feature now
+        treats as non-inspectable. Mirrors ``SoccerStageConfigAdmin``'s
+        freeze on ``stage`` and ``ScheduleTemplateAdmin``'s on
+        ``tournament``.
+        """
+        base = list(super().get_readonly_fields(request, obj))
+        if obj is not None and "league" not in base:
+            base.append("league")
+        return tuple(base)
+
 
 @admin.register(Robot)
 class RobotAdmin(admin.ModelAdmin):
