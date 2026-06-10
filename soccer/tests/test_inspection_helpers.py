@@ -85,7 +85,8 @@ def test_status_missing_when_no_robots():
 
 
 def test_status_missing_when_a_robot_has_no_record():
-    team = TeamFactory()
+    profile = LeagueInspectionProfileFactory(robots_per_team=2)
+    team = TeamFactory(league=profile.league)
     RobotFactory(team=team, number=1)
     RobotFactory(team=team, number=2)
     day = datetime.date(2026, 6, 10)
@@ -96,7 +97,8 @@ def test_status_missing_when_a_robot_has_no_record():
 
 
 def test_status_failed_when_any_robot_failed():
-    team = TeamFactory()
+    profile = LeagueInspectionProfileFactory(robots_per_team=2)
+    team = TeamFactory(league=profile.league)
     r1 = RobotFactory(team=team, number=1)
     r2 = RobotFactory(team=team, number=2)
     day = datetime.date(2026, 6, 10)
@@ -106,10 +108,43 @@ def test_status_failed_when_any_robot_failed():
 
 
 def test_status_ok_when_pass_or_conditional():
-    team = TeamFactory()
+    profile = LeagueInspectionProfileFactory(robots_per_team=2)
+    team = TeamFactory(league=profile.league)
     r1 = RobotFactory(team=team, number=1)
     r2 = RobotFactory(team=team, number=2)
     day = datetime.date(2026, 6, 10)
     InspectionFactory(robot=r1, inspection_date=day, result=Inspection.Result.PASS)
     InspectionFactory(robot=r2, inspection_date=day, result=Inspection.Result.CONDITIONAL)
+    assert team_inspection_status(team, day) == "ok"
+
+
+def test_lowered_robots_per_team_excludes_surplus_from_fielded_set():
+    """Lowering the profile keeps surplus rows but they stop counting.
+
+    Regression: the robot-URL bounds check 404s numbers above the profile,
+    so a surplus robot that still counted toward status would flag the
+    team "missing" forever with a dead link as the only pointer.
+    """
+    import datetime
+
+    from soccer.inspection import ensure_robots, team_inspection_status
+    from soccer.models import Inspection
+    from soccer.tests.factories import LeagueInspectionProfileFactory
+
+    profile = LeagueInspectionProfileFactory(robots_per_team=3)
+    team = TeamFactory(league=profile.league)
+    ensure_robots(team)
+    assert team.robots.count() == 3
+
+    profile.robots_per_team = 2
+    profile.save()
+
+    fielded = list(ensure_robots(team))
+    assert [r.number for r in fielded] == [1, 2]
+    assert team.robots.count() == 3  # surplus row kept
+
+    day = datetime.date(2026, 6, 10)
+    for robot in fielded:
+        Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.PASS)
+    # Robot 3 has no record but is no longer fielded: status can reach ok.
     assert team_inspection_status(team, day) == "ok"

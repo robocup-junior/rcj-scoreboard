@@ -25,8 +25,8 @@ pytestmark = pytest.mark.django_db
 def test_flag_helper_used_for_match_date():
     """A match's two teams resolve to inspection statuses for the match day."""
     day = datetime.date(2026, 6, 10)
-    home = TeamFactory()
-    away = TeamFactory()
+    home = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=1).league)
+    away = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=1).league)
     r_home = RobotFactory(team=home, number=1)
     InspectionFactory(robot=r_home, inspection_date=day, result=Inspection.Result.PASS)
     # away has a robot but no inspection -> missing
