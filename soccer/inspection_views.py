@@ -4,13 +4,14 @@ from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import FormView, TemplateView
+from django.views.generic import FormView, TemplateView, View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin, _LeagueScopedMixin
 from soccer.inspection import ensure_robots, team_inspection_status, tournament_today
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
+    RobotPhotoForm,
     build_inspection_form_class,
 )
 from soccer.models import (
@@ -18,6 +19,7 @@ from soccer.models import (
     InspectionMeasurement,
     LeagueInspectionProfile,
     Robot,
+    RobotPhoto,
 )
 
 
@@ -183,3 +185,54 @@ class RobotInspectionView(EditorRequiredMixin, _LeagueScopedMixin, TemplateView)
                 "photos": robot.photos.all(),
             },
         )
+
+
+class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
+    """Resolve a robot scoped to the league/tournament; reject cross-scope."""
+
+    def get_robot(self):
+        # Scope the team to this league/tournament so a foreign team pk 404s
+        # rather than leaking. The robot row may not exist yet (the dashboard
+        # auto-creates them on first visit), so get_or_create it here too —
+        # consistent with RobotInspectionView and ensure_robots idempotency.
+        from core.models import Team
+
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
+        robot, _ = Robot.objects.get_or_create(team=team, number=self.kwargs["number"])
+        return robot
+
+    def _redirect_to_robot(self):
+        return redirect(
+            "soccer:robot_inspection",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+            team_pk=self.kwargs["team_pk"],
+            number=self.kwargs["number"],
+        )
+
+
+class RobotPhotoUploadView(_RobotScopedMixin, View):
+    def post(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        form = RobotPhotoForm(request.POST, request.FILES)
+        if form.is_valid():
+            photo = form.save(commit=False)
+            photo.robot = robot
+            photo.uploaded_by = request.user
+            photo.inspection = robot.inspections.filter(
+                inspection_date=tournament_today(self.tournament)
+            ).first()
+            photo.save()
+            messages.success(request, "Photo uploaded.")
+        else:
+            messages.error(request, "Could not upload photo (an image is required).")
+        return self._redirect_to_robot()
+
+
+class RobotPhotoDeleteView(_RobotScopedMixin, View):
+    def post(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=robot)
+        photo.delete()
+        messages.success(request, "Photo deleted.")
+        return self._redirect_to_robot()

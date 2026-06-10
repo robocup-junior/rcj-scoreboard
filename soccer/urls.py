@@ -69,6 +69,16 @@ urlpatterns = [
         name="robot_inspection",
     ),
     path(
+        "leagues/<str:abbrev>/inspection/teams/<int:team_pk>/robots/<int:number>/photos/",
+        inspection_views.RobotPhotoUploadView.as_view(),
+        name="robot_photo_upload",
+    ),
+    path(
+        "leagues/<str:abbrev>/inspection/teams/<int:team_pk>/robots/<int:number>/photos/<int:photo_pk>/delete/",
+        inspection_views.RobotPhotoDeleteView.as_view(),
+        name="robot_photo_delete",
+    ),
+    path(
         "leagues/<str:abbrev>/standings/",
         standings_views.LeagueStandingsRedirectView.as_view(),
         name="league_standings",
