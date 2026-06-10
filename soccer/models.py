@@ -5,12 +5,17 @@ import zoneinfo
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxLengthValidator, MinValueValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MinValueValidator,
+    RegexValidator,
+)
 from django.db import models
+from django.db.models.functions import Upper
 from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 
-from core.models import Stage, StageEntry, Team, Tournament, Venue
+from core.models import League, Stage, StageEntry, Team, Tournament, Venue
 
 SOCCER_LEAGUE_APP = "soccer"
 
