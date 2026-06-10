@@ -3,13 +3,19 @@
 from django import forms
 
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
-from soccer.models import Inspection, LeagueInspectionProfile
+from soccer.models import Inspection, LeagueInspectionProfile, RobotPhoto
 
 
 class LeagueInspectionProfileForm(forms.ModelForm):
     class Meta:
         model = LeagueInspectionProfile
         fields = ["category", "robots_per_team"]
+
+
+class RobotPhotoForm(forms.ModelForm):
+    class Meta:
+        model = RobotPhoto
+        fields = ["image", "caption"]
 
 
 def build_inspection_form_class(category: str):

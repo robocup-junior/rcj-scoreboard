@@ -1,6 +1,6 @@
 import pytest
 
-from soccer.inspection_forms import LeagueInspectionProfileForm
+from soccer.inspection_forms import LeagueInspectionProfileForm, RobotPhotoForm
 from soccer.models import LeagueInspectionProfile
 
 pytestmark = pytest.mark.django_db
@@ -19,3 +19,9 @@ def test_profile_form_rejects_zero_robots():
     )
     assert not form.is_valid()
     assert "robots_per_team" in form.errors
+
+
+def test_photo_form_requires_image():
+    form = RobotPhotoForm(data={"caption": "front"}, files={})
+    assert not form.is_valid()
+    assert "image" in form.errors
