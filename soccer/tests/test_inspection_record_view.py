@@ -196,6 +196,79 @@ def test_past_date_robot_page_is_readonly(client):
     assert b"20" in resp.content and b"looked good" in resp.content  # recorded state shown
 
 
+def _add_photo(robot, settings, tmp_path):
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+
+    from soccer.models import RobotPhoto
+
+    settings.MEDIA_ROOT = tmp_path
+    buf = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(buf, format="PNG")
+    return RobotPhoto.objects.create(
+        robot=robot, image=SimpleUploadedFile("robot.png", buf.getvalue(), "image/png")
+    )
+
+
+def test_inspection_save_adopts_same_day_untagged_photos(client, settings, tmp_path):
+    # Natural workflow: photograph the robot first, record results after.
+    # The upload view can't tag an inspection that doesn't exist yet, so
+    # the recording POST must adopt today's untagged photos — without
+    # claiming strays from earlier days.
+    import datetime
+
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team))
+    robot = team.robots.get(number=1)
+
+    photo_today = _add_photo(robot, settings, tmp_path)
+    photo_stale = _add_photo(robot, settings, tmp_path)
+    type(photo_stale).objects.filter(pk=photo_stale.pk).update(
+        created_at=photo_stale.created_at - datetime.timedelta(days=3)
+    )
+
+    client.post(_url(league, team), {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
+    inspection = Inspection.objects.get(robot=robot)
+    photo_today.refresh_from_db()
+    photo_stale.refresh_from_db()
+    assert photo_today.inspection == inspection
+    assert photo_stale.inspection is None
+
+
+def test_readonly_page_lists_that_days_photos(client, settings, tmp_path):
+    import datetime
+
+    from soccer.inspection import tournament_today
+
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team))
+    robot = team.robots.get(number=1)
+    past = tournament_today(league.tournament) - datetime.timedelta(days=1)
+    insp = Inspection.objects.create(
+        robot=robot, inspection_date=past, result=Inspection.Result.PASS
+    )
+    photo = _add_photo(robot, settings, tmp_path)
+    type(photo).objects.filter(pk=photo.pk).update(inspection=insp)
+
+    resp = client.get(_url(league, team), {"date": past.isoformat()})
+    assert resp.status_code == 200
+    image_url = reverse(
+        "soccer:robot_photo_image",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+            "photo_pk": photo.pk,
+        },
+    )
+    assert image_url.encode() in resp.content
+
+
 def test_post_with_past_date_still_writes_today(client):
     # The recording POST ignores ?date= and always writes today, so viewing
     # a past day can never let an edit leak onto the historical record.

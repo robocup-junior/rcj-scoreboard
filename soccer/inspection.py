@@ -48,10 +48,10 @@ def ensure_robots(team):
     return team.robots.filter(number__lte=profile.robots_per_team).order_by("number")
 
 
-def tournament_today(tournament) -> datetime.date:
-    """Current date in the tournament's IANA timezone (UTC fallback)."""
+def tournament_tz(tournament) -> zoneinfo.ZoneInfo:
+    """The tournament's IANA timezone (UTC fallback)."""
     try:
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        return zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError:
         # Mirrors soccer/views.py: the model validates timezone, but a manual
         # DB edit / fixture corruption can persist an invalid string. Fall
@@ -61,8 +61,18 @@ def tournament_today(tournament) -> datetime.date:
             tournament.slug,
             tournament.timezone,
         )
-        tz = zoneinfo.ZoneInfo("UTC")
-    return timezone.now().astimezone(tz).date()
+        return zoneinfo.ZoneInfo("UTC")
+
+
+def tournament_today(tournament) -> datetime.date:
+    """Current date in the tournament's IANA timezone (UTC fallback)."""
+    return timezone.now().astimezone(tournament_tz(tournament)).date()
+
+
+def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
+    """Aware [start, end) datetimes spanning ``date`` in ``tz``."""
+    start = datetime.datetime.combine(date, datetime.time.min, tzinfo=tz)
+    return start, start + datetime.timedelta(days=1)
 
 
 def team_inspection_status(team, date) -> str:

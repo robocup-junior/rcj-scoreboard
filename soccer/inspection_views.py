@@ -17,7 +17,13 @@ from core.mixins import (
     _TournamentScopedMixin,
 )
 from core.scopes import can_edit_tournament
-from soccer.inspection import ensure_robots, team_inspection_status, tournament_today
+from soccer.inspection import (
+    day_bounds,
+    ensure_robots,
+    team_inspection_status,
+    tournament_today,
+    tournament_tz,
+)
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
@@ -239,6 +245,18 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 },
             )
             self._save_measurements(inspection, profile, form)
+            # Adopt photos uploaded earlier today that predate this
+            # inspection row: the upload view can only tag an inspection
+            # that already exists, and the natural workflow (photograph
+            # first, record results after) would otherwise leave them
+            # at inspection=None — invisible on the read-only history
+            # page, which lists inspection.photos only.
+            day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
+            robot.photos.filter(
+                inspection__isnull=True,
+                created_at__gte=day_start,
+                created_at__lt=day_end,
+            ).update(inspection=inspection)
         messages.success(request, f"Inspection saved for robot {robot.number}.")
         return redirect(
             "soccer:inspection_dashboard",
