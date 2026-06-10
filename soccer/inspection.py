@@ -11,7 +11,8 @@ def normalize_mac(raw: str) -> str:
 
     Accepts colon/dash/dot/space/no separators. If the input does not
     contain exactly 12 hex digits, returns the stripped uppercase string
-    unchanged so the field-level validator (MAC_PATTERN) rejects it.
+    unchanged; ``Module.save()`` then runs the field's MAC validator,
+    which rejects it.
     """
     hex_only = "".join(_MAC_HEX_RE.findall(raw)).upper()
     if len(hex_only) == 12:

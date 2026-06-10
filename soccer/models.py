@@ -1743,6 +1743,14 @@ class LeagueInspectionProfile(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(category__in=["vision", "infrared"]),
+                name="soccer_inspectionprofile_category_valid",
+            ),
+        ]
+
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
 
@@ -1820,6 +1828,10 @@ class Module(models.Model):
 
         if self.mac_address:
             self.mac_address = normalize_mac(self.mac_address)
+        # Django's save() skips validation; run the MAC field validators
+        # explicitly so a malformed MAC never persists via the programmatic
+        # path (fail loudly), not only through forms/full_clean().
+        self._meta.get_field("mac_address").run_validators(self.mac_address)
         super().save(*args, **kwargs)
 
 
@@ -1855,6 +1867,10 @@ class Inspection(models.Model):
                 fields=["robot", "inspection_date"],
                 name="soccer_inspection_robot_date_uniq",
             ),
+            models.CheckConstraint(
+                condition=models.Q(result__in=["pass", "fail", "conditional"]),
+                name="soccer_inspection_result_valid",
+            ),
         ]
 
     def __str__(self):
@@ -1874,6 +1890,7 @@ class InspectionMeasurement(models.Model):
     passed = models.BooleanField(null=True, blank=True)
 
     class Meta:
+        ordering = ["inspection", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["inspection", "criterion_key"],

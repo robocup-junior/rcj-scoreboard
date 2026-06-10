@@ -2,6 +2,7 @@ import datetime
 
 import pytest
 from auditlog.registry import auditlog as _auditlog
+from django.db import IntegrityError
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.models import (
@@ -32,7 +33,7 @@ def test_profile_is_one_to_one_with_league():
         league=league,
         category=LeagueInspectionProfile.Category.VISION,
     )
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(IntegrityError):
         LeagueInspectionProfile.objects.create(
             league=league,
             category=LeagueInspectionProfile.Category.INFRARED,
@@ -42,7 +43,7 @@ def test_profile_is_one_to_one_with_league():
 def test_robot_number_unique_per_team():
     team = TeamFactory()
     Robot.objects.create(team=team, number=1)
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(IntegrityError):
         Robot.objects.create(team=team, number=1)
 
 
@@ -63,9 +64,17 @@ def test_module_mac_normalized_on_save():
 def test_module_mac_unique_per_tournament():
     tournament = TournamentFactory()
     Module.objects.create(tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6")
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(IntegrityError):
         # Same MAC, different input casing/format, same tournament.
         Module.objects.create(tournament=tournament, mac_address="a1-b2-c3-d4-e5-f6")
+
+
+def test_module_save_rejects_malformed_mac():
+    from django.core.exceptions import ValidationError
+
+    tournament = TournamentFactory()
+    with pytest.raises(ValidationError):
+        Module.objects.create(tournament=tournament, mac_address="not-a-mac")
 
 
 def test_same_mac_allowed_across_tournaments():
@@ -84,7 +93,7 @@ def test_one_inspection_per_robot_per_day():
     robot = _robot()
     day = datetime.date(2026, 6, 10)
     Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.PASS)
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(IntegrityError):
         Inspection.objects.create(robot=robot, inspection_date=day, result=Inspection.Result.FAIL)
 
 
@@ -96,7 +105,7 @@ def test_measurement_unique_per_criterion():
     InspectionMeasurement.objects.create(
         inspection=insp, criterion_key="diameter_cm", value_number=17
     )
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(IntegrityError):
         InspectionMeasurement.objects.create(
             inspection=insp, criterion_key="diameter_cm", value_number=18
         )
@@ -122,3 +131,5 @@ def test_inspection_models_are_audited():
     assert Robot in registered
     assert Module in registered
     assert Inspection in registered
+    assert InspectionMeasurement in registered
+    assert RobotPhoto in registered
