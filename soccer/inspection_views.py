@@ -70,6 +70,9 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         today = tournament_today(self.tournament)
 
         rows = []
+        # Editor-only admin page at league scale (tens of teams): the
+        # per-team ensure_robots + team_inspection_status queries are an
+        # accepted N+1 here, not worth prefetch complexity.
         for team in league.teams.order_by("name"):
             robots = list(ensure_robots(team))
             rows.append(
@@ -88,7 +91,31 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         return ctx
 
 
-class RobotInspectionView(EditorRequiredMixin, _LeagueScopedMixin, TemplateView):
+class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
+    """Resolve a robot scoped to the league/tournament; reject cross-scope."""
+
+    def get_robot(self):
+        # Scope the team to this league/tournament so a foreign team pk 404s
+        # rather than leaking. The robot row may not exist yet (the dashboard
+        # auto-creates them on first visit), so get_or_create it here too —
+        # consistent with RobotInspectionView and ensure_robots idempotency.
+        from core.models import Team
+
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
+        robot, _ = Robot.objects.get_or_create(team=team, number=self.kwargs["number"])
+        return robot
+
+    def _redirect_to_robot(self):
+        return redirect(
+            "soccer:robot_inspection",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+            team_pk=self.kwargs["team_pk"],
+            number=self.kwargs["number"],
+        )
+
+
+class RobotInspectionView(_RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot. Host+Editor."""
 
     template_name = "soccer/inspection/robot.html"
@@ -100,25 +127,16 @@ class RobotInspectionView(EditorRequiredMixin, _LeagueScopedMixin, TemplateView)
             raise Http404("League is not inspectable.")
         return profile
 
-    def _get_robot(self):
-        # Scope the team to this league/tournament to prevent cross-tournament
-        # access (a team pk from another tournament must 404, not leak).
-        from core.models import Team
-
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
-        robot, _ = Robot.objects.get_or_create(team=team, number=self.kwargs["number"])
-        return robot
-
     def get(self, request, *args, **kwargs):
         profile = self._get_profile()
-        robot = self._get_robot()
+        robot = self.get_robot()
         form_class = build_inspection_form_class(profile.category)
         form = form_class(initial=self._initial_from_existing(robot))
         return self._render(request, profile, robot, form)
 
     def post(self, request, *args, **kwargs):
         profile = self._get_profile()
-        robot = self._get_robot()
+        robot = self.get_robot()
         form_class = build_inspection_form_class(profile.category)
         form = form_class(request.POST)
         if not form.is_valid():
@@ -184,30 +202,6 @@ class RobotInspectionView(EditorRequiredMixin, _LeagueScopedMixin, TemplateView)
                 "today": tournament_today(self.tournament),
                 "photos": robot.photos.all(),
             },
-        )
-
-
-class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
-    """Resolve a robot scoped to the league/tournament; reject cross-scope."""
-
-    def get_robot(self):
-        # Scope the team to this league/tournament so a foreign team pk 404s
-        # rather than leaking. The robot row may not exist yet (the dashboard
-        # auto-creates them on first visit), so get_or_create it here too —
-        # consistent with RobotInspectionView and ensure_robots idempotency.
-        from core.models import Team
-
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
-        robot, _ = Robot.objects.get_or_create(team=team, number=self.kwargs["number"])
-        return robot
-
-    def _redirect_to_robot(self):
-        return redirect(
-            "soccer:robot_inspection",
-            slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
-            team_pk=self.kwargs["team_pk"],
-            number=self.kwargs["number"],
         )
 
 

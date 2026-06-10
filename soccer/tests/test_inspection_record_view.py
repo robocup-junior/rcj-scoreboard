@@ -111,3 +111,22 @@ def test_editor_cannot_inspect_in_other_tournament(client):
     client.force_login(_editor(league.tournament))
     resp = client.get(_url(league, other_team))
     assert resp.status_code == 404
+
+
+def test_post_without_result_rerenders_no_inspection(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(_url(league, team), {"crit_diameter_cm": "21.0"})  # no 'result'
+    assert resp.status_code == 200
+    robot = team.robots.get(number=1)
+    assert not Inspection.objects.filter(robot=robot).exists()
+
+
+def test_robot_inspection_404_when_league_has_no_profile(client):
+    from core.tests.factories import LeagueFactory, TeamFactory
+
+    league = LeagueFactory()  # no LeagueInspectionProfile
+    team = TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    resp = client.get(_url(league, team))
+    assert resp.status_code == 404
