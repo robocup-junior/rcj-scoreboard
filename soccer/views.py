@@ -24,6 +24,7 @@ from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
+from soccer.inspection import team_inspection_status
 from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
@@ -587,6 +588,23 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
                 m.time_label = m.scheduled_start.astimezone(tz).strftime("%H:%M")
             else:
                 m.time_label = "Unscheduled"
+
+            # Soft inspection warning (no hard block). Only leagues a Host
+            # opted into inspection (those with a LeagueInspectionProfile) are
+            # flagged — surfacing "missing" for every team in non-inspected
+            # leagues (Entry, or any league without a profile) would be noise.
+            # `team_inspection_status` is one query per team, inherent to the
+            # check; the league row is already select_related so the guard is
+            # free.
+            league = m.stage.league
+            inspectable = hasattr(league, "inspection_profile")
+            match_date = m.scheduled_start.astimezone(tz).date() if m.scheduled_start else None
+            if inspectable and match_date is not None and m.is_submittable:
+                m.home_inspection = team_inspection_status(m.home_team, match_date)
+                m.away_inspection = team_inspection_status(m.away_team, match_date)
+            else:
+                m.home_inspection = None
+                m.away_inspection = None
 
         # Time-grouped view of the same rows. Preserves DB order so the
         # template can render groups inline without a second sort. The

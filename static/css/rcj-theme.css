@@ -1209,6 +1209,17 @@ dl.kv .desc {
 .mre-team-home { text-align: right; padding-right: 4px; }
 .mre-team-away { text-align: left;  padding-left: 4px; }
 
+/* Soft inspection warning marker on a match row (no hard block). */
+.inspection-marker {
+  display: inline-block;
+  margin: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: help;
+}
+.inspection-marker.inspection-missing { color: var(--warn); }
+.inspection-marker.inspection-failed  { color: var(--danger); }
+
 .mre-score {
   display: inline-flex;
   align-items: center;
