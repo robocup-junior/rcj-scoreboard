@@ -61,19 +61,6 @@ def tournament_today(tournament) -> datetime.date:
     return timezone.now().astimezone(tz).date()
 
 
-def suggest_result(passed_values):
-    """Suggest an overall Result from per-criterion pass flags.
-
-    Any explicit False -> FAIL; otherwise PASS. None (unmeasured) does not
-    fail the suggestion. The inspector may override to CONDITIONAL in the UI.
-    """
-    from soccer.models import Inspection
-
-    if any(p is False for p in passed_values):
-        return Inspection.Result.FAIL
-    return Inspection.Result.PASS
-
-
 def team_inspection_status(team, date) -> str:
     """Soft inspection status for all of a team's robots on ``date``.
 
