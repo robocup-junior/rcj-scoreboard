@@ -255,7 +255,11 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
             photo.save()
             messages.success(request, "Photo uploaded.")
         else:
-            messages.error(request, "Could not upload photo (an image is required).")
+            # Surface the real validation error (missing/corrupt image,
+            # over-size photo, over-long caption) instead of one
+            # hardcoded guess.
+            details = "; ".join(e for errors in form.errors.values() for e in errors)
+            messages.error(request, f"Could not upload photo: {details}")
         return self._redirect_to_robot()
 
 

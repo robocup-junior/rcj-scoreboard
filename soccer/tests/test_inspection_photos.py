@@ -10,6 +10,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from soccer.inspection_forms import RobotPhotoForm
 from soccer.models import RobotPhoto
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
@@ -179,3 +180,14 @@ def test_deleting_photo_removes_file_from_storage(client, settings, tmp_path):
     import pathlib
 
     assert not pathlib.Path(stored).exists()
+
+
+def test_oversize_photo_is_rejected(client, settings, tmp_path, monkeypatch):
+    settings.MEDIA_ROOT = tmp_path
+    # Shrink the cap rather than uploading >10 MB of real bytes.
+    monkeypatch.setattr(RobotPhotoForm, "MAX_IMAGE_BYTES", 10)
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(_upload_url(league, team), {"image": _png_upload()}, follow=True)
+    assert RobotPhoto.objects.count() == 0
+    assert b"too large" in resp.content

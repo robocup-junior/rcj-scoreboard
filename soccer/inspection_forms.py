@@ -13,9 +13,19 @@ class LeagueInspectionProfileForm(forms.ModelForm):
 
 
 class RobotPhotoForm(forms.ModelForm):
+    #: Phones produce 3-8 MB photos; anything past this is misuse or a
+    #: misconfigured camera, and uploads land on local MEDIA_ROOT disk.
+    MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
     class Meta:
         model = RobotPhoto
         fields = ["image", "caption"]
+
+    def clean_image(self):
+        image = self.cleaned_data["image"]
+        if image.size > self.MAX_IMAGE_BYTES:
+            raise forms.ValidationError("Photo is too large (maximum 10 MB).")
+        return image
 
 
 def build_inspection_form_class(category: str):
