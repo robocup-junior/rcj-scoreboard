@@ -1930,3 +1930,12 @@ auditlog.register(Match)
 # drive the generated match grid. Host edits must be traceable for the
 # "why did schedules change?" forensic path.
 auditlog.register(ScheduleTemplate)
+
+# Inspection feature — config and per-robot records must be traceable for
+# the "who certified this robot / changed this MAC?" forensic path.
+auditlog.register(LeagueInspectionProfile)
+auditlog.register(Robot)
+auditlog.register(Module)
+auditlog.register(Inspection)
+auditlog.register(InspectionMeasurement)
+auditlog.register(RobotPhoto)

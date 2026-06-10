@@ -1,6 +1,7 @@
 import datetime
 
 import pytest
+from auditlog.registry import auditlog as _auditlog
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.models import (
@@ -113,3 +114,11 @@ def test_robot_photo_path_groups_by_tournament_and_team():
     path = robot_photo_path(photo, "front.jpg")
     tournament_id = robot.team.league.tournament_id
     assert path == f"robots/{tournament_id}/{robot.team.pk}/front.jpg"
+
+
+def test_inspection_models_are_audited():
+    registered = _auditlog.get_models()
+    assert LeagueInspectionProfile in registered
+    assert Robot in registered
+    assert Module in registered
+    assert Inspection in registered
