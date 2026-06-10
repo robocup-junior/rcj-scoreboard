@@ -1,3 +1,5 @@
+import datetime
+
 import pytest
 from django.urls import reverse
 
@@ -8,7 +10,9 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.tests.factories import LeagueInspectionProfileFactory
+from soccer.inspection import tournament_today
+from soccer.models import Inspection
+from soccer.tests.factories import InspectionFactory, LeagueInspectionProfileFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -36,6 +40,39 @@ def test_dashboard_lists_teams_and_creates_robots(client):
     assert team.name.encode() in resp.content
     # Visiting the dashboard ensures robots exist for the team.
     assert team.robots.count() == 2
+
+
+def test_dashboard_view_past_date_shows_status(client):
+    # A robot that PASSED on a specific past date should read "ok" when the
+    # dashboard is viewed with ?date=<that date>, even though today is empty.
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    league = profile.league
+    team = TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+
+    today = tournament_today(league.tournament)
+    past = today - datetime.timedelta(days=2)
+
+    # Visit once so ensure_robots creates robot #1, then record a PASS in past.
+    client.get(_url(league))
+    robot = team.robots.get(number=1)
+    InspectionFactory(robot=robot, inspection_date=past, result=Inspection.Result.PASS)
+
+    resp = client.get(_url(league), {"date": past.isoformat()})
+    assert resp.status_code == 200
+    assert b"status-ok" in resp.content
+    assert b"read-only history" in resp.content
+
+
+def test_dashboard_invalid_date_falls_back_to_today(client):
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    league = profile.league
+    TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    resp = client.get(_url(league), {"date": "junk"})
+    assert resp.status_code == 200
+    # Falls back to today: no read-only history note.
+    assert b"read-only history" not in resp.content
 
 
 def test_dashboard_anonymous_redirected(client):

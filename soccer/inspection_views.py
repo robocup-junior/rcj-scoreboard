@@ -73,9 +73,22 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
     template_name = "soccer/inspection/dashboard.html"
 
     def get_context_data(self, **kwargs):
+        import datetime
+
         ctx = super().get_context_data(**kwargs)
         league = self.get_league()
         today = tournament_today(self.tournament)
+
+        # Recording stays today-only; the dashboard, however, can show PRIOR
+        # days read-only via ?date=<ISO>. Mirror MatchResultsEntryView's
+        # tolerant parsing: junk/absent falls back to today (no error).
+        view_date = today
+        date_raw = self.request.GET.get("date")
+        if date_raw:
+            try:
+                view_date = datetime.date.fromisoformat(date_raw)
+            except ValueError:
+                view_date = today
 
         rows = []
         # Editor-only admin page at league scale (tens of teams): the
@@ -87,13 +100,15 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
                 {
                     "team": team,
                     "robots": robots,
-                    "status": team_inspection_status(team, today),
+                    "status": team_inspection_status(team, view_date),
                 }
             )
 
         ctx["tournament"] = self.tournament
         ctx["league"] = league
         ctx["today"] = today
+        ctx["view_date"] = view_date
+        ctx["is_past"] = view_date < today
         ctx["rows"] = rows
         ctx["has_profile"] = hasattr(league, "inspection_profile")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)

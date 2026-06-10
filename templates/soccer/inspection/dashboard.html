@@ -18,6 +18,10 @@
     <a class="btn"
        href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Edit profile</a>
   {% endif %}
+  <form method="get" class="meta-row" style="display:inline-flex;gap:6px;align-items:center">
+    <input type="date" name="date" value="{{ view_date|date:'Y-m-d' }}" aria-label="View date">
+    <button class="btn btn-sm" type="submit">View</button>
+  </form>
   <span class="muted">{{ today }}</span>
 {% endblock %}
 
@@ -26,6 +30,10 @@
     <div class="panel-head">
       <div class="panel-title">{{ league.name }}</div>
     </div>
+
+    {% if is_past %}
+      <div class="panel-empty muted">Viewing {{ view_date }} (read-only history)</div>
+    {% endif %}
 
     {% if not has_profile %}
       <div class="panel-empty">
