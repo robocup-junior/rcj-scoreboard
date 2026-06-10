@@ -1885,6 +1885,41 @@ class InspectionMeasurement(models.Model):
         return f"{self.criterion_key} = {self.value_number or self.value_bool}"
 
 
+def robot_photo_path(instance, filename):
+    """media/robots/<tournament_id>/<team_id>/<filename>."""
+    team = instance.robot.team
+    return f"robots/{team.league.tournament_id}/{team.pk}/{filename}"
+
+
+class RobotPhoto(models.Model):
+    """A photo in a robot's gallery, optionally tagged to a day's inspection."""
+
+    robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(upload_to=robot_photo_path)
+    caption = models.CharField(max_length=200, blank=True)
+    inspection = models.ForeignKey(
+        Inspection,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="photos",
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["robot", "-created_at"]
+
+    def __str__(self):
+        return f"Photo of {self.robot}"
+
+
 # Audit-log registration — placed at module bottom so the import happens
 # after the model class is fully defined. Matches the pattern in
 # core.models (spec §5.2 + issue #38 scope).

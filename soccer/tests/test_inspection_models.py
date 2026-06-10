@@ -9,6 +9,8 @@ from soccer.models import (
     LeagueInspectionProfile,
     Module,
     Robot,
+    RobotPhoto,
+    robot_photo_path,
 )
 
 pytestmark = pytest.mark.django_db
@@ -103,3 +105,11 @@ def test_ok_results_constant():
     assert Inspection.Result.PASS in Inspection.OK_RESULTS
     assert Inspection.Result.CONDITIONAL in Inspection.OK_RESULTS
     assert Inspection.Result.FAIL not in Inspection.OK_RESULTS
+
+
+def test_robot_photo_path_groups_by_tournament_and_team():
+    robot = _robot()
+    photo = RobotPhoto(robot=robot)
+    path = robot_photo_path(photo, "front.jpg")
+    tournament_id = robot.team.league.tournament_id
+    assert path == f"robots/{tournament_id}/{robot.team.pk}/front.jpg"
