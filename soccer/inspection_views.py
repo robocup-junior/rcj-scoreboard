@@ -250,13 +250,20 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             # that already exists, and the natural workflow (photograph
             # first, record results after) would otherwise leave them
             # at inspection=None — invisible on the read-only history
-            # page, which lists inspection.photos only.
+            # page, which lists inspection.photos only. Per-row save()
+            # rather than queryset .update(): RobotPhoto is
+            # auditlog-registered and update() skips save signals, which
+            # would leave the photo-becomes-evidence change without a
+            # LogEntry; the count is a handful of same-day photos.
             day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
-            robot.photos.filter(
+            adoptable = robot.photos.filter(
                 inspection__isnull=True,
                 created_at__gte=day_start,
                 created_at__lt=day_end,
-            ).update(inspection=inspection)
+            )
+            for photo in adoptable:
+                photo.inspection = inspection
+                photo.save(update_fields=["inspection"])
         messages.success(request, f"Inspection saved for robot {robot.number}.")
         return redirect(
             "soccer:inspection_dashboard",

@@ -293,3 +293,31 @@ def test_post_with_past_date_still_writes_today(client):
     past_insp.refresh_from_db()
     assert past_insp.result == Inspection.Result.PASS  # untouched
     assert Inspection.objects.filter(robot=robot, inspection_date=today).count() == 1
+
+
+def test_photo_adoption_is_audit_logged(client, settings, tmp_path):
+    """Adoption ties a photo to the day's inspection — that's the
+    "photo became evidence" moment, and it must leave an auditlog
+    trail like the upload-time tagging does (queryset .update() would
+    skip the save signals auditlog hooks)."""
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    from soccer.models import RobotPhoto
+
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team))
+    robot = team.robots.get(number=1)
+    photo = _add_photo(robot, settings, tmp_path)
+
+    pre = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(RobotPhoto), object_pk=str(photo.pk)
+    ).count()
+    client.post(_url(league, team), {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
+    photo.refresh_from_db()
+    assert photo.inspection is not None
+    post = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(RobotPhoto), object_pk=str(photo.pk)
+    ).count()
+    assert post == pre + 1
