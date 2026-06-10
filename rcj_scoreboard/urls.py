@@ -9,7 +9,13 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from core.health import healthz
+
 urlpatterns = [
+    # Container-orchestrator probe (issue #37): unauthenticated, no
+    # redirects, DB-reachability only. Mounted at the root so the
+    # Docker/Portainer healthcheck URL never depends on app routing.
+    path("healthz/", healthz, name="healthz"),
     path("admin/", admin.site.urls),
     # `/api/v1/` — populated by #31. Replace with an `include()` of
     # the DRF URLconf; if that module declares its own `app_name`,
