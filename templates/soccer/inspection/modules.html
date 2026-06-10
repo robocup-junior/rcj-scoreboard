@@ -1,0 +1,66 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Modules</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  Modules <span class="muted">· {{ modules|length }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Register a module</div>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="btn btn-primary btn-sm">Add / save module</button>
+  </form>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Modules</div>
+  </div>
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th scope="col">MAC</th>
+        <th scope="col">Type</th>
+        <th scope="col">Robot</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for module in modules %}
+        <tr>
+          <td>{{ module.mac_address }}</td>
+          <td>{{ module.module_type }}</td>
+          <td>
+            {% if module.robot %}
+              {{ module.robot.team.name }} #{{ module.robot.number }}
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <form method="post"
+                  action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="4"><span class="muted">No modules registered yet.</span></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

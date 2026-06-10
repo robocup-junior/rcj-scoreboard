@@ -6,11 +6,17 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import FormView, TemplateView, View
 
-from core.mixins import EditorRequiredMixin, HostRequiredMixin, _LeagueScopedMixin
+from core.mixins import (
+    EditorRequiredMixin,
+    HostRequiredMixin,
+    _LeagueScopedMixin,
+    _TournamentScopedMixin,
+)
 from soccer.inspection import ensure_robots, team_inspection_status, tournament_today
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
+    ModuleForm,
     RobotPhotoForm,
     build_inspection_form_class,
 )
@@ -18,6 +24,7 @@ from soccer.models import (
     Inspection,
     InspectionMeasurement,
     LeagueInspectionProfile,
+    Module,
     Robot,
     RobotPhoto,
 )
@@ -230,3 +237,62 @@ class RobotPhotoDeleteView(_RobotScopedMixin, View):
         photo.delete()
         messages.success(request, "Photo deleted.")
         return self._redirect_to_robot()
+
+
+class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
+    """List + create modules for a tournament; assign to robots."""
+
+    template_name = "soccer/inspection/modules.html"
+
+    def _scoped_robots(self):
+        # Robots whose team belongs to a league in this tournament.
+        return Robot.objects.filter(team__league__tournament=self.tournament).select_related("team")
+
+    def _form(self, data=None):
+        form = ModuleForm(data=data)
+        form.fields["robot"].queryset = self._scoped_robots()
+        return form
+
+    def _render(self, request, form):
+        return render(
+            request,
+            self.template_name,
+            {
+                "tournament": self.tournament,
+                "form": form,
+                "modules": Module.objects.filter(tournament=self.tournament).select_related(
+                    "robot", "robot__team"
+                ),
+            },
+        )
+
+    def get(self, request, *args, **kwargs):
+        return self._render(request, self._form())
+
+    def post(self, request, *args, **kwargs):
+        from django.db import IntegrityError, transaction
+
+        form = self._form(data=request.POST)
+        if not form.is_valid():
+            return self._render(request, form)
+
+        module = form.save(commit=False)
+        module.tournament = self.tournament
+        try:
+            with transaction.atomic():
+                module.save()
+        except IntegrityError:
+            # Catches the Upper("mac_address") functional unique constraint,
+            # which full_clean cannot see.
+            form.add_error("mac_address", "This MAC is already registered for this tournament.")
+            return self._render(request, form)
+        messages.success(request, "Module saved.")
+        return redirect("soccer:inspection_modules", slug=self.tournament.slug)
+
+
+class ModuleDeleteView(EditorRequiredMixin, _TournamentScopedMixin, View):
+    def post(self, request, *args, **kwargs):
+        module = get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament)
+        module.delete()
+        messages.success(request, "Module deleted.")
+        return redirect("soccer:inspection_modules", slug=self.tournament.slug)

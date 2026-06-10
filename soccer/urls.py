@@ -79,6 +79,16 @@ urlpatterns = [
         name="robot_photo_delete",
     ),
     path(
+        "inspection/modules/",
+        inspection_views.ModuleRegistryView.as_view(),
+        name="inspection_modules",
+    ),
+    path(
+        "inspection/modules/<int:pk>/delete/",
+        inspection_views.ModuleDeleteView.as_view(),
+        name="inspection_module_delete",
+    ),
+    path(
         "leagues/<str:abbrev>/standings/",
         standings_views.LeagueStandingsRedirectView.as_view(),
         name="league_standings",
