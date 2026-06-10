@@ -54,6 +54,8 @@ def test_duplicate_mac_rejected_same_tournament(client):
     )
     # Re-render with an error (200, not a redirect), no new row.
     assert resp.status_code == 200
+    # The duplicate must surface as a form error, not be silently swallowed.
+    assert b"already registered" in resp.content
     assert Module.objects.filter(tournament=tournament).count() == 1
 
 
