@@ -3,8 +3,8 @@ import datetime
 import pytest
 
 from core.tests.factories import TeamFactory, TournamentFactory
-from soccer.inspection import ensure_robots, tournament_today
-from soccer.models import Robot
+from soccer.inspection import ensure_robots, suggest_result, tournament_today
+from soccer.models import Inspection, Robot
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
 pytestmark = pytest.mark.django_db
@@ -69,3 +69,16 @@ def test_tournament_today_invalid_tz_falls_back_to_utc():
     t = TournamentFactory(timezone="Not/AZone")
     # Should not raise; returns a date.
     assert isinstance(tournament_today(t), datetime.date)
+
+
+def test_suggest_result_all_pass():
+    assert suggest_result([True, True, True]) == Inspection.Result.PASS
+
+
+def test_suggest_result_any_fail():
+    assert suggest_result([True, False, True]) == Inspection.Result.FAIL
+
+
+def test_suggest_result_unknown_values_ignored_for_pass():
+    # None = not yet measured; treated as not-failing for the suggestion.
+    assert suggest_result([True, None, True]) == Inspection.Result.PASS
