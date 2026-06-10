@@ -57,7 +57,13 @@
               <td><span class="status status-{{ row.status }}">{{ row.status }}</span></td>
               <td>
                 {% for robot in row.robots %}
-                  <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
+                  {% if is_past %}
+                    {# History view: the recording form is today-only, so a #}
+                    {# link here would silently edit today's record. #}
+                    <span>Robot {{ robot.number }}</span>
+                  {% else %}
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
+                  {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}
               </td>

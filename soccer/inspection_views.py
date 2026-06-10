@@ -83,11 +83,14 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         # Recording stays today-only; the dashboard, however, can show PRIOR
         # days read-only via ?date=<ISO>. Mirror MatchResultsEntryView's
         # tolerant parsing: junk/absent falls back to today (no error).
+        # Future dates clamp to today — there is nothing to show ahead of
+        # time, and rendering one would show every team as "missing"
+        # without the history banner.
         view_date = today
         date_raw = self.request.GET.get("date")
         if date_raw:
             try:
-                view_date = datetime.date.fromisoformat(date_raw)
+                view_date = min(datetime.date.fromisoformat(date_raw), today)
             except ValueError:
                 view_date = today
 

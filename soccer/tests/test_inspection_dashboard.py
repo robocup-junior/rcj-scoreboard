@@ -84,3 +84,43 @@ def test_dashboard_anonymous_redirected(client):
     resp = client.get(_url(league))
     assert resp.status_code in (301, 302)
     assert "/accounts/login" in resp["Location"]
+
+
+def test_dashboard_past_date_renders_no_recording_links(client):
+    # The recording form is today-only, so the history view must not link
+    # to it — a "fix yesterday" click would silently edit today's record.
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    league = profile.league
+    team = TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league))  # creates robot #1
+
+    today = tournament_today(league.tournament)
+    past = today - datetime.timedelta(days=1)
+    resp = client.get(_url(league), {"date": past.isoformat()})
+    robot_url = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+    assert robot_url.encode() not in resp.content
+    # Today's view still links.
+    resp_today = client.get(_url(league))
+    assert robot_url.encode() in resp_today.content
+
+
+def test_dashboard_future_date_clamps_to_today(client):
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    league = profile.league
+    TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    today = tournament_today(league.tournament)
+    future = today + datetime.timedelta(days=3)
+    resp = client.get(_url(league), {"date": future.isoformat()})
+    assert resp.status_code == 200
+    assert b"read-only history" not in resp.content  # treated as today
+    assert today.isoformat().encode() in resp.content
