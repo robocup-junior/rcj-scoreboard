@@ -57,3 +57,61 @@ def test_anonymous_redirected(client):
     resp = client.get(_url(league))
     assert resp.status_code in (301, 302)
     assert "/accounts/login" in resp["Location"]
+
+
+def test_category_change_blocked_once_inspections_exist(client):
+    from core.tests.factories import TeamFactory
+    from soccer.tests.factories import InspectionFactory, RobotFactory
+
+    league = LeagueFactory()
+    profile = LeagueInspectionProfile.objects.create(
+        league=league, category=LeagueInspectionProfile.Category.INFRARED
+    )
+    robot = RobotFactory(team=TeamFactory(league=league))
+    InspectionFactory(robot=robot)
+
+    client.force_login(_host(league.tournament))
+    resp = client.post(
+        _url(league),
+        {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
+    )
+    assert resp.status_code == 200  # re-rendered with the error
+    assert b"cannot be changed" in resp.content
+    profile.refresh_from_db()
+    assert profile.category == LeagueInspectionProfile.Category.INFRARED
+
+
+def test_category_change_allowed_without_inspections(client):
+    league = LeagueFactory()
+    profile = LeagueInspectionProfile.objects.create(
+        league=league, category=LeagueInspectionProfile.Category.INFRARED
+    )
+    client.force_login(_host(league.tournament))
+    resp = client.post(
+        _url(league),
+        {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
+    )
+    assert resp.status_code in (302, 303)
+    profile.refresh_from_db()
+    assert profile.category == LeagueInspectionProfile.Category.VISION
+
+
+def test_robots_per_team_still_editable_with_inspections(client):
+    from core.tests.factories import TeamFactory
+    from soccer.tests.factories import InspectionFactory, RobotFactory
+
+    league = LeagueFactory()
+    profile = LeagueInspectionProfile.objects.create(
+        league=league, category=LeagueInspectionProfile.Category.INFRARED, robots_per_team=2
+    )
+    robot = RobotFactory(team=TeamFactory(league=league))
+    InspectionFactory(robot=robot)
+
+    client.force_login(_host(league.tournament))
+    resp = client.post(
+        _url(league),
+        {"category": LeagueInspectionProfile.Category.INFRARED, "robots_per_team": 3},
+    )
+    assert resp.status_code in (302, 303)
+    profile.refresh_from_db()
+    assert profile.robots_per_team == 3

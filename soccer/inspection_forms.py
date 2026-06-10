@@ -11,6 +11,25 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         model = LeagueInspectionProfile
         fields = ["category", "robots_per_team"]
 
+    def clean_category(self):
+        category = self.cleaned_data["category"]
+        # Recorded measurements are keyed by the category's criteria
+        # template, and both the editable form and the read-only history
+        # page resolve that template from the *current* category at
+        # render time. Switching it mid-tournament would silently hide
+        # every measurement whose key is absent from the new template —
+        # the rows (and their audit trail) survive, but the history pages
+        # stop showing them. A fresh profile stays fully editable.
+        if (
+            self.instance.pk
+            and "category" in self.changed_data
+            and Inspection.objects.filter(robot__team__league=self.instance.league).exists()
+        ):
+            raise forms.ValidationError(
+                "Category cannot be changed once inspections have been recorded for this league."
+            )
+        return category
+
 
 class RobotPhotoForm(forms.ModelForm):
     #: Phones produce 3-8 MB photos; anything past this is misuse or a
