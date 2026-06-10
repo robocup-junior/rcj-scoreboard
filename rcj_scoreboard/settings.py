@@ -36,6 +36,10 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Required by FORM_RENDERER below: TemplatesSetting resolves form
+    # templates through normal template loading, so django/forms/... and
+    # our overrides must be discoverable as app templates.
+    "django.forms",
     "django_countries",
     "auditlog",
     "core.apps.CoreConfig",
@@ -82,6 +86,12 @@ TEMPLATES = [
         },
     },
 ]
+
+# Project-wide form rendering: injects the Bootstrap form-control /
+# form-select / form-check-input classes the theme styles, and gives
+# `{{ form }}` a Bootstrap-shaped default template. See
+# core/forms_rendering.py.
+FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
 
 WSGI_APPLICATION = "rcj_scoreboard.wsgi.application"
 

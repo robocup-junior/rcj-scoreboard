@@ -1429,3 +1429,28 @@ dl.kv .desc {
   .mre-toolbar { padding-left: 14px; padding-right: 14px; }
   .mre-ghost { margin-left: 14px; margin-right: 14px; }
 }
+
+/* ═══ Form layout (inspection + shared) ═══ */
+/* Dense field grid for forms with many short inputs (inspection
+   criteria, module registry). Children are the renderer's mb-3 field
+   blocks; each spans one column, wrapping responsively. */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  column-gap: 18px;
+}
+
+/* Single-row upload form: file input + caption + button. */
+.photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
+
+.photo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }

@@ -53,7 +53,7 @@ def build_inspection_form_class(category: str):
     # optional, so nothing else would stop it). The field stays required,
     # so the blank option is rejected with a validation error.
     fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
-    fields["notes"] = forms.CharField(required=False, widget=forms.Textarea)
+    fields["notes"] = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
 
     def clean(self):
         # The overall result is the inspector's judgment and measurements

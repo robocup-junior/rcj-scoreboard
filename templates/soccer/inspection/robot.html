@@ -23,10 +23,22 @@
     <div class="panel-head">
       <div class="panel-title">Inspection</div>
     </div>
-    <form method="post">
+    <form method="post" novalidate class="panel-body">
       {% csrf_token %}
-      {{ form.as_p }}
-      <button type="submit">Save inspection</button>
+      {% if form.non_field_errors %}
+        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+      {% endif %}
+      {# Measurement criteria in a two-column grid; result + notes full width. #}
+      <div class="form-grid">
+        {% for field in form.visible_fields %}
+          {% if field.name != "result" and field.name != "notes" %}
+            {% include "tournament/_form_field.html" with field=field %}
+          {% endif %}
+        {% endfor %}
+      </div>
+      {% include "tournament/_form_field.html" with field=form.result %}
+      {% include "tournament/_form_field.html" with field=form.notes %}
+      <button type="submit" class="btn btn-primary">Save inspection</button>
     </form>
   </div>
 
@@ -34,24 +46,28 @@
     <div class="panel-head">
       <div class="panel-title">Photos</div>
     </div>
-    <form method="post" enctype="multipart/form-data"
+    <form method="post" enctype="multipart/form-data" class="panel-body photo-upload-row"
           action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
       {% csrf_token %}
-      <input type="file" name="image" accept="image/*" capture="environment">
-      <input type="text" name="caption" placeholder="Caption (optional)">
-      <button type="submit">Upload photo</button>
+      <input type="file" name="image" accept="image/*" capture="environment"
+             class="form-control" aria-label="Photo">
+      <input type="text" name="caption" placeholder="Caption (optional)"
+             class="form-control" aria-label="Caption">
+      <button type="submit" class="btn btn-outline-primary">Upload photo</button>
     </form>
     <ul class="photo-list">
       {% for photo in photos %}
-        <li>
+        <li class="photo-item">
           <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" alt="" width="160">
-          {{ photo.caption }}
+          <span class="muted">{{ photo.caption }}</span>
           <form method="post"
                 action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">
             {% csrf_token %}
-            <button type="submit">delete</button>
+            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
           </form>
         </li>
+      {% empty %}
+        <li class="panel-empty muted">No photos yet.</li>
       {% endfor %}
     </ul>
   </div>

@@ -1,5 +1,4 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -15,9 +14,11 @@
   <div class="panel-head">
     <div class="panel-title">Register a module</div>
   </div>
-  <form method="post">
+  <form method="post" novalidate class="panel-body">
     {% csrf_token %}
-    {{ form.as_p }}
+    <div class="form-grid">
+      {{ form }}
+    </div>
     <button type="submit" class="btn btn-primary btn-sm">Add / save module</button>
   </form>
 </div>
