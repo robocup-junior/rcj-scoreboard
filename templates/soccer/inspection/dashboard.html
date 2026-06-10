@@ -1,0 +1,59 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Inspection</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Inspection
+{% endblock %}
+
+{% block tournament_actions %}
+  <span class="muted">{{ today }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">{{ league.name }}</div>
+    </div>
+
+    {% if not has_profile %}
+      <div class="panel-empty">
+        No inspection profile configured for this league.
+      </div>
+    {% endif %}
+
+    {% if rows %}
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Team</th>
+            <th>Status</th>
+            <th>Robots</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.team.name }}</td>
+              <td><span class="status status-{{ row.status }}">{{ row.status }}</span></td>
+              <td>
+                {% for robot in row.robots %}
+                  <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
+                  {% if not forloop.last %}<span class="sep">·</span>{% endif %}
+                {% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="panel-empty">No teams in this league yet.</div>
+    {% endif %}
+  </div>
+{% endblock %}
