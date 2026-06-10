@@ -32,6 +32,7 @@
       <tr>
         <th scope="col">MAC</th>
         <th scope="col">Type</th>
+        <th scope="col">Label</th>
         <th scope="col">Robot</th>
         <th scope="col" class="text-end">Actions</th>
       </tr>
@@ -41,11 +42,12 @@
         <tr>
           <td>{{ module.mac_address }}</td>
           <td>{{ module.module_type }}</td>
+          <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>
             {% if module.robot %}
               {{ module.robot.team.name }} #{{ module.robot.number }}
             {% else %}
-              <span class="muted">—</span>
+              <span class="muted">unassigned</span>
             {% endif %}
           </td>
           <td class="text-end">
@@ -58,7 +60,7 @@
         </tr>
       {% empty %}
         <tr>
-          <td colspan="4"><span class="muted">No modules registered yet.</span></td>
+          <td colspan="5"><span class="muted">No modules registered yet.</span></td>
         </tr>
       {% endfor %}
     </tbody>

@@ -240,6 +240,11 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 "form": form,
                 "today": tournament_today(self.tournament),
                 "photos": robot.photos.all(),
+                "modules": robot.modules.order_by("mac_address"),
+                "module_form": ModuleForm(),
+                "unassigned_modules": Module.objects.filter(
+                    tournament=self.tournament, robot__isnull=True
+                ).order_by("mac_address"),
             },
         )
 
@@ -297,19 +302,66 @@ class RobotPhotoDeleteView(_RobotScopedMixin, View):
         return self._redirect_to_robot()
 
 
+class RobotModuleRegisterView(_RobotScopedMixin, View):
+    """Register a new module directly assigned to this robot."""
+
+    def post(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        form = ModuleForm(request.POST)
+        if form.is_valid():
+            module = form.save(commit=False)
+            module.tournament = self.tournament
+            module.robot = robot
+            try:
+                with transaction.atomic():
+                    module.save()
+            except IntegrityError:
+                # The Upper("mac_address") functional unique constraint,
+                # which full_clean cannot see.
+                messages.error(request, "This MAC is already registered for this tournament.")
+            else:
+                messages.success(request, f"Module {module.mac_address} registered.")
+        else:
+            details = "; ".join(e for errors in form.errors.values() for e in errors)
+            messages.error(request, f"Could not register module: {details}")
+        return self._redirect_to_robot()
+
+
+class RobotModuleAttachView(_RobotScopedMixin, View):
+    """Assign an existing unassigned module to this robot."""
+
+    def post(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        module = get_object_or_404(
+            Module,
+            pk=request.POST.get("module_pk"),
+            tournament=self.tournament,
+            robot__isnull=True,
+        )
+        module.robot = robot
+        module.save()
+        messages.success(request, f"Module {module.mac_address} assigned.")
+        return self._redirect_to_robot()
+
+
+class RobotModuleDetachView(_RobotScopedMixin, View):
+    """Return a module to the tournament's unassigned pool."""
+
+    def post(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        module = get_object_or_404(Module, pk=self.kwargs["module_pk"], robot=robot)
+        module.robot = None
+        module.save()
+        messages.success(request, f"Module {module.mac_address} detached.")
+        return self._redirect_to_robot()
+
+
 class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
-    """List + create modules for a tournament; assign to robots."""
+    """Tournament-wide module inventory: register identities, see
+    assignments. Assigning to a robot happens on the robot's inspection
+    page, where the robot is unambiguous."""
 
     template_name = "soccer/inspection/modules.html"
-
-    def _scoped_robots(self):
-        # Robots whose team belongs to a league in this tournament.
-        return Robot.objects.filter(team__league__tournament=self.tournament).select_related("team")
-
-    def _form(self, data=None):
-        form = ModuleForm(data=data)
-        form.fields["robot"].queryset = self._scoped_robots()
-        return form
 
     def _render(self, request, form):
         return render(
@@ -325,10 +377,10 @@ class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
         )
 
     def get(self, request, *args, **kwargs):
-        return self._render(request, self._form())
+        return self._render(request, ModuleForm())
 
     def post(self, request, *args, **kwargs):
-        form = self._form(data=request.POST)
+        form = ModuleForm(data=request.POST)
         if not form.is_valid():
             return self._render(request, form)
 

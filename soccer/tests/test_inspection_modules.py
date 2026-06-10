@@ -23,25 +23,92 @@ def _url(tournament):
     return reverse("soccer:inspection_modules", kwargs={"slug": tournament.slug})
 
 
-def test_editor_creates_and_assigns_module(client):
-    profile = LeagueInspectionProfileFactory(robots_per_team=1)
-    tournament = profile.league.tournament
-    team = TeamFactory(league=profile.league)
-    robot = RobotFactory(team=team, number=1)
+def test_editor_registers_unassigned_module(client):
+    # The registry records identities only; assignment happens on the
+    # robot inspection page where the robot is given by the URL.
+    tournament = TournamentFactory()
     client.force_login(_editor(tournament))
     resp = client.post(
         _url(tournament),
-        {
-            "mac_address": "a1b2c3d4e5f6",
-            "label": "comm-1",
-            "module_type": "comm",
-            "robot": robot.pk,
-        },
+        {"mac_address": "a1b2c3d4e5f6", "label": "comm-1", "module_type": "comm"},
     )
     assert resp.status_code in (302, 303)
     module = Module.objects.get(tournament=tournament)
     assert module.mac_address == "A1:B2:C3:D4:E5:F6"
+    assert module.robot is None
+
+
+def _robot_modules_setup():
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    team = TeamFactory(league=profile.league)
+    robot = RobotFactory(team=team, number=1)
+    return profile.league, robot
+
+
+def _robot_kwargs(league, robot):
+    return {
+        "slug": league.tournament.slug,
+        "abbrev": league.abbrev,
+        "team_pk": robot.team.pk,
+        "number": robot.number,
+    }
+
+
+def test_register_module_for_robot(client):
+    league, robot = _robot_modules_setup()
+    client.force_login(_editor(league.tournament))
+    url = reverse("soccer:robot_module_register", kwargs=_robot_kwargs(league, robot))
+    resp = client.post(url, {"mac_address": "a1b2c3d4e5f6", "label": "left", "module_type": "comm"})
+    assert resp.status_code in (302, 303)
+    module = Module.objects.get(tournament=league.tournament)
     assert module.robot == robot
+    assert module.mac_address == "A1:B2:C3:D4:E5:F6"
+
+
+def test_register_duplicate_mac_for_robot_flashes_error(client):
+    league, robot = _robot_modules_setup()
+    Module.objects.create(tournament=league.tournament, mac_address="A1:B2:C3:D4:E5:F6")
+    client.force_login(_editor(league.tournament))
+    url = reverse("soccer:robot_module_register", kwargs=_robot_kwargs(league, robot))
+    resp = client.post(url, {"mac_address": "a1b2c3d4e5f6", "module_type": "comm"}, follow=True)
+    assert b"already registered" in resp.content
+    assert Module.objects.count() == 1
+
+
+def test_attach_existing_module_to_robot(client):
+    league, robot = _robot_modules_setup()
+    module = Module.objects.create(tournament=league.tournament, mac_address="A1:B2:C3:D4:E5:F6")
+    client.force_login(_editor(league.tournament))
+    url = reverse("soccer:robot_module_attach", kwargs=_robot_kwargs(league, robot))
+    resp = client.post(url, {"module_pk": module.pk})
+    assert resp.status_code in (302, 303)
+    module.refresh_from_db()
+    assert module.robot == robot
+
+
+def test_attach_rejects_module_from_other_tournament(client):
+    league, robot = _robot_modules_setup()
+    foreign = Module.objects.create(tournament=TournamentFactory(), mac_address="A1:B2:C3:D4:E5:F6")
+    client.force_login(_editor(league.tournament))
+    url = reverse("soccer:robot_module_attach", kwargs=_robot_kwargs(league, robot))
+    resp = client.post(url, {"module_pk": foreign.pk})
+    assert resp.status_code == 404
+    foreign.refresh_from_db()
+    assert foreign.robot is None
+
+
+def test_detach_module_returns_it_to_pool(client):
+    league, robot = _robot_modules_setup()
+    module = Module.objects.create(
+        tournament=league.tournament, mac_address="A1:B2:C3:D4:E5:F6", robot=robot
+    )
+    client.force_login(_editor(league.tournament))
+    kwargs = _robot_kwargs(league, robot) | {"module_pk": module.pk}
+    resp = client.post(reverse("soccer:robot_module_detach", kwargs=kwargs))
+    assert resp.status_code in (302, 303)
+    module.refresh_from_db()
+    assert module.robot is None
+    assert Module.objects.count() == 1  # still registered
 
 
 def test_duplicate_mac_rejected_same_tournament(client):

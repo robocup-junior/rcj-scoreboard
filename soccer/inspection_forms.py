@@ -82,9 +82,17 @@ def build_inspection_form_class(category: str):
 
 
 class ModuleForm(forms.ModelForm):
+    """Register a module's identity (MAC/label/type).
+
+    Deliberately has no ``robot`` field: assignment happens on the robot
+    inspection page, where the robot is given by the URL — a
+    tournament-wide robot dropdown would also offer surplus robots the
+    rest of the feature treats as non-existent.
+    """
+
     class Meta:
         model = Module
-        fields = ["mac_address", "label", "module_type", "robot"]
+        fields = ["mac_address", "label", "module_type"]
 
     def clean_mac_address(self):
         from soccer.inspection import normalize_mac
