@@ -61,7 +61,7 @@ def test_dashboard_view_past_date_shows_status(client):
     resp = client.get(_url(league), {"date": past.isoformat()})
     assert resp.status_code == 200
     assert b"pill ok" in resp.content
-    assert b"read-only history" in resp.content
+    assert b"Read-only history" in resp.content
 
 
 def test_dashboard_invalid_date_falls_back_to_today(client):
@@ -72,7 +72,7 @@ def test_dashboard_invalid_date_falls_back_to_today(client):
     resp = client.get(_url(league), {"date": "junk"})
     assert resp.status_code == 200
     # Falls back to today: no read-only history note.
-    assert b"read-only history" not in resp.content
+    assert b"Read-only history" not in resp.content
 
 
 def test_dashboard_anonymous_redirected(client):
@@ -126,7 +126,7 @@ def test_dashboard_future_date_is_read_only_upcoming(client):
     future = today + datetime.timedelta(days=3)
     resp = client.get(_url(league), {"date": future.isoformat()})
     assert resp.status_code == 200
-    assert b"upcoming" in resp.content
+    assert b"Upcoming" in resp.content
     assert future.isoformat().encode() in resp.content
     robot_url = reverse(
         "soccer:robot_inspection",
