@@ -1,6 +1,7 @@
 """Per-stage configuration for soccer leagues."""
 
 import datetime
+import logging
 import zoneinfo
 
 from django.conf import settings
@@ -11,13 +12,15 @@ from django.core.validators import (
     MinValueValidator,
     RegexValidator,
 )
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Upper
 from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
 from core.models import League, Stage, StageEntry, Team, Tournament, Venue
 from soccer.inspection import MAC_PATTERN, normalize_mac
+
+logger = logging.getLogger(__name__)
 
 SOCCER_LEAGUE_APP = "soccer"
 
@@ -1979,12 +1982,29 @@ def _delete_robot_photo_file(sender, instance, **kwargs):
     photos are deleted through more paths than the UI view: Django admin
     (the documented recovery path for surplus robots) and FK cascades from
     Robot/Team/Tournament all drop rows. One receiver covers every path so
-    MEDIA_ROOT does not accumulate orphans. Row-first ordering holds by
-    construction: post_delete fires after the DB delete, so a storage
-    failure orphans a file rather than leaving a row whose file is gone.
+    MEDIA_ROOT does not accumulate orphans.
+
+    The storage delete is deferred to transaction.on_commit: post_delete
+    fires inside any enclosing atomic block, and deleting the file
+    immediately would leave a restored row pointing at a missing file if
+    that transaction rolls back. Row-first ordering still holds — the
+    callback runs only after the row deletion is durable. Storage errors
+    in the callback are logged, not raised: an orphaned file is the
+    benign failure mode, and raising from on_commit would mask the
+    already-committed delete (and any later post_delete work, e.g. audit
+    logging) with a spurious error.
     """
-    if instance.image:
-        instance.image.delete(save=False)
+    if not instance.image:
+        return
+    storage, name = instance.image.storage, instance.image.name
+
+    def _delete_file():
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.warning("Failed to delete robot photo file %r from storage", name, exc_info=True)
+
+    transaction.on_commit(_delete_file)
 
 
 # Audit-log registration — placed at module bottom so the import happens

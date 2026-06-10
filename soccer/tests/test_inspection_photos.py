@@ -157,7 +157,9 @@ def test_robot_page_renders_photo_through_authorized_url(client, settings, tmp_p
     assert photo.image.url.encode() not in resp.content
 
 
-def test_deleting_photo_removes_file_from_storage(client, settings, tmp_path):
+def test_deleting_photo_removes_file_from_storage(
+    client, settings, tmp_path, django_capture_on_commit_callbacks
+):
     settings.MEDIA_ROOT = tmp_path
     league, team = _setup()
     client.force_login(_editor(league.tournament))
@@ -175,7 +177,10 @@ def test_deleting_photo_removes_file_from_storage(client, settings, tmp_path):
             "photo_pk": photo.pk,
         },
     )
-    client.post(del_url)
+    # Storage cleanup is deferred to transaction.on_commit; execute the
+    # captured callbacks the way a real request commit would.
+    with django_capture_on_commit_callbacks(execute=True):
+        client.post(del_url)
     assert not RobotPhoto.objects.filter(pk=photo.pk).exists()
     import pathlib
 
@@ -193,7 +198,9 @@ def test_oversize_photo_is_rejected(client, settings, tmp_path, monkeypatch):
     assert b"too large" in resp.content
 
 
-def test_cascade_delete_removes_photo_file(client, settings, tmp_path):
+def test_cascade_delete_removes_photo_file(
+    client, settings, tmp_path, django_capture_on_commit_callbacks
+):
     """Deleting the robot (admin/recovery path) must clean up photo files
     via the post_delete receiver, not just the UI delete view."""
     import pathlib
@@ -205,6 +212,62 @@ def test_cascade_delete_removes_photo_file(client, settings, tmp_path):
     photo = RobotPhoto.objects.get(robot__team=team)
     stored = pathlib.Path(photo.image.path)
     assert stored.exists()
-    photo.robot.delete()  # cascades to RobotPhoto
+    with django_capture_on_commit_callbacks(execute=True):
+        photo.robot.delete()  # cascades to RobotPhoto
     assert not RobotPhoto.objects.exists()
     assert not stored.exists()
+
+
+def test_rolled_back_delete_keeps_photo_file(client, settings, tmp_path):
+    """A delete inside a transaction that rolls back must keep the file:
+    the post_delete receiver defers storage cleanup to on_commit, so a
+    restored row never points at a missing file."""
+    import pathlib
+
+    from django.db import transaction
+
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    photo_pk = photo.pk  # delete() nulls the in-memory pk
+    stored = pathlib.Path(photo.image.path)
+
+    class _Boom(Exception):
+        pass
+
+    with pytest.raises(_Boom), transaction.atomic():
+        photo.delete()
+        raise _Boom()
+    assert RobotPhoto.objects.filter(pk=photo_pk).exists()
+    assert stored.exists()
+
+
+def test_storage_failure_during_cleanup_is_logged_not_raised(
+    client, settings, tmp_path, django_capture_on_commit_callbacks, monkeypatch, caplog
+):
+    """A storage error during deferred cleanup must not surface as a
+    request error — the row delete is already committed; an orphaned
+    file is the benign failure mode."""
+    import logging
+
+    from django.core.files.storage import FileSystemStorage
+
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+
+    def _boom(self, name):
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(FileSystemStorage, "delete", _boom)
+    with (
+        caplog.at_level(logging.WARNING, logger="soccer.models"),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        photo.delete()
+    assert not RobotPhoto.objects.filter(pk=photo.pk).exists()
+    assert any("Failed to delete robot photo file" in r.message for r in caplog.records)
