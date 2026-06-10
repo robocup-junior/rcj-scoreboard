@@ -163,3 +163,72 @@ def test_module_accepts_robot_from_same_tournament():
         robot=robot,
     )
     assert module.pk is not None
+
+
+def test_edit_module_updates_label_and_type(client):
+    tournament = TournamentFactory()
+    module = Module.objects.create(
+        tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6", label="old", module_type="comm"
+    )
+    client.force_login(_editor(tournament))
+    url = reverse(
+        "soccer:inspection_module_edit", kwargs={"slug": tournament.slug, "pk": module.pk}
+    )
+    resp = client.post(
+        url,
+        {"mac_address": "A1:B2:C3:D4:E5:F6", "label": "left motor", "module_type": "motor"},
+    )
+    assert resp.status_code in (302, 303)
+    module.refresh_from_db()
+    assert module.label == "left motor"
+    assert module.module_type == "motor"
+
+
+def test_edit_module_preserves_robot_assignment(client):
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    tournament = profile.league.tournament
+    team = TeamFactory(league=profile.league)
+    robot = RobotFactory(team=team, number=1)
+    module = Module.objects.create(
+        tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6", robot=robot
+    )
+    client.force_login(_editor(tournament))
+    url = reverse(
+        "soccer:inspection_module_edit", kwargs={"slug": tournament.slug, "pk": module.pk}
+    )
+    client.post(url, {"mac_address": "A1:B2:C3:D4:E5:F6", "label": "x", "module_type": "comm"})
+    module.refresh_from_db()
+    assert module.robot == robot  # assignment untouched by the edit
+
+
+def test_edit_module_duplicate_mac_rejected(client):
+    tournament = TournamentFactory()
+    Module.objects.create(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA")
+    module = Module.objects.create(tournament=tournament, mac_address="BB:BB:BB:BB:BB:BB")
+    client.force_login(_editor(tournament))
+    url = reverse(
+        "soccer:inspection_module_edit", kwargs={"slug": tournament.slug, "pk": module.pk}
+    )
+    resp = client.post(
+        url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": "", "module_type": "comm"}
+    )
+    assert resp.status_code == 200
+    assert b"already registered" in resp.content
+    module.refresh_from_db()
+    assert module.mac_address == "BB:BB:BB:BB:BB:BB"  # unchanged
+
+
+def test_edit_module_next_redirect_is_validated(client):
+    tournament = TournamentFactory()
+    module = Module.objects.create(tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6")
+    client.force_login(_editor(tournament))
+    url = reverse(
+        "soccer:inspection_module_edit", kwargs={"slug": tournament.slug, "pk": module.pk}
+    )
+    resp = client.post(
+        url + "?next=https://evil.example.com/",
+        {"mac_address": "A1:B2:C3:D4:E5:F6", "label": "x", "module_type": "comm"},
+    )
+    # Off-site next is rejected; falls back to the registry.
+    assert resp.status_code in (302, 303)
+    assert "evil.example.com" not in resp["Location"]

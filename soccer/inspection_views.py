@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import FormView, TemplateView, View
 
 from core.mixins import (
@@ -398,6 +399,58 @@ class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
             return self._render(request, form)
         messages.success(request, "Module saved.")
         return redirect("soccer:inspection_modules", slug=self.tournament.slug)
+
+
+class ModuleEditView(EditorRequiredMixin, _TournamentScopedMixin, View):
+    """Edit a module's MAC / type / label. Robot assignment is left
+    untouched here — it is managed from the robot inspection page."""
+
+    template_name = "soccer/inspection/module_edit.html"
+
+    def _module(self):
+        return get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament)
+
+    def _back_url(self):
+        # Return to wherever the edit was opened from (registry or a robot
+        # page), falling back to the registry. Validated so ?next= cannot
+        # redirect off-site.
+        registry = reverse("soccer:inspection_modules", kwargs={"slug": self.tournament.slug})
+        nxt = self.request.POST.get("next") or self.request.GET.get("next")
+        if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={self.request.get_host()}):
+            return nxt
+        return registry
+
+    def _render(self, request, form, module):
+        return render(
+            request,
+            self.template_name,
+            {
+                "tournament": self.tournament,
+                "module": module,
+                "form": form,
+                "back_url": self._back_url(),
+            },
+        )
+
+    def get(self, request, *args, **kwargs):
+        module = self._module()
+        return self._render(request, ModuleForm(instance=module), module)
+
+    def post(self, request, *args, **kwargs):
+        module = self._module()
+        form = ModuleForm(data=request.POST, instance=module)
+        if not form.is_valid():
+            return self._render(request, form, module)
+        try:
+            with transaction.atomic():
+                form.save()
+        except IntegrityError:
+            # Catches the Upper("mac_address") functional unique constraint,
+            # which full_clean cannot see.
+            form.add_error("mac_address", "This MAC is already registered for this tournament.")
+            return self._render(request, form, module)
+        messages.success(request, f"Module {module.mac_address} updated.")
+        return redirect(self._back_url())
 
 
 class ModuleDeleteView(EditorRequiredMixin, _TournamentScopedMixin, View):

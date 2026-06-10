@@ -1454,3 +1454,7 @@ dl.kv .desc {
 }
 .photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }
+
+/* Inline action cluster in a table row (Edit + Delete/Detach). */
+.row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.row-actions form { display: inline; margin: 0; }

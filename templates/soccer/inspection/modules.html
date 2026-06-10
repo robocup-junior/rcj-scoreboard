@@ -51,11 +51,15 @@
             {% endif %}
           </td>
           <td class="text-end">
-            <form method="post"
-                  action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
-            </form>
+            <span class="row-actions">
+              <a class="btn btn-outline-secondary btn-sm"
+                 href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+              <form method="post"
+                    action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+              </form>
+            </span>
           </td>
         </tr>
       {% empty %}

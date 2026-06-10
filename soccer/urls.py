@@ -104,6 +104,11 @@ urlpatterns = [
         name="inspection_modules",
     ),
     path(
+        "inspection/modules/<int:pk>/edit/",
+        inspection_views.ModuleEditView.as_view(),
+        name="inspection_module_edit",
+    ),
+    path(
         "inspection/modules/<int:pk>/delete/",
         inspection_views.ModuleDeleteView.as_view(),
         name="inspection_module_delete",

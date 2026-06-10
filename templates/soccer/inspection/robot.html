@@ -64,11 +64,15 @@
               <td>{{ module.module_type }}</td>
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
-                <form method="post"
-                      action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-outline-secondary">Detach</button>
-                </form>
+                <span class="row-actions">
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+                  <form method="post"
+                        action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Detach</button>
+                  </form>
+                </span>
               </td>
             </tr>
           {% endfor %}
