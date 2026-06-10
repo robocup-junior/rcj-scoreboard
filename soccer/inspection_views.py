@@ -290,15 +290,9 @@ class RobotPhotoDeleteView(_RobotScopedMixin, View):
     def post(self, request, *args, **kwargs):
         robot = self.get_robot()
         photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=robot)
-        image = photo.image
+        # Storage cleanup happens in RobotPhoto's post_delete receiver,
+        # which also covers admin deletes and FK cascades.
         photo.delete()
-        # Model deletion only removes the DB row; the storage object must
-        # be deleted explicitly or upload/delete cycles accumulate orphans
-        # under MEDIA_ROOT. Row first: if the storage delete fails, the
-        # photo is gone from the UI and the file is merely orphaned —
-        # never the inverse (a row whose file is missing).
-        if image:
-            image.delete(save=False)
         messages.success(request, "Photo deleted.")
         return self._redirect_to_robot()
 

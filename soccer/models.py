@@ -13,7 +13,7 @@ from django.core.validators import (
 )
 from django.db import models
 from django.db.models.functions import Upper
-from django.db.models.signals import m2m_changed, post_save
+from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
 from core.models import League, Stage, StageEntry, Team, Tournament, Venue
@@ -1969,6 +1969,22 @@ class RobotPhoto(models.Model):
 
     def __str__(self):
         return f"Photo of {self.robot}"
+
+
+@receiver(post_delete, sender=RobotPhoto)
+def _delete_robot_photo_file(sender, instance, **kwargs):
+    """Remove the storage object when a RobotPhoto row is deleted.
+
+    Django never deletes FieldFile storage objects on model deletion, and
+    photos are deleted through more paths than the UI view: Django admin
+    (the documented recovery path for surplus robots) and FK cascades from
+    Robot/Team/Tournament all drop rows. One receiver covers every path so
+    MEDIA_ROOT does not accumulate orphans. Row-first ordering holds by
+    construction: post_delete fires after the DB delete, so a storage
+    failure orphans a file rather than leaving a row whose file is gone.
+    """
+    if instance.image:
+        instance.image.delete(save=False)
 
 
 # Audit-log registration — placed at module bottom so the import happens

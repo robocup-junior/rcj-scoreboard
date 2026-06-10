@@ -191,3 +191,20 @@ def test_oversize_photo_is_rejected(client, settings, tmp_path, monkeypatch):
     resp = client.post(_upload_url(league, team), {"image": _png_upload()}, follow=True)
     assert RobotPhoto.objects.count() == 0
     assert b"too large" in resp.content
+
+
+def test_cascade_delete_removes_photo_file(client, settings, tmp_path):
+    """Deleting the robot (admin/recovery path) must clean up photo files
+    via the post_delete receiver, not just the UI delete view."""
+    import pathlib
+
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    stored = pathlib.Path(photo.image.path)
+    assert stored.exists()
+    photo.robot.delete()  # cascades to RobotPhoto
+    assert not RobotPhoto.objects.exists()
+    assert not stored.exists()
