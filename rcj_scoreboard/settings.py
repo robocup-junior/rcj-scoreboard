@@ -146,8 +146,11 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # User-uploaded media (robot inspection photos). Served by Django only in
 # DEBUG (see rcj_scoreboard/urls.py); production needs a real media route
 # (WhiteNoise serves static only) — tracked as a deployment concern.
+# In production MEDIA_ROOT must point at a mounted volume: photos are
+# operational tournament data, and the in-app-directory default is
+# wiped on every image redeploy.
 MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 
 STORAGES = {
     "default": {
