@@ -66,3 +66,33 @@ def test_anonymous_redirected(client):
     tournament = TournamentFactory(is_public=True)
     resp = client.get(_url(tournament))
     assert resp.status_code in (301, 302)
+
+
+def test_module_rejects_robot_from_other_tournament():
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from soccer.tests.factories import LeagueInspectionProfileFactory, RobotFactory
+
+    profile = LeagueInspectionProfileFactory()
+    foreign_robot = RobotFactory()  # team in a different tournament
+    with pytest.raises(DjangoValidationError) as exc:
+        Module.objects.create(
+            tournament=profile.league.tournament,
+            mac_address="AA:BB:CC:DD:EE:FF",
+            robot=foreign_robot,
+        )
+    assert "robot" in exc.value.message_dict
+
+
+def test_module_accepts_robot_from_same_tournament():
+    from soccer.tests.factories import LeagueInspectionProfileFactory, RobotFactory
+
+    profile = LeagueInspectionProfileFactory()
+    team = TeamFactory(league=profile.league)
+    robot = RobotFactory(team=team)
+    module = Module.objects.create(
+        tournament=profile.league.tournament,
+        mac_address="AA:BB:CC:DD:EE:FF",
+        robot=robot,
+    )
+    assert module.pk is not None

@@ -1839,10 +1839,25 @@ class Module(models.Model):
         if self.mac_address:
             self.mac_address = normalize_mac(self.mac_address)
         # Django's save() skips validation; run the MAC field validators
-        # explicitly so a malformed MAC never persists via the programmatic
-        # path (fail loudly), not only through forms/full_clean().
+        # and the cross-tournament invariant explicitly so neither can
+        # persist via the programmatic path (fail loudly), not only
+        # through forms/full_clean().
         self._meta.get_field("mac_address").run_validators(self.mac_address)
+        self.clean()
         super().save(*args, **kwargs)
+
+    def clean(self):
+        # The registry view scopes the robot queryset to the tournament,
+        # but admin and programmatic writes bypass that: a module listed
+        # under tournament A must never point at tournament B's robot.
+        if (
+            self.robot is not None
+            and self.tournament_id is not None
+            and self.robot.team.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError(
+                {"robot": "Robot belongs to a different tournament than this module."}
+            )
 
 
 class Inspection(models.Model):
