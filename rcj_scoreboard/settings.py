@@ -29,6 +29,21 @@ SECRET_KEY = env("DJANGO_SECRET_KEY", default=_DEV_SECRET_KEY)
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=_DEV_ALLOWED_HOSTS)
 
+# Browsers send `Origin: https://<host>` on POSTs; Django rejects them
+# unless the origin is listed here. Required in production behind TLS
+# (e.g. CSRF_TRUSTED_ORIGINS=https://scores.example.org); empty in dev,
+# where same-origin http requests pass Django's default check.
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+
+# Behind a TLS-terminating reverse proxy the container only ever sees
+# plain http, so request.is_secure() — and with it the CSRF origin
+# check and secure-cookie behavior — needs the proxy's
+# X-Forwarded-Proto header. Only enable when the proxy always sets or
+# strips that header (it becomes a spoofing vector otherwise), which is
+# why this is opt-in rather than derived from DEBUG.
+if env.bool("USE_X_FORWARDED_PROTO", default=False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

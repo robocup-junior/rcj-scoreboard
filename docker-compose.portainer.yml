@@ -1,0 +1,88 @@
+# Portainer stack for rcj-scoreboard (issue #37).
+#
+# Deploy as a Portainer "Stack" pointed at this repository; enable the
+# stack webhook and wire it to the GitHub Actions deploy job (see
+# docs/deploy.md). Set the variables below in Portainer's
+# "Environment variables" section (.env.portainer.example documents
+# them all).
+#
+# Required:
+#   POSTGRES_PASSWORD    - Database password (used by db and web)
+#   DJANGO_SECRET_KEY    - Django secret key (not the dev default)
+#   ALLOWED_HOSTS        - Comma-separated hostnames the app serves
+#   CSRF_TRUSTED_ORIGINS - e.g. https://scores.example.org
+#
+# Email (magic-link login emails):
+#   EMAIL_HOST, EMAIL_PORT, DEFAULT_FROM_EMAIL
+#
+# Optional:
+#   APP_PORT             - Host port (default 8000)
+#   DJANGO_LOG_LEVEL     - Logging level (default INFO)
+#   GUNICORN_WORKERS     - gunicorn worker count (default 2)
+#
+# The reverse proxy in front of this stack MUST cap request body size
+# (e.g. nginx `client_max_body_size 12m`): robot photo uploads are
+# limited to 10 MB at the form layer, but Django only enforces that
+# after the body has been parsed to temp storage.
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rcj
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: rcj_scoreboard
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rcj -d rcj_scoreboard"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    restart: unless-stopped
+    command: ["/app/scripts/start-web.sh"]
+    environment:
+      DEBUG: ""
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
+      CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS}"
+      DATABASE_URL: "postgres://rcj:${POSTGRES_PASSWORD}@db:5432/rcj_scoreboard"
+      EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+      EMAIL_HOST: "${EMAIL_HOST}"
+      EMAIL_PORT: "${EMAIL_PORT:-587}"
+      DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL}"
+      DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
+      GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
+      # The TLS-terminating proxy in front of this stack must set (and
+      # strip inbound) X-Forwarded-Proto for this to be safe.
+      USE_X_FORWARDED_PROTO: "1"
+      # Robot inspection photos — must live on the mounted volume so
+      # uploads survive image redeploys (settings.MEDIA_ROOT).
+      MEDIA_ROOT: /data/media
+    volumes:
+      - media_data:/data/media
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/')",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  postgres_data:
+  media_data:
