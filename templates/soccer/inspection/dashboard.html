@@ -54,7 +54,15 @@
           {% for row in rows %}
             <tr>
               <td>{{ row.team.name }}</td>
-              <td><span class="status status-{{ row.status }}">{{ row.status }}</span></td>
+              <td>
+                {% if row.status == "ok" %}
+                  <span class="pill ok">✓ Cleared</span>
+                {% elif row.status == "failed" %}
+                  <span class="pill danger">✕ Failed</span>
+                {% else %}
+                  <span class="pill mute">• Pending</span>
+                {% endif %}
+              </td>
               <td>
                 {% for robot in row.robots %}
                   {% if is_past %}

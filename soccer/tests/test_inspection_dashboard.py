@@ -60,7 +60,7 @@ def test_dashboard_view_past_date_shows_status(client):
 
     resp = client.get(_url(league), {"date": past.isoformat()})
     assert resp.status_code == 200
-    assert b"status-ok" in resp.content
+    assert b"pill ok" in resp.content
     assert b"read-only history" in resp.content
 
 
