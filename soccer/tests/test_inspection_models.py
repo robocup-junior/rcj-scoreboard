@@ -1,7 +1,7 @@
 import pytest
 
-from core.tests.factories import LeagueFactory, TeamFactory
-from soccer.models import LeagueInspectionProfile, Robot
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from soccer.models import LeagueInspectionProfile, Module, Robot
 
 pytestmark = pytest.mark.django_db
 
@@ -41,3 +41,25 @@ def test_same_number_allowed_across_teams():
     Robot.objects.create(team=team_a, number=1)
     Robot.objects.create(team=team_b, number=1)  # must not raise
     assert Robot.objects.filter(number=1).count() == 2
+
+
+def test_module_mac_normalized_on_save():
+    tournament = TournamentFactory()
+    module = Module.objects.create(tournament=tournament, mac_address="a1b2c3d4e5f6")
+    assert module.mac_address == "A1:B2:C3:D4:E5:F6"
+
+
+def test_module_mac_unique_per_tournament():
+    tournament = TournamentFactory()
+    Module.objects.create(tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6")
+    with pytest.raises(Exception):  # noqa: B017
+        # Same MAC, different input casing/format, same tournament.
+        Module.objects.create(tournament=tournament, mac_address="a1-b2-c3-d4-e5-f6")
+
+
+def test_same_mac_allowed_across_tournaments():
+    t1 = TournamentFactory()
+    t2 = TournamentFactory()
+    Module.objects.create(tournament=t1, mac_address="A1:B2:C3:D4:E5:F6")
+    Module.objects.create(tournament=t2, mac_address="A1:B2:C3:D4:E5:F6")  # no raise
+    assert Module.objects.count() == 2

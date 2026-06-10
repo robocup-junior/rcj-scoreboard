@@ -8,8 +8,10 @@ from django.core.exceptions import ValidationError
 from django.core.validators import (
     MaxLengthValidator,
     MinValueValidator,
+    RegexValidator,
 )
 from django.db import models
+from django.db.models.functions import Upper
 from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 
@@ -1765,6 +1767,60 @@ class Robot(models.Model):
 
     def __str__(self):
         return f"{self.team.name} — robot {self.number}"
+
+
+class Module(models.Model):
+    """A hardware module (e.g. communication module) identified by MAC.
+
+    Tournament-scoped: the same physical MAC may recur across tournaments.
+    Assigned to at most one robot; a robot may hold several modules.
+    """
+
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="inspection_modules",
+    )
+    mac_address = models.CharField(
+        max_length=17,
+        validators=[
+            RegexValidator(
+                r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$",
+                "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).",
+            )
+        ],
+    )
+    label = models.CharField(max_length=100, blank=True)
+    module_type = models.CharField(max_length=32, default="comm")
+    robot = models.ForeignKey(
+        Robot,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="modules",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["tournament", "mac_address"]
+        constraints = [
+            models.UniqueConstraint(
+                "tournament",
+                Upper("mac_address"),
+                name="soccer_module_tournament_mac_ci_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.mac_address} ({self.module_type})"
+
+    def save(self, *args, **kwargs):
+        from soccer.inspection import normalize_mac
+
+        if self.mac_address:
+            self.mac_address = normalize_mac(self.mac_address)
+        super().save(*args, **kwargs)
 
 
 # Audit-log registration — placed at module bottom so the import happens

@@ -1,0 +1,18 @@
+from soccer.inspection import normalize_mac
+
+
+def test_normalize_mac_colon_lowercase():
+    assert normalize_mac("a1:b2:c3:d4:e5:f6") == "A1:B2:C3:D4:E5:F6"
+
+
+def test_normalize_mac_no_separators():
+    assert normalize_mac("a1b2c3d4e5f6") == "A1:B2:C3:D4:E5:F6"
+
+
+def test_normalize_mac_dash_separators():
+    assert normalize_mac("A1-B2-C3-D4-E5-F6") == "A1:B2:C3:D4:E5:F6"
+
+
+def test_normalize_mac_leaves_garbage_for_validator():
+    # Not 12 hex digits — return stripped/upper so the field validator rejects.
+    assert normalize_mac("not-a-mac") == "NOT-A-MAC"
