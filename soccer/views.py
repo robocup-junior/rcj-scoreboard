@@ -25,7 +25,7 @@ from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_status
-from soccer.models import Match
+from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     MATCH_RESULT_AUDIT_FIELDS,
@@ -582,6 +582,30 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             qs = qs.filter(scheduled_start__gte=day_start, scheduled_start__lt=day_end)
 
         rows = list(qs)
+
+        # Soft inspection warning (no hard block). Only leagues a Host
+        # opted into inspection (those with a LeagueInspectionProfile) are
+        # flagged — surfacing "missing" for every team in non-inspected
+        # leagues (Entry, or any league without a profile) would be noise.
+        # One query resolves the inspectable leagues for the whole grid
+        # (a per-row `hasattr(league, "inspection_profile")` would hit the
+        # DB per match: select_related materializes a fresh League instance
+        # per row, so the reverse-OneToOne cache never helps). Statuses are
+        # memoized per (team, date) — the same team plays many matches a
+        # day and recomputing per row multiplies the helper's queries.
+        inspectable_league_ids = set(
+            LeagueInspectionProfile.objects.filter(league__tournament=tournament).values_list(
+                "league_id", flat=True
+            )
+        )
+        inspection_status_cache = {}
+
+        def _inspection_status(team, date):
+            key = (team.pk, date)
+            if key not in inspection_status_cache:
+                inspection_status_cache[key] = team_inspection_status(team, date)
+            return inspection_status_cache[key]
+
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
             if m.scheduled_start is not None:
@@ -589,19 +613,11 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             else:
                 m.time_label = "Unscheduled"
 
-            # Soft inspection warning (no hard block). Only leagues a Host
-            # opted into inspection (those with a LeagueInspectionProfile) are
-            # flagged — surfacing "missing" for every team in non-inspected
-            # leagues (Entry, or any league without a profile) would be noise.
-            # `team_inspection_status` is one query per team, inherent to the
-            # check; the league row is already select_related so the guard is
-            # free.
-            league = m.stage.league
-            inspectable = hasattr(league, "inspection_profile")
+            inspectable = m.stage.league_id in inspectable_league_ids
             match_date = m.scheduled_start.astimezone(tz).date() if m.scheduled_start else None
             if inspectable and match_date is not None and m.is_submittable:
-                m.home_inspection = team_inspection_status(m.home_team, match_date)
-                m.away_inspection = team_inspection_status(m.away_team, match_date)
+                m.home_inspection = _inspection_status(m.home_team, match_date)
+                m.away_inspection = _inspection_status(m.away_team, match_date)
             else:
                 m.home_inspection = None
                 m.away_inspection = None

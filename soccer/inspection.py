@@ -74,12 +74,16 @@ def team_inspection_status(team, date) -> str:
     robots = list(team.robots.all())
     if not robots:
         return "missing"
-    results = []
-    for robot in robots:
-        insp = robot.inspections.filter(inspection_date=date).first()
-        if insp is None:
-            return "missing"
-        results.append(insp.result)
-    if any(r == Inspection.Result.FAIL for r in results):
+    # One query for the day's records of all robots — (robot, date) is
+    # unique, so one row per robot at most. Callers invoke this per team
+    # in a loop (dashboard, match grid), so per-robot queries multiply.
+    results = dict(
+        Inspection.objects.filter(robot__in=robots, inspection_date=date).values_list(
+            "robot_id", "result"
+        )
+    )
+    if len(results) < len(robots):
+        return "missing"
+    if any(r == Inspection.Result.FAIL for r in results.values()):
         return "failed"
     return "ok"
