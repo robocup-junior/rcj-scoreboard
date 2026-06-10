@@ -1,11 +1,23 @@
 import datetime
+import zoneinfo
 
 import pytest
+from django.urls import reverse
+from django.utils import timezone
 
-from core.tests.factories import TeamFactory
+from core.tests.factories import (
+    TeamFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
 from soccer.inspection import team_inspection_status
 from soccer.models import Inspection
-from soccer.tests.factories import InspectionFactory, RobotFactory
+from soccer.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionProfileFactory,
+    MatchFactory,
+    RobotFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -22,18 +34,6 @@ def test_flag_helper_used_for_match_date():
 
     assert team_inspection_status(home, day) == "ok"
     assert team_inspection_status(away, day) == "missing"
-
-
-import zoneinfo  # noqa: E402
-
-from django.urls import reverse  # noqa: E402
-from django.utils import timezone  # noqa: E402
-
-from core.tests.factories import TournamentMembershipFactory, UserFactory  # noqa: E402
-from soccer.tests.factories import (  # noqa: E402
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-)
 
 
 def _editor(tournament):
