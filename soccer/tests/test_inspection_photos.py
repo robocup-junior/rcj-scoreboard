@@ -98,3 +98,59 @@ def test_photo_upload_404_for_out_of_profile_robot_number(client, settings, tmp_
     resp = client.post(_upload_url(league, team, number=7), {"image": _png_upload()})
     assert resp.status_code == 404
     assert not team.robots.filter(number=7).exists()
+
+
+def _image_url(league, team, photo, number=1):
+    return reverse(
+        "soccer:robot_photo_image",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": number,
+            "photo_pk": photo.pk,
+        },
+    )
+
+
+def test_photo_served_to_editor_via_authorized_view(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    resp = client.get(_image_url(league, team, photo))
+    assert resp.status_code == 200
+    assert b"".join(resp.streaming_content)[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_photo_not_served_to_anonymous(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    client.logout()
+    resp = client.get(_image_url(league, team, photo))
+    # The role guard 404s for unauthorized callers (hides existence).
+    assert resp.status_code == 404
+
+
+def test_robot_page_renders_photo_through_authorized_url(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(_upload_url(league, team), {"image": _png_upload()})
+    photo = RobotPhoto.objects.get(robot__team=team)
+    page = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+    resp = client.get(page)
+    assert _image_url(league, team, photo).encode() in resp.content
+    assert photo.image.url.encode() not in resp.content

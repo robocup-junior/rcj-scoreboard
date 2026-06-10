@@ -1,7 +1,7 @@
 """Views for the soccer robot inspection feature."""
 
 from django.contrib import messages
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import FormView, TemplateView, View
@@ -252,6 +252,26 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
         else:
             messages.error(request, "Could not upload photo (an image is required).")
         return self._redirect_to_robot()
+
+
+class RobotPhotoServeView(_RobotScopedMixin, View):
+    """Stream a robot photo with the gallery page's editor/profile gate.
+
+    Photos are private tournament content: a direct MEDIA_URL link would
+    bypass authorization entirely, and production has no media route in
+    the first place (WhiteNoise serves static only; rcj_scoreboard.urls
+    mounts MEDIA_URL only under DEBUG). Serving through this view covers
+    both."""
+
+    def get(self, request, *args, **kwargs):
+        robot = self.get_robot()
+        photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=robot)
+        try:
+            # FileResponse closes the file and infers the content type
+            # from the stored filename.
+            return FileResponse(photo.image.open("rb"))
+        except FileNotFoundError as exc:
+            raise Http404("Photo file is missing from storage.") from exc
 
 
 class RobotPhotoDeleteView(_RobotScopedMixin, View):

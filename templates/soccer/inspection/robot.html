@@ -44,7 +44,7 @@
     <ul class="photo-list">
       {% for photo in photos %}
         <li>
-          <img src="{{ photo.image.url }}" alt="" width="160">
+          <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" alt="" width="160">
           {{ photo.caption }}
           <form method="post"
                 action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">

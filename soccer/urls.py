@@ -74,6 +74,11 @@ urlpatterns = [
         name="robot_photo_upload",
     ),
     path(
+        "leagues/<str:abbrev>/inspection/teams/<int:team_pk>/robots/<int:number>/photos/<int:photo_pk>/image/",
+        inspection_views.RobotPhotoServeView.as_view(),
+        name="robot_photo_image",
+    ),
+    path(
         "leagues/<str:abbrev>/inspection/teams/<int:team_pk>/robots/<int:number>/photos/<int:photo_pk>/delete/",
         inspection_views.RobotPhotoDeleteView.as_view(),
         name="robot_photo_delete",
