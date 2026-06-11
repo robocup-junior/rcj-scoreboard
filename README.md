@@ -1,0 +1,138 @@
+# RCJ Scoreboard
+
+Tournament manager for [RoboCupJunior](https://junior.robocup.org/) —
+schedules, fixtures, scoring, standings, and robot inspection. Soccer
+first, extensible to Rescue/OnStage.
+
+Built with Django 6 on Python 3.14, managed with [uv](https://docs.astral.sh/uv/).
+House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-junior/rcj-slot-manager).
+
+## What it does
+
+A tournament Host configures everything; Editors (scorekeepers) run the
+event day-to-day:
+
+- **Tournaments, leagues, stages** — Region → Tournament → League
+  (Soccer Infrared / Vision, Entry 1:1 Standard Kit / Infrared) →
+  Stage, with per-stage soccer configuration.
+- **Fixture generation** — Round Robin (incl. 1–2-team groups with
+  phantom byes), Swiss (round-at-a-time, hard no-rematch invariant),
+  and Single Elimination (bye materialisation, optional third place).
+- **Scheduling** — venue/referee availability, greedy auto-place with
+  conflict validation, schedule templates.
+- **Results entry** — per-match form and a fast results-entry grid for
+  paper scoresheets, with optimistic locking, reopen flow, and a JSON
+  endpoint for the (planned) Android referee app.
+- **Standings** — full tiebreaker chain with deterministic fallback,
+  per-stage and per-league.
+- **Robot inspection** — per-league inspection profiles, per-robot
+  daily inspection records with measured criteria, robot photo
+  galleries (served through an authorization-checked view), a
+  tournament-wide module (MAC) registry, and soft inspection warnings
+  on the results grid.
+- **Auth & audit** — passwordless magic-link login
+  ([django-sesame](https://github.com/aaugustin/django-sesame)), role
+  matrix (Site admin / Region admin / Host / Editor), and
+  [django-auditlog](https://github.com/jazzband/django-auditlog)
+  trails on everything that matters.
+
+The full product spec lives in
+[`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
+the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+## Repository layout
+
+| Path | What lives there |
+|---|---|
+| `core/` | Users, regions, tournaments, leagues, stages, teams, venues, auth, scopes/permissions, `/healthz/` |
+| `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
+| `public/` | Public-facing views (placeholder; Phase 1 is host/editor-first) |
+| `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
+| `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
+| `docs/` | Design specs, UI design language, deployment guide, mockups |
+| `tests/`, `*/tests/` | ~1900 pytest tests |
+
+## Getting started (local development)
+
+Requirements: Python 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```sh
+git clone https://github.com/robocup-junior/rcj-scoreboard.git
+cd rcj-scoreboard
+cp .env.example .env        # dev defaults: DEBUG=1, SQLite, console email
+uv sync
+uv run python manage.py migrate
+uv run python manage.py createsuperuser
+uv run python manage.py runserver
+```
+
+Login emails print to the console with the default
+`EMAIL_BACKEND`; the magic link logs you in.
+
+### Docker-based development
+
+`compose.yml` runs the same app against Postgres 16 plus a
+[maildev](https://github.com/maildev/maildev) SMTP sink (web UI on
+[http://localhost:1080](http://localhost:1080)):
+
+```sh
+docker compose up
+```
+
+This is **dev only** — it hardcodes throwaway credentials and runs
+`runserver` against the bind-mounted tree. Production is a separate
+stack (below).
+
+## Tests and linting
+
+```sh
+uv run pytest -n auto       # full suite, parallel
+uv run ruff check .
+uv run ruff format --check .
+```
+
+Pre-commit hooks (`.pre-commit-config.yaml`) run ruff and hygiene
+checks on every commit; CI (`.github/workflows/ci.yml`) runs the same
+gate plus coverage on every push and PR.
+
+Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
+test secret key, `testserver` host, and the plain static-files backend
+(the WhiteNoise manifest backend needs a `collectstatic` run that test
+environments don't have).
+
+## Production deployment
+
+Production runs as a Portainer stack — gunicorn behind a
+TLS-terminating reverse proxy, Postgres 16, WhiteNoise-compressed
+static files baked into the image, named volumes for the database and
+uploaded robot photos, and a `/healthz/` probe wired into the Docker
+healthcheck. Merges to `main` redeploy automatically via the stack
+webhook once CI is green.
+
+**The step-by-step guide is [`docs/deploy.md`](docs/deploy.md).** The
+moving parts:
+
+| File | Role |
+|---|---|
+| `Dockerfile` | Multi-stage production image (non-root, build-time collectstatic) |
+| `docker-compose.portainer.yml` | The stack: `web` + `db` + volumes + healthchecks |
+| `.env.portainer.example` | Every environment variable the stack needs |
+| `scripts/start-web.sh` | Container entrypoint: wait for DB → migrate → gunicorn |
+| `.github/workflows/ci.yml` | `deploy` job POSTs to the Portainer webhook on green `main` |
+
+The settings module carries production-safety tripwires: with
+`DEBUG=False` it refuses to boot on the dev secret key, `*`/loopback
+`ALLOWED_HOSTS`, and similar ship-dev-config-by-accident mistakes.
+
+## Conventions
+
+- **Conventional Commits** (`feat:`, `fix:`, `chore:`, …) with bodies
+  that explain motivation and implementation.
+- **Design-spec driven**: larger features start as a spec under
+  `docs/superpowers/specs/` and are tracked as GitHub issues generated
+  from the spec's acceptance criteria.
+- **Server-rendered HTML** with a small, token-based CSS design system
+  (`docs/DESIGN.md`) — no JS framework.
+- **Model-level invariants**: anything that must hold gets a DB
+  constraint and/or a `clean()` enforced from `save()`, not just form
+  validation.
