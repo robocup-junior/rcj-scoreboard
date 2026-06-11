@@ -236,6 +236,15 @@ EMAIL_BACKEND = env(
 )
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=1025)
+# Authenticated, encrypted SMTP for the magic-link login emails. The
+# RoboCup mail relay (mail.robocup.org) requires a login and refuses
+# unauthenticated relay, so the SMTP backend is useless without these.
+# EMAIL_USE_SSL (implicit TLS, port 465) and EMAIL_USE_TLS (STARTTLS,
+# port 587) are mutually exclusive in Django; set exactly one.
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 
 # --- Production-safety tripwires ----------------------------------------
 # Guard against the most common "I accidentally shipped dev config"

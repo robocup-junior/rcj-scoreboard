@@ -12,8 +12,10 @@
 #   ALLOWED_HOSTS        - Comma-separated hostnames the app serves
 #   CSRF_TRUSTED_ORIGINS - e.g. https://scores.example.org
 #
-# Email (magic-link login emails):
-#   EMAIL_HOST, EMAIL_PORT, DEFAULT_FROM_EMAIL
+# Email (magic-link login emails — the relay requires auth + TLS):
+#   EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD,
+#   DEFAULT_FROM_EMAIL, and exactly one of EMAIL_USE_SSL (port 465) or
+#   EMAIL_USE_TLS (port 587)
 #
 # Optional:
 #   APP_PORT             - Host port (default 8000)
@@ -54,6 +56,10 @@ services:
       EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
       EMAIL_HOST: "${EMAIL_HOST}"
       EMAIL_PORT: "${EMAIL_PORT:-587}"
+      EMAIL_HOST_USER: "${EMAIL_HOST_USER}"
+      EMAIL_HOST_PASSWORD: "${EMAIL_HOST_PASSWORD}"
+      EMAIL_USE_TLS: "${EMAIL_USE_TLS:-}"
+      EMAIL_USE_SSL: "${EMAIL_USE_SSL:-}"
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL}"
       DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
