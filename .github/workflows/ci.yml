@@ -35,6 +35,16 @@ jobs:
     needs: [lint-and-test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, portainer, docker]
+    env:
+      # Secrets are not usable in step-level `if:`; route through env
+      # so the step can skip gracefully until the operator creates the
+      # secret, instead of failing every main build with a bare curl.
+      PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
     steps:
       - name: Trigger Portainer stack redeploy
-        run: curl --fail --silent --show-error -X POST "${{ secrets.PORTAINER_WEBHOOK_URL }}"
+        run: |
+          if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
+            echo "PORTAINER_WEBHOOK_URL secret is not set - skipping redeploy (see docs/deploy.md)."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "$PORTAINER_WEBHOOK_URL"
