@@ -26,4 +26,9 @@ if [ "$db_ready" -eq 0 ]; then
 fi
 
 python manage.py migrate --noinput
-exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 rcj_scoreboard.wsgi
+# --no-control-socket: gunicorn 26 otherwise opens a control socket at
+# $PWD/.gunicorn/gunicorn.ctl, but /app is root-owned and the container
+# runs as the non-root `app` user, so the bind fails with EACCES on
+# every boot. We don't use the runtime control interface, so disable it.
+exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
+  --no-control-socket rcj_scoreboard.wsgi

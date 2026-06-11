@@ -56,4 +56,6 @@ EXPOSE 8000
 # Workers=2 matches the rcj-slot-manager house style; override via the
 # stack's command if the host has cores to spare. The entrypoint script
 # (scripts/start-web.sh) wraps this with migrations in the compose stack.
-CMD ["gunicorn", "--bind", ":8000", "--workers", "2", "rcj_scoreboard.wsgi"]
+# --no-control-socket: the default control socket path ($PWD/.gunicorn)
+# is not writable by the non-root `app` user (see scripts/start-web.sh).
+CMD ["gunicorn", "--bind", ":8000", "--workers", "2", "--no-control-socket", "rcj_scoreboard.wsgi"]
