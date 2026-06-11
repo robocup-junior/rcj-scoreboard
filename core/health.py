@@ -30,3 +30,27 @@ def healthz(request):
         logger.exception("healthz: database check failed")
         return JsonResponse({"status": "unhealthy", "database": "error"}, status=503)
     return JsonResponse({"status": "ok"})
+
+
+class HealthCheckMiddleware:
+    """Answer /healthz/ before ALLOWED_HOSTS validation can reject it.
+
+    The Docker healthcheck probes http://127.0.0.1:8000/healthz/, but
+    CommonMiddleware calls request.get_host() on every request and
+    production ALLOWED_HOSTS deliberately excludes loopback (the
+    settings tripwires refuse it). Verified empirically: without this,
+    every in-container probe 400s with DisallowedHost and the
+    orchestrator marks a healthy container unhealthy.
+
+    Must be FIRST in MIDDLEWARE. Matching on request.path is safe —
+    the path never touches the Host header — and the URLconf route
+    stays registered so reverse("healthz") and same-host GETs work.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path == "/healthz/":
+            return healthz(request)
+        return self.get_response(request)

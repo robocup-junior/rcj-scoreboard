@@ -63,6 +63,10 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # FIRST: answers the container healthcheck before CommonMiddleware's
+    # get_host() can 400 the loopback Host the probe sends (production
+    # ALLOWED_HOSTS excludes 127.0.0.1 by design). See core/health.py.
+    "core.health.HealthCheckMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",

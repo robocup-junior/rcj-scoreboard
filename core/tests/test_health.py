@@ -28,3 +28,13 @@ def test_healthz_db_failure_returns_503(client, monkeypatch):
     resp = client.get("/healthz/")
     assert resp.status_code == 503
     assert resp.json()["status"] == "unhealthy"
+
+
+def test_healthz_answers_disallowed_host(client):
+    """The container probe sends Host: 127.0.0.1, which production
+    ALLOWED_HOSTS excludes. The HealthCheckMiddleware must answer
+    before host validation — verified against a host the test
+    settings do not allow."""
+    resp = client.get("/healthz/", HTTP_HOST="not-in-allowed-hosts.invalid")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
