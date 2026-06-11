@@ -73,9 +73,12 @@ services:
       - media_data:/data/media
     ports:
       - "${APP_PORT:-8000}:8000"
+    # Short-list form (not the long `condition: service_healthy` map):
+    # Portainer's stack parser rejects the map form on deploy. Ordering
+    # is enough here — scripts/start-web.sh waits for Postgres before
+    # migrating, so it doesn't rely on Compose health-gating.
     depends_on:
-      db:
-        condition: service_healthy
+      - db
     healthcheck:
       test:
         [
