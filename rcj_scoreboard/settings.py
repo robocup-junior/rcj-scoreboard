@@ -178,13 +178,18 @@ STORAGES = {
     "staticfiles": {
         # Production: hashed filenames + pre-compressed (gzip/brotli)
         # variants so WhiteNoise serves immutable, far-future-cached
-        # assets. Dev/tests keep the plain backend — the manifest
-        # backend requires a prior collectstatic run and breaks any
-        # template render of a not-yet-collected asset.
+        # assets. The manifest backend requires a prior collectstatic
+        # run — any {% static %} render without one raises — so it is
+        # an explicit switch rather than derived from DEBUG alone:
+        # CI runs the test suite with DEBUG=False (the tripwires are
+        # meant to hold there too) but can never have a manifest;
+        # pytest_env pins USE_MANIFEST_STATIC=0 for every test run.
+        # The Dockerfile's collectstatic relies on the not-DEBUG
+        # default being true.
         "BACKEND": (
-            "django.contrib.staticfiles.storage.StaticFilesStorage"
-            if DEBUG
-            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if env.bool("USE_MANIFEST_STATIC", default=not DEBUG)
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
         ),
     },
 }

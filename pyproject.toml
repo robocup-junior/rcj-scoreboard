@@ -64,6 +64,11 @@ filterwarnings = [
 # DJANGO_SETTINGS_MODULE. Not needed yet — no consumers.
 DJANGO_SECRET_KEY = "pytest-not-a-real-secret-key"
 ALLOWED_HOSTS = "testserver"
+# Tests render templates without a collectstatic run; the WhiteNoise
+# manifest backend would raise on every {% static %}. Pinned here (not
+# left to the not-DEBUG default) because CI runs the suite with DEBUG
+# unset -> False.
+USE_MANIFEST_STATIC = "0"
 
 [tool.coverage.run]
 source = ["core", "soccer", "public", "rcj_scoreboard"]
