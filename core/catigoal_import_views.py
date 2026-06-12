@@ -23,6 +23,13 @@ from core.scopes import can_create_tournament_in_region
 
 SESSION_KEY = "catigoal_import"
 
+# Live upstream fetch happens inside the web request (preview and confirm).
+# Use a shorter cap than the CLI's 30s default so a slow/degraded CatiGoal
+# host frees the worker sooner; the timeout surfaces as a CatigoalError ->
+# form/flash error. (A fully non-blocking path would move confirm to a
+# background job — deferred.)
+WEB_FETCH_TIMEOUT = 20
+
 
 class _RegionAdminRequiredMixin(LoginRequiredMixin):
     """Login + the user must administer at least one region (or be superuser).
@@ -76,7 +83,7 @@ class CatigoalImportPreviewView(_RegionAdminRequiredMixin, FormView):
         params = _build_params(cd, raw_slug, region.slug)
 
         try:
-            feed = parse_feed(fetch_feed(raw_slug))
+            feed = parse_feed(fetch_feed(raw_slug, timeout=WEB_FETCH_TIMEOUT))
         except CatigoalError as exc:
             form.add_error("slug", f"Could not fetch the CatiGoal feed: {exc}")
             return self.form_invalid(form)
@@ -141,7 +148,7 @@ class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
         params = _build_params(stash, raw_slug, region.slug)
 
         try:
-            feed = parse_feed(fetch_feed(raw_slug))
+            feed = parse_feed(fetch_feed(raw_slug, timeout=WEB_FETCH_TIMEOUT))
         except CatigoalError as exc:
             messages.error(request, f"Could not fetch the CatiGoal feed: {exc}")
             return redirect("core:catigoal_import")
