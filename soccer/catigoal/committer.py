@@ -132,7 +132,24 @@ def commit_plan(plan, params, *, actor):
                 tournament=tournament,
                 defaults={"role": TournamentMembership.Role.HOST},
             )
+    elif tournament.region_id != region.id:
+        # The slug exists as a CatiGoal import, but in a DIFFERENT region than
+        # the one the caller is authorized for. Resolving by identity alone
+        # would let a region-A admin re-import/update region-B's tournament
+        # (the web confirm only checks the caller against the posted region).
+        # Refuse — the import must run from the owning region.
+        raise ImportConflict(
+            f"CatiGoal tournament {cat_slug!r} already exists in a different "
+            f"region; re-import it from that region."
+        )
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+
+    # On re-import, honour a corrected timezone (operator override or a feed
+    # that now publishes one): the existing tournament's tz is what fixtures
+    # below are parsed with, so sync it before applying any scheduled_start.
+    if tournament.timezone != pt.timezone:
+        tournament.timezone = pt.timezone
+        tournament.save(update_fields=["timezone"])
 
     # ---- leagues ----
     # League.save() uppercases abbrev; get_or_create must query with the same

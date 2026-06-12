@@ -220,3 +220,37 @@ def test_reimport_updates_soccer_config():
     commit_plan(plan2, params, actor=actor)
     sw.soccer_config.refresh_from_db()
     assert sw.soccer_config.swiss_rounds == 9
+
+
+@pytest.mark.django_db
+def test_commit_refuses_cross_region_reimport():
+    # A slug imported into region A must not be re-importable/updatable from
+    # region B by identity alone (cross-region authorization — Codex P1).
+    from soccer.catigoal.committer import ImportConflict
+
+    RegionFactory(slug="europe")
+    RegionFactory(slug="other")
+    actor = UserFactory()
+    p1 = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot.empty()), p1, actor=actor)
+
+    p2 = ImportParams(region_slug="other", slug="RCJE26")
+    with pytest.raises(ImportConflict):
+        commit_plan(build_plan(_feed("RCJE26"), p2, load_snapshot("RCJE26")), p2, actor=actor)
+
+
+@pytest.mark.django_db
+def test_reimport_updates_tournament_timezone_from_override():
+    # A corrected --timezone on re-import must be applied to the existing
+    # tournament so changed fixtures are parsed with it (Codex P2).
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    p1 = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot.empty()), p1, actor=actor)
+    t = Tournament.objects.get(slug="rcje26")
+    assert t.timezone == "Etc/GMT-1"  # from the feed
+
+    p2 = ImportParams(region_slug="europe", slug="RCJE26", timezone="Europe/Rome")
+    commit_plan(build_plan(_feed("RCJE26"), p2, load_snapshot("RCJE26")), p2, actor=actor)
+    t.refresh_from_db()
+    assert t.timezone == "Europe/Rome"
