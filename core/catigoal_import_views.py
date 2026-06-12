@@ -1,11 +1,13 @@
 """Region-admin web flow to import a CatiGoal tournament (preview -> confirm).
 
 This is a region-level action (it creates a Tournament), gated like
-TournamentCreateView. The soccer.catigoal engine is late-imported inside the
-handlers, mirroring core/fixture_generation_views.py, to keep the dependency
-direction clean. Confirm re-runs fetch->plan->commit from the stashed params
-(no fragile Plan serialization); last_published diffing keeps a feed that
-changed between preview and confirm safe.
+TournamentCreateView. The soccer.catigoal engine is imported inside the
+handlers — deferred because it is only needed when a request actually hits
+these endpoints (there is no circular import; soccer.catigoal only depends
+on core.models, which is loaded before this URLconf). Confirm re-runs
+fetch->plan->commit from the stashed params (no fragile Plan serialization);
+last_published diffing keeps a feed that changed between preview and confirm
+safe.
 """
 
 from django.contrib import messages
