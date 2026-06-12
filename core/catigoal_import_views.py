@@ -11,14 +11,14 @@ safe.
 """
 
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import FormView
 
 from core.forms import CatigoalImportForm
-from core.models import Region, RegionAdmin
+from core.mixins import RegionAdminRequiredMixin
+from core.models import Region
 from core.scopes import can_create_tournament_in_region
 
 SESSION_KEY = "catigoal_import"
@@ -31,18 +31,19 @@ SESSION_KEY = "catigoal_import"
 WEB_FETCH_TIMEOUT = 20
 
 
-class _RegionAdminRequiredMixin(LoginRequiredMixin):
-    """Login + the user must administer at least one region (or be superuser).
-    Anonymous users fall through to LoginRequiredMixin's redirect."""
+def _blocking_warning(plan, params):
+    """Operator input the plan still needs, as (field, message), or None.
 
-    def dispatch(self, request, *args, **kwargs):
-        if (
-            request.user.is_authenticated
-            and not request.user.is_superuser
-            and not RegionAdmin.objects.filter(user=request.user).exists()
-        ):
-            raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
+    Shared by preview and confirm: confirm re-fetches the feed, so a feed that
+    changed between the two steps (e.g. a newly-unresolvable team while the
+    stash has no default country) must be re-gated — otherwise a blank-country
+    team or a UTC-defaulted schedule would be committed without an operator
+    decision."""
+    if any(w.kind == "country_unresolved" for w in plan.warnings) and not params.default_country:
+        return ("default_country", "Some teams have no resolvable country; pick a default country.")
+    if any(w.kind == "timezone_missing" for w in plan.warnings) and not params.timezone:
+        return ("timezone", "CatiGoal published no timezone for this tournament; choose one.")
+    return None
 
 
 def _build_params(data, raw_slug, region_slug):
@@ -61,7 +62,7 @@ def _build_params(data, raw_slug, region_slug):
     )
 
 
-class CatigoalImportPreviewView(_RegionAdminRequiredMixin, FormView):
+class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
     template_name = "catigoal/import_form.html"
     form_class = CatigoalImportForm
 
@@ -91,19 +92,9 @@ class CatigoalImportPreviewView(_RegionAdminRequiredMixin, FormView):
         snap = load_snapshot(raw_slug)
         plan = build_plan(feed, params, snap)
 
-        flagged = [w for w in plan.warnings if w.kind == "country_unresolved"]
-        if flagged and not params.default_country:
-            form.add_error(
-                "default_country",
-                f"{len(flagged)} team(s) have no resolvable country; pick a default country.",
-            )
-            return self.form_invalid(form)
-
-        if any(w.kind == "timezone_missing" for w in plan.warnings) and not params.timezone:
-            form.add_error(
-                "timezone",
-                "CatiGoal published no timezone for this tournament; choose one.",
-            )
+        blocker = _blocking_warning(plan, params)
+        if blocker:
+            form.add_error(*blocker)
             return self.form_invalid(form)
 
         self.request.session[SESSION_KEY] = {
@@ -125,7 +116,7 @@ class CatigoalImportPreviewView(_RegionAdminRequiredMixin, FormView):
         return render(self.request, "catigoal/import_preview.html", ctx)
 
 
-class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
+class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -163,6 +154,12 @@ class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
             return redirect("core:catigoal_import")
 
         plan = build_plan(feed, params, snap)
+        blocker = _blocking_warning(plan, params)
+        if blocker:
+            # The re-fetched feed changed and now needs operator input the stash
+            # lacks (e.g. a newly-unresolvable team / missing timezone).
+            messages.error(request, f"{blocker[1]} Start the import again.")
+            return redirect("core:catigoal_import")
         try:
             result = commit_plan(plan, params, actor=request.user)
         except ImportConflict as exc:
@@ -175,4 +172,6 @@ class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
             f"Imported {result.created.get('matches', 0)} new match(es) from "
             f"CatiGoal ({raw_slug}).",
         )
-        return redirect("tournament:dashboard", slug=raw_slug.lower())
+        # Redirect to the persisted slug, not raw_slug: the committer resolves
+        # by CatiGoal identity, so a locally-renamed tournament keeps its slug.
+        return redirect("tournament:dashboard", slug=result.tournament_slug)

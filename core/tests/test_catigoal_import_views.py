@@ -162,3 +162,54 @@ def test_non_catigoal_matches_block_confirm_and_hide_button(client, patched_fetc
     resp2 = client.post(CONFIRM_URL)
     assert resp2.status_code == 302  # blocked, redirected with an error
     assert Match.objects.filter(stage__league__tournament=t).count() == n_before
+
+
+@pytest.mark.django_db
+def test_confirm_reapplies_timezone_guard(client, patched_fetch):
+    # A stash for a feed with no timezone (RCJE2025) and no override must be
+    # re-gated at confirm, not committed (the feed is re-fetched there).
+    from core.catigoal_import_views import SESSION_KEY
+
+    _u, _r = _region_admin(client)
+    s = client.session
+    s[SESSION_KEY] = {
+        "raw_slug": "RCJE2025",
+        "region_slug": "europe",
+        "timezone": "",
+        "default_country": "IT",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "is_public": False,
+        "replace_imported": False,
+    }
+    s.save()
+    resp = client.post(CONFIRM_URL)
+    assert resp.status_code == 302
+    assert not Tournament.objects.filter(slug="rcje2025").exists()
+
+
+@pytest.mark.django_db
+def test_confirm_redirects_to_renamed_slug(client, patched_fetch):
+    # After a local rename, the committer resolves by CatiGoal identity; the
+    # success redirect must target the persisted slug, not the raw code.
+    _u, r = _region_admin(client)
+    form = {
+        "slug": "RCJE26",
+        "region": r.pk,
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "default_country": "",
+        "timezone": "",
+    }
+    client.post(PREVIEW_URL, data=form)
+    client.post(CONFIRM_URL)
+    t = Tournament.objects.get(slug="rcje26")
+    t.slug = "vienna-2026"
+    t.save()
+    client.post(PREVIEW_URL, data=form)
+    resp = client.post(CONFIRM_URL)
+    assert resp.status_code == 302
+    assert "vienna-2026" in resp.url
+    assert "rcje26" not in resp.url
