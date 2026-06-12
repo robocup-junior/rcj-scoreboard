@@ -3,6 +3,8 @@ CatiGoal wire format."""
 
 from dataclasses import dataclass
 
+from .client import CatigoalError
+
 
 @dataclass(frozen=True)
 class TournamentMeta:
@@ -57,6 +59,19 @@ class FeedDTO:
 
 
 def parse_feed(raw):
+    """Parse a RawFeed into typed DTOs, raising CatigoalError (not a bare
+    KeyError/TypeError) when the feed is missing required fields or has an
+    unexpected shape — so callers' ``except CatigoalError`` covers a malformed
+    or partial upstream payload instead of surfacing a 500."""
+    try:
+        return _parse_feed(raw)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise CatigoalError(
+            f"Malformed CatiGoal feed for {raw.slug!r}: missing or invalid field ({exc})."
+        ) from exc
+
+
+def _parse_feed(raw):
     mp = raw.matches_payload
     meta = TournamentMeta(
         slug=raw.slug,

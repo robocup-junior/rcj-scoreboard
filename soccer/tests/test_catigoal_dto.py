@@ -1,4 +1,6 @@
-from soccer.catigoal.client import RawFeed
+import pytest
+
+from soccer.catigoal.client import CatigoalError, RawFeed
 from soccer.catigoal.dto import parse_feed
 from soccer.tests.catigoal_fixtures import load_payload
 
@@ -45,3 +47,24 @@ def test_parse_feed_match_fields_and_bye():
     assert first.league_name == "Open"
     assert first.league_stage == "SwissR1"
     assert first.team1_id and first.team2_id
+
+
+@pytest.mark.parametrize(
+    "matches_payload",
+    [
+        {"matches": [{"number": 1}]},  # match missing league/league_stage/teams/last_published
+        {"leagues_placeholder": True},  # no "matches" key at all is tolerated (empty), but...
+        {"matches": [{"number": 1, "league": "X", "league_stage": "Y", "last_published": "t"}]},
+    ],
+)
+def test_parse_feed_malformed_raises_catigoal_error(matches_payload):
+    # A partial/oddly-shaped feed must surface as CatigoalError (caught by the
+    # web/CLI layers), never a bare KeyError/TypeError 500.
+    raw = RawFeed(
+        slug="BAD",
+        base_url="https://catigoal.com",
+        matches_payload=matches_payload,
+        leagues_payload={"leagues": [{"name": "no abbrev"}]},
+    )
+    with pytest.raises(CatigoalError):
+        parse_feed(raw)
