@@ -22,6 +22,7 @@ from core.models import (
     StageRound,
     Team,
     Tournament,
+    TournamentMembership,
     Venue,
 )
 from soccer.models import Match, Referee, SoccerStageConfig
@@ -37,14 +38,20 @@ def _ensure_soccer_config(stage, ps):
     planner's swiss_rounds/rr_legs/se_bracket_size would be computed and
     discarded, and those features silently degrade for imported tournaments."""
     if ps.stage_type == SWISS:
-        defaults = {"swiss_rounds": ps.swiss_rounds}
+        field, value = "swiss_rounds", ps.swiss_rounds
     elif ps.stage_type == ROUND_ROBIN:
-        defaults = {"rr_legs": ps.rr_legs or 1}
+        field, value = "rr_legs", ps.rr_legs or 1
     elif ps.stage_type == SINGLE_ELIM:
-        defaults = {"se_bracket_size": ps.se_bracket_size or 2}
+        field, value = "se_bracket_size", ps.se_bracket_size or 2
     else:
         return
-    SoccerStageConfig.objects.get_or_create(stage=stage, defaults=defaults)
+    config, created = SoccerStageConfig.objects.get_or_create(stage=stage, defaults={field: value})
+    # On re-import, sync the value if the feed changed it (e.g. more Swiss
+    # rounds published) — otherwise swiss_rounds/rr_legs/se_bracket_size would
+    # go stale while the StageRound rows below already reflect the new feed.
+    if not created and getattr(config, field) != value:
+        setattr(config, field, value)
+        config.save(update_fields=[field])
 
 
 class ImportConflict(Exception):
@@ -115,6 +122,16 @@ def commit_plan(plan, params, *, actor):
                 }
             },
         )
+        # Mirror TournamentCreateView: a non-superuser creator (here the
+        # importing region admin) gets a durable host membership, so they keep
+        # tournament-scoped access even if their region role is later removed.
+        # Superusers are skipped (is_superuser already grants every right).
+        if actor is not None and not actor.is_superuser:
+            TournamentMembership.objects.get_or_create(
+                user=actor,
+                tournament=tournament,
+                defaults={"role": TournamentMembership.Role.HOST},
+            )
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
 
     # ---- leagues ----

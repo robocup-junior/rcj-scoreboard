@@ -171,3 +171,52 @@ def test_reimport_after_local_slug_rename_updates_same_tournament():
 
     assert Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").count() == 1
     assert not Tournament.objects.filter(slug="rcje26").exists()
+
+
+@pytest.mark.django_db
+def test_commit_grants_host_membership_to_nonsuperuser_actor():
+    from core.models import TournamentMembership
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()  # non-superuser region admin
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    m = TournamentMembership.objects.get(user=actor, tournament=t)
+    assert m.role == TournamentMembership.Role.HOST
+
+
+@pytest.mark.django_db
+def test_commit_no_membership_for_superuser_actor():
+    from django.contrib.auth import get_user_model
+
+    from core.models import TournamentMembership
+
+    RegionFactory(slug="europe")
+    admin = get_user_model().objects.create_superuser(email="su@example.test", password="x")
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=admin)
+
+    t = Tournament.objects.get(slug="rcje26")
+    assert not TournamentMembership.objects.filter(tournament=t).exists()
+
+
+@pytest.mark.django_db
+def test_reimport_updates_soccer_config():
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    sw = Stage.objects.get(league__tournament=t, league__abbrev="OPEN", stage_type="swiss")
+    assert sw.soccer_config.swiss_rounds == 7
+
+    plan2 = build_plan(_feed("RCJI25"), params, load_snapshot("RCJI25"))
+    for ps in plan2.stages:
+        if ps.stage_type == "swiss":
+            ps.swiss_rounds = 9
+    commit_plan(plan2, params, actor=actor)
+    sw.soccer_config.refresh_from_db()
+    assert sw.soccer_config.swiss_rounds == 9
