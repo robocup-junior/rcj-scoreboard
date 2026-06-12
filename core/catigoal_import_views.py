@@ -111,6 +111,7 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
 
         ctx = plan_to_context(plan)
         ctx["region"] = region
+        ctx["raw_slug"] = raw_slug
         ctx["has_non_catigoal"] = snap.has_non_catigoal_matches
         ctx["needs_replace_ack"] = snap.has_non_catigoal_matches and not params.replace_imported
         return render(self.request, "catigoal/import_preview.html", ctx)
@@ -123,6 +124,18 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         stash = request.session.get(SESSION_KEY)
         if not stash:
             messages.error(request, "Import session expired; please start again.")
+            return redirect("core:catigoal_import")
+
+        # Guard against confirming a stale preview tab: the stash is keyed by a
+        # single session key, so previewing tournament B in another tab would
+        # let tab A's confirm button commit B. The preview page posts its slug;
+        # reject if it no longer matches the current stash.
+        posted_slug = request.POST.get("preview_slug")
+        if posted_slug is not None and posted_slug != stash["raw_slug"]:
+            messages.error(
+                request,
+                "This preview is out of date (a newer import was previewed). Start again.",
+            )
             return redirect("core:catigoal_import")
 
         region = get_object_or_404(Region, slug=stash["region_slug"])

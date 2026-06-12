@@ -46,6 +46,7 @@
     {% if not needs_replace_ack %}
       <form method="post" action="{% url 'core:catigoal_import_confirm' %}">
         {% csrf_token %}
+        <input type="hidden" name="preview_slug" value="{{ raw_slug }}">
         <button type="submit" class="btn btn-primary">Confirm import</button>
       </form>
     {% endif %}

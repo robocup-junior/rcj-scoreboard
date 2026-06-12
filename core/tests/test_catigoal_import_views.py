@@ -213,3 +213,71 @@ def test_confirm_redirects_to_renamed_slug(client, patched_fetch):
     assert resp.status_code == 302
     assert "vienna-2026" in resp.url
     assert "rcje26" not in resp.url
+
+
+@pytest.mark.django_db
+def test_confirm_rejects_stale_preview_slug(client, patched_fetch):
+    # Stash is for RCJE26; confirming from a stale tab that posts a different
+    # preview_slug must be rejected (no wrong-tournament import).
+    _u, r = _region_admin(client)
+    form = {
+        "slug": "RCJE26",
+        "region": r.pk,
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "default_country": "",
+        "timezone": "",
+    }
+    client.post(PREVIEW_URL, data=form)
+    resp = client.post(CONFIRM_URL, data={"preview_slug": "RCJI25"})
+    assert resp.status_code == 302
+    assert not Tournament.objects.filter(slug="rcje26").exists()
+
+
+@pytest.mark.django_db
+def test_confirm_import_conflict_flashes_and_redirects(client, patched_fetch):
+    # A foreign tournament grabs the slug between preview and confirm ->
+    # ImportConflict -> flash + redirect, nothing committed.
+    from core.tests.factories import TournamentFactory
+
+    _u, r = _region_admin(client)
+    form = {
+        "slug": "RCJE26",
+        "region": r.pk,
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "default_country": "",
+        "timezone": "",
+    }
+    client.post(PREVIEW_URL, data=form)
+    TournamentFactory(slug="rcje26")  # foreign, no CatiGoal identity
+    resp = client.post(CONFIRM_URL, data={"preview_slug": "RCJE26"})
+    assert resp.status_code == 302
+    assert not Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").exists()
+
+
+@pytest.mark.django_db
+def test_confirm_fetch_error_flashes_and_redirects(client, patched_fetch, monkeypatch):
+    from soccer.catigoal.client import CatigoalError
+
+    _u, r = _region_admin(client)
+    form = {
+        "slug": "RCJE26",
+        "region": r.pk,
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "default_country": "",
+        "timezone": "",
+    }
+    client.post(PREVIEW_URL, data=form)  # stash set with the working fetch
+
+    def boom(*args, **kwargs):
+        raise CatigoalError("upstream down")
+
+    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", boom)
+    resp = client.post(CONFIRM_URL, data={"preview_slug": "RCJE26"})
+    assert resp.status_code == 302
+    assert not Tournament.objects.filter(slug="rcje26").exists()
