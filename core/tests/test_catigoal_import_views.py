@@ -103,3 +103,62 @@ def test_confirm_without_session_redirects(client):
     _region_admin(client)
     resp = client.post(CONFIRM_URL)
     assert resp.status_code == 302  # back to the form with an error message
+
+
+@pytest.mark.django_db
+def test_confirm_rechecks_region_permission(client):
+    # User administers "other" (so the dispatch mixin passes) but the stash
+    # targets "europe" — confirm must re-verify and refuse (no IDOR via stash).
+    from core.catigoal_import_views import SESSION_KEY
+
+    u = UserFactory()
+    RegionFactory(slug="europe")
+    other = RegionFactory(slug="other")
+    RegionAdmin.objects.create(user=u, region=other)
+    client.force_login(u)
+    s = client.session
+    s[SESSION_KEY] = {
+        "raw_slug": "RCJE26",
+        "region_slug": "europe",
+        "timezone": "",
+        "default_country": "",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "is_public": False,
+        "replace_imported": False,
+    }
+    s.save()
+    assert client.post(CONFIRM_URL).status_code == 403
+
+
+@pytest.mark.django_db
+def test_non_catigoal_matches_block_confirm_and_hide_button(client, patched_fetch):
+    # Import once, then make one match look "local" (no CatiGoal key). The merge
+    # guard must hide the preview Confirm button AND block confirm, writing nothing.
+    _u, r = _region_admin(client)
+    form = {
+        "slug": "RCJE26",
+        "region": r.pk,
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "default_country": "",
+        "timezone": "",
+    }
+    client.post(PREVIEW_URL, data=form)
+    client.post(CONFIRM_URL)
+
+    t = Tournament.objects.get(slug="rcje26")
+    m = Match.objects.filter(stage__league__tournament=t).first()
+    m.external_ref = {}
+    m.save()
+    n_before = Match.objects.filter(stage__league__tournament=t).count()
+
+    resp = client.post(PREVIEW_URL, data=form)
+    assert resp.status_code == 200
+    assert b"Confirm import" not in resp.content  # needs_replace_ack hides it
+
+    resp2 = client.post(CONFIRM_URL)
+    assert resp2.status_code == 302  # blocked, redirected with an error
+    assert Match.objects.filter(stage__league__tournament=t).count() == n_before
