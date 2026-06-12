@@ -24,10 +24,27 @@ from core.models import (
     Tournament,
     Venue,
 )
-from soccer.models import Match, Referee
+from soccer.models import Match, Referee, SoccerStageConfig
 
 from .plan import Action
-from .stages import SWISS
+from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
+
+
+def _ensure_soccer_config(stage, ps):
+    """Persist the per-type SoccerStageConfig for an imported stage so it is a
+    first-class soccer stage (standings num_qualifiers, Swiss next-round
+    generation, single-elim capacity all read this OneToOne). Without it the
+    planner's swiss_rounds/rr_legs/se_bracket_size would be computed and
+    discarded, and those features silently degrade for imported tournaments."""
+    if ps.stage_type == SWISS:
+        defaults = {"swiss_rounds": ps.swiss_rounds}
+    elif ps.stage_type == ROUND_ROBIN:
+        defaults = {"rr_legs": ps.rr_legs or 1}
+    elif ps.stage_type == SINGLE_ELIM:
+        defaults = {"se_bracket_size": ps.se_bracket_size or 2}
+    else:
+        return
+    SoccerStageConfig.objects.get_or_create(stage=stage, defaults=defaults)
 
 
 @dataclass
@@ -104,6 +121,7 @@ def commit_plan(plan, params, *, actor):
             defaults=dict(order=ps.order, league_app="soccer", stage_type=ps.stage_type),
         )
         stage_by_key[ps.key] = stage
+        _ensure_soccer_config(stage, ps)
         if ps.stage_type == SWISS:
             for idx in ps.stage_round_indexes:
                 sr, _ = StageRound.objects.get_or_create(stage=stage, index=idx)
@@ -175,6 +193,19 @@ def commit_plan(plan, params, *, actor):
         if pm.action == Action.UPDATE:
             obj = Match.objects.get(stage=stage, sequence=pm.sequence)
             obj.external_ref = ext
+            # Sync the changed fixture fields from the re-published feed row,
+            # but ONLY while the match is still an unplayed scheduled fixture:
+            # this app owns the result once it has been played here, so a local
+            # result is never overwritten by a re-import. Bye-ness changes
+            # (rare) fall through to an external_ref-only touch.
+            if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
+                obj.home_team = home
+                obj.away_team = away
+                obj.scheduled_start = _parse_dt(pm.scheduled_start, tournament.timezone)
+                obj.duration = _parse_duration(pm.duration)
+                obj.venue = venue_by_name.get(pm.venue_name)
+                obj.group = pm.group
+                obj.stage_round = sr
             obj.save()
             n_update += 1
             continue

@@ -80,3 +80,59 @@ def test_reimport_is_idempotent_noop():
     assert Match.objects.count() == n_after_first
     assert result2.created["matches"] == 0
     assert result2.skipped["matches"] == 140
+
+
+@pytest.mark.django_db
+def test_commit_creates_soccer_stage_config():
+    # Imported stages must be first-class: each carries a SoccerStageConfig so
+    # standings / Swiss next-round / single-elim capacity can read it.
+    from soccer.models import SoccerStageConfig  # noqa: F401  (DoesNotExist via attr)
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    stages = Stage.objects.filter(league__tournament=t)
+    assert stages.count() == 10
+    assert all(hasattr(s, "soccer_config") for s in stages)
+    assert stages.filter(stage_type="swiss").first().soccer_config.swiss_rounds == 7
+    assert stages.filter(stage_type="round_robin").first().soccer_config.rr_legs == 1
+    assert stages.filter(stage_type="single_elim").first().soccer_config.se_bracket_size == 2
+
+
+@pytest.mark.django_db
+def test_reimport_syncs_changed_fixture_fields():
+    # A re-published feed row (new start + advanced last_published) updates the
+    # local scheduled fixture, not just its external_ref.
+    import copy
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+    old_start = m.scheduled_start
+
+    payload = copy.deepcopy(load_payload("RCJE26", "matches"))
+    for row in payload["matches"]:
+        if row["number"] == 1:
+            row["start"] = "2099-01-01T09:00:00"
+            row["last_published"] = "2099-01-01T10:00:00"
+    feed2 = parse_feed(
+        RawFeed(
+            slug="RCJE26",
+            base_url="https://catigoal.com",
+            matches_payload=payload,
+            leagues_payload=load_payload("RCJE26", "leagues"),
+        )
+    )
+    result = commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+
+    m.refresh_from_db()
+    assert result.updated["matches"] == 1
+    assert m.scheduled_start != old_start
+    assert m.scheduled_start.year == 2099
