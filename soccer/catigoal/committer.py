@@ -1,0 +1,211 @@
+"""Apply a Plan to the database in one transaction.
+
+Parents (Tournament/League/Stage/StageRound/Team/Venue/StageEntry/Referee)
+go through get_or_create (idempotent) — tens of rows. Matches use the fast
+path: bulk_create for new rows (codes + points computed in Python; the DB
+CheckConstraints remain the backstop), and per-row save() only for the small
+changed-delta slice (preserving audit + the optimistic-lock version path).
+"""
+
+import datetime
+import zoneinfo
+from dataclasses import dataclass, field
+
+from django.db import transaction
+from django.utils import timezone as djtz
+
+from core.models import (
+    League,
+    Region,
+    Stage,
+    StageEntry,
+    StageRound,
+    Team,
+    Tournament,
+    Venue,
+)
+from soccer.models import Match, Referee
+
+from .plan import Action
+from .stages import SWISS
+
+
+@dataclass
+class ImportResult:
+    created: dict = field(default_factory=dict)
+    updated: dict = field(default_factory=dict)
+    skipped: dict = field(default_factory=dict)
+
+
+def _parse_dt(value, tzname):
+    if not value:
+        return None
+    naive = datetime.datetime.fromisoformat(value)
+    return naive.replace(tzinfo=zoneinfo.ZoneInfo(tzname))
+
+
+def _parse_duration(value):
+    if not value:
+        return None
+    h, m, s = (int(x) for x in value.split(":"))
+    return datetime.timedelta(hours=h, minutes=m, seconds=s)
+
+
+@transaction.atomic
+def commit_plan(plan, params, *, actor):
+    result = ImportResult(created={}, updated={}, skipped={})
+    pt = plan.tournament
+    cat_slug = params.slug or pt.slug.upper()
+
+    # ---- tournament ----
+    region = Region.objects.get(slug=params.region_slug)
+    tournament, _ = Tournament.objects.get_or_create(
+        slug=pt.slug,
+        defaults=dict(
+            name=pt.name,
+            region=region,
+            timezone=pt.timezone,
+            start_date=plan.tournament_start_date,
+            end_date=plan.tournament_end_date,
+            is_public=params.is_public,
+            points_win=params.points_win,
+            points_draw=params.points_draw,
+            points_loss=params.points_loss,
+            external_ref={
+                "catigoal": {
+                    "slug": cat_slug,
+                    "source_url": pt.source_url,
+                    "header_type": pt.header_type,
+                }
+            },
+        ),
+    )
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+
+    # ---- leagues ----
+    # League.save() uppercases abbrev; get_or_create must query with the same
+    # case to avoid a unique-constraint collision on re-import.
+    league_by_abbrev = {}
+    for pl in plan.leagues:
+        abbrev_upper = pl.abbrev.upper()
+        lg, _ = League.objects.get_or_create(
+            tournament=tournament, abbrev=abbrev_upper, defaults=dict(name=pl.name, order=pl.order)
+        )
+        league_by_abbrev[pl.abbrev] = lg
+
+    # ---- stages + (swiss-only) stage rounds ----
+    stage_by_key = {}
+    round_by_stage_idx = {}
+    for ps in plan.stages:
+        lg = league_by_abbrev[ps.league_abbrev]
+        stage, _ = Stage.objects.get_or_create(
+            league=lg,
+            name=ps.name,
+            defaults=dict(order=ps.order, league_app="soccer", stage_type=ps.stage_type),
+        )
+        stage_by_key[ps.key] = stage
+        if ps.stage_type == SWISS:
+            for idx in ps.stage_round_indexes:
+                sr, _ = StageRound.objects.get_or_create(stage=stage, index=idx)
+                round_by_stage_idx[(stage.pk, idx)] = sr
+
+    # ---- teams ----
+    team_by_cid = {}
+    for pt_ in plan.teams:
+        lg = league_by_abbrev[pt_.league_abbrev]
+        team, _ = Team.objects.get_or_create(
+            league=lg,
+            external_ref__catigoal__id=pt_.catigoal_id,
+            defaults=dict(
+                name=pt_.name,
+                country=pt_.country,
+                external_ref={
+                    "catigoal": {"id": pt_.catigoal_id, "affiliation_raw": pt_.affiliation_raw}
+                },
+            ),
+        )
+        team_by_cid[pt_.catigoal_id] = team
+
+    # ---- venues ----
+    venue_by_name = {}
+    for pv in plan.venues:
+        v, _ = Venue.objects.get_or_create(
+            tournament=tournament, name=pv.name, defaults=dict(short_name=pv.short_name)
+        )
+        venue_by_name[pv.name] = v
+
+    # ---- stage entries ----
+    for pe in plan.stage_entries:
+        stage = stage_by_key[pe.stage_key]
+        team = team_by_cid[pe.catigoal_team_id]
+        StageEntry.objects.get_or_create(stage=stage, team=team)
+
+    # ---- referees ----
+    for pr in plan.referees:
+        Referee.objects.get_or_create(
+            tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
+        )
+
+    # ---- matches (fast path) ----
+    new_objs = []
+    n_create = n_skip = n_update = 0
+    now = djtz.now()
+    for pm in plan.matches:
+        stage = stage_by_key[pm.stage_key]
+        if pm.action == Action.SKIP:
+            n_skip += 1
+            continue
+        home = team_by_cid.get(pm.home_team_cid) if pm.home_team_cid else None
+        away = team_by_cid.get(pm.away_team_cid) if pm.away_team_cid else None
+        sr = (
+            round_by_stage_idx.get((stage.pk, pm.stage_round_index))
+            if pm.stage_round_index
+            else None
+        )
+        code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}"
+        if pm.is_bye:
+            code += ":BYE"
+        ext = {
+            "catigoal": {
+                "slug": cat_slug,
+                "number": pm.sequence,
+                "last_published": pm.last_published,
+            }
+        }
+        if pm.action == Action.UPDATE:
+            obj = Match.objects.get(stage=stage, sequence=pm.sequence)
+            obj.external_ref = ext
+            obj.save()
+            n_update += 1
+            continue
+        new_objs.append(
+            Match(
+                stage=stage,
+                sequence=pm.sequence,
+                code=code,
+                home_team=home,
+                away_team=away,
+                is_bye=pm.is_bye,
+                status=pm.status,
+                home_goals=pm.home_goals,
+                away_goals=pm.away_goals,
+                home_points=pm.home_points,
+                away_points=pm.away_points,
+                scheduled_start=_parse_dt(pm.scheduled_start, tournament.timezone),
+                duration=_parse_duration(pm.duration),
+                venue=venue_by_name.get(pm.venue_name),
+                stage_round=sr,
+                group=pm.group,
+                version=0,
+                reported_by=actor if pm.is_bye else None,
+                reported_at=now if pm.is_bye else None,
+                external_ref=ext,
+            )
+        )
+        n_create += 1
+    Match.objects.bulk_create(new_objs, batch_size=500)
+
+    result.created = {"matches": n_create}
+    result.updated = {"matches": n_update}
+    result.skipped = {"matches": n_skip}
+    return result
