@@ -4,6 +4,7 @@ import re
 import zoneinfo
 
 from django import forms
+from django_countries import countries
 
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
@@ -382,3 +383,52 @@ class StageEntryForm(forms.ModelForm):
             self.instance.validate_constraints(exclude=exclude)
         except forms.ValidationError as e:
             self._update_errors(e)
+
+
+class CatigoalImportForm(forms.Form):
+    """Region-level form to import a CatiGoal tournament. The region picker
+    is scoped to the regions the user administers (mirrors
+    TournamentCreateForm); clean_region re-verifies the choice."""
+
+    slug = forms.CharField(
+        label="CatiGoal tournament code",
+        help_text="The code in the CatiGoal URL, e.g. RCJI25.",
+    )
+    region = forms.ModelChoiceField(queryset=Region.objects.none())
+    default_country = forms.ChoiceField(
+        required=False,
+        choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],
+        help_text="Applied to teams whose country can't be parsed from CatiGoal.",
+    )
+    timezone = forms.ChoiceField(
+        required=False,
+        choices=[("", "— use CatiGoal's published timezone —"), *_TIMEZONE_CHOICES],
+        help_text="Override the tournament timezone (required if CatiGoal omits it).",
+    )
+    points_win = forms.IntegerField(initial=3, min_value=0)
+    points_draw = forms.IntegerField(initial=1, min_value=0)
+    points_loss = forms.IntegerField(initial=0, min_value=0)
+    is_public = forms.BooleanField(required=False, initial=False)
+    replace_imported = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Allow merging into a tournament that has non-CatiGoal matches",
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._user = user
+        if user is None or not user.is_authenticated:
+            self.fields["region"].queryset = Region.objects.none()
+        elif user.is_superuser:
+            self.fields["region"].queryset = Region.objects.all().order_by("name")
+        else:
+            self.fields["region"].queryset = (
+                Region.objects.filter(admins__user=user).order_by("name").distinct()
+            )
+
+    def clean_region(self):
+        region = self.cleaned_data["region"]
+        if not can_create_tournament_in_region(self._user, region):
+            raise forms.ValidationError("You are not a region admin of the selected region.")
+        return region
