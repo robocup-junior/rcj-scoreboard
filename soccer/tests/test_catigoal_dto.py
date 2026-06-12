@@ -68,3 +68,45 @@ def test_parse_feed_malformed_raises_catigoal_error(matches_payload):
     )
     with pytest.raises(CatigoalError):
         parse_feed(raw)
+
+
+@pytest.mark.parametrize(
+    "matches_payload",
+    [
+        {"tournament_publishing_timezone": "Not/AZone", "matches": []},
+        {
+            "matches": [
+                {
+                    "number": 1,
+                    "league": "X",
+                    "league_stage": "Y",
+                    "last_published": "t",
+                    "start": "not-a-date",
+                }
+            ]
+        },
+        {
+            "matches": [
+                {
+                    "number": 1,
+                    "league": "X",
+                    "league_stage": "Y",
+                    "last_published": "t",
+                    "duration": "banana",
+                }
+            ]
+        },
+    ],
+)
+def test_parse_feed_invalid_values_raise_catigoal_error(matches_payload):
+    # Bad-but-present values (timezone / start / duration) must surface as
+    # CatigoalError at the parse boundary, not a ValueError/ZoneInfoNotFoundError
+    # 500 deep in the committer.
+    raw = RawFeed(
+        slug="BAD",
+        base_url="https://catigoal.com",
+        matches_payload=matches_payload,
+        leagues_payload={"leagues": []},
+    )
+    with pytest.raises(CatigoalError):
+        parse_feed(raw)

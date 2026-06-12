@@ -1,9 +1,40 @@
 """Typed parse of a RawFeed so the rest of the importer never touches the
 CatiGoal wire format."""
 
+import datetime
+import zoneinfo
 from dataclasses import dataclass
 
 from .client import CatigoalError
+
+
+def _validate_values(mp):
+    """Reject bad-but-present value-shaped fields at the parse boundary so the
+    committer's later datetime/duration/timezone parsing can't raise an
+    uncaught ValueError/ZoneInfoNotFoundError (a 500 in the web confirm flow)."""
+    tz = mp.get("tournament_publishing_timezone")
+    if tz:
+        try:
+            zoneinfo.ZoneInfo(tz)
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
+            raise CatigoalError(f"Feed timezone {tz!r} is not a valid IANA zone.") from exc
+    for m in mp.get("matches", []):
+        start = m.get("start")
+        if start:
+            try:
+                datetime.datetime.fromisoformat(start)
+            except (ValueError, TypeError) as exc:
+                raise CatigoalError(
+                    f"Match {m.get('number')} has an invalid start {start!r}."
+                ) from exc
+        duration = m.get("duration")
+        if duration:
+            try:
+                _h, _m, _s = (int(x) for x in str(duration).split(":"))
+            except (ValueError, TypeError) as exc:
+                raise CatigoalError(
+                    f"Match {m.get('number')} has an invalid duration {duration!r}."
+                ) from exc
 
 
 @dataclass(frozen=True)
@@ -73,6 +104,7 @@ def parse_feed(raw):
 
 def _parse_feed(raw):
     mp = raw.matches_payload
+    _validate_values(mp)
     meta = TournamentMeta(
         slug=raw.slug,
         name=mp.get("tournament_name", raw.slug),
