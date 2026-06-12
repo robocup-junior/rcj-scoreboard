@@ -58,6 +58,9 @@ class ImportResult:
     created: dict = field(default_factory=dict)
     updated: dict = field(default_factory=dict)
     skipped: dict = field(default_factory=dict)
+    tournament_slug: str = (
+        ""  # persisted local slug (may differ from the CatiGoal code after a rename)
+    )
 
 
 def _parse_dt(value, tzname):
@@ -206,7 +209,10 @@ def commit_plan(plan, params, *, actor):
             }
         }
         if pm.action == Action.UPDATE:
-            obj = Match.objects.get(stage=stage, sequence=pm.sequence)
+            # Lock the row: live scoring writes via the match CAS path, not the
+            # tournament lock, so without this a result completed between
+            # planning and here could be clobbered by the scheduled-field sync.
+            obj = Match.objects.select_for_update().get(stage=stage, sequence=pm.sequence)
             obj.external_ref = ext
             # Sync the changed fixture fields from the re-published feed row,
             # but ONLY while the match is still an unplayed scheduled fixture:
@@ -254,4 +260,5 @@ def commit_plan(plan, params, *, actor):
     result.created = {"matches": n_create}
     result.updated = {"matches": n_update}
     result.skipped = {"matches": n_skip}
+    result.tournament_slug = tournament.slug
     return result
