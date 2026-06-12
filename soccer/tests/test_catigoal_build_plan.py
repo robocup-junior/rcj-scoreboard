@@ -1,0 +1,60 @@
+import datetime
+
+from soccer.catigoal.client import RawFeed
+from soccer.catigoal.dto import parse_feed
+from soccer.catigoal.params import ExistingSnapshot, ImportParams
+from soccer.catigoal.plan import Action
+from soccer.catigoal.planner import build_plan
+from soccer.tests.catigoal_fixtures import load_payload
+
+
+def _feed(slug):
+    return parse_feed(
+        RawFeed(
+            slug=slug,
+            base_url="https://catigoal.com",
+            matches_payload=load_payload(slug, "matches"),
+            leagues_payload=load_payload(slug, "leagues"),
+        )
+    )
+
+
+def test_build_plan_full_graph_rcje26():
+    feed = _feed("RCJE26")
+    plan = build_plan(feed, ImportParams(region_slug="x"), ExistingSnapshot.empty())
+    s = plan.summary()
+    assert plan.tournament.action == Action.CREATE
+    assert s["leagues"]["create"] == 4
+    assert s["stages"]["create"] == 12
+    assert s["teams"]["create"] == 37
+    assert s["matches"]["create"] == 140
+    assert len(plan.stage_entries) > 0
+
+
+def test_build_plan_defaults_dates_from_match_starts():
+    feed = _feed("RCJE26")
+    plan = build_plan(feed, ImportParams(region_slug="x"), ExistingSnapshot.empty())
+    assert isinstance(plan.tournament_start_date, datetime.date)
+    assert plan.tournament_start_date <= plan.tournament_end_date
+
+
+def test_build_plan_emits_country_flag_warnings():
+    feed = _feed("RCJI25")
+    plan = build_plan(
+        feed, ImportParams(region_slug="x", default_country="BR"), ExistingSnapshot.empty()
+    )
+    kinds = {w.kind for w in plan.warnings}
+    assert "country_unresolved" in kinds
+    assert "placeholder_dropped" in kinds
+
+
+def test_build_plan_skips_unchanged_matches_on_reimport():
+    feed = _feed("RCJE26")
+    snap = ExistingSnapshot.empty()
+    snap.match_lastpub_by_seq = {
+        m["number"]: m["last_published"] for m in load_payload("RCJE26", "matches")["matches"]
+    }
+    snap.tournament = object()
+    plan = build_plan(feed, ImportParams(region_slug="x"), snap)
+    assert plan.summary()["matches"]["create"] == 0
+    assert plan.summary()["matches"]["skip"] == 140

@@ -112,6 +112,8 @@ class ImportWarning:
 @dataclass
 class Plan:
     tournament: PlannedTournament | None = None
+    tournament_start_date: object = None
+    tournament_end_date: object = None
     leagues: list = field(default_factory=list)
     stages: list = field(default_factory=list)
     teams: list = field(default_factory=list)

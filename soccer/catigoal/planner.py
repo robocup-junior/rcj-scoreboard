@@ -7,14 +7,29 @@ This file is built up across several tasks:
   - (Task 11) build_plan() orchestration + create/update/skip + warnings
 """
 
+import contextlib
+import datetime
 from collections import defaultdict
 
 from .country import resolve_country
-from .plan import Action, PlannedMatch, PlannedStage, PlannedTeam
+from .plan import (
+    Action,
+    ImportWarning,
+    Plan,
+    PlannedLeague,
+    PlannedMatch,
+    PlannedReferee,
+    PlannedStage,
+    PlannedStageEntry,
+    PlannedTeam,
+    PlannedTournament,
+    PlannedVenue,
+)
 from .stages import (
     ROUND_ROBIN,
     SINGLE_ELIM,
     SWISS,
+    UNKNOWN,
     classify_stage,
 )
 
@@ -225,3 +240,125 @@ def plan_matches(feed, stages, params):
                 )
             )
     return matches, dropped, warnings
+
+
+def _date_range(feed):
+    dates = []
+    for m in feed.matches:
+        if m.start:
+            with contextlib.suppress(ValueError):
+                dates.append(datetime.date.fromisoformat(m.start[:10]))
+    if not dates:
+        today = datetime.date.today()
+        return today, today
+    return min(dates), max(dates)
+
+
+def _short_name(pitch):
+    return pitch[:20]
+
+
+def build_plan(feed, params, snapshot):
+    plan = Plan()
+
+    # ---- tournament ----
+    tz = params.timezone or feed.meta.timezone or "UTC"
+    tour_action = Action.UPDATE if snapshot.tournament is not None else Action.CREATE
+    plan.tournament = PlannedTournament(
+        action=tour_action,
+        name=feed.meta.name,
+        slug=feed.meta.slug.lower(),
+        timezone=tz,
+        header_type=feed.meta.header_type,
+        source_url=feed.meta.source_url,
+    )
+    plan.tournament_start_date, plan.tournament_end_date = _date_range(feed)
+    if params.start_date:
+        plan.tournament_start_date = params.start_date
+    if params.end_date:
+        plan.tournament_end_date = params.end_date
+
+    # ---- leagues ----
+    for order, lg in enumerate(feed.leagues, start=1):
+        action = Action.SKIP if lg.abbrev in snapshot.league_pk_by_abbrev else Action.CREATE
+        plan.leagues.append(
+            PlannedLeague(action=action, abbrev=lg.abbrev, name=lg.name, order=order)
+        )
+
+    # ---- stages ----
+    plan.stages = plan_stages(feed)
+    for s in plan.stages:
+        if (s.league_abbrev, s.name) in snapshot.stage_pk_by_key:
+            s.action = Action.SKIP
+
+    # ---- teams ----
+    plan.teams = plan_teams(feed, params)
+    for t in plan.teams:
+        if t.catigoal_id in snapshot.team_pk_by_cid:
+            t.action = Action.SKIP
+        if t.country_flagged:
+            plan.warnings.append(
+                ImportWarning(
+                    kind="country_unresolved",
+                    message=f"Team {t.name!r} ({t.affiliation_raw!r}) has no "
+                    f"resolvable country; defaulted to "
+                    f"{params.default_country or '(unset)'}.",
+                )
+            )
+
+    # ---- venues ----
+    pitches = sorted(
+        {m.pitch for m in feed.matches if m.pitch and not m.pitch.lower().startswith("interview")}
+    )
+    for p in pitches:
+        action = Action.SKIP if p in snapshot.venue_pk_by_name else Action.CREATE
+        plan.venues.append(PlannedVenue(action=action, name=p, short_name=_short_name(p)))
+
+    # ---- matches ----
+    matches, dropped, mwarnings = plan_matches(feed, plan.stages, params)
+    for num in dropped:
+        plan.warnings.append(
+            ImportWarning(
+                kind="placeholder_dropped",
+                message=f"Match {num} has no teams assigned (empty bracket slot); dropped.",
+            )
+        )
+    for kind, msg in mwarnings:
+        plan.warnings.append(ImportWarning(kind=kind, message=msg))
+    for m in matches:
+        prev = snapshot.match_lastpub_by_seq.get(m.sequence)
+        if prev is not None:
+            m.action = Action.SKIP if prev == m.last_published else Action.UPDATE
+    plan.matches = matches
+
+    # ---- stage entries (distinct teams per stage from its matches) ----
+    seen = set()
+    for m in matches:
+        for cid in (m.home_team_cid, m.away_team_cid):
+            if cid is not None and (m.stage_key, cid) not in seen:
+                seen.add((m.stage_key, cid))
+                plan.stage_entries.append(
+                    PlannedStageEntry(stage_key=m.stage_key, catigoal_team_id=cid)
+                )
+
+    # ---- referees (distinct by name) ----
+    refnames = set()
+    for m in feed.matches:
+        refnames.update(m.referees)
+    for first, last in sorted(refnames):
+        plan.referees.append(PlannedReferee(action=Action.CREATE, first_name=first, last_name=last))
+
+    # ---- UNKNOWN-stage warnings ----
+    known_pairs = {(s.league_abbrev, raw) for s in plan.stages for raw in s.source_stages}
+    for lg in feed.leagues:
+        for raw in lg.stage_names:
+            kind, _ = classify_stage(raw)
+            if kind == UNKNOWN and (lg.abbrev, raw) not in known_pairs:
+                plan.warnings.append(
+                    ImportWarning(
+                        kind="unknown_stage",
+                        message=f"League {lg.abbrev}: stage {raw!r} did not classify; "
+                        f"its matches were NOT imported.",
+                    )
+                )
+    return plan
