@@ -6,6 +6,8 @@ Usage:
       [--base-url https://catigoal.com] [--replace-imported]
 """
 
+import zoneinfo
+
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Region
@@ -34,6 +36,17 @@ class Command(BaseCommand):
         slug = opts["slug"]
         if not Region.objects.filter(slug=opts["region"]).exists():
             raise CommandError(f"Region {opts['region']!r} does not exist.")
+
+        # The web form constrains the timezone to a choices list; the CLI does
+        # not, so validate an override up front — otherwise a typo would raise
+        # an uncaught ZoneInfoNotFoundError deep in commit_plan's date parsing.
+        if opts["timezone"]:
+            try:
+                zoneinfo.ZoneInfo(opts["timezone"])
+            except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
+                raise CommandError(
+                    f"--timezone {opts['timezone']!r} is not a valid IANA timezone."
+                ) from exc
 
         try:
             feed = parse_feed(fetch_feed(slug, base_url=opts["base_url"]))

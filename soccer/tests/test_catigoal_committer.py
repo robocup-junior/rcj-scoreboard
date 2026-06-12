@@ -254,3 +254,22 @@ def test_reimport_updates_tournament_timezone_from_override():
     commit_plan(build_plan(_feed("RCJE26"), p2, load_snapshot("RCJE26")), p2, actor=actor)
     t.refresh_from_db()
     assert t.timezone == "Europe/Rome"
+
+
+@pytest.mark.django_db
+def test_commit_sets_stage_entry_group_for_multigroup_rr():
+    # Imported multi-group RR stages must carry StageEntry.group so per-group
+    # standings render (run_state/standings filter on it) — Codex P2.
+    from core.models import StageEntry
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    gp = Stage.objects.get(league__tournament=t, league__abbrev="2V2IR", name="Group Phase")
+    assert set(StageEntry.objects.filter(stage=gp).values_list("group", flat=True)) == {1, 2}
+    # A single-elim stage carries no group.
+    se = Stage.objects.filter(league__tournament=t, stage_type="single_elim").first()
+    assert set(StageEntry.objects.filter(stage=se).values_list("group", flat=True)) <= {None}

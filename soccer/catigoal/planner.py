@@ -352,13 +352,16 @@ def build_plan(feed, params, snapshot):
     plan.matches = matches
 
     # ---- stage entries (distinct teams per stage from its matches) ----
+    # Carry the match's group onto the entry so imported multi-group
+    # round-robin stages render per-group standings (run_state/standings read
+    # StageEntry.group). A team's matches in a group share that group number.
     seen = set()
     for m in matches:
         for cid in (m.home_team_cid, m.away_team_cid):
             if cid is not None and (m.stage_key, cid) not in seen:
                 seen.add((m.stage_key, cid))
                 plan.stage_entries.append(
-                    PlannedStageEntry(stage_key=m.stage_key, catigoal_team_id=cid)
+                    PlannedStageEntry(stage_key=m.stage_key, catigoal_team_id=cid, group=m.group)
                 )
 
     # ---- referees (distinct by name) ----

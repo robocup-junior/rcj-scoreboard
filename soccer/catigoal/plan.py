@@ -70,6 +70,7 @@ class PlannedVenue:
 class PlannedStageEntry:
     stage_key: tuple
     catigoal_team_id: int
+    group: int | None = None  # round-robin group (from the team's matches), else None
 
 
 @dataclass

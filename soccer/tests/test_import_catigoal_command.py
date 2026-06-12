@@ -110,3 +110,20 @@ def test_command_converts_fetch_error_to_commanderror(monkeypatch):
         call_command(
             "import_catigoal", "RCJE26", region="europe", actor_email="importer@example.test"
         )
+
+
+@pytest.mark.django_db
+def test_command_rejects_invalid_timezone(patched_fetch):
+    RegionFactory(slug="europe")
+    UserFactory(email="importer@example.test")
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="not a valid IANA timezone"):
+        call_command(
+            "import_catigoal",
+            "RCJE26",
+            region="europe",
+            timezone="Europe/Rme",
+            actor_email="importer@example.test",
+        )

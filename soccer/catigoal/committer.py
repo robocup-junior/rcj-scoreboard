@@ -208,7 +208,7 @@ def commit_plan(plan, params, *, actor):
     for pe in plan.stage_entries:
         stage = stage_by_key[pe.stage_key]
         team = team_by_cid[pe.catigoal_team_id]
-        StageEntry.objects.get_or_create(stage=stage, team=team)
+        StageEntry.objects.get_or_create(stage=stage, team=team, defaults={"group": pe.group})
 
     # ---- referees ----
     for pr in plan.referees:
