@@ -58,3 +58,22 @@ def test_build_plan_skips_unchanged_matches_on_reimport():
     plan = build_plan(feed, ImportParams(region_slug="x"), snap)
     assert plan.summary()["matches"]["create"] == 0
     assert plan.summary()["matches"]["skip"] == 140
+
+
+def test_build_plan_excludes_noncompetitive_leagues_and_teams_rcji25():
+    feed = _feed("RCJI25")
+    plan = build_plan(
+        feed, ImportParams(region_slug="x", default_country="BR"), ExistingSnapshot.empty()
+    )
+    s = plan.summary()
+    # Only the 4 competitive leagues (Open, Lightweight, SuperTeam Open,
+    # SuperTeam Lightweight) — NOT the SSL/Interview leagues.
+    assert s["leagues"]["create"] == 4
+    assert s["teams"]["create"] == 54
+    # No empty (non-competitive) league leaked in:
+    league_abbrevs = {lg.abbrev for lg in plan.leagues}
+    assert not (league_abbrevs & {"OSSL", "LWSSL", "IntO", "IntLW"})
+    # Every planned team belongs to a planned (competitive) league:
+    assert all(t.league_abbrev in league_abbrevs for t in plan.teams)
+    # League order is gap-free 1..4:
+    assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]

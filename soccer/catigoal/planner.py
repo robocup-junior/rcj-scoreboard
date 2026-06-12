@@ -278,24 +278,31 @@ def build_plan(feed, params, snapshot):
     if params.end_date:
         plan.tournament_end_date = params.end_date
 
-    # ---- leagues ----
-    for order, lg in enumerate(feed.leagues, start=1):
+    # ---- stages (competitive only; non-competitive omitted) ----
+    plan.stages = plan_stages(feed)
+    for s in plan.stages:
+        if (s.league_abbrev, s.name) in snapshot.stage_pk_by_key:
+            s.action = Action.SKIP
+    competitive = {s.league_abbrev for s in plan.stages}
+
+    # ---- leagues (only those with >=1 competitive stage, in feed order) ----
+    order = 0
+    for lg in feed.leagues:
+        if lg.abbrev not in competitive:
+            continue
+        order += 1
         action = Action.SKIP if lg.abbrev in snapshot.league_pk_by_abbrev else Action.CREATE
         plan.leagues.append(
             PlannedLeague(action=action, abbrev=lg.abbrev, name=lg.name, order=order)
         )
 
-    # ---- stages ----
-    plan.stages = plan_stages(feed)
-    for s in plan.stages:
-        if (s.league_abbrev, s.name) in snapshot.stage_pk_by_key:
-            s.action = Action.SKIP
-
-    # ---- teams ----
-    plan.teams = plan_teams(feed, params)
-    for t in plan.teams:
+    # ---- teams (only those in a competitive league) ----
+    for t in plan_teams(feed, params):
+        if t.league_abbrev not in competitive:
+            continue
         if t.catigoal_id in snapshot.team_pk_by_cid:
             t.action = Action.SKIP
+        plan.teams.append(t)
         if t.country_flagged:
             plan.warnings.append(
                 ImportWarning(
