@@ -73,3 +73,20 @@ def test_command_refuses_foreign_slug_collision(patched_fetch):
         call_command(
             "import_catigoal", "RCJE26", region="europe", actor_email="importer@example.test"
         )
+
+
+@pytest.mark.django_db
+def test_command_requires_timezone_when_feed_omits_it(patched_fetch):
+    RegionFactory(slug="europe")
+    UserFactory(email="importer@example.test")
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="timezone"):
+        call_command(
+            "import_catigoal",
+            "RCJE2025",
+            region="europe",
+            default_country="IT",
+            actor_email="importer@example.test",
+        )

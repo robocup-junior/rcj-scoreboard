@@ -92,6 +92,13 @@ class CatigoalImportPreviewView(_RegionAdminRequiredMixin, FormView):
             )
             return self.form_invalid(form)
 
+        if any(w.kind == "timezone_missing" for w in plan.warnings) and not params.timezone:
+            form.add_error(
+                "timezone",
+                "CatiGoal published no timezone for this tournament; choose one.",
+            )
+            return self.form_invalid(form)
+
         self.request.session[SESSION_KEY] = {
             "raw_slug": raw_slug,
             "region_slug": region.slug,

@@ -53,6 +53,12 @@ class Command(BaseCommand):
                 f"{len(flagged)} team(s) have no resolvable country; pass --default-country XX."
             )
 
+        if any(w.kind == "timezone_missing" for w in plan.warnings) and not params.timezone:
+            raise CommandError(
+                f"CatiGoal published no timezone for {slug!r}; pass --timezone "
+                f"(e.g. --timezone Europe/Rome)."
+            )
+
         self._print_summary(plan)
         if opts["dry_run"]:
             self.stdout.write(self.style.WARNING("DRY RUN — nothing written."))

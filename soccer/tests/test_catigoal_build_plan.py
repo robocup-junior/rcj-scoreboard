@@ -89,3 +89,19 @@ def test_build_plan_flags_already_scored_but_imports_as_scheduled():
     # The matches are scheduled fixtures, not completed, despite source scores.
     assert all(m.status == "scheduled" or m.is_bye for m in plan.matches)
     assert any(m.already_scored for m in plan.matches)
+
+
+def test_build_plan_flags_missing_timezone_rcje2025():
+    # RCJE2025's feed omits tournament_publishing_timezone -> warn (defaults UTC)
+    # unless an explicit override is supplied.
+    feed = _feed("RCJE2025")
+    plan = build_plan(
+        feed, ImportParams(region_slug="x", default_country="IT"), ExistingSnapshot.empty()
+    )
+    assert any(w.kind == "timezone_missing" for w in plan.warnings)
+    plan2 = build_plan(
+        feed,
+        ImportParams(region_slug="x", default_country="IT", timezone="Europe/Rome"),
+        ExistingSnapshot.empty(),
+    )
+    assert not any(w.kind == "timezone_missing" for w in plan2.warnings)

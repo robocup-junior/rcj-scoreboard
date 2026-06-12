@@ -277,6 +277,19 @@ def build_plan(feed, params, snapshot):
         plan.tournament_start_date = params.start_date
     if params.end_date:
         plan.tournament_end_date = params.end_date
+    if not params.timezone and not feed.meta.timezone:
+        # tz fell back to UTC: naive feed start times would be read as UTC and
+        # the whole schedule shifts by the host country's offset. Flag it so
+        # the command/web layer can require an explicit override.
+        plan.warnings.append(
+            ImportWarning(
+                kind="timezone_missing",
+                message=(
+                    f"CatiGoal published no timezone for {feed.meta.slug!r}; "
+                    f"defaulted to UTC. Supply a timezone to schedule correctly."
+                ),
+            )
+        )
 
     # ---- stages (competitive only; non-competitive omitted) ----
     plan.stages = plan_stages(feed)
