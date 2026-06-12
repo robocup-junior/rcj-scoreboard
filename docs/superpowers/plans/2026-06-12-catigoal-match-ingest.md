@@ -8,7 +8,11 @@
 
 **Tech Stack:** Django 6 / Python 3.14, `django-countries` (already a dep), stdlib `urllib` (no new dependency — `requests` is deferred to the later push-back phase), pytest + pytest-django + factory_boy.
 
-**Scope note:** This plan delivers the engine + CLI (the operator path). The host **web preview→confirm flow** in the spec (§6.7) is a **separate sequel plan** layered on the same planner/committer; it is not built here. Reference spec: `docs/superpowers/specs/2026-06-12-catigoal-match-ingest-design.md`.
+**Scope note:** This plan delivers the importer in two phases against the same planner/committer engine:
+- **Phase 1 — engine + CLI** (Tasks 1–16): the operator path, working/testable on its own.
+- **Phase 2 — host web preview→confirm flow** (Tasks 17–20, spec §6.7): so the import is usable from the website, not only the command line.
+
+Tasks 17–20 are detailed (with complete code) at the end of this document only after the engine signatures are fixed by Phase 1 — see "Phase 2" below. Reference spec: `docs/superpowers/specs/2026-06-12-catigoal-match-ingest-design.md`.
 
 **Home:** All new code lives under `soccer/` — this importer writes `soccer.Match`/`Referee` and reads `core` models in the allowed dependency direction (soccer→core). Package: `soccer/catigoal/`.
 
@@ -2393,6 +2397,22 @@ git commit -m "test: end-to-end CatiGoal import graph-count assertions"
 **Type consistency:** `PlannedStage.key` = `(league_abbrev, name)` is used consistently as `stage_key` on matches/entries and as `stage_by_key` in the committer. `match_lastpub_by_seq` is keyed by CatiGoal `number` (== `PlannedMatch.sequence`) consistently in `snapshot.py`, `build_plan`, and the re-import test. `resolve_country(affiliation)` takes one arg everywhere. `commit_plan(plan, params, *, actor)` and `build_plan(feed, params, snapshot)` signatures are stable across tasks.
 
 **Known follow-ups (out of this plan):**
-- Host web preview→confirm flow (sequel plan).
 - Part 4 push-back to CatiGoal (`/webapp/match/update/` session+CSRF).
 - `requests` dependency (only if the push-back phase wants it).
+
+---
+
+## Phase 2 — host web preview→confirm flow (Tasks 17–20)
+
+**Goal:** Make the import usable from the website, not only `manage.py`. A region admin (who may create tournaments) enters a CatiGoal slug + region + options, sees the **same Plan** the CLI computes (counts + warnings), and confirms to commit — mirroring the session-stash preview→confirm UX of `core/team_import_views.py`.
+
+**Approach (locked; tasks detailed after Phase 1 lands):**
+- **Permission:** entry is a region-level action (it *creates* a Tournament), gated like `core/tournament_views.py` (login + region-admin), not `HostRequiredMixin` (no tournament exists yet).
+- **No fragile Plan serialization:** the preview stashes the **validated `ImportParams` + slug** in the session (small, JSON-safe), not the `Plan` object. Confirm **re-runs** `fetch_feed → parse_feed → build_plan → commit_plan` (same path as the CLI). `last_published` diffing makes a feed that changed between preview and confirm safe (deltas only).
+- **Reuse:** the view layer calls the exact engine functions from Tasks 2/5/11/12/14 — zero new business logic. A small presenter turns `Plan.summary()` + `plan.warnings` into template context.
+- **Task 17:** `CatigoalImportForm` (slug, region, default_country, timezone, points_win/draw/loss, is_public, replace_imported) + a `plan_to_context(plan)` presenter. TDD on the form + presenter.
+- **Task 18:** `CatigoalImportPreviewView` (GET form; POST → fetch+plan → render preview template, stash params in session keyed `catigoal_import:<region>:<slug>`). Region-admin gated. Surfaces fetch errors and the country-default guard as form errors.
+- **Task 19:** `CatigoalImportConfirmView` (POST → re-fetch+plan+commit in the engine's transaction → redirect to the new tournament with a success toast; `--replace-imported` equivalent via a confirm checkbox). Region-admin gated.
+- **Task 20:** templates (`catigoal_import_form.html`, `catigoal_import_preview.html` following the team-import templates), URL wiring under the region/tournament-creation area, and a nav entry ("Import from CatiGoal"). Integration tests: anon→redirect, non-region-admin→403, happy path preview→confirm creates the graph.
+
+These tasks will be written out in full (failing test → code → green → commit) immediately before execution, once Tasks 2/11/12/14 have fixed the engine's signatures.
