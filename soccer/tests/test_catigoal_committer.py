@@ -136,3 +136,38 @@ def test_reimport_syncs_changed_fixture_fields():
     assert result.updated["matches"] == 1
     assert m.scheduled_start != old_start
     assert m.scheduled_start.year == 2099
+
+
+@pytest.mark.django_db
+def test_commit_refuses_foreign_slug_collision():
+    # A non-CatiGoal tournament already owns the slug -> refuse to merge into it
+    # rather than silently attaching the imported graph (cross-region hazard).
+    from core.tests.factories import TournamentFactory
+    from soccer.catigoal.committer import ImportConflict
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    TournamentFactory(slug="rcje26")  # pre-existing, no CatiGoal external_ref
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    plan = build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty())
+    with pytest.raises(ImportConflict):
+        commit_plan(plan, params, actor=actor)
+
+
+@pytest.mark.django_db
+def test_reimport_after_local_slug_rename_updates_same_tournament():
+    # Resolve by CatiGoal identity, not slug: a renamed local tournament must
+    # not spawn a duplicate on re-import.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    t.slug = "vienna-2026"
+    t.save()
+
+    commit_plan(build_plan(_feed("RCJE26"), params, load_snapshot("RCJE26")), params, actor=actor)
+
+    assert Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").count() == 1
+    assert not Tournament.objects.filter(slug="rcje26").exists()

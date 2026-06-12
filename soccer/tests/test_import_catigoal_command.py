@@ -57,3 +57,19 @@ def test_requires_default_country_when_teams_unresolved(patched_fetch):
         call_command(
             "import_catigoal", "RCJI25", region="europe", actor_email="importer@example.test"
         )
+
+
+@pytest.mark.django_db
+def test_command_refuses_foreign_slug_collision(patched_fetch):
+    from core.tests.factories import TournamentFactory
+
+    RegionFactory(slug="europe")
+    UserFactory(email="importer@example.test")
+    TournamentFactory(slug="rcje26")  # foreign tournament owns the slug
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="already exists"):
+        call_command(
+            "import_catigoal", "RCJE26", region="europe", actor_email="importer@example.test"
+        )

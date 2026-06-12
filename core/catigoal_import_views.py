@@ -125,7 +125,7 @@ class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
             raise PermissionDenied
 
         from soccer.catigoal.client import CatigoalError, fetch_feed
-        from soccer.catigoal.committer import commit_plan
+        from soccer.catigoal.committer import ImportConflict, commit_plan
         from soccer.catigoal.dto import parse_feed
         from soccer.catigoal.planner import build_plan
         from soccer.catigoal.snapshot import load_snapshot
@@ -149,7 +149,11 @@ class CatigoalImportConfirmView(_RegionAdminRequiredMixin, View):
             return redirect("core:catigoal_import")
 
         plan = build_plan(feed, params, snap)
-        result = commit_plan(plan, params, actor=request.user)
+        try:
+            result = commit_plan(plan, params, actor=request.user)
+        except ImportConflict as exc:
+            messages.error(request, str(exc))
+            return redirect("core:catigoal_import")
         request.session.pop(SESSION_KEY, None)
 
         messages.success(

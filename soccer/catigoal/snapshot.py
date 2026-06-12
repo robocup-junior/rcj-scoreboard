@@ -7,10 +7,13 @@ from .params import ExistingSnapshot
 
 
 def load_snapshot(slug):
-    tournament = Tournament.objects.filter(external_ref__catigoal__slug=slug).first()
-    if tournament is None:
-        # Fall back to slug match (the planned slug is slug.lower()).
-        tournament = Tournament.objects.filter(slug=slug.lower()).first()
+    # Match on the CatiGoal identity only (stored upper-cased as
+    # external_ref.catigoal.slug). A prior import always carries this key, so a
+    # bare local-slug fallback would only ever adopt a *foreign* tournament
+    # that happens to share the slug — the cross-region merge hazard. The
+    # committer refuses an actual slug collision explicitly; here we simply
+    # treat "no CatiGoal-keyed row" as a fresh import.
+    tournament = Tournament.objects.filter(external_ref__catigoal__slug=slug.upper()).first()
     if tournament is None:
         return ExistingSnapshot.empty()
 

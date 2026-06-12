@@ -10,7 +10,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Region
 from soccer.catigoal.client import DEFAULT_BASE_URL, fetch_feed
-from soccer.catigoal.committer import commit_plan
+from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
@@ -64,7 +64,10 @@ class Command(BaseCommand):
             )
 
         actor = self._resolve_actor(opts["actor_email"])
-        result = commit_plan(plan, params, actor=actor)
+        try:
+            result = commit_plan(plan, params, actor=actor)
+        except ImportConflict as exc:
+            raise CommandError(str(exc)) from exc
         self.stdout.write(
             self.style.SUCCESS(
                 f"Imported: created={result.created} updated={result.updated} "

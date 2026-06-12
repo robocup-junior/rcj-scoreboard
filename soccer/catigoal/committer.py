@@ -47,6 +47,12 @@ def _ensure_soccer_config(stage, ps):
     SoccerStageConfig.objects.get_or_create(stage=stage, defaults=defaults)
 
 
+class ImportConflict(Exception):
+    """A local tournament already owns the planned slug but is NOT this
+    CatiGoal import (different region / hand-built / different source). Raised
+    instead of silently merging the imported graph into a foreign tournament."""
+
+
 @dataclass
 class ImportResult:
     created: dict = field(default_factory=dict)
@@ -75,10 +81,20 @@ def commit_plan(plan, params, *, actor):
     cat_slug = params.slug or pt.slug.upper()
 
     # ---- tournament ----
+    # Resolve by CatiGoal identity first (survives a local slug rename), then
+    # refuse a bare slug collision with a tournament that is NOT this import —
+    # never merge the imported graph into a foreign/other-region tournament.
     region = Region.objects.get(slug=params.region_slug)
-    tournament, _ = Tournament.objects.get_or_create(
-        slug=pt.slug,
-        defaults=dict(
+    tournament = Tournament.objects.filter(external_ref__catigoal__slug=cat_slug).first()
+    if tournament is None:
+        clash = Tournament.objects.filter(slug=pt.slug).first()
+        if clash is not None:
+            raise ImportConflict(
+                f"A tournament with slug {pt.slug!r} already exists and is not a "
+                f"CatiGoal import of {cat_slug!r}; refusing to merge into it."
+            )
+        tournament = Tournament.objects.create(
+            slug=pt.slug,
             name=pt.name,
             region=region,
             timezone=pt.timezone,
@@ -95,8 +111,7 @@ def commit_plan(plan, params, *, actor):
                     "header_type": pt.header_type,
                 }
             },
-        ),
-    )
+        )
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
 
     # ---- leagues ----
