@@ -77,3 +77,15 @@ def test_build_plan_excludes_noncompetitive_leagues_and_teams_rcji25():
     assert all(t.league_abbrev in league_abbrevs for t in plan.teams)
     # League order is gap-free 1..4:
     assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]
+
+
+def test_build_plan_flags_already_scored_but_imports_as_scheduled():
+    # RCJE26's feed matches all carry a score; Part 1 still imports them as
+    # scheduled fixtures (this app owns results) and flags them for the host.
+    feed = _feed("RCJE26")
+    plan = build_plan(feed, ImportParams(region_slug="x"), ExistingSnapshot.empty())
+    already = [w for w in plan.warnings if w.kind == "already_scored"]
+    assert already, "expected already_scored warnings for a fully-scored feed"
+    # The matches are scheduled fixtures, not completed, despite source scores.
+    assert all(m.status == "scheduled" or m.is_bye for m in plan.matches)
+    assert any(m.already_scored for m in plan.matches)
