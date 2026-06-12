@@ -9,7 +9,8 @@ This file is built up across several tasks:
 
 from collections import defaultdict
 
-from .plan import Action, PlannedStage
+from .country import resolve_country
+from .plan import Action, PlannedStage, PlannedTeam
 from .stages import (
     ROUND_ROBIN,
     SINGLE_ELIM,
@@ -121,3 +122,25 @@ def _group_int(group_name):
     from .stages import group_name_to_int
 
     return group_name_to_int(group_name)
+
+
+def plan_teams(feed, params):
+    """One PlannedTeam per distinct catigoal team id. Resolves country;
+    unresolved -> host default + country_flagged=True."""
+    league_abbrev = {lg.name: lg.abbrev for lg in feed.leagues}
+    out = []
+    for cid, t in sorted(feed.teams.items()):
+        code = resolve_country(t.affiliation)
+        flagged = code is None
+        out.append(
+            PlannedTeam(
+                action=Action.CREATE,
+                catigoal_id=cid,
+                name=t.name,
+                league_abbrev=league_abbrev.get(t.league_name, t.league_name),
+                country=code or params.default_country,
+                country_flagged=flagged,
+                affiliation_raw=t.affiliation,
+            )
+        )
+    return out
