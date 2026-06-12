@@ -1,0 +1,59 @@
+import io
+
+import pytest
+
+from core.models import Tournament
+from core.tests.factories import RegionFactory, UserFactory
+from soccer.catigoal.client import RawFeed
+from soccer.models import Match
+from soccer.tests.catigoal_fixtures import load_payload
+
+
+@pytest.fixture
+def patched_fetch(monkeypatch):
+    """Make the command read fixtures instead of hitting the network."""
+
+    def fake_fetch(slug, **kwargs):
+        return RawFeed(
+            slug=slug,
+            base_url="https://catigoal.com",
+            matches_payload=load_payload(slug, "matches"),
+            leagues_payload=load_payload(slug, "leagues"),
+        )
+
+    monkeypatch.setattr("soccer.management.commands.import_catigoal.fetch_feed", fake_fetch)
+
+
+@pytest.mark.django_db
+def test_dry_run_writes_nothing(patched_fetch):
+    RegionFactory(slug="europe")
+    out = io.StringIO()
+    from django.core.management import call_command
+
+    call_command("import_catigoal", "RCJE26", region="europe", dry_run=True, stdout=out)
+    assert "create" in out.getvalue().lower()
+    assert Tournament.objects.count() == 0  # nothing committed
+
+
+@pytest.mark.django_db
+def test_real_import_commits(patched_fetch):
+    RegionFactory(slug="europe")
+    UserFactory(email="importer@example.test")
+    from django.core.management import call_command
+
+    call_command("import_catigoal", "RCJE26", region="europe", actor_email="importer@example.test")
+    t = Tournament.objects.get(slug="rcje26")
+    assert Match.objects.filter(stage__league__tournament=t).count() == 140
+
+
+@pytest.mark.django_db
+def test_requires_default_country_when_teams_unresolved(patched_fetch):
+    RegionFactory(slug="europe")
+    UserFactory(email="importer@example.test")
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="country"):
+        call_command(
+            "import_catigoal", "RCJI25", region="europe", actor_email="importer@example.test"
+        )
