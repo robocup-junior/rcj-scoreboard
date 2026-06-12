@@ -9,7 +9,7 @@ Usage:
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Region
-from soccer.catigoal.client import DEFAULT_BASE_URL, fetch_feed
+from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
@@ -35,7 +35,10 @@ class Command(BaseCommand):
         if not Region.objects.filter(slug=opts["region"]).exists():
             raise CommandError(f"Region {opts['region']!r} does not exist.")
 
-        feed = parse_feed(fetch_feed(slug, base_url=opts["base_url"]))
+        try:
+            feed = parse_feed(fetch_feed(slug, base_url=opts["base_url"]))
+        except CatigoalError as exc:
+            raise CommandError(f"Could not fetch the CatiGoal feed for {slug!r}: {exc}") from exc
         params = ImportParams(
             region_slug=opts["region"],
             slug=slug.upper(),
