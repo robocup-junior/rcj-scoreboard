@@ -1,0 +1,123 @@
+"""Pure planner: turn a FeedDTO + ImportParams + ExistingSnapshot into a Plan.
+
+This file is built up across several tasks:
+  - plan_stages()  : collapse the leagues-endpoint stage list into Stages
+  - (Task 9) team/country planning
+  - (Task 10) match mapping
+  - (Task 11) build_plan() orchestration + create/update/skip + warnings
+"""
+
+from collections import defaultdict
+
+from .plan import Action, PlannedStage
+from .stages import (
+    ROUND_ROBIN,
+    SINGLE_ELIM,
+    SWISS,
+    classify_stage,
+)
+
+
+def _matches_by_pair(feed):
+    by_pair = defaultdict(list)
+    for m in feed.matches:
+        by_pair[(m.league_name, m.league_stage)].append(m)
+    return by_pair
+
+
+def plan_stages(feed):
+    """Return a list[PlannedStage] (skip/unknown stages omitted), with
+    gap-free order per league. Collapses Swiss runs and numbered-groupphase
+    runs. UNKNOWN stages are dropped here; build_plan() re-derives them as
+    warnings (Task 11)."""
+    by_pair = _matches_by_pair(feed)
+    out = []
+
+    for lg in feed.leagues:
+        names = list(lg.stage_names)
+        runs = []  # each: {kind, members:[(pos, raw, round_idx)]}
+        swiss_run = gp_run = None
+        for pos, raw in enumerate(names):
+            kind, rnd = classify_stage(raw)
+            if kind == SWISS:
+                if swiss_run is None:
+                    swiss_run = {"kind": SWISS, "members": []}
+                    runs.append(swiss_run)
+                swiss_run["members"].append((pos, raw, rnd))
+                continue
+            swiss_run = None
+            if kind == ROUND_ROBIN and rnd is not None:  # numbered groupphase
+                if gp_run is None:
+                    gp_run = {"kind": "RR_ROUNDS", "members": []}
+                    runs.append(gp_run)
+                gp_run["members"].append((pos, raw, rnd))
+                continue
+            gp_run = None
+            runs.append({"kind": kind, "members": [(pos, raw, rnd)]})
+
+        plan = []
+        for run in runs:
+            kind = run["kind"]
+            first_pos = run["members"][0][0]
+            raws = [mem[1] for mem in run["members"]]
+
+            if kind == SWISS:
+                rounds = sorted(r for _, _, r in run["members"])
+                plan.append(
+                    PlannedStage(
+                        action=Action.CREATE,
+                        league_abbrev=lg.abbrev,
+                        name="Swiss",
+                        stage_type=SWISS,
+                        order=first_pos,
+                        swiss_rounds=max(rounds),
+                        stage_round_indexes=rounds,
+                        source_stages=raws,
+                    )
+                )
+            elif kind == "RR_ROUNDS":
+                rounds = sorted(r for _, _, r in run["members"])
+                plan.append(
+                    PlannedStage(
+                        action=Action.CREATE,
+                        league_abbrev=lg.abbrev,
+                        name="Group Phase",
+                        stage_type=ROUND_ROBIN,
+                        order=first_pos,
+                        rr_legs=1,
+                        n_groups=1,
+                        stage_round_indexes=rounds,
+                        source_stages=raws,
+                    )
+                )
+            elif kind in (ROUND_ROBIN, SINGLE_ELIM):
+                raw = raws[0]
+                ms = by_pair.get((lg.name, raw), [])
+                ps = PlannedStage(
+                    action=Action.CREATE,
+                    league_abbrev=lg.abbrev,
+                    name=raw,
+                    stage_type=kind,
+                    order=first_pos,
+                    source_stages=[raw],
+                )
+                if kind == ROUND_ROBIN:
+                    ps.rr_legs = 1
+                    groups = {gi for gi in (_group_int(m.group_name) for m in ms) if gi is not None}
+                    ps.n_groups = len(groups) or 1
+                else:
+                    ps.se_bracket_size = 2
+                plan.append(ps)
+            # SKIP / UNKNOWN: omitted from the stage list
+
+        plan.sort(key=lambda s: s.order)
+        for i, s in enumerate(plan, 1):
+            s.order = i
+        out.extend(plan)
+    return out
+
+
+def _group_int(group_name):
+    from .stages import group_name_to_int
+
+    return group_name_to_int(group_name)
