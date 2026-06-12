@@ -1,0 +1,105 @@
+import pytest
+
+from core.models import RegionAdmin, Tournament
+from core.tests.factories import RegionFactory, UserFactory
+from soccer.catigoal.client import RawFeed
+from soccer.models import Match
+from soccer.tests.catigoal_fixtures import load_payload
+
+PREVIEW_URL = "/tournaments/import-catigoal/"
+CONFIRM_URL = "/tournaments/import-catigoal/confirm/"
+
+
+@pytest.fixture
+def patched_fetch(monkeypatch):
+    def fake_fetch(slug, **kwargs):
+        return RawFeed(
+            slug=slug,
+            base_url="https://catigoal.com",
+            matches_payload=load_payload(slug, "matches"),
+            leagues_payload=load_payload(slug, "leagues"),
+        )
+
+    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", fake_fetch)
+
+
+def _region_admin(client, slug="europe"):
+    u = UserFactory()
+    r = RegionFactory(slug=slug)
+    RegionAdmin.objects.create(user=u, region=r)
+    client.force_login(u)
+    return u, r
+
+
+@pytest.mark.django_db
+def test_anon_redirected_to_login(client):
+    resp = client.get(PREVIEW_URL)
+    assert resp.status_code == 302
+    assert "login" in resp.url
+
+
+@pytest.mark.django_db
+def test_authenticated_non_region_admin_forbidden(client):
+    client.force_login(UserFactory())
+    assert client.get(PREVIEW_URL).status_code == 403
+
+
+@pytest.mark.django_db
+def test_region_admin_sees_form(client):
+    _region_admin(client)
+    resp = client.get(PREVIEW_URL)
+    assert resp.status_code == 200
+    assert b"CatiGoal" in resp.content
+
+
+@pytest.mark.django_db
+def test_preview_then_confirm_creates_tournament(client, patched_fetch):
+    _u, r = _region_admin(client)
+    resp = client.post(
+        PREVIEW_URL,
+        data={
+            "slug": "RCJE26",
+            "region": r.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+        },
+    )
+    assert resp.status_code == 200
+    assert b"Confirm import" in resp.content
+    assert "catigoal_import" in client.session
+
+    resp2 = client.post(CONFIRM_URL)
+    assert resp2.status_code == 302
+    t = Tournament.objects.get(slug="rcje26")
+    assert Match.objects.filter(stage__league__tournament=t).count() == 140
+    assert "catigoal_import" not in client.session
+
+
+@pytest.mark.django_db
+def test_preview_requires_default_country_for_rcji25(client, patched_fetch):
+    _u, r = _region_admin(client)
+    resp = client.post(
+        PREVIEW_URL,
+        data={
+            "slug": "RCJI25",
+            "region": r.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+        },
+    )
+    assert resp.status_code == 200
+    assert b"no resolvable country" in resp.content
+    assert "catigoal_import" not in client.session
+
+
+@pytest.mark.django_db
+def test_confirm_without_session_redirects(client):
+    _region_admin(client)
+    resp = client.post(CONFIRM_URL)
+    assert resp.status_code == 302  # back to the form with an error message
