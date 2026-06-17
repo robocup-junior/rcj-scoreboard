@@ -10,6 +10,11 @@ from django.contrib import admin
 from django.urls import include, path
 
 from core.health import healthz
+from soccer.views import (
+    RefereeAppLandingView,
+    android_assetlinks,
+    apple_app_site_association,
+)
 
 urlpatterns = [
     # Container-orchestrator probe (issue #37): unauthenticated, no
@@ -24,6 +29,17 @@ urlpatterns = [
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("", include("core.urls")),
+    # Deep-link plumbing for the referee app.
+    # /r/<token>/ — fallback landing page when the app is not installed.
+    # /.well-known/ — OS verification files for Android App Links and
+    # Apple Universal Links.
+    path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
+    path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),
+    path(
+        ".well-known/apple-app-site-association",
+        apple_app_site_association,
+        name="apple_app_site_association",
+    ),
 ]
 
 if settings.DEBUG:

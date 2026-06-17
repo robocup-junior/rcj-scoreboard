@@ -258,6 +258,11 @@ REFEREE_APP_STORE_URL = env(
     "REFEREE_APP_STORE_URL",
     default="https://play.google.com/store/apps/details?id=com.robocup.rcj_soccer",
 )
+REFEREE_APP_ANDROID_PACKAGE = env("REFEREE_APP_ANDROID_PACKAGE", default="com.robocup.rcj_soccer")
+REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
+    "REFEREE_APP_ANDROID_SHA256_FINGERPRINTS", default=[]
+)
+REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 
 # --- Production-safety tripwires ----------------------------------------
 # Guard against the most common "I accidentally shipped dev config"
