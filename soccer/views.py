@@ -9,6 +9,7 @@ import logging
 import zoneinfo
 
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
@@ -25,7 +26,7 @@ from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_statuses
-from soccer.models import LeagueInspectionProfile, Match
+from soccer.models import LeagueInspectionProfile, Match, MatchCapabilityToken
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     MATCH_RESULT_AUDIT_FIELDS,
@@ -1019,3 +1020,31 @@ class MatchReopenView(HostRequiredMixin, View):
         # new reason string MUST update this dispatch — fail loudly
         # rather than silently fall through to a success flash.
         raise RuntimeError(f"Unknown ReopenOutcome.reason: {outcome.reason!r}")
+
+
+class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
+    """POST-only: mint a per-match referee-app token and return the App Link.
+
+    Auth is tournament-wide (EditorRequiredMixin), exactly like the result
+    form — the capability token, not this gate, scopes the write to one match.
+    """
+
+    def post(self, request, *args, **kwargs):
+        match = get_object_or_404(
+            Match.objects.select_related("stage__league__tournament"),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(request, "Only scheduled matches can be opened in the referee app.")
+            return redirect("soccer:match_edit", slug=self.tournament.slug, code=match.code)
+        _token, raw = MatchCapabilityToken.mint(
+            match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+        )
+        app_link = request.build_absolute_uri(f"/r/{raw}")
+        resp = render(
+            request, "soccer/referee_app_handoff.html", {"app_link": app_link, "match": match}
+        )
+        resp["Cache-Control"] = "no-store"
+        resp["Referrer-Policy"] = "no-referrer"
+        return resp
