@@ -1,12 +1,29 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Check your email — RCJ Scoreboard</title>
-</head>
-<body>
-  <h1>Check your email</h1>
-  <p>{{ message }}</p>
-  <p>The link expires in 1 hour and works only in this browser.</p>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}Check your email · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <span class="cur">Check your email</span>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div style="max-width:420px;margin:48px auto 0">
+    <div class="main-head" style="padding-left:0;padding-right:0">
+      <div>
+        <div class="eyebrow">welcome</div>
+        <h1>Check your email</h1>
+        <div class="sub">{{ message }}</div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-left:0;margin-right:0">
+      <div class="panel-body">
+        <p class="mb-0" style="color:var(--ink-2)">
+          The link expires in 1 hour and works only in this browser.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
