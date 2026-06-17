@@ -300,3 +300,48 @@ def test_happy_path_records_auditlog_actor(client):
     entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
     assert entry is not None
     assert entry.actor_id == editor.pk
+
+
+@pytest.mark.parametrize("bad_comment", [False, 0, [], {}])
+def test_falsey_nonstring_comment_is_422(client, bad_comment):
+    # A falsey non-string comment must be rejected, not coerced to "" and
+    # committed (which would also collide with a genuinely-empty comment hash).
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 1,
+            "away_goals": 0,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "comment": bad_comment,
+        },
+    )
+    assert resp.status_code == 422
+    assert "comment" in resp.json()["errors"]
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
+def test_record_lock_branches(client):
+    # Direct unit test of _record's row-locked branches:
+    #   1st call  -> consumes token + stores the row, returns (200, body1)
+    #   same key  -> returns the STORED body1 (replay under the lock), no 2nd row
+    #   diff key  -> None (single-use refusal on a consumed token), no 2nd row
+    from soccer.api.views import MatchResultAPIView, _request_hash
+
+    _match, token, _raw, _editor = _setup()
+    view = MatchResultAPIView()
+    h = _request_hash(2, 1, "")
+
+    first = view._record(token, "k1", h, 200, {"ok": True, "n": 1})
+    assert first == (200, {"ok": True, "n": 1})
+
+    replay = view._record(token, "k1", h, 200, {"ok": True, "n": 2})
+    assert replay == (200, {"ok": True, "n": 1})  # stored body, not the new one
+
+    refused = view._record(token, "k2", h, 200, {"ok": True, "n": 3})
+    assert refused is None  # different key on a consumed token
+
+    assert ResultSubmission.objects.filter(token=token).count() == 1

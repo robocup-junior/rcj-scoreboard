@@ -80,8 +80,13 @@ class MatchResultAPIView(View):
         idem = body.get("idempotency_key")
         if not isinstance(idem, str) or not idem.strip():
             errors["idempotency_key"] = ["required"]
-        comment = body.get("comment", "") or ""
-        if not isinstance(comment, str):
+        # Only missing/None becomes "". A falsey non-string (False, 0, [], {})
+        # must be rejected, not coerced via `... or ""`, so a malformed payload
+        # cannot commit as an empty comment. Mirrors MatchResultJSONView.
+        comment = body.get("comment", "")
+        if comment is None:
+            comment = ""
+        elif not isinstance(comment, str):
             errors["comment"] = ["must be a string"]
         elif "\x00" in comment:
             errors["comment"] = ["must not contain NUL bytes"]
@@ -174,6 +179,13 @@ class MatchResultAPIView(View):
                 and current.away_goals == away
                 and current.comment == comment
                 and current.reported_by_id == token.created_by_id
+                # Cheap pre-gate: skip the (idempotent) propagation work when the
+                # token is already consumed — that is a different-key reuse the
+                # _record lock will refuse anyway. Side effects must not precede
+                # the gate. The SFU lock in _record remains the real authority.
+                and MatchCapabilityToken.objects.filter(
+                    pk=token.pk, consumed_at__isnull=True
+                ).exists()
             ):
                 propagation_failed = not resolve_downstream_placeholders_best_effort(
                     current, actor=token.created_by, expected_feeder_version=current.version
@@ -265,8 +277,11 @@ class MatchResultAPIView(View):
             return status, out
         except IntegrityError:
             # Belt-and-suspenders for a same-key race the lock didn't serialize
-            # (e.g. SQLite): return the winner's stored response.
+            # (e.g. SQLite): return the winner's stored response. If there is no
+            # winning row, the IntegrityError was something other than the
+            # (token, idempotency_key) uniqueness violation — re-raise rather
+            # than mask it behind a misleading success.
             winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if winner is not None:
                 return winner.response_status, winner.response_body
-            return status, out
+            raise
