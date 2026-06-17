@@ -81,3 +81,19 @@ def test_consumed_token_still_authenticates():
     token.consumed_at = token.expires_at
     token.save(update_fields=["consumed_at"])
     assert authenticate_capability_token(_req(raw)) is not None
+
+
+def test_expired_token_returns_none():
+    # Spec §9: expired tokens fail auth (exercise is_live() via the authenticator).
+    token, raw, _ = _editor_token()
+    token.expires_at = token.expires_at - dt.timedelta(hours=4)
+    token.save(update_fields=["expires_at"])
+    assert authenticate_capability_token(_req(raw)) is None
+
+
+def test_revoked_token_returns_none():
+    # Spec §9: revoked tokens fail auth.
+    token, raw, _ = _editor_token()
+    token.revoked_at = token.expires_at
+    token.save(update_fields=["revoked_at"])
+    assert authenticate_capability_token(_req(raw)) is None

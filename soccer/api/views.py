@@ -12,7 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
-from soccer.models import Match, ResultSubmission
+from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.views import (
@@ -141,40 +141,53 @@ class MatchResultAPIView(View):
                 match, actor=token.created_by, expected_feeder_version=match.version
             )
             out = self._success_body(match, propagation_failed)
-            status, out = self._finalize(token, idem, req_hash, 200, out)
-            return JsonResponse(out, status=status)
+            recorded = self._record(token, idem, req_hash, 200, out)
+            if recorded is not None:
+                return JsonResponse(recorded[1], status=recorded[0])
+            # Vanishingly rare: a concurrent finalize consumed the token first.
+            # Fall through to the shared classification below.
 
-        # CAS miss. Re-check the idempotency table first: a concurrent same-key
-        # request may have won the CAS and finalized between our top-of-handler
-        # lookup and here.
-        prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
-        if prior is not None:
-            return JsonResponse(prior.response_body, status=prior.response_status)
+        else:
+            # CAS miss. Re-check the idempotency table: a concurrent same-key
+            # request may have won the CAS and recorded between our top-of-handler
+            # lookup and here. Repeat the SAME hash check as that lookup so a
+            # same-key/different-payload request still gets 409 reuse, not a 200.
+            prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+            if prior is not None:
+                if prior.request_hash != req_hash:
+                    return JsonResponse(
+                        {"ok": False, "reason": "idempotency_key_reused"}, status=409
+                    )
+                return JsonResponse(prior.response_body, status=prior.response_status)
 
+            current = Match.objects.get(pk=match.pk)
+            # Recognize our OWN committed-but-unrecorded write (a crash between
+            # the CAS commit and _record). The full field match (incl. comment
+            # AND reporter) ensures we never claim a completion another user
+            # (e.g. a Host entering by hand) made. Single-use is enforced inside
+            # _record under a row lock, NOT by the stale in-memory consumed_at.
+            # Re-run propagation too — the original may have crashed after the
+            # CAS commit but before propagation ran.
+            if (
+                current.status == Match.Status.COMPLETED
+                and current.home_goals == home
+                and current.away_goals == away
+                and current.comment == comment
+                and current.reported_by_id == token.created_by_id
+            ):
+                propagation_failed = not resolve_downstream_placeholders_best_effort(
+                    current, actor=token.created_by, expected_feeder_version=current.version
+                )
+                out = self._success_body(current, propagation_failed)
+                recorded = self._record(token, idem, req_hash, 200, out)
+                if recorded is not None:
+                    return JsonResponse(recorded[1], status=recorded[0])
+                # Token consumed by a concurrent finalize -> single-use refusal.
+                # Fall through to the shared classification below.
+
+        # Shared classification for every non-success path (CAS miss with no
+        # recovery, or a token consumed concurrently). Re-read the current row.
         current = Match.objects.get(pk=match.pk)
-        # Recognize our OWN committed-but-unfinalized write (a crash between the
-        # CAS commit and _finalize). Gated on:
-        #   - consumed_at IS NULL: a fully-processed token must not accept a new
-        #     idempotency key as a fresh "replay" (single-use enforcement);
-        #   - a full field match incl. comment AND reporter: so we never claim a
-        #     completion another user (e.g. a Host entering by hand) made.
-        # Re-run propagation here too — the original may have crashed after the
-        # CAS commit but before propagation ran.
-        if (
-            token.consumed_at is None
-            and current.status == Match.Status.COMPLETED
-            and current.home_goals == home
-            and current.away_goals == away
-            and current.comment == comment
-            and current.reported_by_id == token.created_by_id
-        ):
-            propagation_failed = not resolve_downstream_placeholders_best_effort(
-                current, actor=token.created_by, expected_feeder_version=current.version
-            )
-            out = self._success_body(current, propagation_failed)
-            status, out = self._finalize(token, idem, req_hash, 200, out)
-            return JsonResponse(out, status=status)
-
         current_state = {
             "status": current.status,
             "home_goals": current.home_goals,
@@ -215,17 +228,33 @@ class MatchResultAPIView(View):
             "propagation_failed": propagation_failed,
         }
 
-    def _finalize(self, token, idem, req_hash, status, out):
-        """Persist consumed_at + the ResultSubmission, then return the
-        ``(status, body)`` to send. If a concurrent finalize already won the
-        ``(token, idempotency_key)`` row, return that winner's stored response
-        instead, so the same key always yields one canonical reply.
+    def _record(self, token, idem, req_hash, status, out):
+        """Consume the token (at most once) and store the ResultSubmission,
+        atomically under a token row lock so the single-use property holds under
+        concurrency. Returns the ``(status, body)`` to send, or ``None`` when the
+        token was already consumed by a DIFFERENT submission (a single-use
+        violation the caller turns into a terminal 409). A same-key replay
+        returns the stored response.
+
+        The row lock (``select_for_update``) is the authority on ``consumed_at``,
+        not the in-memory token loaded at authentication time, which a concurrent
+        request may have consumed since.
         """
         try:
             with transaction.atomic():
-                if token.consumed_at is None:
-                    token.consumed_at = timezone.now()
-                    token.save(update_fields=["consumed_at"])
+                locked = MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
+                if locked.consumed_at is not None:
+                    existing = ResultSubmission.objects.filter(
+                        token=token, idempotency_key=idem
+                    ).first()
+                    if existing is not None:
+                        # Our own same-key replay — return the canonical reply.
+                        return existing.response_status, existing.response_body
+                    # A different key on an already-consumed token: refuse.
+                    return None
+                locked.consumed_at = timezone.now()
+                locked.save(update_fields=["consumed_at"])
+                token.consumed_at = locked.consumed_at
                 ResultSubmission.objects.create(
                     token=token,
                     idempotency_key=idem,
@@ -235,8 +264,8 @@ class MatchResultAPIView(View):
                 )
             return status, out
         except IntegrityError:
-            # A concurrent finalize for the same key already won — return its
-            # stored response rather than our (rolled-back) local one.
+            # Belt-and-suspenders for a same-key race the lock didn't serialize
+            # (e.g. SQLite): return the winner's stored response.
             winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if winner is not None:
                 return winner.response_status, winner.response_body

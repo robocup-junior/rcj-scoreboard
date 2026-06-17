@@ -205,3 +205,98 @@ def test_recovery_does_not_claim_host_completion(client):
     )
     assert resp.status_code == 409
     assert resp.json()["reason"] == "terminal"
+
+
+def test_no_token_is_401(client):
+    # Spec §9: 401 on both GET and POST when unauthenticated.
+    resp = client.post(reverse("soccer_api:match_result"), data={}, content_type="application/json")
+    assert resp.status_code == 401
+    assert resp.json()["reason"] == "unauthorized"
+
+
+def test_result_rate_limited(client, monkeypatch):
+    # Mirror the GET 429 test: inject request.limited=True before the real post.
+    from soccer.api.views import MatchResultAPIView
+
+    original_post = MatchResultAPIView.post
+
+    def post_with_limited(self, request, *args, **kwargs):
+        request.limited = True
+        return original_post(self, request, *args, **kwargs)
+
+    monkeypatch.setattr(MatchResultAPIView, "post", post_with_limited)
+    resp = client.post(reverse("soccer_api:match_result"), data={}, content_type="application/json")
+    assert resp.status_code == 429
+    assert resp.json()["reason"] == "rate_limited"
+
+
+def test_cas_miss_same_key_different_payload_is_reuse(client, monkeypatch):
+    # A concurrent same-key request with a DIFFERENT payload: the winner records
+    # the key between our top-of-handler lookup and the CAS-miss re-check. The
+    # re-check must repeat the hash comparison and return 409 reuse, not a 200.
+    import soccer.api.views as api_views
+    from soccer.api.views import _request_hash
+
+    match, token, raw, _ = _setup()
+
+    def fake_cas(*args, **kwargs):
+        # Simulate the concurrent winner inserting the row with a DIFFERENT hash.
+        ResultSubmission.objects.create(
+            token=token,
+            idempotency_key="k1",
+            request_hash=_request_hash(9, 9, ""),
+            response_status=200,
+            response_body={"ok": True},
+        )
+        return False  # our CAS misses
+
+    monkeypatch.setattr(api_views, "commit_match_result_cas", fake_cas)
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+def test_new_key_on_db_consumed_token_does_not_double_record(client):
+    # Token already consumed in the DB with one ResultSubmission (single-use).
+    # A new key with the same score must be refused (terminal), never a second
+    # ResultSubmission — even though the in-memory token would look unconsumed.
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=editor
+    )
+    token.consumed_at = token.expires_at
+    token.save(update_fields=["consumed_at"])
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash="x",
+        response_status=200,
+        response_body={"ok": True},
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "terminal"
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_happy_path_records_auditlog_actor(client):
+    # Spec §9: the auditlog actor for the write is token.created_by.
+    from auditlog.models import LogEntry
+
+    match, _token, raw, editor = _setup()
+    _post(
+        client,
+        raw,
+        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
+    )
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
+    assert entry is not None
+    assert entry.actor_id == editor.pk
