@@ -59,18 +59,31 @@ Three properties are load-bearing:
   attribution is direct, with no host-as-proxy. `can_enter_results()` is unchanged.
   The domain `Referee` (`soccer/models.py:1133`) has no linked `User` and is not
   used for attribution; it may still be stamped into the result comment.
-- **Hand-rolled API, as a module.** A small first-party `api` app with shared
-  auth/parse/response helpers — not DRF (over-engineered for ~3 endpoints in a
-  repo with zero REST today), and not copy-pasted one-off views.
+- **Hand-rolled API, inside the soccer app.** The endpoints are purely
+  match/soccer-domain, and `rcj_scoreboard/urls.py:20` already reserves the
+  `/api/v1/` mount for `soccer.urls_api`. So the API lives in the soccer app — a
+  `soccer/api/` package (shared auth/parse/response helpers + views) and
+  `soccer/urls_api.py`, models in `soccer/models.py` — not a new top-level app and
+  not DRF (over-engineered for ~3 endpoints in a repo with zero REST today), and
+  not copy-pasted one-off views.
+- **Soccer is mounted under a prefix, not at the `/api/v1/` root.** The soccer
+  URLconf is included at `/api/v1/soccer/` (namespace `soccer_api`), so the soccer
+  app never owns the whole `/api/v1/` namespace — a later `core`/`public` API
+  slots in at its own `/api/v1/<app>/` prefix without touching soccer routing.
 
 ## 3. Scope
 
 **In scope:**
 
-- A new `api` Django app (added to `INSTALLED_APPS`, `settings.py:47` — required or
-  its migrations won't run) exposing token-authenticated JSON routes under
-  `/api/v1/` (the existing empty placeholder in `rcj_scoreboard/urls.py:20`; its
-  stale "Replace with DRF URLconf" comment is corrected to the hand-rolled app).
+- Token-authenticated JSON routes under `/api/v1/soccer/`, served by a new
+  `soccer/urls_api.py` (namespace `soccer_api`) and a `soccer/api/` package. The
+  root mount in `rcj_scoreboard/urls.py:20` is wired to `path("api/v1/soccer/",
+  include("soccer.urls_api"))` (with `app_name = "soccer_api"` declared inside
+  `soccer/urls_api.py`) — a prefix, so `/api/v1/` stays free for future per-app
+  includes (`/api/v1/core/`, `/api/v1/public/`) — and its stale "Replace with DRF
+  URLconf" comment is corrected. No new `INSTALLED_APPS` entry — the models live in
+  the soccer app. This matches the repo convention "root owns the major namespace,
+  apps own the subtree below" (`/accounts/`, `/t/<slug>/` in `urls.py:24-26`).
 - A `MatchCapabilityToken` model: `selector` + `verifier_hash` (split token), FK to
   the one `Match`, FK to the creating `User`, `expires_at`, `consumed_at`,
   `revoked_at`, `created_at`.
@@ -103,13 +116,13 @@ scoping that matters lives in the *token*, not the minting gate.
 - Flutter app implementation (specified at the interface level only, §8).
 - A general public read API and any per-device/long-lived token model.
 
-## 4. API surface (`/api/v1/`)
+## 4. API surface (`/api/v1/soccer/`)
 
 All routes require `Authorization: Bearer <token>` (the per-match token). All are
-CSRF-exempt and live in the `api` app, never mixed with session views. There is
+CSRF-exempt and live in `soccer/api/`, never mixed with the session views. There is
 **no match-list endpoint** — the token already names the match.
 
-### 4.1 `GET /api/v1/match`
+### 4.1 `GET /api/v1/soccer/match`
 
 Returns the single match this token authorizes, with everything the app needs to
 auto-configure its screen.
@@ -127,7 +140,7 @@ auto-configure its screen.
   **no** period/half-time model — the app keeps its own half logic; the scoreboard
   only supplies the total match duration.
 
-### 4.2 `POST /api/v1/match/result`
+### 4.2 `POST /api/v1/soccer/match/result`
 
 Body: `{home_goals: int, away_goals: int, version: int, idempotency_key: str,
 comment?: str}`. The match is taken from the token, **not** the body or URL.
@@ -303,8 +316,8 @@ pending claim. A row therefore always records a real, applied result.
   - **Revocation** (`revoked_at`) for a link known to have leaked.
 - Tokens stored as `selector` + `verifier_hash`; the raw secret is encoded into
   the link once and never persisted (§5.1).
-- CSRF-exempt only on the bearer-token `api` routes; never shared with a session
-  view.
+- CSRF-exempt only on the bearer-token `soccer/api/` routes; never shared with a
+  session view.
 - Failed-auth throttling via `django-ratelimit` (already a dependency).
 - Auditlog records `token.created_by` as actor — the referee themselves, who is an
   authenticated `User` and the on-field submitter. Attribution is direct and
@@ -313,8 +326,8 @@ pending claim. A row therefore always records a real, applied result.
 ## 8. App-side interface (informative, not built here)
 
 In `soccer-referee-app`: register the App Link / Universal Link, an intent handler
-that extracts the token and calls `GET /api/v1/match` to auto-fill the match
-screen, a persisted outbox for the FullTime `POST /api/v1/match/result`, and
+that extracts the token and calls `GET /api/v1/soccer/match` to auto-fill the
+match screen, a persisted outbox for the FullTime `POST /api/v1/soccer/match/result`, and
 conflict surfacing on `409`. No changes to the MQTT/BLE live paths.
 
 ## 9. Testing
@@ -325,7 +338,7 @@ conflict surfacing on `409`. No changes to the MQTT/BLE live paths.
   membership after minting → 401 on both GET and POST.
 - Minting: link generation is POST-only; a GET to the mint URL is rejected; CSRF
   token required.
-- Auto-config: `GET /api/v1/match` returns the right teams/venue/`scheduled_start`/
+- Auto-config: `GET /api/v1/soccer/match` returns the right teams/venue/`scheduled_start`/
   `duration_seconds`/timezone/version/status.
 - Write: happy path → 200 + version bump + auditlog actor = token.created_by +
   token.consumed_at set.
