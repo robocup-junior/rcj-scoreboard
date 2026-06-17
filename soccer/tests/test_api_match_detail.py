@@ -13,7 +13,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import MatchCapabilityToken
+from soccer.models import Match, MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
@@ -48,6 +48,11 @@ def test_match_detail_returns_config(client):
     assert body["timezone"] == "Europe/Bratislava"
     assert isinstance(body["duration_seconds"], int)
     assert body["version"] == match.version
+    # MatchFactory leaves venue and scheduled_start unset (None), and
+    # status defaults to SCHEDULED — assert the serialised values match.
+    assert body["venue"] is None
+    assert body["scheduled_start"] is None
+    assert body["status"] == Match.Status.SCHEDULED
 
 
 def test_match_detail_without_token_is_401(client):
@@ -55,3 +60,28 @@ def test_match_detail_without_token_is_401(client):
     resp = client.get(reverse("soccer_api:match_detail"))
     assert resp.status_code == 401
     assert resp.json()["reason"] == "unauthorized"
+
+
+def test_match_detail_rate_limited(client, monkeypatch):
+    """When django-ratelimit marks the request as limited the view must
+    return 429 with ``{"reason": "rate_limited"}``.
+
+    The view reads ``getattr(request, "limited", False)``; we monkeypatch
+    ``MatchDetailAPIView.get`` to inject ``request.limited = True`` before
+    delegating to the real implementation so the 429 branch is exercised
+    without burning through an actual rate-limit counter."""
+    from soccer.api.views import MatchDetailAPIView
+
+    original_get = MatchDetailAPIView.get
+
+    def get_with_limited(self, request, *args, **kwargs):
+        request.limited = True
+        return original_get(self, request, *args, **kwargs)
+
+    monkeypatch.setattr(MatchDetailAPIView, "get", get_with_limited)
+
+    resp = client.get(reverse("soccer_api:match_detail"))
+    assert resp.status_code == 429
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["reason"] == "rate_limited"
