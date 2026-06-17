@@ -1089,7 +1089,11 @@ class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
         _token, raw = MatchCapabilityToken.mint(
             match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
         )
-        app_link = request.build_absolute_uri(f"/r/{raw}")
+        # Build from the route (not a hand-written path) so the URL matches the
+        # `r/<token>/` pattern exactly — a missing trailing slash would trigger a
+        # CommonMiddleware 301 whose redirect lacks the no-store/no-referrer
+        # headers and exposes the token in the redirect log line.
+        app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
         resp = render(
             request, "soccer/referee_app_handoff.html", {"app_link": app_link, "match": match}
         )

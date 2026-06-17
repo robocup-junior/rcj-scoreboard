@@ -94,3 +94,21 @@ def test_button_hidden_on_non_scheduled_match_edit_page(client):
     resp = client.get(_edit_url(tournament, match))
     assert resp.status_code == 200
     assert _url(tournament, match).encode() not in resp.content
+
+
+def test_app_link_has_trailing_slash_and_no_redirect(client):
+    # The minted App Link must match the r/<token>/ route exactly. Without the
+    # trailing slash, opening it triggers a CommonMiddleware 301 whose redirect
+    # lacks the no-store/no-referrer headers and logs the token.
+    import re
+
+    tournament, match, editor = _setup()
+    client.force_login(editor)
+    resp = client.post(_url(tournament, match))
+    m = re.search(rb'/r/[^"\s]+', resp.content)
+    assert m, "no /r/ link found in handoff page"
+    link = m.group(0).decode()
+    assert link.endswith("/"), f"app link missing trailing slash: {link}"
+    follow = client.get(link)
+    assert follow.status_code == 200  # 200 not 301 -> headers applied directly
+    assert follow["Cache-Control"] == "no-store"

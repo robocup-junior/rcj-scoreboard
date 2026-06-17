@@ -140,3 +140,68 @@ def test_missing_idempotency_key_is_422(client):
     resp = _post(client, raw, {"home_goals": 1, "away_goals": 0, "version": match.version})
     assert resp.status_code == 422
     assert "idempotency_key" in resp.json()["errors"]
+
+
+def test_new_key_after_success_on_consumed_token_is_terminal(client):
+    # After a successful submit the token is consumed; a NEW idempotency key
+    # with the same score must be refused (single-use), not accepted as a
+    # second 200 "replay" recording another ResultSubmission.
+    match, token, raw, _ = _setup()
+    first = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert first.status_code == 200
+    match.refresh_from_db()
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "terminal"
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_recognize_own_write_reruns_propagation(client, monkeypatch):
+    # Crash recovery: our token committed the CAS but never finalized, so the
+    # match is COMPLETED, consumed_at is still None, and no ResultSubmission
+    # exists. The retry must RE-RUN propagation (not hardcode False).
+    import soccer.api.views as api_views
+
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=editor
+    )
+    monkeypatch.setattr(
+        api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    # propagation_failed reflects the (patched) resolver return, proving it ran.
+    assert resp.json()["propagation_failed"] is True
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+
+
+def test_recovery_does_not_claim_host_completion(client):
+    # The match was completed by a DIFFERENT user (a Host, by hand) while the
+    # token was never consumed. recognize-own-write must NOT fire (reporter
+    # differs) — the referee's late write is terminal, never claiming the Host's.
+    match, _token, raw, _ = _setup()
+    host = UserFactory()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=host
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "terminal"

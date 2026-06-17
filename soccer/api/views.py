@@ -141,19 +141,39 @@ class MatchResultAPIView(View):
                 match, actor=token.created_by, expected_feeder_version=match.version
             )
             out = self._success_body(match, propagation_failed)
-            self._finalize(token, idem, req_hash, 200, out)
-            return JsonResponse(out, status=200)
+            status, out = self._finalize(token, idem, req_hash, 200, out)
+            return JsonResponse(out, status=status)
+
+        # CAS miss. Re-check the idempotency table first: a concurrent same-key
+        # request may have won the CAS and finalized between our top-of-handler
+        # lookup and here.
+        prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+        if prior is not None:
+            return JsonResponse(prior.response_body, status=prior.response_status)
 
         current = Match.objects.get(pk=match.pk)
+        # Recognize our OWN committed-but-unfinalized write (a crash between the
+        # CAS commit and _finalize). Gated on:
+        #   - consumed_at IS NULL: a fully-processed token must not accept a new
+        #     idempotency key as a fresh "replay" (single-use enforcement);
+        #   - a full field match incl. comment AND reporter: so we never claim a
+        #     completion another user (e.g. a Host entering by hand) made.
+        # Re-run propagation here too — the original may have crashed after the
+        # CAS commit but before propagation ran.
         if (
-            current.status == Match.Status.COMPLETED
+            token.consumed_at is None
+            and current.status == Match.Status.COMPLETED
             and current.home_goals == home
             and current.away_goals == away
+            and current.comment == comment
             and current.reported_by_id == token.created_by_id
         ):
-            out = self._success_body(current, propagation_failed=False)
-            self._finalize(token, idem, req_hash, 200, out)
-            return JsonResponse(out, status=200)
+            propagation_failed = not resolve_downstream_placeholders_best_effort(
+                current, actor=token.created_by, expected_feeder_version=current.version
+            )
+            out = self._success_body(current, propagation_failed)
+            status, out = self._finalize(token, idem, req_hash, 200, out)
+            return JsonResponse(out, status=status)
 
         current_state = {
             "status": current.status,
@@ -196,6 +216,11 @@ class MatchResultAPIView(View):
         }
 
     def _finalize(self, token, idem, req_hash, status, out):
+        """Persist consumed_at + the ResultSubmission, then return the
+        ``(status, body)`` to send. If a concurrent finalize already won the
+        ``(token, idempotency_key)`` row, return that winner's stored response
+        instead, so the same key always yields one canonical reply.
+        """
         try:
             with transaction.atomic():
                 if token.consumed_at is None:
@@ -208,6 +233,11 @@ class MatchResultAPIView(View):
                     response_status=status,
                     response_body=out,
                 )
+            return status, out
         except IntegrityError:
-            # A concurrent finalize for the same key already won; nothing to do.
-            pass
+            # A concurrent finalize for the same key already won — return its
+            # stored response rather than our (rolled-back) local one.
+            winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+            if winner is not None:
+                return winner.response_status, winner.response_body
+            return status, out

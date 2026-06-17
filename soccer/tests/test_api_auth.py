@@ -71,3 +71,13 @@ def test_inactive_user_returns_none():
     editor.is_active = False
     editor.save(update_fields=["is_active"])
     assert authenticate_capability_token(_req(raw)) is None
+
+
+def test_consumed_token_still_authenticates():
+    # A consumed token must STILL pass auth: an idempotent replay of the same
+    # submission re-authenticates and returns the stored response. Single-use is
+    # enforced downstream (in the result view), not by failing auth here.
+    token, raw, _ = _editor_token()
+    token.consumed_at = token.expires_at
+    token.save(update_fields=["consumed_at"])
+    assert authenticate_capability_token(_req(raw)) is not None
