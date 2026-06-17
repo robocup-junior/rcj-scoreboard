@@ -2080,7 +2080,7 @@ class MatchCapabilityToken(models.Model):
         return secrets.compare_digest(self.verifier_hash, self.hash_secret(secret))
 
     def is_live(self, now=None) -> bool:
-        now = now or timezone.now()
+        now = timezone.now() if now is None else now
         return self.revoked_at is None and self.expires_at > now
 
 
