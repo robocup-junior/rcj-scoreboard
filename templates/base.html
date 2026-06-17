@@ -39,6 +39,14 @@
 
         {% block topbar_extra %}{% endblock %}
 
+        {% if deployed_commit_short %}
+          {# Which commit is live. Resolved in core.context_processors. #}
+          <a class="commit-badge mono"
+             href="https://github.com/robocup-junior/rcj-scoreboard/commit/{{ deployed_commit_full }}"
+             target="_blank" rel="noopener"
+             title="Deployed commit {{ deployed_commit_full }}">{{ deployed_commit_short }}</a>
+        {% endif %}
+
         {% if request.user.is_authenticated %}
           {# ⌘K palette lives under #35. Today the bar is decorative. #}
           <div class="kbar" role="button" aria-label="Command palette (coming soon)">

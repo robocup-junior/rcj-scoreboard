@@ -245,6 +245,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .topbar-actions .logout-form { display: inline-block; margin: 0; }
 
+/* Deployed-commit badge — which build is live. Subtle by default,
+   accent on hover so it reads as a link to the GitHub commit. */
+.commit-badge {
+  font-size: 11px;
+  color: var(--mute);
+  text-decoration: none;
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface-2);
+  margin-left: 8px;
+}
+.commit-badge:hover { color: var(--accent); border-color: var(--accent); }
+@media (max-width: 720px) { .topbar .commit-badge { display: none; } }
+
 /* ═══ Sidebar ═══ */
 .side-section {
   padding: 14px 14px 6px;

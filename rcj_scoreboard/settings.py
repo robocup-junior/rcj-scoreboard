@@ -101,6 +101,11 @@ TEMPLATES = [
                 # base.html `{% for message in messages %}` block renders
                 # them with no template changes.
                 "core.context_processors.pending_toasts",
+                # Exposes deployed_commit_short / deployed_commit_full so
+                # base.html can show which commit is live. Resolved from
+                # env / git / the .commit_sha file written at container
+                # start. See core/context_processors.py.
+                "core.context_processors.deployment_metadata",
             ],
         },
     },

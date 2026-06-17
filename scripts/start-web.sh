@@ -6,6 +6,21 @@ set -euo pipefail
 # the image's bare CMD (gunicorn only) stays useful for one-off
 # containers that must not migrate.
 
+# Record the deployed commit for the "what's live" banner. Portainer CE
+# deletes .git after cloning and the slim image has no git binary, so we
+# ask the Portainer API for this stack's commit and hand it to gunicorn
+# via the environment (read by core.context_processors.deployed_commit).
+# Best-effort: any failure just leaves the banner hidden, never blocks
+# boot.
+if [ -n "${PORTAINER_URL:-}" ] && [ -n "${PORTAINER_API_KEY:-}" ] && [ -n "${PORTAINER_STACK_ID:-}" ]; then
+  export GIT_COMMIT="$(python -c "
+import urllib.request, json, os
+url = os.environ['PORTAINER_URL'].rstrip('/') + '/api/stacks/' + os.environ['PORTAINER_STACK_ID']
+req = urllib.request.Request(url, headers={'X-API-Key': os.environ['PORTAINER_API_KEY']})
+print(json.load(urllib.request.urlopen(req, timeout=5)).get('GitConfig', {}).get('ConfigHash', ''))
+" 2>/dev/null || true)"
+fi
+
 # Raw-TCP DB readiness fallback in case the Compose depends_on
 # service_healthy condition is not honoured (older Compose). 15 retries
 # (30s) covers a fresh PostgreSQL initdb on a new volume.
