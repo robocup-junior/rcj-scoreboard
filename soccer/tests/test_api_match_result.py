@@ -2,6 +2,7 @@
 import datetime as dt
 
 import pytest
+from django.db.models import F
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -142,10 +143,11 @@ def test_missing_idempotency_key_is_422(client):
     assert "idempotency_key" in resp.json()["errors"]
 
 
-def test_new_key_after_success_on_consumed_token_is_terminal(client):
+def test_new_key_after_success_on_consumed_token_is_refused(client):
     # After a successful submit the token is consumed; a NEW idempotency key
     # with the same score must be refused (single-use), not accepted as a
-    # second 200 "replay" recording another ResultSubmission.
+    # second 200 "replay" recording another ResultSubmission. The spent token is
+    # caught by the pre-CAS consumed-gate -> 409 "consumed".
     match, token, raw, _ = _setup()
     first = _post(
         client,
@@ -160,7 +162,41 @@ def test_new_key_after_success_on_consumed_token_is_terminal(client):
         {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
     )
     assert resp.status_code == 409
-    assert resp.json()["reason"] == "terminal"
+    assert resp.json()["reason"] == "consumed"
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_spent_token_cannot_overwrite_reopened_match(client):
+    # P1 (Codex PR review): a consumed token must not win the CAS after the match
+    # is reopened to SCHEDULED. A fresh idempotency_key at the reopened version
+    # must be refused BEFORE the write, leaving the reopened row untouched.
+    match, token, raw, _editor = _setup()
+    _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    # Host reopens the match: back to SCHEDULED, goals cleared, version bumped.
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.SCHEDULED,
+        home_goals=None,
+        away_goals=None,
+        home_points=None,
+        away_points=None,
+        version=F("version") + 1,
+    )
+    match.refresh_from_db()
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 5, "away_goals": 0, "version": match.version, "idempotency_key": "k2"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "consumed"
+    match.refresh_from_db()
+    # The reopened row was NOT overwritten by the spent token.
+    assert match.status == Match.Status.SCHEDULED
+    assert match.home_goals is None and match.away_goals is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
@@ -283,7 +319,7 @@ def test_new_key_on_db_consumed_token_does_not_double_record(client):
         {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
     )
     assert resp.status_code == 409
-    assert resp.json()["reason"] == "terminal"
+    assert resp.json()["reason"] == "consumed"
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 

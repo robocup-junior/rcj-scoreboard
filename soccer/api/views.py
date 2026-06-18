@@ -103,6 +103,29 @@ class MatchResultAPIView(View):
                 return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
             return JsonResponse(prior.response_body, status=prior.response_status)
 
+        # Same-key replays were returned above; anything past here is NEW work, so
+        # a spent (consumed) token must be refused BEFORE the CAS. Otherwise, if a
+        # Host reopened the match to SCHEDULED, a consumed token with a fresh
+        # idempotency_key and the reopened version would win the CAS and overwrite
+        # the row (+ write an audit entry) before _record noticed it was spent.
+        # Re-read consumed_at so a concurrent finalize since auth is reflected.
+        token.refresh_from_db(fields=["consumed_at"])
+        if token.consumed_at is not None:
+            current = Match.objects.get(pk=token.match_id)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "consumed",
+                    "current": {
+                        "status": current.status,
+                        "home_goals": current.home_goals,
+                        "away_goals": current.away_goals,
+                        "version": current.version,
+                    },
+                },
+                status=409,
+            )
+
         match = token.match
         tournament = match.stage.league.tournament
         hp, ap = Match.auto_points_for(home, away, tournament)
