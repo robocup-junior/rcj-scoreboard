@@ -2,14 +2,14 @@ from soccer.inspection_criteria import BOOL, NUMBER, Criterion, template_for
 
 
 def test_number_criterion_passes_at_or_below_limit():
-    c = Criterion("diameter_cm", "Diameter", NUMBER, "cm", limit=18.0)
+    c = Criterion("sample_cm", "Sample length", NUMBER, "cm", limit=18.0)
     assert c.evaluate(value_number=18.0) is True
     assert c.evaluate(value_number=17.5) is True
     assert c.evaluate(value_number=18.1) is False
 
 
 def test_number_criterion_none_value_is_unknown():
-    c = Criterion("diameter_cm", "Diameter", NUMBER, "cm", limit=18.0)
+    c = Criterion("sample_cm", "Sample length", NUMBER, "cm", limit=18.0)
     assert c.evaluate(value_number=None) is None
 
 
