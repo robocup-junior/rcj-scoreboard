@@ -103,11 +103,11 @@ def test_measurement_unique_per_criterion():
         robot=robot, inspection_date=datetime.date(2026, 6, 10), result=Inspection.Result.PASS
     )
     InspectionMeasurement.objects.create(
-        inspection=insp, criterion_key="diameter_cm", value_number=17
+        inspection=insp, criterion_key="weight_g", value_number=1400
     )
     with pytest.raises(IntegrityError):
         InspectionMeasurement.objects.create(
-            inspection=insp, criterion_key="diameter_cm", value_number=18
+            inspection=insp, criterion_key="weight_g", value_number=1450
         )
 
 

@@ -47,19 +47,21 @@ _SHARED = (
     Criterion("colors_ok", "No interfering colours/lights", BOOL),
 )
 
-# Rule 6.2.1 dimensions differ by category.
+# Rule 6.2.1 dimensions differ by category. Diameter and height collapse
+# into one pass/fail (#63) and the ball-capturing zone is a pass/fail
+# (#65): scrutineers record a verdict against a gauge rather than typing a
+# measurement, so these are BOOL with the rule limit embedded in the label
+# (the app no longer enforces the numeric threshold itself).
 TEMPLATES = {
     "vision": (
-        Criterion("diameter_cm", "Diameter (max)", NUMBER, "cm", limit=18.0),
-        Criterion("height_cm", "Height (max)", NUMBER, "cm", limit=18.0),
-        Criterion("ball_zone_cm", "Ball-capturing zone (max)", NUMBER, "cm", limit=1.5),
+        Criterion("dimensions_ok", "Diameter & height ≤ 18 cm", BOOL),
+        Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
         *_SHARED,
     ),
     "infrared": (
-        Criterion("diameter_cm", "Diameter (max)", NUMBER, "cm", limit=22.0),
-        Criterion("height_cm", "Height (max)", NUMBER, "cm", limit=22.0),
+        Criterion("dimensions_ok", "Diameter & height ≤ 22 cm", BOOL),
         Criterion("weight_g", "Weight (max)", NUMBER, "g", limit=1500.0),
-        Criterion("ball_zone_cm", "Ball-capturing zone (max)", NUMBER, "cm", limit=1.5),
+        Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
         Criterion("no_ir_emission", "No IR-emitting components", BOOL),
         *_SHARED,
     ),
