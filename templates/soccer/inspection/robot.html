@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -100,7 +101,7 @@
       <form method="post" class="photo-upload-row"
             action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
-        <input type="text" name="mac_address" class="form-control"
+        <input type="text" name="mac_address" class="form-control" maxlength="17"
                placeholder="MAC (e.g. A1:B2:C3:D4:E5:F6)" aria-label="MAC address" required>
         <input type="text" name="label" class="form-control" placeholder="Label (optional)" aria-label="Label">
         <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
@@ -138,4 +139,6 @@
       {% endfor %}
     </ul>
   </div>
+
+  <script src="{% static 'js/mac_input.js' %}" defer></script>
 {% endblock %}
