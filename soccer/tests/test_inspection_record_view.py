@@ -180,6 +180,26 @@ def test_pass_result_with_failing_measurement_is_rejected(client):
     assert not Inspection.objects.filter(robot=robot).exists()
 
 
+def test_pass_result_with_failing_boolean_check_is_rejected(client):
+    # BOOL counterpart of the NUMBER guardrail test above. Failing a pass/fail
+    # check (dimensions_ok = No) and then marking the robot Pass is
+    # contradictory and must be rejected — the most likely scrutineer mistake
+    # now that the headline dimension/ball-zone criteria are pass/fail.
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    resp = client.post(
+        _url(league, team),
+        {
+            "crit_dimensions_ok": "false",
+            "result": Inspection.Result.PASS,
+        },
+    )
+    assert resp.status_code == 200  # re-rendered with errors
+    assert b"contradicts the failing measurement" in resp.content
+    robot = team.robots.get(number=1)
+    assert not Inspection.objects.filter(robot=robot).exists()
+
+
 def test_conditional_result_with_failing_measurement_is_allowed(client):
     league, team = _setup()
     client.force_login(_editor(league.tournament))
