@@ -41,7 +41,9 @@ def test_get_renders_form(client):
     client.force_login(_editor(league.tournament))
     resp = client.get(_url(league, team))
     assert resp.status_code == 200
-    assert b"crit_diameter_cm" in resp.content
+    # The combined dimensions and ball-zone criteria render as pass/fail.
+    assert b"crit_dimensions_ok" in resp.content
+    assert b"crit_ball_zone_ok" in resp.content
 
 
 def test_post_creates_inspection_and_measurements(client):
@@ -50,10 +52,9 @@ def test_post_creates_inspection_and_measurements(client):
     resp = client.post(
         _url(league, team),
         {
-            "crit_diameter_cm": "21.5",
-            "crit_height_cm": "20.0",
+            "crit_dimensions_ok": "true",
+            "crit_ball_zone_ok": "true",
             "crit_weight_g": "1490",
-            "crit_ball_zone_cm": "1.4",
             "crit_no_ir_emission": "true",
             "crit_voltage_v": "12",
             "crit_top_marker": "true",
@@ -69,9 +70,31 @@ def test_post_creates_inspection_and_measurements(client):
     insp = Inspection.objects.get(robot=robot)
     assert insp.result == Inspection.Result.PASS
     assert insp.inspected_by is not None
-    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
-    assert float(diameter.value_number) == 21.5
-    assert diameter.passed is True  # 21.5 <= 22.0
+    weight = InspectionMeasurement.objects.get(inspection=insp, criterion_key="weight_g")
+    assert float(weight.value_number) == 1490
+    assert weight.passed is True  # 1490 <= 1500
+    # The combined dimensions verdict stores as a boolean pass.
+    dims = InspectionMeasurement.objects.get(inspection=insp, criterion_key="dimensions_ok")
+    assert dims.value_bool is True
+    assert dims.passed is True
+
+
+def test_post_records_failing_boolean_dimensions(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    client.post(
+        _url(league, team),
+        {
+            "crit_dimensions_ok": "false",  # robot too big — scrutineer fails it
+            "crit_no_ir_emission": "true",
+            "result": Inspection.Result.FAIL,
+        },
+    )
+    robot = team.robots.get(number=1)
+    insp = Inspection.objects.get(robot=robot)
+    dims = InspectionMeasurement.objects.get(inspection=insp, criterion_key="dimensions_ok")
+    assert dims.value_bool is False
+    assert dims.passed is False
 
 
 def test_post_records_failing_measurement(client):
@@ -80,29 +103,29 @@ def test_post_records_failing_measurement(client):
     client.post(
         _url(league, team),
         {
-            "crit_diameter_cm": "23.0",  # over the 22cm limit
+            "crit_weight_g": "2000",  # over the 1500g limit
             "crit_no_ir_emission": "true",
             "result": Inspection.Result.FAIL,
         },
     )
     robot = team.robots.get(number=1)
     insp = Inspection.objects.get(robot=robot)
-    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
-    assert diameter.passed is False
+    weight = InspectionMeasurement.objects.get(inspection=insp, criterion_key="weight_g")
+    assert weight.passed is False
 
 
 def test_reinspection_edits_same_record(client):
     league, team = _setup()
     client.force_login(_editor(league.tournament))
     url = _url(league, team)
-    client.post(url, {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
-    client.post(url, {"crit_diameter_cm": "20", "result": Inspection.Result.CONDITIONAL})
+    client.post(url, {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
+    client.post(url, {"crit_weight_g": "1300", "result": Inspection.Result.CONDITIONAL})
     robot = team.robots.get(number=1)
     assert Inspection.objects.filter(robot=robot).count() == 1
     insp = Inspection.objects.get(robot=robot)
     assert insp.result == Inspection.Result.CONDITIONAL
-    diameter = InspectionMeasurement.objects.get(inspection=insp, criterion_key="diameter_cm")
-    assert float(diameter.value_number) == 20
+    weight = InspectionMeasurement.objects.get(inspection=insp, criterion_key="weight_g")
+    assert float(weight.value_number) == 1300
 
 
 def test_editor_cannot_inspect_in_other_tournament(client):
@@ -116,7 +139,7 @@ def test_editor_cannot_inspect_in_other_tournament(client):
 def test_post_without_result_rerenders_no_inspection(client):
     league, team = _setup()
     client.force_login(_editor(league.tournament))
-    resp = client.post(_url(league, team), {"crit_diameter_cm": "21.0"})  # no 'result'
+    resp = client.post(_url(league, team), {"crit_weight_g": "1400"})  # no 'result'
     assert resp.status_code == 200
     robot = team.robots.get(number=1)
     assert not Inspection.objects.filter(robot=robot).exists()
@@ -147,7 +170,7 @@ def test_pass_result_with_failing_measurement_is_rejected(client):
     resp = client.post(
         _url(league, team),
         {
-            "crit_diameter_cm": "23.0",  # over the infrared 22cm limit
+            "crit_weight_g": "2000",  # over the infrared 1500g limit
             "result": Inspection.Result.PASS,
         },
     )
@@ -163,7 +186,7 @@ def test_conditional_result_with_failing_measurement_is_allowed(client):
     resp = client.post(
         _url(league, team),
         {
-            "crit_diameter_cm": "23.0",
+            "crit_weight_g": "2000",
             "result": Inspection.Result.CONDITIONAL,
         },
     )
@@ -177,7 +200,7 @@ def test_past_date_robot_page_is_readonly(client):
 
     from soccer.inspection import tournament_today
 
-    league, team = _setup()  # infrared, robots_per_team=1; diameter limit 22
+    league, team = _setup()  # infrared, robots_per_team=1; weight limit 1500
     client.force_login(_editor(league.tournament))
     client.get(_url(league, team))  # ensure robot #1 exists
     robot = team.robots.get(number=1)
@@ -186,14 +209,14 @@ def test_past_date_robot_page_is_readonly(client):
         robot=robot, inspection_date=past, result=Inspection.Result.PASS, notes="looked good"
     )
     InspectionMeasurement.objects.create(
-        inspection=insp, criterion_key="diameter_cm", value_number=20, passed=True
+        inspection=insp, criterion_key="weight_g", value_number=1400, passed=True
     )
 
     resp = client.get(_url(league, team), {"date": past.isoformat()})
     assert resp.status_code == 200
     assert b"read-only" in resp.content  # banner
     assert b"Save inspection" not in resp.content  # not the editable form
-    assert b"20" in resp.content and b"looked good" in resp.content  # recorded state shown
+    assert b"1400" in resp.content and b"looked good" in resp.content  # recorded state shown
 
 
 def _add_photo(robot, settings, tmp_path):
@@ -230,7 +253,7 @@ def test_inspection_save_adopts_same_day_untagged_photos(client, settings, tmp_p
         created_at=photo_stale.created_at - datetime.timedelta(days=3)
     )
 
-    client.post(_url(league, team), {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
+    client.post(_url(league, team), {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
     inspection = Inspection.objects.get(robot=robot)
     photo_today.refresh_from_db()
     photo_stale.refresh_from_db()
@@ -288,7 +311,7 @@ def test_post_with_past_date_still_writes_today(client):
 
     client.post(
         _url(league, team) + f"?date={past.isoformat()}",
-        {"crit_diameter_cm": "21", "result": Inspection.Result.FAIL},
+        {"crit_weight_g": "1400", "result": Inspection.Result.FAIL},
     )
     past_insp.refresh_from_db()
     assert past_insp.result == Inspection.Result.PASS  # untouched
@@ -314,7 +337,7 @@ def test_photo_adoption_is_audit_logged(client, settings, tmp_path):
     pre = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(RobotPhoto), object_pk=str(photo.pk)
     ).count()
-    client.post(_url(league, team), {"crit_diameter_cm": "21", "result": Inspection.Result.PASS})
+    client.post(_url(league, team), {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
     photo.refresh_from_db()
     assert photo.inspection is not None
     post = LogEntry.objects.filter(

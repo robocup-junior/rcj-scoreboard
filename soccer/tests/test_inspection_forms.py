@@ -51,7 +51,10 @@ def test_result_has_no_preselected_choice():
 
 
 def test_negative_measurement_is_rejected():
+    # voltage_v is the surviving numeric criterion (shared across categories)
+    # now that the dimension fields are pass/fail; a sign typo must still be
+    # rejected rather than recorded as a passing measurement.
     form_class = build_inspection_form_class("vision")
-    form = form_class({"crit_diameter_cm": "-21", "result": "pass"})
+    form = form_class({"crit_voltage_v": "-21", "result": "pass"})
     assert not form.is_valid()
-    assert "crit_diameter_cm" in form.errors
+    assert "crit_voltage_v" in form.errors
