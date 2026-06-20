@@ -128,7 +128,7 @@ class ModuleForm(forms.ModelForm):
         # input[data-mac-scan]. Marking the field here covers the registry
         # form; the robot inline form carries the attribute in its own
         # template. On the edit page the attribute is inert (no script).
-        self.fields["mac_address"].widget.attrs["data-mac-scan"] = "1"
+        self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
 
     def clean_mac_address(self):
         from soccer.inspection import normalize_mac
