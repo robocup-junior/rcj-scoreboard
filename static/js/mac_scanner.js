@@ -9,6 +9,11 @@
 
   var MAC_RE = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
 
+  // At most one scanner (and therefore one camera stream) is ever live;
+  // opening a new one closes the previous, so repeated clicks cannot leak
+  // overlapping overlays/streams.
+  var activeScanner = null;
+
   // Mirror of soccer.inspection.normalize_mac: strip :/-/./whitespace; if
   // the remainder is exactly 12 hex digits, uppercase and re-colon it.
   // Anything else is upper-cased and will fail MAC_RE (so it is ignored).
@@ -37,6 +42,7 @@
     this.raf = null;
     this.overlay = null;
     this.video = null;
+    this.closed = false;
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
   }
@@ -47,17 +53,32 @@
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: "environment" } })
       .then(function (stream) {
+        // The user may have cancelled (or another scanner opened) while the
+        // permission prompt was up: never attach a stream to a dead scanner,
+        // and stop the one we were just granted so the camera light goes off.
+        if (self.closed) {
+          stream.getTracks().forEach(function (t) {
+            t.stop();
+          });
+          return;
+        }
         self.stream = stream;
         self.video.srcObject = stream;
-        self.video.play();
+        var played = self.video.play();
+        if (played && typeof played.catch === "function") {
+          played.catch(function () {
+            self.fail("Camera could not start. Check permissions, or type the MAC.");
+          });
+        }
         self.raf = requestAnimationFrame(self.tick.bind(self));
       })
       .catch(function () {
-        self.showError("Camera unavailable. Check permissions, or type the MAC.");
+        self.fail("Camera unavailable. Check permissions, or type the MAC.");
       });
   };
 
   Scanner.prototype.tick = function () {
+    if (this.closed) return;
     var v = this.video;
     if (v && v.readyState === v.HAVE_ENOUGH_DATA) {
       this.canvas.width = v.videoWidth;
@@ -86,7 +107,7 @@
     this.input.focus();
   };
 
-  Scanner.prototype.close = function () {
+  Scanner.prototype.stopCamera = function () {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
     if (this.stream) {
@@ -95,10 +116,26 @@
       });
       this.stream = null;
     }
+    if (this.video) this.video.srcObject = null;
+  };
+
+  Scanner.prototype.close = function () {
+    if (this.closed) return; // idempotent: double Cancel / fill-then-close
+    this.closed = true;
+    this.stopCamera();
     if (this.overlay && this.overlay.parentNode) {
       this.overlay.parentNode.removeChild(this.overlay);
     }
     this.overlay = null;
+    if (activeScanner === this) activeScanner = null;
+  };
+
+  // Camera failed after the overlay opened: release the camera but keep the
+  // overlay so the user sees why and can dismiss it. Manual entry is intact.
+  Scanner.prototype.fail = function (msg) {
+    if (this.closed) return;
+    this.stopCamera();
+    this.showError(msg);
   };
 
   Scanner.prototype.showError = function (msg) {
@@ -159,7 +196,9 @@
     btn.className = "btn btn-outline-secondary btn-sm mac-scan-btn";
     btn.textContent = "Scan QR";
     btn.addEventListener("click", function () {
-      new Scanner(input).open();
+      if (activeScanner) activeScanner.close();
+      activeScanner = new Scanner(input);
+      activeScanner.open();
     });
     input.insertAdjacentElement("afterend", btn);
   }
