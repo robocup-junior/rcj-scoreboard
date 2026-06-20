@@ -1,0 +1,178 @@
+// Progressive-enhancement QR scanner for module MAC inputs (issue #67).
+// Targets <input data-mac-scan>: injects a "Scan QR" button that opens a
+// camera overlay, decodes a QR via the global jsQR, and fills the input
+// with the normalized MAC. Requires a secure context + getUserMedia + the
+// global jsQR (static/js/jsqr.min.js, loaded before this file). With any of
+// those missing, inputs are untouched and manual typing still works.
+(function () {
+  "use strict";
+
+  var MAC_RE = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
+
+  // Mirror of soccer.inspection.normalize_mac: strip :/-/./whitespace; if
+  // the remainder is exactly 12 hex digits, uppercase and re-colon it.
+  // Anything else is upper-cased and will fail MAC_RE (so it is ignored).
+  function normalizeMac(raw) {
+    var stripped = raw.trim();
+    var candidate = stripped.replace(/[:\-.\s]/g, "");
+    if (/^[0-9A-Fa-f]{12}$/.test(candidate)) {
+      candidate = candidate.toUpperCase();
+      return candidate.match(/.{2}/g).join(":");
+    }
+    return stripped.toUpperCase();
+  }
+
+  function supported() {
+    return (
+      window.isSecureContext &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === "function" &&
+      typeof window.jsQR === "function"
+    );
+  }
+
+  function Scanner(input) {
+    this.input = input;
+    this.stream = null;
+    this.raf = null;
+    this.overlay = null;
+    this.video = null;
+    this.canvas = document.createElement("canvas");
+    this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
+  }
+
+  Scanner.prototype.open = function () {
+    this.buildOverlay();
+    var self = this;
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: "environment" } })
+      .then(function (stream) {
+        self.stream = stream;
+        self.video.srcObject = stream;
+        self.video.play();
+        self.raf = requestAnimationFrame(self.tick.bind(self));
+      })
+      .catch(function () {
+        self.showError("Camera unavailable. Check permissions, or type the MAC.");
+      });
+  };
+
+  Scanner.prototype.tick = function () {
+    var v = this.video;
+    if (v && v.readyState === v.HAVE_ENOUGH_DATA) {
+      this.canvas.width = v.videoWidth;
+      this.canvas.height = v.videoHeight;
+      this.ctx.drawImage(v, 0, 0, this.canvas.width, this.canvas.height);
+      var img = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+      var code = window.jsQR(img.data, img.width, img.height, {
+        inversionAttempts: "dontInvert",
+      });
+      if (code) {
+        var mac = normalizeMac(code.data);
+        if (MAC_RE.test(mac)) {
+          this.fill(mac);
+          return;
+        }
+        // Non-MAC QR code: ignore and keep scanning.
+      }
+    }
+    this.raf = requestAnimationFrame(this.tick.bind(this));
+  };
+
+  Scanner.prototype.fill = function (mac) {
+    this.input.value = mac;
+    this.input.dispatchEvent(new Event("input", { bubbles: true }));
+    this.close();
+    this.input.focus();
+  };
+
+  Scanner.prototype.close = function () {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = null;
+    if (this.stream) {
+      this.stream.getTracks().forEach(function (t) {
+        t.stop();
+      });
+      this.stream = null;
+    }
+    if (this.overlay && this.overlay.parentNode) {
+      this.overlay.parentNode.removeChild(this.overlay);
+    }
+    this.overlay = null;
+  };
+
+  Scanner.prototype.showError = function (msg) {
+    if (!this.overlay) return;
+    var box = this.overlay.querySelector(".mac-scan-body");
+    box.innerHTML = "";
+    var p = document.createElement("p");
+    p.className = "mac-scan-error";
+    p.textContent = msg;
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn btn-outline-secondary";
+    close.textContent = "Close";
+    close.addEventListener("click", this.close.bind(this));
+    box.appendChild(p);
+    box.appendChild(close);
+  };
+
+  Scanner.prototype.buildOverlay = function () {
+    var self = this;
+    var overlay = document.createElement("div");
+    overlay.className = "mac-scan-overlay";
+
+    var body = document.createElement("div");
+    body.className = "mac-scan-body";
+
+    var video = document.createElement("video");
+    video.className = "mac-scan-video";
+    video.setAttribute("playsinline", "");
+    video.muted = true;
+
+    var hint = document.createElement("p");
+    hint.className = "mac-scan-hint";
+    hint.textContent = "Point the camera at the module's QR code.";
+
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-outline-secondary";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", this.close.bind(this));
+
+    body.appendChild(video);
+    body.appendChild(hint);
+    body.appendChild(cancel);
+    overlay.appendChild(body);
+    overlay.addEventListener("click", function (e) {
+      if (e.target === overlay) self.close();
+    });
+
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    this.video = video;
+  };
+
+  function enhance(input) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-outline-secondary btn-sm mac-scan-btn";
+    btn.textContent = "Scan QR";
+    btn.addEventListener("click", function () {
+      new Scanner(input).open();
+    });
+    input.insertAdjacentElement("afterend", btn);
+  }
+
+  function init() {
+    if (!supported()) return;
+    var inputs = document.querySelectorAll("input[data-mac-scan]");
+    Array.prototype.forEach.call(inputs, enhance);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
