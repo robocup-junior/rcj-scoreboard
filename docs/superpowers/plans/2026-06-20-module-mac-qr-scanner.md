@@ -207,19 +207,25 @@ Adds the two static assets that make the wired-in attribute do something: the ve
 
 - [ ] **Step 1: Vendor jsQR**
 
-Download the pinned UMD build (exposes the global `jsQR`) into the static dir:
+Download the pinned UMD build (exposes the global `jsQR`) and minify it —
+upstream jsQR 1.4.0 ships no minified dist, so the raw `dist/jsQR.js` is ~256 KB
+unminified; minifying with terser roughly halves the payload every scorekeeper
+downloads over a flaky venue network, and keeps the `.min.js` name honest:
 
 ```bash
-curl -fsSL https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js -o static/js/jsqr.min.js
+curl -fsSL https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js -o /tmp/jsQR.upstream.js
+printf '/*! jsQR v1.4.0 | https://github.com/cozmo/jsQR | MIT License | vendored, minified with terser */\n' > static/js/jsqr.min.js
+npx --yes terser@5 /tmp/jsQR.upstream.js -c -m >> static/js/jsqr.min.js
 ```
 
-Verify it downloaded a real library (non-empty, defines the global):
+Verify it produced a real library (non-empty, defines the global):
 
 ```bash
 test -s static/js/jsqr.min.js && grep -q "jsQR" static/js/jsqr.min.js && echo OK
 ```
 
-Expected: `OK`. (jsQR 1.4.0 is MIT-licensed; the license header is preserved in the file.)
+Expected: `OK`. (jsQR 1.4.0 is MIT-licensed; the provenance/license header is
+prepended above.)
 
 - [ ] **Step 2: Write the scanner component**
 

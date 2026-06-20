@@ -52,7 +52,8 @@ Entirely client-side, two new static files plus small template/form tweaks.
 ### New static files
 
 - `static/js/jsqr.min.js` — vendored [jsQR](https://github.com/cozmo/jsQR)
-  (MIT, ~30 KB, pure JS). Chosen over the native `BarcodeDetector` API because
+  (MIT, pure JS, ~130 KB minified with terser since upstream ships no minified
+  dist). Chosen over the native `BarcodeDetector` API because
   `BarcodeDetector` is absent on iOS Safari (common at RCJ events); jsQR works
   everywhere via `getUserMedia` + `<canvas>`. Vendored (not CDN) so it keeps
   working without internet, unlike the existing CDN `bootstrap`/`sortablejs`.
