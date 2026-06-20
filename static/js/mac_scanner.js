@@ -14,6 +14,14 @@
   // overlapping overlays/streams.
   var activeScanner = null;
 
+  // The <video> preview renders independently; these only bound the decode
+  // work. Phones expose 1080p/4K rear cameras, and running jsQR on a full
+  // ~2MP frame every animation frame pegs the main thread and makes the
+  // overlay janky. Downscale the decode frame and decode ~10×/s instead —
+  // plenty to catch a held-up QR, with the preview staying smooth.
+  var MAX_DECODE_EDGE = 640;
+  var DECODE_INTERVAL_MS = 100;
+
   // Mirror of soccer.inspection.normalize_mac: strip :/-/./whitespace; if
   // the remainder is exactly 12 hex digits, uppercase and re-colon it.
   // Anything else is upper-cased and will fail MAC_RE (so it is ignored).
@@ -44,6 +52,7 @@
     this.video = null;
     this.closed = false;
     this.onKeydown = null;
+    this.lastDecode = 0;
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
   }
@@ -81,11 +90,22 @@
   Scanner.prototype.tick = function () {
     if (this.closed) return;
     var v = this.video;
-    if (v && v.readyState === v.HAVE_ENOUGH_DATA) {
-      this.canvas.width = v.videoWidth;
-      this.canvas.height = v.videoHeight;
-      this.ctx.drawImage(v, 0, 0, this.canvas.width, this.canvas.height);
-      var img = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+    var now =
+      window.performance && performance.now ? performance.now() : Date.now();
+    if (
+      v &&
+      v.readyState === v.HAVE_ENOUGH_DATA &&
+      (!this.lastDecode || now - this.lastDecode >= DECODE_INTERVAL_MS)
+    ) {
+      this.lastDecode = now;
+      // Downscale the camera frame so jsQR stays cheap on high-res cameras.
+      var scale = Math.min(1, MAX_DECODE_EDGE / Math.max(v.videoWidth, v.videoHeight));
+      var w = Math.round(v.videoWidth * scale);
+      var h = Math.round(v.videoHeight * scale);
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this.ctx.drawImage(v, 0, 0, w, h);
+      var img = this.ctx.getImageData(0, 0, w, h);
       // The module firmware renders the QR dark-on-light (it fills the OLED
       // lit/white then draws the modules dark), so the normal polarity decodes
       // on the first pass. "attemptBoth" (jsQR's default) costs nothing extra
@@ -98,7 +118,7 @@
         var mac = normalizeMac(code.data);
         if (MAC_RE.test(mac)) {
           this.fill(mac);
-          return;
+          return; // fill() -> close() cancels the rAF; do not reschedule.
         }
         // Non-MAC QR code: ignore and keep scanning.
       }
