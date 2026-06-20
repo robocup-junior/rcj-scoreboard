@@ -124,6 +124,11 @@ class ModuleForm(forms.ModelForm):
         self.tournament = tournament or (
             self.instance.tournament if self.instance.tournament_id else None
         )
+        # The on-OLED QR scanner (static/js/mac_scanner.js) enhances any
+        # input[data-mac-scan]. Marking the field here covers the registry
+        # form; the robot inline form carries the attribute in its own
+        # template. On the edit page the attribute is inert (no script).
+        self.fields["mac_address"].widget.attrs["data-mac-scan"] = "1"
 
     def clean_mac_address(self):
         from soccer.inspection import normalize_mac
