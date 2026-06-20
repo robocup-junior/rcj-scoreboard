@@ -1499,6 +1499,12 @@ dl.kv .desc {
 .mac-scan-btn {
   margin-left: 0.5rem;
 }
+/* Inside .photo-upload-row (robot page) the flex gap already spaces the
+   button; the margin would double-space on desktop and, combined with the
+   mobile width:100% rule, overflow the row on the primary phone workflow. */
+.photo-upload-row .mac-scan-btn {
+  margin-left: 0;
+}
 .mac-scan-overlay {
   position: fixed;
   inset: 0;

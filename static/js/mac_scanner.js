@@ -43,6 +43,7 @@
     this.overlay = null;
     this.video = null;
     this.closed = false;
+    this.onKeydown = null;
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
   }
@@ -85,8 +86,13 @@
       this.canvas.height = v.videoHeight;
       this.ctx.drawImage(v, 0, 0, this.canvas.width, this.canvas.height);
       var img = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+      // The module firmware renders the QR dark-on-light (it fills the OLED
+      // lit/white then draws the modules dark), so the normal polarity decodes
+      // on the first pass. "attemptBoth" (jsQR's default) costs nothing extra
+      // on that success and only tries the inverted pass as a fallback, which
+      // future-proofs against a hardware/firmware revision flipping polarity.
       var code = window.jsQR(img.data, img.width, img.height, {
-        inversionAttempts: "dontInvert",
+        inversionAttempts: "attemptBoth",
       });
       if (code) {
         var mac = normalizeMac(code.data);
@@ -123,6 +129,10 @@
     if (this.closed) return; // idempotent: double Cancel / fill-then-close
     this.closed = true;
     this.stopCamera();
+    if (this.onKeydown) {
+      document.removeEventListener("keydown", this.onKeydown);
+      this.onKeydown = null;
+    }
     if (this.overlay && this.overlay.parentNode) {
       this.overlay.parentNode.removeChild(this.overlay);
     }
@@ -184,6 +194,14 @@
     overlay.addEventListener("click", function (e) {
       if (e.target === overlay) self.close();
     });
+
+    // Escape closes the modal, matching the keyboard convention used
+    // elsewhere (match_results_entry.js). Removed in close() so the handler
+    // is paired with the overlay lifecycle and never leaks across scanners.
+    this.onKeydown = function (e) {
+      if (e.key === "Escape") self.close();
+    };
+    document.addEventListener("keydown", this.onKeydown);
 
     document.body.appendChild(overlay);
     this.overlay = overlay;
