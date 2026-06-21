@@ -183,6 +183,11 @@ class StageForm(forms.ModelForm):
     )
     swiss_rounds = forms.IntegerField(
         min_value=1,
+        # Cap at the PositiveIntegerField range so an oversized value is a
+        # form error, not a DB overflow (DataError 500) at save time —
+        # rr_legs/se_bracket_size are bounded by their choices, this is the
+        # only free-form numeric config field.
+        max_value=2_147_483_647,
         required=False,
         label="Swiss rounds",
         help_text="Total number of Swiss rounds to run.",
@@ -204,13 +209,14 @@ class StageForm(forms.ModelForm):
         if self.is_bound:
             self._drop_unselected_config_fields()
         # On edit, pre-fill the field matching the existing config so the
-        # host sees the current value instead of a blank control.
+        # host sees the current value instead of a blank control. Setting
+        # self.initial is what BoundField.value() reads (it wins over
+        # field.initial), so that single assignment is load-bearing.
         config = getattr(self.instance, "soccer_config", None)
         if config is not None:
             for field_name in _STAGE_TYPE_CONFIG_FIELD.values():
                 value = getattr(config, field_name)
                 if value is not None:
-                    self.fields[field_name].initial = value
                     self.initial.setdefault(field_name, value)
 
     def _drop_unselected_config_fields(self):

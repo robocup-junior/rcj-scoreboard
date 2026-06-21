@@ -290,9 +290,25 @@ def test_swiss_rounds_not_capped_before_entries_exist():
     assert form.is_valid(), form.errors
 
 
+def test_swiss_rounds_above_db_integer_range_is_rejected():
+    """swiss_rounds is written straight to a PositiveIntegerField (a 32-bit
+    column in Postgres); without an upper bound a host could submit a value
+    that overflows the column and 500s at save instead of getting a form
+    error. The field must cap at the DB integer range."""
+    form = StageForm(
+        data={
+            "name": "Swiss",
+            "stage_type": STAGE_TYPE_SWISS,
+            "swiss_rounds": 2_147_483_648,  # one past PositiveIntegerField max
+        }
+    )
+    assert not form.is_valid()
+    assert "swiss_rounds" in form.errors
+
+
 def test_edit_form_prefills_existing_config_value():
     league = LeagueFactory(abbrev="IR")
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
     form = StageForm(instance=stage)
-    assert form.fields["se_bracket_size"].initial == 16 or form.initial.get("se_bracket_size") == 16
+    assert form.initial.get("se_bracket_size") == 16
