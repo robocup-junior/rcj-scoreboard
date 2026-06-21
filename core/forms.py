@@ -16,8 +16,20 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    SUPPORTED_SE_BRACKET_SIZES,
+    SoccerStageConfig,
     VenueAvailability,
 )
+
+# Which SoccerStageConfig field each soccer stage type drives. Mirrors
+# ``soccer.models._SOCCER_TYPE_FIELD`` but is redeclared here (rather than
+# imported) to keep that mapping private to the soccer app; the form only
+# needs the three public stage-type constants to build it.
+_STAGE_TYPE_CONFIG_FIELD = {
+    STAGE_TYPE_ROUND_ROBIN: "rr_legs",
+    STAGE_TYPE_SWISS: "swiss_rounds",
+    STAGE_TYPE_SINGLE_ELIM: "se_bracket_size",
+}
 
 # Timezone choices computed once at module import; same set for the
 # lifetime of the process (several hundred entries, ~10KB).
@@ -145,13 +157,96 @@ class StageForm(forms.ModelForm):
     the view; soccer is the only supported league app today.
     ``status`` stays at the model default and is not host-editable —
     transitions are driven by fixture generation and match entry.
+
+    The three type-specific fields (``rr_legs`` / ``swiss_rounds`` /
+    ``se_bracket_size``) are *not* ``Stage`` columns — they live on the
+    one-to-one ``SoccerStageConfig``. They are declared here so a host
+    can set the value fixture generation requires straight from the
+    stage form instead of dropping into the Django admin (without this,
+    the fixture-generation precondition tells the host to "edit the
+    stage" to set a value that the edit form never exposed). Each is
+    ``required=False`` at the field level; ``clean()`` enforces the one
+    that matches the chosen ``stage_type`` and ignores the other two.
+    ``apply_config()`` then upserts the config row.
     """
 
-    stage_type = forms.ChoiceField(choices=_STAGE_TYPE_CHOICES)
+    stage_type = forms.ChoiceField(
+        choices=_STAGE_TYPE_CHOICES,
+        widget=forms.Select(attrs={"data-stage-type-select": ""}),
+    )
+    rr_legs = forms.TypedChoiceField(
+        choices=SoccerStageConfig.RRLegs.choices,
+        coerce=int,
+        required=False,
+        label="Round-robin legs",
+        help_text="How many times each pair plays: single (1) or double (2).",
+    )
+    swiss_rounds = forms.IntegerField(
+        min_value=1,
+        required=False,
+        label="Swiss rounds",
+        help_text="Total number of Swiss rounds to run.",
+    )
+    se_bracket_size = forms.TypedChoiceField(
+        choices=[(n, str(n)) for n in SUPPORTED_SE_BRACKET_SIZES],
+        coerce=int,
+        required=False,
+        label="Bracket size",
+        help_text="Number of bracket slots (a power of 2). Byes fill any gap.",
+    )
 
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # On edit, pre-fill the field matching the existing config so the
+        # host sees the current value instead of a blank control.
+        config = getattr(self.instance, "soccer_config", None)
+        if config is not None:
+            for field_name in _STAGE_TYPE_CONFIG_FIELD.values():
+                value = getattr(config, field_name)
+                if value is not None:
+                    self.fields[field_name].initial = value
+                    self.initial.setdefault(field_name, value)
+
+    def clean(self):
+        cleaned = super().clean()
+        stage_type = cleaned.get("stage_type")
+        required_field = _STAGE_TYPE_CONFIG_FIELD.get(stage_type)
+        if required_field and cleaned.get(required_field) in (None, ""):
+            self.add_error(
+                required_field,
+                forms.ValidationError("This field is required for this stage type."),
+            )
+        return cleaned
+
+    def apply_config(self, stage):
+        """Create or update the stage's ``SoccerStageConfig`` from the
+        cleaned, type-matched value. Must be called after ``save()`` (the
+        stage needs a pk) and inside the view's transaction.
+
+        Sets the field matching ``stage.stage_type`` and nulls the other
+        two so the 'exactly one type field set' DB constraint holds even
+        when the host changes the stage type on edit. Seeding fields
+        (``seed_source_stage`` / ``num_qualifiers``) on an existing row
+        are left untouched.
+
+        Swiss feasibility (rounds vs. entry count) is intentionally not
+        re-checked here — a freshly created stage has no entries yet, and
+        the fixture-generation precondition remains the authoritative
+        gate for that, matching ``SoccerStageConfig.clean()``.
+        """
+        field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
+        value = self.cleaned_data[field_name]
+        config = getattr(stage, "soccer_config", None) or SoccerStageConfig(stage=stage)
+        config.rr_legs = None
+        config.swiss_rounds = None
+        config.se_bracket_size = None
+        setattr(config, field_name, value)
+        config.save()
+        return config
 
 
 class TeamForm(forms.ModelForm):
