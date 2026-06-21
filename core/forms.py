@@ -452,7 +452,10 @@ class RefereeForm(forms.ModelForm):
         existing = {elig.league_id: elig for elig in referee.league_eligibilities.all()}
         existing_ids = set(existing)
         for league_id in selected - existing_ids:
-            RefereeLeagueEligibility.objects.create(referee=referee, league_id=league_id)
+            # get_or_create (not create) so a concurrent request that already
+            # inserted the same (referee, league) pair is a no-op here rather
+            # than a unique-constraint IntegrityError (host-facing 500).
+            RefereeLeagueEligibility.objects.get_or_create(referee=referee, league_id=league_id)
         for league_id in existing_ids - selected:
             existing[league_id].delete()
 
@@ -462,9 +465,10 @@ class RefereeAvailabilityForm(forms.ModelForm):
 
     The model stores aware ``starts_at`` / ``ends_at`` DateTimeFields,
     but the UI presents a ``date`` + ``starts_at`` (time) + ``ends_at``
-    (time) trio for parity with ``VenueAvailabilityForm``. The three
-    inputs are combined into aware datetimes in the TOURNAMENT'S
-    timezone (zoneinfo + ``make_aware``) at clean time.
+    (time) trio for *UI* parity with ``VenueAvailabilityForm`` — the
+    field/model binding differs (venue stores date + naive times; this
+    form combines the trio into the model's aware DateTimeFields in the
+    TOURNAMENT'S timezone via zoneinfo + ``make_aware`` at clean time).
 
     Unlike ``VenueAvailabilityForm`` (whose model permits out-of-range
     windows and only warns), ``RefereeAvailability.clean()`` *rejects* a

@@ -535,3 +535,42 @@ def test_availability_delete_http_DELETE_is_rejected(client):
     client.force_login(_host(t))
     response = client.delete(_avail_delete_url(t, referee, window))
     assert response.status_code == 405
+
+
+# ---------------------------------------------------------------------------
+# Round-1 review fixes: notes privacy + nulls-last ordering
+# ---------------------------------------------------------------------------
+
+
+def test_detail_notes_hidden_from_anon_on_public_tournament(client):
+    """Referee notes are host-only operational text; an anonymous viewer of
+    a public tournament must not see them (mirrors how team mentor fields
+    are gated)."""
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t, notes="SECRET-internal-note")
+    response = client.get(_detail_url(t, referee))
+    assert response.status_code == 200
+    assert b"SECRET-internal-note" not in response.content
+
+
+def test_detail_notes_visible_to_host(client):
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t, notes="SECRET-internal-note")
+    client.force_login(_host(t))
+    response = client.get(_detail_url(t, referee))
+    assert b"SECRET-internal-note" in response.content
+
+
+def test_list_orders_positionless_referee_last(client):
+    """The list must honour the model's nulls-last position ordering even on
+    SQLite (where a plain ORDER BY position puts NULLs first). The list view
+    re-applies F('position').asc(nulls_last=True) explicitly because
+    annotate(Count()) drops the model's Meta.ordering, keeping dev and prod
+    identical."""
+    t = TournamentFactory(is_public=True)
+    RefereeFactory(tournament=t, position=None, last_name="Zzz", first_name="A")
+    RefereeFactory(tournament=t, position=1, last_name="Aaa", first_name="B")
+    client.force_login(_host(t))
+    html = client.get(reverse("tournament:referee_list", kwargs={"slug": t.slug})).content
+    # The positioned referee must appear before the position-less one.
+    assert html.index(b"Aaa") < html.index(b"Zzz")

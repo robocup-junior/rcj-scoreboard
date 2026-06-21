@@ -19,7 +19,7 @@
   Eligible leagues:
   {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
 </p>
-{% if referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
+{% if can_edit and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 <h3 class="h5 mt-4 mb-2">Availability</h3>
 {% if availability %}

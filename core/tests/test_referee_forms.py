@@ -186,3 +186,21 @@ def test_availability_form_edit_populates_date_time_from_stored_instant():
     assert form.initial["date"] == t.start_date
     assert form.initial["starts_at"] == datetime.time(8, 0)
     assert form.initial["ends_at"] == datetime.time(10, 30)
+
+
+def test_sync_eligibility_is_idempotent():
+    """Re-running sync with the same selection must not create duplicate
+    rows or raise (the create side is race-safe via get_or_create)."""
+    t = TournamentFactory()
+    ir = LeagueFactory(tournament=t, abbrev="IR")
+    referee = RefereeFactory(tournament=t)
+    form = RefereeForm(
+        data={"first_name": "Ada", "last_name": "Lovelace", "active": True, "leagues": [ir.pk]},
+        instance=referee,
+        tournament=t,
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    form.sync_eligibility(referee)
+    form.sync_eligibility(referee)  # second call must be a no-op, not an error
+    assert RefereeLeagueEligibility.objects.filter(referee=referee, league=ir).count() == 1

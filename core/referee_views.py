@@ -15,7 +15,7 @@ sub-resource mirroring venue availability — minus the warning flow, since
 """
 
 from django.db import transaction
-from django.db.models import Count, ProtectedError
+from django.db.models import Count, F, ProtectedError
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
@@ -55,10 +55,15 @@ class RefereeListView(PublicOrMemberMixin, ListView):
     context_object_name = "referees"
 
     def get_queryset(self):
+        # Replicate Referee.Meta.ordering explicitly: annotate(Count()) adds a
+        # GROUP BY that drops the model's default ordering, so we must re-apply
+        # F("position").asc(nulls_last=True) here — a plain ORDER BY position
+        # would reintroduce the SQLite-vs-Postgres NULL-ordering divergence the
+        # model deliberately pins with nulls_last.
         return (
             self.tournament.referees.annotate(availability_count=Count("availability"))
             .prefetch_related("league_eligibilities__league")
-            .order_by("position", "last_name", "first_name", "id")
+            .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
         )
 
     def get_context_data(self, **kwargs):
