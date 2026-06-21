@@ -605,3 +605,33 @@ def test_edit_cannot_remove_eligibility_with_active_assignment(client):
     assert response.status_code == 200  # re-render with error, not redirect
     assert RefereeLeagueEligibility.objects.filter(referee=referee, league=league).exists()
     assert b"assigned to matches" in response.content
+
+
+def test_edit_cannot_deactivate_referee_with_active_assignment(client):
+    """Symmetric to the eligibility guard: a referee assigned to matches
+    cannot be flipped inactive without reassigning those matches first
+    (MatchReferee.clean only rejects inactive referees at assignment time)."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    start = datetime.datetime.combine(t.start_date, datetime.time(9, 0), tzinfo=tz)
+    match = MatchFactory(
+        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+    )
+    referee = RefereeFactory(tournament=t, active=True)
+    MatchRefereeFactory(match=match, referee=referee)  # wires IR eligibility + window
+    client.force_login(_host(t))
+    response = client.post(
+        _edit_url(t, referee),
+        {
+            "first_name": referee.first_name,
+            "last_name": referee.last_name,
+            # active omitted => unchecked => False
+            "leagues": [league.pk],
+        },
+    )
+    assert response.status_code == 200  # re-render with error, not redirect
+    referee.refresh_from_db()
+    assert referee.active is True  # not deactivated
+    assert b"Cannot deactivate" in response.content

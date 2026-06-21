@@ -467,6 +467,24 @@ class RefereeForm(forms.ModelForm):
                             params={"leagues": ", ".join(blocked)},
                         ),
                     )
+        # Symmetrically, refuse to deactivate a referee who still has match
+        # assignments: MatchReferee.clean() rejects inactive referees only at
+        # assignment time, so flipping active=False here would strand them on
+        # already-scheduled matches. self.instance.active is still the stored
+        # value at clean() time (ModelForm assigns cleaned data in _post_clean).
+        if (
+            self.instance.pk is not None
+            and self.instance.active
+            and cleaned.get("active") is False
+            and self.instance.match_assignments.exists()
+        ):
+            self.add_error(
+                "active",
+                forms.ValidationError(
+                    "Cannot deactivate: this referee is still assigned to "
+                    "matches. Reassign those matches first."
+                ),
+            )
         return cleaned
 
     def sync_eligibility(self, referee):
