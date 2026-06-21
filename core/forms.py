@@ -1,9 +1,11 @@
 """Forms for core HTML views."""
 
+import datetime
 import re
 import zoneinfo
 
 from django import forms
+from django.utils import timezone as dj_timezone
 
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
@@ -16,6 +18,9 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
     VenueAvailability,
 )
 
@@ -382,3 +387,134 @@ class StageEntryForm(forms.ModelForm):
             self.instance.validate_constraints(exclude=exclude)
         except forms.ValidationError as e:
             self._update_errors(e)
+
+
+class RefereeForm(forms.ModelForm):
+    """Create or edit a referee plus its league eligibility.
+
+    ``tournament`` is passed by the view as a constructor kwarg, not as
+    a form field: a hidden field would be tamperable via devtools, and
+    view-level assignment is the authoritative boundary. The tournament
+    is pinned on ``self.instance`` at ``__init__`` (create only — on
+    edit the instance already carries its tournament FK).
+
+    The ``leagues`` field is a UI proxy for ``RefereeLeagueEligibility``
+    rows: its queryset is scoped to the tournament's leagues, and on
+    edit its initial value reflects the referee's existing
+    eligibilities. The form does NOT write eligibility rows in
+    ``save()`` (a ``ModelForm`` only knows about the Referee row);
+    instead the view calls :meth:`sync_eligibility` inside its
+    transaction after saving the referee.
+    """
+
+    leagues = forms.ModelMultipleChoiceField(
+        queryset=League.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        help_text="Leagues this referee may officiate.",
+    )
+
+    class Meta:
+        model = Referee
+        fields = ["first_name", "last_name", "active", "position", "notes"]
+        widgets = {
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, tournament=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if tournament is None:
+            # Programmer error — the view is wired wrong. TypeError,
+            # not ValidationError, mirrors the required-kwarg contract
+            # used by the availability / stage-entry forms.
+            raise TypeError("RefereeForm requires tournament=")
+        self._tournament = tournament
+        # Only pin the tournament on create. On edit the referee already
+        # carries its tournament FK; rewriting it would silently hijack
+        # a referee into the wrong tournament.
+        if self.instance.pk is None:
+            self.instance.tournament = tournament
+        self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
+        if self.instance.pk is not None:
+            self.fields["leagues"].initial = list(
+                self.instance.league_eligibilities.values_list("league_id", flat=True)
+            )
+
+    def sync_eligibility(self, referee):
+        """Diff selected leagues against existing eligibility rows.
+
+        Creates rows for newly-selected leagues and deletes rows for
+        deselected ones. Idempotent: re-running with the same selection
+        is a no-op. Errors are NOT swallowed — a failed create/delete
+        propagates so the view's transaction rolls back.
+        """
+        selected = {league.pk for league in self.cleaned_data["leagues"]}
+        existing = {elig.league_id: elig for elig in referee.league_eligibilities.all()}
+        existing_ids = set(existing)
+        for league_id in selected - existing_ids:
+            RefereeLeagueEligibility.objects.create(referee=referee, league_id=league_id)
+        for league_id in existing_ids - selected:
+            existing[league_id].delete()
+
+
+class RefereeAvailabilityForm(forms.ModelForm):
+    """Create or edit one referee availability window.
+
+    The model stores aware ``starts_at`` / ``ends_at`` DateTimeFields,
+    but the UI presents a ``date`` + ``starts_at`` (time) + ``ends_at``
+    (time) trio for parity with ``VenueAvailabilityForm``. The three
+    inputs are combined into aware datetimes in the TOURNAMENT'S
+    timezone (zoneinfo + ``make_aware``) at clean time.
+
+    Unlike ``VenueAvailabilityForm`` (whose model permits out-of-range
+    windows and only warns), ``RefereeAvailability.clean()`` *rejects* a
+    window that falls entirely outside the tournament's date range. We
+    therefore leave that check to the model — combining the date/time
+    trio onto ``self.instance`` lets ``ModelForm._post_clean`` run the
+    model's ``clean()`` and surface its range error as a form error,
+    rather than a save-time crash. No warning path: out-of-range here is
+    a hard error, not a "save anyway".
+    """
+
+    date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
+    starts_at = forms.TimeField(widget=forms.TimeInput(attrs={"type": "time"}))
+    ends_at = forms.TimeField(widget=forms.TimeInput(attrs={"type": "time"}))
+
+    class Meta:
+        model = RefereeAvailability
+        # ``date`` is not a model field; the datetime fields are written
+        # in ``clean()``. Declaring no model fields keeps the ModelForm
+        # from binding the raw aware DateTimeFields to these widgets.
+        fields: list[str] = []
+
+    def __init__(self, *args, referee, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.referee = referee
+        self._tournament = referee.tournament
+        self._tz = zoneinfo.ZoneInfo(self._tournament.timezone)
+        # On edit, decompose the stored aware instants back into the
+        # date/time trio, converted to the tournament timezone.
+        if self.instance.pk is not None:
+            local_start = self.instance.starts_at.astimezone(self._tz)
+            local_end = self.instance.ends_at.astimezone(self._tz)
+            self.initial.setdefault("date", local_start.date())
+            self.initial.setdefault("starts_at", local_start.time())
+            self.initial.setdefault("ends_at", local_end.time())
+
+    def clean(self):
+        cleaned = super().clean()
+        date = cleaned.get("date")
+        starts_at = cleaned.get("starts_at")
+        ends_at = cleaned.get("ends_at")
+        if starts_at and ends_at and ends_at <= starts_at:
+            raise forms.ValidationError({"ends_at": "End time must be after start time."})
+        if date and starts_at and ends_at:
+            # Combine onto the instance so the model's clean() (range
+            # check) runs in _post_clean and surfaces as a form error.
+            self.instance.starts_at = dj_timezone.make_aware(
+                datetime.datetime.combine(date, starts_at), self._tz
+            )
+            self.instance.ends_at = dj_timezone.make_aware(
+                datetime.datetime.combine(date, ends_at), self._tz
+            )
+        return cleaned
