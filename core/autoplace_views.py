@@ -26,6 +26,7 @@ from typing import NamedTuple
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -61,6 +62,11 @@ class _Precondition(NamedTuple):
     label: str
     status: str  # _OK | _WARN | _FAIL
     detail: str
+    # Optional "fix this" deep-link rendered next to a failing row so the
+    # host can jump straight to the page that resolves it (added for the
+    # auto-place confirm view only).
+    fix_url: str | None = None
+    fix_label: str | None = None
 
 
 class _ProposedRow(NamedTuple):
@@ -250,12 +256,19 @@ def _build_plan(stage) -> _AutoplacePlan:
         eligible_referee_count=eligible_referee_count,
     )
 
+    generate_fixtures_url = reverse(
+        "tournament:stage_generate_fixtures_confirm",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+
     if not stage.entries.filter(frozen_at__isnull=False).exists():
         plan.preconditions.append(
             _Precondition(
                 "Stage frozen",
                 _FAIL,
                 "Generate fixtures first; auto-placement runs after generation.",
+                fix_url=generate_fixtures_url,
+                fix_label="Generate fixtures",
             )
         )
     else:
@@ -267,6 +280,8 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Stage has matches",
                 _FAIL,
                 "No matches in this stage; generate fixtures first.",
+                fix_url=generate_fixtures_url,
+                fix_label="Generate fixtures",
             )
         )
     else:
@@ -314,6 +329,8 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Timezone valid",
                 _FAIL,
                 f"Tournament timezone {tournament.timezone!r} is not recognised.",
+                fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
+                fix_label="Edit tournament settings",
             )
         )
 
@@ -323,6 +340,11 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Venue availability present",
                 _FAIL,
                 "No venue windows in the stage's date range; add availability rows.",
+                fix_url=reverse(
+                    "tournament:venue_list",
+                    kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev},
+                ),
+                fix_label="Add venue availability",
             )
         )
     else:
@@ -340,6 +362,8 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Referee availability present",
                 _FAIL,
                 "No active league-eligible referees with availability.",
+                fix_url=reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+                fix_label="Add referees",
             )
         )
     else:

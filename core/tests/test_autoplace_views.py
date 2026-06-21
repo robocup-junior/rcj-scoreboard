@@ -731,3 +731,60 @@ class TestEntryListAutoplaceCTA:
 
         assert response.status_code == 200
         assert b"Auto-place schedule" not in response.content
+
+
+class TestAutoplacePreconditionFixLinks:
+    """Each failing precondition that has an actionable destination carries a
+    'fix this' deep-link so the host can jump straight to the right page."""
+
+    def test_venue_and_referee_fail_links_point_to_their_pages(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament, abbrev="IR")
+        stage = _frozen_stage_with_matches(tournament, league)
+        # No venues, no referees -> both availability preconditions fail.
+        client.force_login(_make_host(tournament))
+        plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
+        by_label = {p.label: p for p in plan.preconditions}
+
+        venue = by_label["Venue availability present"]
+        assert venue.status == "fail"
+        assert venue.fix_url == reverse(
+            "tournament:venue_list", kwargs={"slug": tournament.slug, "abbrev": "IR"}
+        )
+        assert venue.fix_label
+
+        ref = by_label["Referee availability present"]
+        assert ref.status == "fail"
+        assert ref.fix_url == reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+        assert ref.fix_label
+
+    def test_fix_links_rendered_on_confirm_page(self, client):
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament, abbrev="IR")
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_host(tournament))
+        html = client.get(_confirm_url(tournament, league, stage)).content.decode()
+        assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in html
+        assert "Add referees" in html
+        assert "Add venue availability" in html
+
+    def test_timezone_fail_links_to_tournament_edit(self, client):
+        tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_host(tournament))
+        plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
+        tz = next(p for p in plan.preconditions if p.label == "Timezone valid")
+        assert tz.status == "fail"
+        assert tz.fix_url == reverse("tournament:edit", kwargs={"slug": tournament.slug})
+
+    def test_passing_precondition_has_no_fix_link(self, client):
+        """A green precondition carries no fix link."""
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament)
+        stage = _frozen_stage_with_matches(tournament, league)
+        client.force_login(_make_host(tournament))
+        plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
+        passing = [p for p in plan.preconditions if p.status == "ok"]
+        assert passing  # sanity: at least one passes (e.g. Stage frozen)
+        assert all(p.fix_url is None for p in passing)
