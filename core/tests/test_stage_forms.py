@@ -3,6 +3,7 @@
 import pytest
 
 from core.forms import StageForm
+from core.models import Stage
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -187,6 +188,41 @@ def test_apply_config_on_type_change_swaps_the_field():
     assert config.rr_legs is None
     assert config.swiss_rounds == 5
     assert config.se_bracket_size is None
+
+
+def test_apply_config_tolerates_concurrent_config_creation():
+    """apply_config() must not trust the reverse one-to-one cache for the
+    upsert. __init__ reads (and caches) the missing config as None before
+    the view's transaction; if a concurrent request creates the config
+    first, a cached-None read would make apply_config INSERT a second row
+    and hit the OneToOne unique constraint (host-facing 500). It must look
+    the row up fresh and update it instead.
+    """
+    league = LeagueFactory(abbrev="IR")
+    base = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    stage = Stage.objects.get(pk=base.pk)  # the instance the form binds to
+    form = StageForm(
+        data={"name": stage.name, "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 2},
+        instance=stage,
+    )
+    assert form.is_valid(), form.errors  # __init__ has now cached soccer_config=None
+    # Concurrent request creates the config via a separate instance, so
+    # `stage`'s cached reverse relation stays stale at None.
+    SoccerStageConfig.objects.create(stage=Stage.objects.get(pk=base.pk), rr_legs=1)
+    form.save()
+    form.apply_config(stage)  # must update, not duplicate-insert
+    assert SoccerStageConfig.objects.filter(stage=base).count() == 1
+    assert SoccerStageConfig.objects.get(stage=base).rr_legs == 2
+
+
+def test_invalid_selected_config_value_is_not_also_reported_as_required():
+    """When the selected config field has an invalid value, Django drops it
+    from cleaned_data; clean() must not then also append a misleading
+    'required for this stage type' error on top of the real one."""
+    form = StageForm(data={"name": "X", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 3})
+    assert not form.is_valid()
+    assert "rr_legs" in form.errors
+    assert not any("required for this stage type" in e for e in form.errors["rr_legs"])
 
 
 def test_apply_config_preserves_seed_fields_on_edit():

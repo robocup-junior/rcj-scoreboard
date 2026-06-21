@@ -9,11 +9,12 @@ from core.models import League, Region, Stage, StageEntry, Team, Tournament, Ven
 from core.scopes import can_create_tournament_in_region
 
 # Which SoccerStageConfig field each soccer stage type drives. Reused from
-# soccer.models rather than re-declared so the two never drift — the form
+# soccer.models rather than re-declared so the form's required-field and
+# upsert logic can't drift from the model's set of stage types — the form
 # already depends on several soccer internals (SoccerStageConfig,
 # SUPPORTED_SE_BRACKET_SIZES, max_rounds_for), so importing this mapping
-# crosses no new boundary, and a fourth stage type then flows through
-# automatically instead of silently using a stale copy.
+# crosses no new boundary. (The template's show/hide toggle still lists the
+# stage-type slugs literally; a fourth type would also need a wrapper there.)
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 
 # The stage-type choices live in the soccer app because stage types
@@ -239,13 +240,18 @@ class StageForm(forms.ModelForm):
         cleaned = super().clean()
         stage_type = cleaned.get("stage_type")
         required_field = _STAGE_TYPE_CONFIG_FIELD.get(stage_type)
-        if required_field and cleaned.get(required_field) in (None, ""):
-            self.add_error(
-                required_field,
-                forms.ValidationError("This field is required for this stage type."),
-            )
-        elif stage_type == STAGE_TYPE_SWISS:
-            self._validate_swiss_rounds_feasible(cleaned.get("swiss_rounds"))
+        # Skip when the matching field already has a field-level error
+        # (e.g. an out-of-range value): Django drops invalid values from
+        # cleaned_data, so a naive "missing?" check would stack a
+        # misleading "required" message on top of the real one.
+        if required_field and required_field not in self.errors:
+            if cleaned.get(required_field) in (None, ""):
+                self.add_error(
+                    required_field,
+                    forms.ValidationError("This field is required for this stage type."),
+                )
+            elif stage_type == STAGE_TYPE_SWISS:
+                self._validate_swiss_rounds_feasible(cleaned.get("swiss_rounds"))
         return cleaned
 
     def _validate_swiss_rounds_feasible(self, swiss_rounds):
@@ -286,6 +292,13 @@ class StageForm(forms.ModelForm):
         (``seed_source_stage`` / ``num_qualifiers``) on an existing row
         are left untouched.
 
+        The config row is looked up fresh by ``stage_id`` rather than via
+        ``stage.soccer_config``: ``__init__`` may have cached a missing
+        relation as ``None`` before the view's transaction, and a
+        concurrent request could have created the row since. Trusting the
+        cache would INSERT a duplicate and trip the OneToOne unique
+        constraint (a host-facing 500); a fresh read updates instead.
+
         Swiss feasibility (rounds vs. entry count) is not re-checked
         here: ``clean()`` already rejects an over-max round count once the
         stage has entries, and for a freshly created stage with no entries
@@ -294,7 +307,9 @@ class StageForm(forms.ModelForm):
         """
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         value = self.cleaned_data[field_name]
-        config = getattr(stage, "soccer_config", None) or SoccerStageConfig(stage=stage)
+        config = SoccerStageConfig.objects.filter(stage=stage).first() or SoccerStageConfig(
+            stage=stage
+        )
         config.rr_legs = None
         config.swiss_rounds = None
         config.se_bracket_size = None
