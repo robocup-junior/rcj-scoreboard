@@ -53,7 +53,7 @@
               <td>
                 <strong>{{ p.label }}</strong>
                 {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
-                {% if p.fix_url %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
+                {% if p.fix_url and p.fix_label %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
               </td>
             </tr>
           {% endfor %}
