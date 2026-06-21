@@ -8,6 +8,14 @@ from django import forms
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
 
+# Which SoccerStageConfig field each soccer stage type drives. Reused from
+# soccer.models rather than re-declared so the two never drift — the form
+# already depends on several soccer internals (SoccerStageConfig,
+# SUPPORTED_SE_BRACKET_SIZES, max_rounds_for), so importing this mapping
+# crosses no new boundary, and a fourth stage type then flows through
+# automatically instead of silently using a stale copy.
+from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
+
 # The stage-type choices live in the soccer app because stage types
 # are app-specific. Importing them here is the only place core depends
 # on soccer; keep it bounded to this module. If a second league app
@@ -21,16 +29,6 @@ from soccer.models import (
     VenueAvailability,
     max_rounds_for,
 )
-
-# Which SoccerStageConfig field each soccer stage type drives. Mirrors
-# ``soccer.models._SOCCER_TYPE_FIELD`` but is redeclared here (rather than
-# imported) to keep that mapping private to the soccer app; the form only
-# needs the three public stage-type constants to build it.
-_STAGE_TYPE_CONFIG_FIELD = {
-    STAGE_TYPE_ROUND_ROBIN: "rr_legs",
-    STAGE_TYPE_SWISS: "swiss_rounds",
-    STAGE_TYPE_SINGLE_ELIM: "se_bracket_size",
-}
 
 # Timezone choices computed once at module import; same set for the
 # lifetime of the process (several hundred entries, ~10KB).
@@ -202,6 +200,8 @@ class StageForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.is_bound:
+            self._drop_unselected_config_fields()
         # On edit, pre-fill the field matching the existing config so the
         # host sees the current value instead of a blank control.
         config = getattr(self.instance, "soccer_config", None)
@@ -211,6 +211,29 @@ class StageForm(forms.ModelForm):
                 if value is not None:
                     self.fields[field_name].initial = value
                     self.initial.setdefault(field_name, value)
+
+    def _drop_unselected_config_fields(self):
+        """Blank the config fields that don't match the submitted
+        ``stage_type`` before per-field validation runs.
+
+        Django cleans each field (running ``IntegerField``/
+        ``TypedChoiceField`` validators) before ``clean()`` gets a chance
+        to ignore the non-matching ones. A stale, individually-invalid
+        value left behind in a JS-hidden input — e.g. ``swiss_rounds=0``
+        after the host switched the stage to round-robin — would otherwise
+        raise an error on a field the host can no longer see, leaving the
+        form mysteriously un-submittable. Clearing the irrelevant keys
+        from the bound data sidesteps that; the JS also disables hidden
+        inputs, so this is the no-JS safety net.
+        """
+        submitted_type = self.data.get(self.add_prefix("stage_type"))
+        keep = _STAGE_TYPE_CONFIG_FIELD.get(submitted_type)
+        irrelevant = [
+            self.add_prefix(name) for name in _STAGE_TYPE_CONFIG_FIELD.values() if name != keep
+        ]
+        self.data = self.data.copy()
+        for key in irrelevant:
+            self.data.pop(key, None)
 
     def clean(self):
         cleaned = super().clean()

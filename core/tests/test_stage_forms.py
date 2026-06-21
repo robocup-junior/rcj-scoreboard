@@ -125,6 +125,24 @@ def test_config_field_for_other_types_is_ignored():
     assert form.is_valid(), form.errors
 
 
+def test_invalid_value_in_non_selected_config_field_does_not_block():
+    """A stale, individually-invalid value in a config field that does not
+    match the selected stage type must not fail validation — Django cleans
+    each field before ``clean()`` runs, so a value left behind in a
+    JS-hidden input (e.g. swiss_rounds=0 after switching to round-robin)
+    would otherwise raise an error on a field the user can no longer see.
+    """
+    form = StageForm(
+        data={
+            "name": "X",
+            "stage_type": STAGE_TYPE_ROUND_ROBIN,
+            "rr_legs": 1,
+            "swiss_rounds": 0,  # below min_value=1, but irrelevant for RR
+        }
+    )
+    assert form.is_valid(), form.errors
+
+
 # ---------------------------------------------------------------------------
 # apply_config(): writes the one-to-one SoccerStageConfig
 # ---------------------------------------------------------------------------

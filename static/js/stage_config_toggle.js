@@ -19,7 +19,14 @@
   function sync() {
     const selected = select.value;
     wrappers.forEach((wrapper) => {
-      wrapper.hidden = wrapper.dataset.stageConfigFor !== selected;
+      const matches = wrapper.dataset.stageConfigFor === selected;
+      wrapper.hidden = !matches;
+      // Disable the inputs in hidden wrappers so a stale value is not
+      // submitted and validated against a stage type it doesn't apply to.
+      // (The form also drops unselected config fields server-side.)
+      wrapper.querySelectorAll("input, select").forEach((el) => {
+        el.disabled = !matches;
+      });
     });
   }
 
