@@ -204,3 +204,47 @@ def test_sync_eligibility_is_idempotent():
     form.sync_eligibility(referee)
     form.sync_eligibility(referee)  # second call must be a no-op, not an error
     assert RefereeLeagueEligibility.objects.filter(referee=referee, league=ir).count() == 1
+
+
+def test_availability_form_multi_day_window_is_valid_and_round_trips():
+    """An overnight/multi-day window (end_date after the start date) is now
+    representable: end is combined with end_date, compared as a datetime, and
+    editing it back preserves the end date rather than truncating to start."""
+    t = TournamentFactory(timezone="Europe/Bratislava")
+    referee = RefereeFactory(tournament=t)
+    next_day = t.start_date + datetime.timedelta(days=1)
+    # only valid if the tournament spans both days
+    if next_day > t.end_date:
+        pytest.skip("tournament too short for a multi-day window")
+    form = RefereeAvailabilityForm(
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "22:00",
+            "end_date": next_day.isoformat(),
+            "ends_at": "02:00",  # earlier clock time, but next day
+        },
+        referee=referee,
+    )
+    assert form.is_valid(), form.errors
+    window = form.save()
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    assert window.starts_at.astimezone(tz).date() == t.start_date
+    assert window.ends_at.astimezone(tz).date() == next_day
+    # Editing it back populates end_date and does not truncate.
+    edit = RefereeAvailabilityForm(instance=window, referee=referee)
+    assert edit.initial["date"] == t.start_date
+    assert edit.initial["end_date"] == next_day
+    assert edit.initial["ends_at"] == datetime.time(2, 0)
+
+
+def test_availability_form_same_day_end_before_start_still_rejected():
+    """Without an end_date (same-day), an end time at/`before the start is
+    still rejected — the datetime comparison collapses to a same-day check."""
+    t = TournamentFactory()
+    referee = RefereeFactory(tournament=t)
+    form = RefereeAvailabilityForm(
+        data={"date": t.start_date.isoformat(), "starts_at": "12:00", "ends_at": "12:00"},
+        referee=referee,
+    )
+    assert not form.is_valid()
+    assert "ends_at" in form.errors

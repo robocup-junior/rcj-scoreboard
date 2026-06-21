@@ -38,7 +38,9 @@
         <tr>
           <td>{{ window.starts_at|date:"Y-m-d" }}</td>
           <td>{{ window.starts_at|time:"H:i" }}</td>
-          <td>{{ window.ends_at|time:"H:i" }}</td>
+          <td>
+            {{ window.ends_at|time:"H:i" }}{% if window.ends_at|date:"Y-m-d" != window.starts_at|date:"Y-m-d" %} <span class="text-muted">({{ window.ends_at|date:"M j" }})</span>{% endif %}
+          </td>
           {% if can_edit %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">

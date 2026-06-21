@@ -574,3 +574,34 @@ def test_list_orders_positionless_referee_last(client):
     html = client.get(reverse("tournament:referee_list", kwargs={"slug": t.slug})).content
     # The positioned referee must appear before the position-less one.
     assert html.index(b"Aaa") < html.index(b"Zzz")
+
+
+def test_edit_cannot_remove_eligibility_with_active_assignment(client):
+    """Deselecting a league while the referee is still assigned to a match in
+    that league is rejected — otherwise an ineligible referee would stay on
+    an already-scheduled match (MatchReferee.clean only checks at assignment
+    time)."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    tz = zoneinfo.ZoneInfo(t.timezone)
+    start = datetime.datetime.combine(t.start_date, datetime.time(9, 0), tzinfo=tz)
+    match = MatchFactory(
+        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+    )
+    referee = RefereeFactory(tournament=t)
+    # The factory wires the covering availability + IR eligibility rows.
+    MatchRefereeFactory(match=match, referee=referee)
+    client.force_login(_host(t))
+    response = client.post(
+        _edit_url(t, referee),
+        {
+            "first_name": referee.first_name,
+            "last_name": referee.last_name,
+            "active": "on",
+            "leagues": [],  # IR deselected while assigned
+        },
+    )
+    assert response.status_code == 200  # re-render with error, not redirect
+    assert RefereeLeagueEligibility.objects.filter(referee=referee, league=league).exists()
+    assert b"assigned to matches" in response.content

@@ -440,6 +440,35 @@ class RefereeForm(forms.ModelForm):
                 self.instance.league_eligibilities.values_list("league_id", flat=True)
             )
 
+    def clean(self):
+        cleaned = super().clean()
+        # Refuse to drop a league's eligibility while the referee is still
+        # assigned to matches in that league: MatchReferee.clean() only
+        # checks eligibility at assignment time, so removing it here would
+        # silently leave an ineligible referee on already-scheduled matches.
+        if self.instance.pk is not None and "leagues" in cleaned:
+            selected = {league.pk for league in cleaned["leagues"]}
+            existing = set(self.instance.league_eligibilities.values_list("league_id", flat=True))
+            removed = existing - selected
+            if removed:
+                blocked = (
+                    self.instance.match_assignments.filter(match__stage__league_id__in=removed)
+                    .values_list("match__stage__league__abbrev", flat=True)
+                    .distinct()
+                )
+                blocked = sorted(set(blocked))
+                if blocked:
+                    self.add_error(
+                        "leagues",
+                        forms.ValidationError(
+                            "Cannot remove eligibility for %(leagues)s: this "
+                            "referee is still assigned to matches there. "
+                            "Reassign those matches first.",
+                            params={"leagues": ", ".join(blocked)},
+                        ),
+                    )
+        return cleaned
+
     def sync_eligibility(self, referee):
         """Diff selected leagues against existing eligibility rows.
 
@@ -474,21 +503,36 @@ class RefereeAvailabilityForm(forms.ModelForm):
     windows and only warns), ``RefereeAvailability.clean()`` *rejects* a
     window that falls entirely outside the tournament's date range. We
     therefore leave that check to the model — combining the date/time
-    trio onto ``self.instance`` lets ``ModelForm._post_clean`` run the
+    fields onto ``self.instance`` lets ``ModelForm._post_clean`` run the
     model's ``clean()`` and surface its range error as a form error,
     rather than a save-time crash. No warning path: out-of-range here is
     a hard error, not a "save anyway".
+
+    ``end_date`` is optional and defaults to ``date`` so the common
+    same-day window stays a three-field form. It exists because the model
+    stores two independent datetimes and admits multi-day / overnight
+    windows: without an end date, editing such a window (e.g. one created
+    in the admin) would derive ``ends_at`` from the *start* date and
+    silently truncate the window. The end/start comparison is therefore
+    on the combined datetimes, not the bare times, so an overnight
+    window (``end_date`` = next day, earlier clock time) is valid.
     """
 
-    date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
-    starts_at = forms.TimeField(widget=forms.TimeInput(attrs={"type": "time"}))
-    ends_at = forms.TimeField(widget=forms.TimeInput(attrs={"type": "time"}))
+    date = forms.DateField(label="Start date", widget=forms.DateInput(attrs={"type": "date"}))
+    starts_at = forms.TimeField(label="Start time", widget=forms.TimeInput(attrs={"type": "time"}))
+    end_date = forms.DateField(
+        label="End date",
+        required=False,
+        help_text="Leave blank for a same-day window.",
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    ends_at = forms.TimeField(label="End time", widget=forms.TimeInput(attrs={"type": "time"}))
 
     class Meta:
         model = RefereeAvailability
-        # ``date`` is not a model field; the datetime fields are written
-        # in ``clean()``. Declaring no model fields keeps the ModelForm
-        # from binding the raw aware DateTimeFields to these widgets.
+        # The date/time inputs are not model fields; the datetime fields
+        # are written in ``clean()``. Declaring no model fields keeps the
+        # ModelForm from binding the raw aware DateTimeFields to widgets.
         fields: list[str] = []
 
     def __init__(self, *args, referee, **kwargs):
@@ -497,28 +541,31 @@ class RefereeAvailabilityForm(forms.ModelForm):
         self._tournament = referee.tournament
         self._tz = zoneinfo.ZoneInfo(self._tournament.timezone)
         # On edit, decompose the stored aware instants back into the
-        # date/time trio, converted to the tournament timezone.
+        # date/time fields, converted to the tournament timezone. end_date
+        # is always populated so a multi-day window round-trips intact.
         if self.instance.pk is not None:
             local_start = self.instance.starts_at.astimezone(self._tz)
             local_end = self.instance.ends_at.astimezone(self._tz)
             self.initial.setdefault("date", local_start.date())
             self.initial.setdefault("starts_at", local_start.time())
+            self.initial.setdefault("end_date", local_end.date())
             self.initial.setdefault("ends_at", local_end.time())
 
     def clean(self):
         cleaned = super().clean()
         date = cleaned.get("date")
+        end_date = cleaned.get("end_date") or date  # same-day when blank
         starts_at = cleaned.get("starts_at")
         ends_at = cleaned.get("ends_at")
-        if starts_at and ends_at and ends_at <= starts_at:
-            raise forms.ValidationError({"ends_at": "End time must be after start time."})
         if date and starts_at and ends_at:
             # Combine onto the instance so the model's clean() (range
             # check) runs in _post_clean and surfaces as a form error.
-            self.instance.starts_at = dj_timezone.make_aware(
-                datetime.datetime.combine(date, starts_at), self._tz
-            )
-            self.instance.ends_at = dj_timezone.make_aware(
-                datetime.datetime.combine(date, ends_at), self._tz
-            )
+            start_dt = dj_timezone.make_aware(datetime.datetime.combine(date, starts_at), self._tz)
+            end_dt = dj_timezone.make_aware(datetime.datetime.combine(end_date, ends_at), self._tz)
+            # Compare the combined datetimes (not the bare times) so an
+            # overnight window with an earlier end clock time is accepted.
+            if end_dt <= start_dt:
+                raise forms.ValidationError({"ends_at": "End must be after start."})
+            self.instance.starts_at = start_dt
+            self.instance.ends_at = end_dt
         return cleaned
