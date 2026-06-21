@@ -193,6 +193,49 @@ def test_apply_config_preserves_seed_fields_on_edit():
     assert config.num_qualifiers == 4
 
 
+def test_swiss_rounds_over_max_for_existing_entries_is_rejected():
+    """Editing a Swiss stage that already has entries must reject a round
+    count above ``max_rounds_for(active entries)`` — otherwise the
+    next-round UI shows the infeasible round as OK and generation only
+    fails late when rematch-free pairings are exhausted. Mirrors the
+    ``SoccerStageConfig.clean()`` guard that ``apply_config()`` bypasses.
+    """
+    from core.tests.factories import StageEntryFactory
+
+    league = LeagueFactory(abbrev="IR")
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)  # max_rounds_for(4) == 3
+    form = StageForm(
+        data={"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 4},
+        instance=stage,
+    )
+    assert not form.is_valid()
+    assert "swiss_rounds" in form.errors
+
+
+def test_swiss_rounds_within_max_for_existing_entries_is_accepted():
+    from core.tests.factories import StageEntryFactory
+
+    league = LeagueFactory(abbrev="IR")
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    form = StageForm(
+        data={"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3},
+        instance=stage,
+    )
+    assert form.is_valid(), form.errors
+
+
+def test_swiss_rounds_not_capped_before_entries_exist():
+    """At create time (or before entries are added) there is nothing to
+    validate against; a generous round count stays valid and the fixture
+    generator remains the authoritative gate."""
+    form = StageForm(data={"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 99})
+    assert form.is_valid(), form.errors
+
+
 def test_edit_form_prefills_existing_config_value():
     league = LeagueFactory(abbrev="IR")
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)

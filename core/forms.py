@@ -19,6 +19,7 @@ from soccer.models import (
     SUPPORTED_SE_BRACKET_SIZES,
     SoccerStageConfig,
     VenueAvailability,
+    max_rounds_for,
 )
 
 # Which SoccerStageConfig field each soccer stage type drives. Mirrors
@@ -220,7 +221,36 @@ class StageForm(forms.ModelForm):
                 required_field,
                 forms.ValidationError("This field is required for this stage type."),
             )
+        elif stage_type == STAGE_TYPE_SWISS:
+            self._validate_swiss_rounds_feasible(cleaned.get("swiss_rounds"))
         return cleaned
+
+    def _validate_swiss_rounds_feasible(self, swiss_rounds):
+        """Reject a Swiss round count above ``max_rounds_for(N)`` when the
+        stage already has N >= 2 active entries.
+
+        At create time (no pk, or fewer than two active entries) N is not
+        yet meaningful, so the count is left to the fixture generator —
+        matching ``SoccerStageConfig.clean()``. But once entries exist,
+        validate here so the host gets a form error instead of the
+        next-round UI accepting an infeasible maximum that only fails when
+        rematch-free pairings are exhausted at generation time.
+        """
+        if not swiss_rounds or self.instance.pk is None:
+            return
+        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        if n < 2:
+            return
+        r_max = max_rounds_for(n)
+        if swiss_rounds > r_max:
+            self.add_error(
+                "swiss_rounds",
+                forms.ValidationError(
+                    "A Swiss stage with %(n)s teams admits at most %(r_max)s "
+                    "rounds before rematches become forced.",
+                    params={"n": n, "r_max": r_max},
+                ),
+            )
 
     def apply_config(self, stage):
         """Create or update the stage's ``SoccerStageConfig`` from the
@@ -233,10 +263,11 @@ class StageForm(forms.ModelForm):
         (``seed_source_stage`` / ``num_qualifiers``) on an existing row
         are left untouched.
 
-        Swiss feasibility (rounds vs. entry count) is intentionally not
-        re-checked here — a freshly created stage has no entries yet, and
-        the fixture-generation precondition remains the authoritative
-        gate for that, matching ``SoccerStageConfig.clean()``.
+        Swiss feasibility (rounds vs. entry count) is not re-checked
+        here: ``clean()`` already rejects an over-max round count once the
+        stage has entries, and for a freshly created stage with no entries
+        the fixture-generation precondition remains the authoritative gate
+        — matching ``SoccerStageConfig.clean()``.
         """
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         value = self.cleaned_data[field_name]
