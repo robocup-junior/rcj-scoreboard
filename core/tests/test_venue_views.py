@@ -709,3 +709,22 @@ def test_venue_update_with_next_carries_to_detail(client):
     assert response.status_code == 302
     assert response.url.startswith(_detail_url(t, league, venue))
     assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+
+
+def test_availability_form_without_next_has_no_bogus_next_field(client):
+    """Regression: a form page rendered WITHOUT a real ``next`` must not
+    emit a hidden ``next`` input — Django renders ``None`` as the string
+    "None", which safe_next_url then accepts, corrupting the redirect on
+    the ordinary (non-autoplace) edit path."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    url = reverse(
+        "tournament:availability_create",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b'value="None"' not in response.content
+    assert b'name="next"' not in response.content

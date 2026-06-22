@@ -805,3 +805,15 @@ def test_referee_update_with_next_carries_to_detail(client):
         reverse("tournament:referee_detail", kwargs={"slug": t.slug, "pk": referee.pk})
     )
     assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+
+
+def test_availability_form_without_next_has_no_bogus_next_field(client):
+    """Regression: rendering a referee form page with no real ``next``
+    must not emit a hidden ``next`` input carrying the string "None"."""
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t, first_name="Ada", last_name="Lovelace")
+    client.force_login(_host(t))
+    response = client.get(_detail_url(t, referee))  # inline add-window form
+    assert response.status_code == 200
+    assert b'value="None"' not in response.content
+    assert b'name="next"' not in response.content

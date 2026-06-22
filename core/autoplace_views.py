@@ -257,22 +257,26 @@ def _build_plan(stage) -> _AutoplacePlan:
         eligible_referee_count=eligible_referee_count,
     )
 
-    # Each "fix this" deep-link carries a ``next`` back to THIS auto-place
-    # confirm page so the host loops back after resolving the precondition
-    # (the guided "no dead-end" round-trip). The destination pages validate
-    # ``next`` against the current host before redirecting (core.nav), so a
-    # crafted value cannot turn this into an open redirect.
+    # The venue/referee "fix this" deep-links carry a ``next`` back to THIS
+    # auto-place confirm page so the host loops back after resolving the
+    # precondition (the guided "no dead-end" round-trip). Those destination
+    # pages validate ``next`` against the current host before redirecting
+    # (core.nav), so a crafted value cannot turn this into an open redirect.
+    #
+    # The generate-fixtures and tournament-edit links are deliberately NOT
+    # given a ``next``: those views don't honor it yet (extending the
+    # round-trip to them is tracked in #77). Generate-fixtures already
+    # flashes an "Auto-place the schedule" link back after running, so it is
+    # not a dead-end; promising a round-trip those views can't fulfil would
+    # be worse than the honest soft-return.
     autoplace_url = reverse(
         "tournament:stage_autoplace_confirm",
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
 
-    generate_fixtures_url = append_next(
-        reverse(
-            "tournament:stage_generate_fixtures_confirm",
-            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-        ),
-        autoplace_url,
+    generate_fixtures_url = reverse(
+        "tournament:stage_generate_fixtures_confirm",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
 
     if not stage.entries.filter(frozen_at__isnull=False).exists():
@@ -343,10 +347,7 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Timezone valid",
                 _FAIL,
                 f"Tournament timezone {tournament.timezone!r} is not recognised.",
-                fix_url=append_next(
-                    reverse("tournament:edit", kwargs={"slug": tournament.slug}),
-                    autoplace_url,
-                ),
+                fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
                 fix_label="Edit tournament settings",
             )
         )

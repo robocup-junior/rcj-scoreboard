@@ -1,0 +1,7 @@
+{% comment %}
+  Hidden field that carries a validated ``next`` through a form POST.
+  Rendered ONLY when ``next_url`` is set: a bare ``value="{{ next_url }}"``
+  would emit ``value="None"`` for an unset next (Django renders None as the
+  string "None"), which safe_next_url then accepts and turns into a broken
+  redirect on the ordinary (non-round-trip) edit path.
+{% endcomment %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}

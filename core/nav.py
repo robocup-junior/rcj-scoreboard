@@ -19,6 +19,14 @@ from django.utils.http import url_has_allowed_host_and_scheme
 def safe_next_url(request) -> str | None:
     """Return a validated ``next`` target, or ``None``.
 
+    This deliberately mirrors Django's ``RedirectURLMixin.get_redirect_url``
+    (same POST-then-GET read + ``url_has_allowed_host_and_scheme`` gate) but
+    is a free function, not a CBV mixin: the auto-place ``_build_plan`` call
+    site needs validation outside any view, and several consumers here are
+    plain ``View`` subclasses (not ``FormView``) where ``RedirectURLMixin``
+    would not slot in cleanly. Keep the validation logic identical to the
+    framework's so it inherits the same security guarantees.
+
     Reads ``next`` from POST first (so it survives a form submit), then
     GET. Returns the value ONLY when it points at the current host with
     an allowed scheme; any off-site or protocol-relative URL is rejected

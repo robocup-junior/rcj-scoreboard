@@ -69,8 +69,7 @@
             action="{% url 'tournament:referee_availability_create' slug=tournament.slug pk=referee.pk %}"
             novalidate>
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ next_url }}">
-        {% comment %} Empty value when next_url is unset is harmless: safe_next_url treats it as absent. {% endcomment %}
+        {% include "_next_field.html" %}
         <div class="row g-2 align-items-end">
           {% for field in availability_form %}
             <div class="col-auto">

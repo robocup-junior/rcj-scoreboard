@@ -779,6 +779,21 @@ class TestAutoplacePreconditionFixLinks:
         for label in ("Venue availability present", "Referee availability present"):
             assert f"next={encoded}" in by_label[label].fix_url
 
+    def test_generate_and_timezone_fix_links_do_not_carry_next(self):
+        """generate-fixtures and tournament-edit don't honor ``next`` yet
+        (round-trip extension tracked in #77), so their fix-links must NOT
+        promise a round-trip — only the venue/referee links carry ``next``."""
+        from core.autoplace_views import _build_plan
+
+        tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
+        league = LeagueFactory(tournament=tournament, abbrev="IR")
+        # A draft (not-frozen, no-matches) stage so "Stage frozen" fails and
+        # its fix link is the generate-fixtures URL.
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        by_label = {p.label: p for p in _build_plan(stage).preconditions}
+        assert "next=" not in (by_label["Stage frozen"].fix_url or "")
+        assert "next=" not in (by_label["Timezone valid"].fix_url or "")
+
     def test_fix_links_rendered_on_confirm_page(self, client):
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament, abbrev="IR")
