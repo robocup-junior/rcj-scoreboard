@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-
+{% load nav_extras %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>
@@ -18,7 +18,7 @@
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}">Cancel</a>
+       href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">Cancel</a>
   </div>
 </form>
 {% endblock %}

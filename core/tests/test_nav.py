@@ -50,3 +50,16 @@ def test_append_next_adds_querystring():
 
 def test_append_next_noop_when_next_is_none():
     assert append_next("/target/", None) == "/target/"
+
+
+@pytest.mark.django_db
+def test_url_with_next_tag_appends_only_when_next_present():
+    """The url_with_next tag reverses the view and appends ?next= only
+    when next_url is in context — the single place link-building lives."""
+    from django.template import Context, Template
+
+    tpl = Template("{% load nav_extras %}{% url_with_next 'tournament:referee_list' slug='demo' %}")
+    with_next = tpl.render(Context({"next_url": "/back/to/autoplace/"}))
+    assert with_next == "/t/demo/referees/?next=/back/to/autoplace/"
+    without = tpl.render(Context({"next_url": None}))
+    assert without == "/t/demo/referees/"

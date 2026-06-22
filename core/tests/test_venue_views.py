@@ -728,3 +728,19 @@ def test_availability_form_without_next_has_no_bogus_next_field(client):
     assert response.status_code == 200
     assert b'value="None"' not in response.content
     assert b'name="next"' not in response.content
+
+
+def test_form_cancel_link_carries_next(client):
+    """Cancelling out of a fix-flow form must keep the round-trip: the
+    Cancel link carries ``next`` so the destination still shows the back
+    link instead of stranding the host."""
+    t = TournamentFactory(is_public=True)
+    LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(
+        reverse("tournament:venue_create", kwargs={"slug": t.slug, "abbrev": "IR"}),
+        {"next": back},
+    )
+    cancel = reverse("tournament:venue_list", kwargs={"slug": t.slug, "abbrev": "IR"})
+    assert f"{cancel}?next={back}".encode() in response.content

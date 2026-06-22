@@ -817,3 +817,17 @@ def test_availability_form_without_next_has_no_bogus_next_field(client):
     assert response.status_code == 200
     assert b'value="None"' not in response.content
     assert b'name="next"' not in response.content
+
+
+def test_form_cancel_link_carries_next(client):
+    """Cancel out of a referee fix-flow form keeps ``next`` so the host
+    is not stranded outside the round-trip."""
+    t = TournamentFactory(is_public=True)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(
+        reverse("tournament:referee_create", kwargs={"slug": t.slug}),
+        {"next": back},
+    )
+    cancel = reverse("tournament:referee_list", kwargs={"slug": t.slug})
+    assert f"{cancel}?next={back}".encode() in response.content
