@@ -11,6 +11,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-1">
   {{ referee.first_name }} {{ referee.last_name }}
   {% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}
@@ -68,6 +69,8 @@
             action="{% url 'tournament:referee_availability_create' slug=tournament.slug pk=referee.pk %}"
             novalidate>
         {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        {% comment %} Empty value when next_url is unset is harmless: safe_next_url treats it as absent. {% endcomment %}
         <div class="row g-2 align-items-end">
           {% for field in availability_form %}
             <div class="col-auto">

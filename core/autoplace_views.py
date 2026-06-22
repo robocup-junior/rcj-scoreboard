@@ -31,6 +31,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.nav import append_next
 from soccer.models import Match
 from soccer.scheduling import (
     AutoplaceReport,
@@ -256,9 +257,22 @@ def _build_plan(stage) -> _AutoplacePlan:
         eligible_referee_count=eligible_referee_count,
     )
 
-    generate_fixtures_url = reverse(
-        "tournament:stage_generate_fixtures_confirm",
+    # Each "fix this" deep-link carries a ``next`` back to THIS auto-place
+    # confirm page so the host loops back after resolving the precondition
+    # (the guided "no dead-end" round-trip). The destination pages validate
+    # ``next`` against the current host before redirecting (core.nav), so a
+    # crafted value cannot turn this into an open redirect.
+    autoplace_url = reverse(
+        "tournament:stage_autoplace_confirm",
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+
+    generate_fixtures_url = append_next(
+        reverse(
+            "tournament:stage_generate_fixtures_confirm",
+            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+        ),
+        autoplace_url,
     )
 
     if not stage.entries.filter(frozen_at__isnull=False).exists():
@@ -329,7 +343,10 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Timezone valid",
                 _FAIL,
                 f"Tournament timezone {tournament.timezone!r} is not recognised.",
-                fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
+                fix_url=append_next(
+                    reverse("tournament:edit", kwargs={"slug": tournament.slug}),
+                    autoplace_url,
+                ),
                 fix_label="Edit tournament settings",
             )
         )
@@ -340,9 +357,12 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Venue availability present",
                 _FAIL,
                 "No venue windows in the stage's date range; add availability rows.",
-                fix_url=reverse(
-                    "tournament:venue_list",
-                    kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev},
+                fix_url=append_next(
+                    reverse(
+                        "tournament:venue_list",
+                        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev},
+                    ),
+                    autoplace_url,
                 ),
                 fix_label="Add venue availability",
             )
@@ -362,7 +382,10 @@ def _build_plan(stage) -> _AutoplacePlan:
                 "Referee availability present",
                 _FAIL,
                 "No active league-eligible referees with availability.",
-                fix_url=reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+                fix_url=append_next(
+                    reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+                    autoplace_url,
+                ),
                 fix_label="Add referees",
             )
         )

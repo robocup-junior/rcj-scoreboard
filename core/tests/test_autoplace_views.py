@@ -748,15 +748,36 @@ class TestAutoplacePreconditionFixLinks:
 
         venue = by_label["Venue availability present"]
         assert venue.status == "fail"
-        assert venue.fix_url == reverse(
-            "tournament:venue_list", kwargs={"slug": tournament.slug, "abbrev": "IR"}
+        assert venue.fix_url.startswith(
+            reverse("tournament:venue_list", kwargs={"slug": tournament.slug, "abbrev": "IR"})
         )
         assert venue.fix_label
 
         ref = by_label["Referee availability present"]
         assert ref.status == "fail"
-        assert ref.fix_url == reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+        assert ref.fix_url.startswith(
+            reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+        )
         assert ref.fix_label
+
+    def test_venue_and_referee_fix_links_carry_next_back_to_autoplace(self):
+        """The fix-link starts the guided round-trip: it carries a ``next``
+        querystring pointing back at this stage's auto-place confirm page so
+        the host loops back after adding the missing data."""
+        from urllib.parse import quote
+
+        from core.autoplace_views import _build_plan
+
+        tournament = TournamentFactory(is_public=True)
+        league = LeagueFactory(tournament=tournament, abbrev="IR")
+        stage = _frozen_stage_with_matches(tournament, league)
+        plan = _build_plan(stage)
+        by_label = {p.label: p for p in plan.preconditions}
+        confirm = _confirm_url(tournament, league, stage)
+        encoded = quote(confirm, safe="")
+
+        for label in ("Venue availability present", "Referee availability present"):
+            assert f"next={encoded}" in by_label[label].fix_url
 
     def test_fix_links_rendered_on_confirm_page(self, client):
         tournament = TournamentFactory(is_public=True)
@@ -776,7 +797,7 @@ class TestAutoplacePreconditionFixLinks:
         plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
         tz = next(p for p in plan.preconditions if p.label == "Timezone valid")
         assert tz.status == "fail"
-        assert tz.fix_url == reverse("tournament:edit", kwargs={"slug": tournament.slug})
+        assert tz.fix_url.startswith(reverse("tournament:edit", kwargs={"slug": tournament.slug}))
 
     def test_passing_precondition_has_no_fix_link(self, client):
         """A green precondition carries no fix link."""

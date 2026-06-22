@@ -635,3 +635,138 @@ def test_edit_cannot_deactivate_referee_with_active_assignment(client):
     referee.refresh_from_db()
     assert referee.active is True  # not deactivated
     assert b"Cannot deactivate" in response.content
+
+
+# ---------------------------------------------------------------------------
+# Guided "no dead-end" navigation: ``next`` carry-vs-consume + back link
+#
+# RefereeCreateView CARRIES ``next`` (intermediate step) by redirecting to
+# referee_detail with ``?next=`` preserved; RefereeAvailabilityCreateView
+# CONSUMES it (terminal step) by redirecting straight to validated ``next``.
+# ---------------------------------------------------------------------------
+
+
+def test_create_without_next_keeps_detail_redirect(client):
+    from soccer.models import Referee
+
+    t = TournamentFactory(is_public=True)
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t),
+        data={"first_name": "Ada", "last_name": "Lovelace", "active": True},
+    )
+    assert response.status_code == 302
+    referee = Referee.objects.get(tournament=t, last_name="Lovelace")
+    assert response.url == _detail_url(t, referee)
+
+
+def test_create_with_next_carries_to_detail(client):
+    from soccer.models import Referee
+
+    t = TournamentFactory(is_public=True)
+    back = "/back/to/autoplace/"
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t),
+        data={"first_name": "Ada", "last_name": "Lovelace", "active": True, "next": back},
+    )
+    assert response.status_code == 302
+    referee = Referee.objects.get(tournament=t, last_name="Lovelace")
+    assert response.url.startswith(_detail_url(t, referee))
+    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+
+
+def test_create_with_unsafe_next_falls_back_to_detail(client):
+    from soccer.models import Referee
+
+    t = TournamentFactory(is_public=True)
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t),
+        data={
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "active": True,
+            "next": "https://evil.com",
+        },
+    )
+    assert response.status_code == 302
+    referee = Referee.objects.get(tournament=t, last_name="Lovelace")
+    assert response.url == _detail_url(t, referee)
+
+
+def test_availability_create_with_next_consumes_it(client):
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t)
+    back = "/back/to/autoplace/"
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, referee),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+            "next": back,
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == back
+
+
+def test_availability_create_without_next_keeps_detail_redirect(client):
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, referee),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == _detail_url(t, referee)
+
+
+def test_availability_create_with_unsafe_next_falls_back_to_detail(client):
+    """Security regression: an off-site ``next`` must never be used in the
+    redirect; fall back to the referee detail page."""
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, referee),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+            "next": "//evil.com/phish",
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == _detail_url(t, referee)
+
+
+def test_referee_list_exposes_next_url_and_renders_back_link(client):
+    t = TournamentFactory(is_public=True)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_list_url(t), {"next": back})
+    assert response.status_code == 200
+    assert response.context["next_url"] == back
+    assert back.encode() in response.content
+    # The template's ``urlencode`` filter leaves ``/`` unescaped.
+    assert f"next={back}".encode() in response.content
+
+
+def test_referee_detail_exposes_next_url_and_carries_on_inline_form(client):
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_detail_url(t, referee), {"next": back})
+    assert response.status_code == 200
+    assert response.context["next_url"] == back
+    # The inline add-window form carries ``next`` as a hidden input.
+    assert back.encode() in response.content

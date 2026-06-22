@@ -3,11 +3,12 @@
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}">New venue</a>
+       href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">New venue</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-3">Venues — {{ league.abbrev }}</h2>
 
 {% if venues %}
@@ -46,7 +47,7 @@
   <p class="text-muted">
     No venues yet.
     {% if can_edit %}
-      <a href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}">Add one.</a>
+      <a href="{% url 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Add one.</a>
     {% endif %}
   </p>
 {% endif %}

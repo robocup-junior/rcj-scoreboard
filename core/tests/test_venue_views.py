@@ -535,3 +535,142 @@ def test_cross_tournament_availability_delete_404s(client):
     response = client.post(_avail_delete_url(t_a, league_a, venue_b, window))
     assert response.status_code == 404
     assert VenueAvailability.objects.filter(pk=window.pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# Guided "no dead-end" navigation: ``next`` carry-vs-consume + back link
+#
+# VenueCreateView CARRIES ``next`` (intermediate step) by redirecting to
+# venue_detail with ``?next=`` preserved; AvailabilityCreateView CONSUMES
+# it (terminal step that satisfies the precondition) by redirecting
+# straight to the validated ``next``.
+# ---------------------------------------------------------------------------
+
+
+def test_venue_create_without_next_keeps_list_redirect(client):
+    """No ``next`` -> existing behavior: redirect to the venue list."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1"},
+    )
+    assert response.status_code == 302
+    assert response.url == _list_url(t, league)
+
+
+def test_venue_create_with_next_carries_to_detail(client):
+    """With ``next`` -> redirect to the new venue's detail page, carrying
+    ``next`` so the host can immediately add an availability window."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    back = "/back/to/autoplace/"
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1", "next": back},
+    )
+    assert response.status_code == 302
+    venue = t.venues.get(name="Field 01")
+    detail = _detail_url(t, league, venue)
+    assert response.url.startswith(detail)
+    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+
+
+def test_venue_create_with_unsafe_next_falls_back_to_list(client):
+    """An off-site ``next`` is ignored: redirect to the list, not the
+    attacker URL, and no ``next`` is propagated."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host(t))
+    response = client.post(
+        _create_url(t, league),
+        data={"name": "Field 01", "short_name": "F1", "next": "https://evil.com"},
+    )
+    assert response.status_code == 302
+    assert response.url == _list_url(t, league)
+
+
+def test_availability_create_with_next_consumes_it(client):
+    """Terminal step: redirect straight to the validated ``next``."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    back = "/back/to/autoplace/"
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+            "next": back,
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == back
+
+
+def test_availability_create_without_next_keeps_detail_redirect(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == _detail_url(t, league, venue)
+
+
+def test_availability_create_with_unsafe_next_falls_back_to_detail(client):
+    """Security regression: an off-site ``next`` must never be used in the
+    redirect; fall back to the venue detail page."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    response = client.post(
+        _avail_create_url(t, league, venue),
+        data={
+            "date": t.start_date.isoformat(),
+            "starts_at": "09:00",
+            "ends_at": "12:00",
+            "next": "//evil.com/phish",
+        },
+    )
+    assert response.status_code == 302
+    assert response.url == _detail_url(t, league, venue)
+
+
+def test_venue_list_exposes_next_url_and_renders_back_link(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_list_url(t, league), {"next": back})
+    assert response.status_code == 200
+    assert response.context["next_url"] == back
+    # Back link rendered and create link carries ``next`` (the template's
+    # ``urlencode`` filter leaves ``/`` unescaped, which is a valid query
+    # value the browser re-encodes on submit).
+    assert back.encode() in response.content
+    assert f"next={back}".encode() in response.content
+
+
+def test_venue_detail_exposes_next_url_and_carries_on_add_window(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_detail_url(t, league, venue), {"next": back})
+    assert response.status_code == 200
+    assert response.context["next_url"] == back
+    assert f"next={back}".encode() in response.content

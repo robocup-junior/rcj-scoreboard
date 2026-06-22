@@ -1,9 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>
 <form method="post" novalidate>
   {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next_url }}">
+{% comment %} Empty value when next_url is unset is harmless: safe_next_url treats it as absent. {% endcomment %}
   {% if form.non_field_errors %}
     <div class="alert alert-danger" role="alert">
       {{ form.non_field_errors }}

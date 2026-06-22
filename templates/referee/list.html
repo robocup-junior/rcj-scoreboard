@@ -3,11 +3,12 @@
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:referee_create' slug=tournament.slug %}">New referee</a>
+       href="{% url 'tournament:referee_create' slug=tournament.slug %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">New referee</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
 
 {% if referees %}
@@ -50,7 +51,7 @@
   <p class="text-muted">
     No referees yet.
     {% if can_edit %}
-      <a href="{% url 'tournament:referee_create' slug=tournament.slug %}">Add one.</a>
+      <a href="{% url 'tournament:referee_create' slug=tournament.slug %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Add one.</a>
     {% endif %}
   </p>
 {% endif %}
