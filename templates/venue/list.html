@@ -25,7 +25,7 @@
       {% for venue in venues %}
         <tr>
           <td>
-            <a href="{% url 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">{{ venue.name }}</a>
+            <a href="{% url 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">{{ venue.name }}</a>
           </td>
           <td><code>{{ venue.short_name }}</code></td>
           <td class="text-end">{{ venue.availability_count }}</td>
@@ -33,7 +33,7 @@
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
-                   href="{% url 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Edit</a>
+                   href="{% url 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Edit</a>
                 <a class="btn btn-outline-danger"
                    href="{% url 'tournament:venue_delete' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Delete</a>
               </span>

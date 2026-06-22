@@ -156,7 +156,7 @@ class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, Creat
         )
 
 
-class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
+class VenueUpdateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, UpdateView):
     """Edit a venue. Host-only.
 
     ``venue.leagues`` is intentionally NOT re-assigned here so
@@ -185,13 +185,17 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         return ctx
 
     def get_success_url(self):
-        return reverse(
-            "tournament:venue_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": self.object.pk,
-            },
+        # Carry ``next`` onto the detail redirect so editing an existing
+        # venue mid-fix keeps the host in the auto-place round-trip.
+        return self.with_next(
+            reverse(
+                "tournament:venue_detail",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": self.get_league().abbrev,
+                    "pk": self.object.pk,
+                },
+            )
         )
 
     def form_valid(self, form):

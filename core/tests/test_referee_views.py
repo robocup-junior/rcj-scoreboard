@@ -770,3 +770,38 @@ def test_referee_detail_exposes_next_url_and_carries_on_inline_form(client):
     assert response.context["next_url"] == back
     # The inline add-window form carries ``next`` as a hidden input.
     assert back.encode() in response.content
+
+
+def test_referee_list_existing_row_link_carries_next(client):
+    """The existing-referee row link must carry ``next`` so a host fixing
+    an already-created referee stays in the round-trip."""
+    t = TournamentFactory(is_public=True)
+    referee = RefereeFactory(tournament=t, first_name="Ada", last_name="Lovelace")
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_list_url(t), {"next": back})
+    detail = reverse("tournament:referee_detail", kwargs={"slug": t.slug, "pk": referee.pk})
+    assert f"{detail}?next={back}".encode() in response.content
+
+
+def test_referee_update_with_next_carries_to_detail(client):
+    t = TournamentFactory(is_public=True)
+    ir = LeagueFactory(tournament=t, abbrev="IR")
+    referee = RefereeFactory(tournament=t, first_name="Old", last_name="Name")
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.post(
+        _edit_url(t, referee),
+        data={
+            "first_name": "New",
+            "last_name": "Name",
+            "active": True,
+            "leagues": [ir.pk],
+            "next": back,
+        },
+    )
+    assert response.status_code == 302
+    assert response.url.startswith(
+        reverse("tournament:referee_detail", kwargs={"slug": t.slug, "pk": referee.pk})
+    )
+    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url

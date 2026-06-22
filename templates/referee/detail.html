@@ -4,7 +4,7 @@
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url 'tournament:referee_edit' slug=tournament.slug pk=referee.pk %}">Edit</a>
+       href="{% url 'tournament:referee_edit' slug=tournament.slug pk=referee.pk %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}

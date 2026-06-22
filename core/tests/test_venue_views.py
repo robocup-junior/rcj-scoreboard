@@ -674,3 +674,38 @@ def test_venue_detail_exposes_next_url_and_carries_on_add_window(client):
     assert response.status_code == 200
     assert response.context["next_url"] == back
     assert f"next={back}".encode() in response.content
+
+
+def test_venue_list_existing_row_link_carries_next(client):
+    """The existing-venue row link (not just 'New venue') must carry
+    ``next`` so a host fixing an already-created venue stays in the
+    round-trip instead of getting stranded on the venue detail page."""
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.get(_list_url(t, league), {"next": back})
+    detail = reverse(
+        "tournament:venue_detail",
+        kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
+    )
+    assert f"{detail}?next={back}".encode() in response.content
+
+
+def test_venue_update_with_next_carries_to_detail(client):
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    venue = _make_pinned_venue(league)
+    client.force_login(_host(t))
+    back = "/back/to/autoplace/"
+    response = client.post(
+        reverse(
+            "tournament:venue_edit",
+            kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
+        ),
+        data={"name": "Renamed", "short_name": "RN", "next": back},
+    )
+    assert response.status_code == 302
+    assert response.url.startswith(_detail_url(t, league, venue))
+    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url

@@ -140,7 +140,7 @@ class RefereeCreateView(NextUrlMixin, HostRequiredMixin, CreateView):
         )
 
 
-class RefereeUpdateView(HostRequiredMixin, _RefereeScopedMixin, UpdateView):
+class RefereeUpdateView(NextUrlMixin, HostRequiredMixin, _RefereeScopedMixin, UpdateView):
     """Edit a referee + its league eligibility. Host-only."""
 
     form_class = RefereeForm
@@ -166,10 +166,15 @@ class RefereeUpdateView(HostRequiredMixin, _RefereeScopedMixin, UpdateView):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+        # Carry ``next`` onto the detail redirect so editing an existing
+        # referee mid-fix keeps the host in the auto-place round-trip.
         return redirect(
-            "tournament:referee_detail",
-            slug=self.tournament.slug,
-            pk=self.object.pk,
+            self.with_next(
+                reverse(
+                    "tournament:referee_detail",
+                    kwargs={"slug": self.tournament.slug, "pk": self.object.pk},
+                )
+            )
         )
 
 
