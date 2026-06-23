@@ -1,0 +1,12 @@
+"""Token-authenticated referee API, mounted at /api/v1/soccer/."""
+
+from django.urls import path
+
+from soccer.api import views
+
+app_name = "soccer_api"
+
+urlpatterns = [
+    path("match/", views.MatchDetailAPIView.as_view(), name="match_detail"),
+    path("match/result/", views.MatchResultAPIView.as_view(), name="match_result"),
+]
