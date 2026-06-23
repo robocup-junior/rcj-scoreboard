@@ -11,6 +11,7 @@ from core import (
     autoplace_views,
     fixture_generation_views,
     league_views,
+    referee_views,
     stage_entry_views,
     swiss_round_views,
     team_import_views,
@@ -234,5 +235,47 @@ urlpatterns = [
         "leagues/<str:abbrev>/venues/<int:pk>/availability/<int:aid>/delete/",
         venue_views.AvailabilityDeleteView.as_view(),
         name="availability_delete",
+    ),
+    # --- Referees (tournament-scoped) -----------------------------------
+    path(
+        "referees/",
+        referee_views.RefereeListView.as_view(),
+        name="referee_list",
+    ),
+    path(
+        "referees/new/",
+        referee_views.RefereeCreateView.as_view(),
+        name="referee_create",
+    ),
+    path(
+        "referees/<int:pk>/",
+        referee_views.RefereeDetailView.as_view(),
+        name="referee_detail",
+    ),
+    path(
+        "referees/<int:pk>/edit/",
+        referee_views.RefereeUpdateView.as_view(),
+        name="referee_edit",
+    ),
+    path(
+        "referees/<int:pk>/delete/",
+        referee_views.RefereeDeleteView.as_view(),
+        name="referee_delete",
+    ),
+    # --- Referee availability (per-referee sub-resource) ----------------
+    path(
+        "referees/<int:pk>/availability/new/",
+        referee_views.RefereeAvailabilityCreateView.as_view(),
+        name="referee_availability_create",
+    ),
+    path(
+        "referees/<int:pk>/availability/<int:aid>/edit/",
+        referee_views.RefereeAvailabilityUpdateView.as_view(),
+        name="referee_availability_edit",
+    ),
+    path(
+        "referees/<int:pk>/availability/<int:aid>/delete/",
+        referee_views.RefereeAvailabilityDeleteView.as_view(),
+        name="referee_availability_delete",
     ),
 ]
