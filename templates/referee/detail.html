@@ -1,0 +1,89 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras %}{% load tz %}
+
+{% block tournament_actions %}
+  {% if can_edit %}
+    <a class="btn btn-outline-primary btn-sm me-2"
+       href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-1">
+  {{ referee.first_name }} {{ referee.last_name }}
+  {% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}
+</h2>
+<p class="text-muted">
+  Eligible leagues:
+  {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
+</p>
+{% if can_edit and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
+
+<h3 class="h5 mt-4 mb-2">Availability</h3>
+{% if availability %}
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Starts</th>
+        <th scope="col">Ends</th>
+        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% timezone tournament.timezone %}
+      {% for window in availability %}
+        <tr>
+          <td>{{ window.starts_at|date:"Y-m-d" }}</td>
+          <td>{{ window.starts_at|time:"H:i" }}</td>
+          <td>
+            {{ window.ends_at|time:"H:i" }}{% if window.ends_at|date:"Y-m-d" != window.starts_at|date:"Y-m-d" %} <span class="text-muted">({{ window.ends_at|date:"M j" }})</span>{% endif %}
+          </td>
+          {% if can_edit %}
+            <td class="text-end">
+              <span class="btn-group btn-group-sm">
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'tournament:referee_availability_edit' slug=tournament.slug pk=referee.pk aid=window.pk %}">Edit</a>
+                <a class="btn btn-outline-danger"
+                   href="{% url 'tournament:referee_availability_delete' slug=tournament.slug pk=referee.pk aid=window.pk %}">Delete</a>
+              </span>
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      {% endtimezone %}
+    </tbody>
+  </table>
+{% else %}
+  <p class="text-muted">No availability yet. Add at least one window so this referee can be scheduled.</p>
+{% endif %}
+
+{% if can_edit %}
+  <div class="card mt-3">
+    <div class="card-body">
+      <h4 class="h6 mb-3">Add a window</h4>
+      <form method="post"
+            action="{% url 'tournament:referee_availability_create' slug=tournament.slug pk=referee.pk %}"
+            novalidate>
+        {% csrf_token %}
+        {% include "_next_field.html" %}
+        <div class="row g-2 align-items-end">
+          {% for field in availability_form %}
+            <div class="col-auto">
+              <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+              {{ field }}
+            </div>
+          {% endfor %}
+          <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Add</button>
+          </div>
+        </div>
+        <div class="form-text">Times are in the tournament timezone ({{ tournament.timezone }}).</div>
+      </form>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

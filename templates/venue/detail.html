@@ -1,22 +1,23 @@
 {% extends "tournament/_base_tournament.html" %}
-
+{% load nav_extras %}
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Edit</a>
+       href="{% url_with_next 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:venue_delete' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-3">{{ venue.name }} <small class="text-muted">({{ venue.short_name }})</small></h2>
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Availability</h3>
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">+ Add window</a>
+       href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">+ Add window</a>
   {% endif %}
 </div>
 
