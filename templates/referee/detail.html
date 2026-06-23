@@ -1,16 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load nav_extras %}{% load tz %}
 
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url 'tournament:referee_edit' slug=tournament.slug pk=referee.pk %}">Edit</a>
+       href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-1">
   {{ referee.first_name }} {{ referee.last_name }}
   {% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}
@@ -68,6 +69,7 @@
             action="{% url 'tournament:referee_availability_create' slug=tournament.slug pk=referee.pk %}"
             novalidate>
         {% csrf_token %}
+        {% include "_next_field.html" %}
         <div class="row g-2 align-items-end">
           {% for field in availability_form %}
             <div class="col-auto">

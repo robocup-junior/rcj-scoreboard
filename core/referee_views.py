@@ -23,6 +23,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import RefereeAvailabilityForm, RefereeForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _TournamentScopedMixin
+from core.nav import NextUrlMixin, safe_next_url
 from core.scopes import can_edit_tournament
 from soccer.models import Referee
 
@@ -48,7 +49,7 @@ class _RefereeScopedMixin(_TournamentScopedMixin):
         return self._referee_cache
 
 
-class RefereeListView(PublicOrMemberMixin, ListView):
+class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
     """Tournament-wide referee list. Host-only chrome gated on ``can_edit``."""
 
     template_name = "referee/list.html"
@@ -73,7 +74,7 @@ class RefereeListView(PublicOrMemberMixin, ListView):
         return ctx
 
 
-class RefereeDetailView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
     """Referee metadata + eligibility + availability list, with an inline
     "add window" form on the page. Host-only chrome is template-gated."""
 
@@ -97,7 +98,7 @@ class RefereeDetailView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
         return ctx
 
 
-class RefereeCreateView(HostRequiredMixin, CreateView):
+class RefereeCreateView(NextUrlMixin, HostRequiredMixin, CreateView):
     """Create a referee + its league eligibility. Host-only.
 
     Only tournament scope is needed (no referee pk yet), and
@@ -123,14 +124,23 @@ class RefereeCreateView(HostRequiredMixin, CreateView):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+        # Creating a referee is an INTERMEDIATE step: the referee still has
+        # no availability windows. When ``next`` is present, send the host to
+        # the referee detail page (carrying ``next``) to add a window via the
+        # inline form rather than jumping back early. The detail page is the
+        # default destination regardless, so the only change is carrying
+        # ``next`` onto it.
         return redirect(
-            "tournament:referee_detail",
-            slug=self.tournament.slug,
-            pk=self.object.pk,
+            self.with_next(
+                reverse(
+                    "tournament:referee_detail",
+                    kwargs={"slug": self.tournament.slug, "pk": self.object.pk},
+                )
+            )
         )
 
 
-class RefereeUpdateView(HostRequiredMixin, _RefereeScopedMixin, UpdateView):
+class RefereeUpdateView(NextUrlMixin, HostRequiredMixin, _RefereeScopedMixin, UpdateView):
     """Edit a referee + its league eligibility. Host-only."""
 
     form_class = RefereeForm
@@ -156,10 +166,15 @@ class RefereeUpdateView(HostRequiredMixin, _RefereeScopedMixin, UpdateView):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+        # Carry ``next`` onto the detail redirect so editing an existing
+        # referee mid-fix keeps the host in the auto-place round-trip.
         return redirect(
-            "tournament:referee_detail",
-            slug=self.tournament.slug,
-            pk=self.object.pk,
+            self.with_next(
+                reverse(
+                    "tournament:referee_detail",
+                    kwargs={"slug": self.tournament.slug, "pk": self.object.pk},
+                )
+            )
         )
 
 
@@ -205,7 +220,9 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, DeleteView):
             return self.render_to_response(ctx)
 
 
-class RefereeAvailabilityCreateView(HostRequiredMixin, _RefereeScopedMixin, CreateView):
+class RefereeAvailabilityCreateView(
+    NextUrlMixin, HostRequiredMixin, _RefereeScopedMixin, CreateView
+):
     """Create one availability window for the scoped referee. Host-only."""
 
     form_class = RefereeAvailabilityForm
@@ -227,6 +244,12 @@ class RefereeAvailabilityCreateView(HostRequiredMixin, _RefereeScopedMixin, Crea
         return ctx
 
     def get_success_url(self):
+        # Adding a window is the TERMINAL step that satisfies the referee
+        # precondition: consume ``next`` and jump straight back when it is
+        # present (and same-host). Otherwise fall back to the referee detail.
+        next_url = safe_next_url(self.request)
+        if next_url:
+            return next_url
         return reverse(
             "tournament:referee_detail",
             kwargs={"slug": self.tournament.slug, "pk": self.get_referee().pk},

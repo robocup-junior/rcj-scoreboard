@@ -1,13 +1,14 @@
 {% extends "tournament/_base_tournament.html" %}
-
+{% load nav_extras %}
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
-       href="{% url 'tournament:referee_create' slug=tournament.slug %}">New referee</a>
+       href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">New referee</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
 
 {% if referees %}
@@ -25,7 +26,7 @@
       {% for referee in referees %}
         <tr>
           <td>
-            <a href="{% url 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}">{{ referee.first_name }} {{ referee.last_name }}</a>
+            <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.first_name }} {{ referee.last_name }}</a>
           </td>
           <td>{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
           <td>
@@ -36,7 +37,7 @@
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
-                   href="{% url 'tournament:referee_edit' slug=tournament.slug pk=referee.pk %}">Edit</a>
+                   href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
                 <a class="btn btn-outline-danger"
                    href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
               </span>
@@ -50,7 +51,7 @@
   <p class="text-muted">
     No referees yet.
     {% if can_edit %}
-      <a href="{% url 'tournament:referee_create' slug=tournament.slug %}">Add one.</a>
+      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
     {% endif %}
   </p>
 {% endif %}
