@@ -300,15 +300,19 @@ class StageForm(forms.ModelForm):
         Sets the field matching ``stage.stage_type`` and nulls the other
         two so the 'exactly one type field set' DB constraint holds even
         when the host changes the stage type on edit. Seeding fields
-        (``seed_source_stage`` / ``num_qualifiers``) on an existing row
-        are left untouched.
+        (``seed_source_stage`` / ``num_qualifiers`` / ``auto_seeded_at``)
+        are kept out of ``defaults`` so an existing row's seeding survives
+        a config-shape edit untouched.
 
-        The config row is looked up fresh by ``stage_id`` rather than via
-        ``stage.soccer_config``: ``__init__`` may have cached a missing
-        relation as ``None`` before the view's transaction, and a
-        concurrent request could have created the row since. Trusting the
-        cache would INSERT a duplicate and trip the OneToOne unique
-        constraint (a host-facing 500); a fresh read updates instead.
+        Uses ``update_or_create`` rather than a read-then-save: the form's
+        ``__init__`` may have cached a missing relation as ``None``, and a
+        concurrent request could have created the row since. A manual
+        ``filter().first() or save()`` is a check-then-insert race — on the
+        edit path the view holds no row lock, so two simultaneous POSTs for
+        a config-less legacy stage could both INSERT and trip the OneToOne
+        unique constraint (a host-facing 500). ``update_or_create`` runs
+        ``select_for_update`` + ``get_or_create`` inside the view's
+        transaction, so the losing INSERT re-fetches and updates instead.
 
         Swiss feasibility (rounds vs. entry count) is not re-checked
         here: ``clean()`` already rejects an over-max round count once the
@@ -317,15 +321,15 @@ class StageForm(forms.ModelForm):
         — matching ``SoccerStageConfig.clean()``.
         """
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
-        value = self.cleaned_data[field_name]
-        config = SoccerStageConfig.objects.filter(stage=stage).first() or SoccerStageConfig(
-            stage=stage
+        config, _ = SoccerStageConfig.objects.update_or_create(
+            stage=stage,
+            defaults={
+                "rr_legs": None,
+                "swiss_rounds": None,
+                "se_bracket_size": None,
+                field_name: self.cleaned_data[field_name],
+            },
         )
-        config.rr_legs = None
-        config.swiss_rounds = None
-        config.se_bracket_size = None
-        setattr(config, field_name, value)
-        config.save()
         return config
 
 
