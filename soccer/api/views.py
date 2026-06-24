@@ -1,0 +1,310 @@
+"""JSON views for the referee result API (token-authenticated)."""
+
+import hashlib
+import json
+
+from django.db import IntegrityError, transaction
+from django.db.models import F
+from django.http import JsonResponse
+from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
+from django_ratelimit.decorators import ratelimit
+
+from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from soccer.scheduling import effective_match_duration
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.views import (
+    _coerce_nonneg_int,
+    commit_match_result_cas,
+    shadow_validate_match_payload,
+)
+
+from .auth import authenticate_capability_token
+
+
+def _request_hash(home, away, comment):
+    blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _match_payload(match):
+    tournament = match.stage.league.tournament
+    return {
+        "match_code": match.code,
+        "home_team": match.home_team.name if match.home_team_id else None,
+        "away_team": match.away_team.name if match.away_team_id else None,
+        "venue": match.venue.short_name if match.venue_id else None,
+        "scheduled_start": match.scheduled_start.isoformat() if match.scheduled_start else None,
+        "duration_seconds": int(effective_match_duration(match).total_seconds()),
+        "timezone": tournament.timezone,
+        "version": match.version,
+        "status": match.status,
+    }
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MatchDetailAPIView(View):
+    @method_decorator(ratelimit(key="ip", rate="120/h", method="GET", block=False))
+    def get(self, request):
+        if getattr(request, "limited", False):
+            return JsonResponse({"ok": False, "reason": "rate_limited"}, status=429)
+        token = authenticate_capability_token(request)
+        if token is None:
+            return JsonResponse({"ok": False, "reason": "unauthorized"}, status=401)
+        return JsonResponse({"ok": True, **_match_payload(token.match)}, status=200)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MatchResultAPIView(View):
+    @method_decorator(ratelimit(key="ip", rate="120/h", method="POST", block=False))
+    def post(self, request):
+        if getattr(request, "limited", False):
+            return JsonResponse({"ok": False, "reason": "rate_limited"}, status=429)
+        token = authenticate_capability_token(request)
+        if token is None:
+            return JsonResponse({"ok": False, "reason": "unauthorized"}, status=401)
+
+        body = self._parse_body(request)
+        if body is None:
+            return JsonResponse(
+                {"ok": False, "reason": "invalid", "errors": {"__all__": ["malformed body"]}},
+                status=422,
+            )
+
+        errors = {}
+        home = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
+        away = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
+        version = _coerce_nonneg_int(body.get("version"), "version", errors)
+        idem = body.get("idempotency_key")
+        if not isinstance(idem, str) or not idem.strip():
+            errors["idempotency_key"] = ["required"]
+        # Only missing/None becomes "". A falsey non-string (False, 0, [], {})
+        # must be rejected, not coerced via `... or ""`, so a malformed payload
+        # cannot commit as an empty comment. Mirrors MatchResultJSONView.
+        comment = body.get("comment", "")
+        if comment is None:
+            comment = ""
+        elif not isinstance(comment, str):
+            errors["comment"] = ["must be a string"]
+        elif "\x00" in comment:
+            errors["comment"] = ["must not contain NUL bytes"]
+        if errors:
+            return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
+
+        idem = idem.strip()[:128]
+        comment = comment.strip()[:2000]
+        req_hash = _request_hash(home, away, comment)
+
+        prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+        if prior is not None:
+            if prior.request_hash != req_hash:
+                return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
+            return JsonResponse(prior.response_body, status=prior.response_status)
+
+        # Same-key replays were returned above; anything past here is NEW work, so
+        # a spent (consumed) token must be refused BEFORE the CAS. Otherwise, if a
+        # Host reopened the match to SCHEDULED, a consumed token with a fresh
+        # idempotency_key and the reopened version would win the CAS and overwrite
+        # the row (+ write an audit entry) before _record noticed it was spent.
+        # Re-read consumed_at so a concurrent finalize since auth is reflected.
+        token.refresh_from_db(fields=["consumed_at"])
+        if token.consumed_at is not None:
+            current = Match.objects.get(pk=token.match_id)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "consumed",
+                    "current": {
+                        "status": current.status,
+                        "home_goals": current.home_goals,
+                        "away_goals": current.away_goals,
+                        "version": current.version,
+                    },
+                },
+                status=409,
+            )
+
+        match = token.match
+        tournament = match.stage.league.tournament
+        hp, ap = Match.auto_points_for(home, away, tournament)
+        payload = {
+            "status": Match.Status.COMPLETED,
+            "home_goals": home,
+            "away_goals": away,
+            "home_points": hp,
+            "away_points": ap,
+            "comment": comment,
+            "reported_by": token.created_by,
+            "reported_at": timezone.now(),
+            "version": F("version") + 1,
+            "updated_at": timezone.now(),
+        }
+
+        model_errors = shadow_validate_match_payload(match, payload)
+        if model_errors:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "invalid",
+                    "errors": {k: list(v) for k, v in model_errors.items()},
+                },
+                status=422,
+            )
+
+        committed = commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=version,
+            actor=token.created_by,
+            extra_filters={
+                "status": Match.Status.SCHEDULED,
+                "home_team__isnull": False,
+                "away_team__isnull": False,
+            },
+        )
+        if committed:
+            propagation_failed = not resolve_downstream_placeholders_best_effort(
+                match, actor=token.created_by, expected_feeder_version=match.version
+            )
+            out = self._success_body(match, propagation_failed)
+            recorded = self._record(token, idem, req_hash, 200, out)
+            if recorded is not None:
+                return JsonResponse(recorded[1], status=recorded[0])
+            # Vanishingly rare: a concurrent finalize consumed the token first.
+            # Fall through to the shared classification below.
+
+        else:
+            # CAS miss. Re-check the idempotency table: a concurrent same-key
+            # request may have won the CAS and recorded between our top-of-handler
+            # lookup and here. Repeat the SAME hash check as that lookup so a
+            # same-key/different-payload request still gets 409 reuse, not a 200.
+            prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+            if prior is not None:
+                if prior.request_hash != req_hash:
+                    return JsonResponse(
+                        {"ok": False, "reason": "idempotency_key_reused"}, status=409
+                    )
+                return JsonResponse(prior.response_body, status=prior.response_status)
+
+            current = Match.objects.get(pk=match.pk)
+            # Recognize our OWN committed-but-unrecorded write (a crash between
+            # the CAS commit and _record). The full field match (incl. comment
+            # AND reporter) ensures we never claim a completion another user
+            # (e.g. a Host entering by hand) made. Single-use is enforced inside
+            # _record under a row lock, NOT by the stale in-memory consumed_at.
+            # Re-run propagation too — the original may have crashed after the
+            # CAS commit but before propagation ran.
+            if (
+                current.status == Match.Status.COMPLETED
+                and current.home_goals == home
+                and current.away_goals == away
+                and current.comment == comment
+                and current.reported_by_id == token.created_by_id
+                # Cheap pre-gate: skip the (idempotent) propagation work when the
+                # token is already consumed — that is a different-key reuse the
+                # _record lock will refuse anyway. Side effects must not precede
+                # the gate. The SFU lock in _record remains the real authority.
+                and MatchCapabilityToken.objects.filter(
+                    pk=token.pk, consumed_at__isnull=True
+                ).exists()
+            ):
+                propagation_failed = not resolve_downstream_placeholders_best_effort(
+                    current, actor=token.created_by, expected_feeder_version=current.version
+                )
+                out = self._success_body(current, propagation_failed)
+                recorded = self._record(token, idem, req_hash, 200, out)
+                if recorded is not None:
+                    return JsonResponse(recorded[1], status=recorded[0])
+                # Token consumed by a concurrent finalize -> single-use refusal.
+                # Fall through to the shared classification below.
+
+        # Shared classification for every non-success path (CAS miss with no
+        # recovery, or a token consumed concurrently). Re-read the current row.
+        current = Match.objects.get(pk=match.pk)
+        current_state = {
+            "status": current.status,
+            "home_goals": current.home_goals,
+            "away_goals": current.away_goals,
+            "version": current.version,
+        }
+        if current.status != Match.Status.SCHEDULED:
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "terminal",
+                    "current": {**current_state, "reported_by": current.reported_by_id},
+                },
+                status=409,
+            )
+        return JsonResponse(
+            {"ok": False, "reason": "conflict", "current": current_state}, status=409
+        )
+
+    def _parse_body(self, request):
+        if request.content_type == "application/json":
+            try:
+                raw = json.loads(request.body.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                return None
+            return raw if isinstance(raw, dict) else None
+        return request.POST
+
+    def _success_body(self, match, propagation_failed):
+        return {
+            "ok": True,
+            "code": match.code,
+            "home_goals": match.home_goals,
+            "away_goals": match.away_goals,
+            "home_points": match.home_points,
+            "away_points": match.away_points,
+            "version": match.version,
+            "propagation_failed": propagation_failed,
+        }
+
+    def _record(self, token, idem, req_hash, status, out):
+        """Consume the token (at most once) and store the ResultSubmission,
+        atomically under a token row lock so the single-use property holds under
+        concurrency. Returns the ``(status, body)`` to send, or ``None`` when the
+        token was already consumed by a DIFFERENT submission (a single-use
+        violation the caller turns into a terminal 409). A same-key replay
+        returns the stored response.
+
+        The row lock (``select_for_update``) is the authority on ``consumed_at``,
+        not the in-memory token loaded at authentication time, which a concurrent
+        request may have consumed since.
+        """
+        try:
+            with transaction.atomic():
+                locked = MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
+                if locked.consumed_at is not None:
+                    existing = ResultSubmission.objects.filter(
+                        token=token, idempotency_key=idem
+                    ).first()
+                    if existing is not None:
+                        # Our own same-key replay — return the canonical reply.
+                        return existing.response_status, existing.response_body
+                    # A different key on an already-consumed token: refuse.
+                    return None
+                locked.consumed_at = timezone.now()
+                locked.save(update_fields=["consumed_at"])
+                token.consumed_at = locked.consumed_at
+                ResultSubmission.objects.create(
+                    token=token,
+                    idempotency_key=idem,
+                    request_hash=req_hash,
+                    response_status=status,
+                    response_body=out,
+                )
+            return status, out
+        except IntegrityError:
+            # Belt-and-suspenders for a same-key race the lock didn't serialize
+            # (e.g. SQLite): return the winner's stored response. If there is no
+            # winning row, the IntegrityError was something other than the
+            # (token, idempotency_key) uniqueness violation — re-raise rather
+            # than mask it behind a misleading success.
+            winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+            if winner is not None:
+                return winner.response_status, winner.response_body
+            raise
