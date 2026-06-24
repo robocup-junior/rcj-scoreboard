@@ -6,6 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -538,6 +539,39 @@ class TestRoundRobinAtomicity:
         # like this.
         assert len(matches) == 6
         assert Match.objects.filter(stage=stage).count() == 6
+
+    def test_stage_lock_targets_only_self(self):
+        """Regression for the production 500 ``FOR UPDATE cannot be
+        applied to the nullable side of an outer join``.
+
+        The locked-stage fetch joins ``soccer_config`` (a reverse
+        OneToOne → LEFT OUTER JOIN), so on PostgreSQL a bare
+        ``SELECT … FOR UPDATE`` raises ``NotSupportedError``. The
+        generator must scope the lock to the Stage row with
+        ``of=("self",)``. SQLite treats ``select_for_update`` as a
+        no-op and emits no ``FOR UPDATE`` clause at all, so this spies
+        on the actual lock query and asserts its backend-independent
+        lock target rather than executing it against Postgres.
+        """
+        stage, _ = _rr_stage(count=4)
+
+        captured = []
+        real_get = QuerySet.get
+
+        def spy_get(self, *args, **kwargs):
+            if self.model is Stage and self.query.select_for_update:
+                captured.append(self.query.select_for_update_of)
+            return real_get(self, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, "get", spy_get):
+            generate_round_robin(stage)
+
+        assert captured, "generate_round_robin did not lock the Stage row"
+        assert captured[0] == ("self",), (
+            "Stage lock must use of=('self',); a bare select_for_update() "
+            "would FOR UPDATE across the nullable soccer_config outer join "
+            "and 500 on PostgreSQL"
+        )
 
     def test_stale_stage_type_is_caught_under_lock(self):
         """A caller might hold a Stage instance that was RR at

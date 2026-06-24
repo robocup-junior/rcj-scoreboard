@@ -130,9 +130,18 @@ def generate_round_robin(stage, *, actor=None):
     commits before us (we see its state) or waits for us to finish.
     """
     with transaction.atomic(), actor_context(actor):
-        # Lock the stage and fetch the freshly-joined config in one
-        # query. All subsequent reads run against committed state
-        # that cannot change until we release the lock.
+        # Lock the Stage row: it is the serialization point for this
+        # generator. Two concurrent generators contend here, and roster
+        # edits coordinate via their own lock on the same row. The
+        # joined soccer_config/league are fetched as a one-query
+        # snapshot of committed state, not separately locked.
+        #
+        # ``of=("self",)`` scopes the lock to core_stage. ``soccer_config``
+        # is a reverse OneToOne, so ``select_related`` emits a LEFT OUTER
+        # JOIN for it, and PostgreSQL refuses ``FOR UPDATE`` on the
+        # nullable side of an outer join — a bare ``select_for_update()``
+        # raises ``NotSupportedError`` in production. (SQLite makes the
+        # lock a silent no-op, so this only bites on PostgreSQL.)
         locked_stage = (
             Stage.objects.select_for_update(of=("self",))
             .select_related("soccer_config", "league")
