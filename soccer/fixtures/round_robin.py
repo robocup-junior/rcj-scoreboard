@@ -134,7 +134,7 @@ def generate_round_robin(stage, *, actor=None):
         # query. All subsequent reads run against committed state
         # that cannot change until we release the lock.
         locked_stage = (
-            Stage.objects.select_for_update()
+            Stage.objects.select_for_update(of=("self",))
             .select_related("soccer_config", "league")
             .get(pk=stage.pk)
         )
