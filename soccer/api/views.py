@@ -211,17 +211,22 @@ class MatchResultAPIView(View):
 
             current = Match.objects.get(pk=match.pk)
             # Recognize our OWN committed-but-unrecorded write (a crash between
-            # the CAS commit and _record). The full field match (incl. comment
-            # AND reporter) ensures we never claim a completion another user
-            # (e.g. a Host entering by hand) made. Single-use is enforced inside
-            # _record under a row lock, NOT by the stale in-memory consumed_at.
-            # Re-run propagation too — the original may have crashed after the
-            # CAS commit but before propagation ran.
+            # the CAS commit and _record). The full field match (incl. comment,
+            # the confirmation flags, AND reporter) ensures we never claim a
+            # completion another user (e.g. a Host entering by hand) made, and —
+            # because the flags are part of the request hash — that a same-key
+            # retry with DIFFERENT confirmations is not falsely replayed as our
+            # write. Single-use is enforced inside _record under a row lock, NOT
+            # by the stale in-memory consumed_at. Re-run propagation too — the
+            # original may have crashed after the CAS commit but before
+            # propagation ran.
             if (
                 current.status == Match.Status.COMPLETED
                 and current.home_goals == home
                 and current.away_goals == away
                 and current.comment == comment
+                and current.home_confirmed == home_confirmed
+                and current.away_confirmed == away_confirmed
                 and current.reported_by_id == token.created_by_id
                 # Cheap pre-gate: skip the (idempotent) propagation work when the
                 # token is already consumed — that is a different-key reuse the

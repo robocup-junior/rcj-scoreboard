@@ -497,6 +497,94 @@ def test_same_key_different_confirmation_is_409_reuse(client):
     assert resp.json()["reason"] == "idempotency_key_reused"
 
 
+def test_recovery_rejects_mismatched_confirmation(client):
+    # Crash recovery, but the retry flips a confirmation flag (different payload,
+    # same idempotency key). Because the flags are part of the request hash, the
+    # "recognize our own write" predicate must NOT claim this as a replay — it is
+    # a different submission, so the already-COMPLETED match is terminal.
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=1,
+        reported_by=editor,
+        home_confirmed=False,
+        away_confirmed=False,
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "terminal"
+    assert ResultSubmission.objects.filter(token=token).count() == 0
+    token.refresh_from_db()
+    assert token.consumed_at is None
+
+
+def test_recovery_accepts_matching_confirmation(client):
+    # Genuine idempotent retry of a committed-but-unrecorded write: the flags
+    # match, so recovery fires and the recovered body reflects the stored
+    # confirmations (read off the row, not the request).
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=1,
+        reported_by=editor,
+        home_confirmed=True,
+        away_confirmed=False,
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": False,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["home_confirmed"] is True
+    assert body["away_confirmed"] is False
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+
+
+def test_confirmations_recorded_in_auditlog(client):
+    # The confirmation flags are written via QuerySet.update(), so they only
+    # reach the audit diff if listed in MATCH_RESULT_AUDIT_FIELDS. A submit that
+    # flips home_confirmed must show up in the LogEntry change-set.
+    from auditlog.models import LogEntry
+
+    match, _token, raw, _ = _setup()
+    _post(
+        client,
+        raw,
+        {
+            "home_goals": 1,
+            "away_goals": 0,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
+    assert entry is not None
+    assert entry.changes_dict["home_confirmed"] == ["False", "True"]
+
+
 def test_record_lock_branches(client):
     # Direct unit test of _record's row-locked branches:
     #   1st call  -> consumes token + stores the row, returns (200, body1)
