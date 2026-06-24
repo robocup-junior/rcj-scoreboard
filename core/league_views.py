@@ -611,6 +611,10 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
             current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
             form.instance.order = current_max + 1
             self.object = form.save()
+            # Write the one-to-one SoccerStageConfig in the same
+            # transaction so a stage never exists without the config
+            # value fixture generation requires.
+            form.apply_config(self.object)
         return redirect(
             "tournament:league_detail",
             slug=self.tournament.slug,
@@ -639,6 +643,15 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         ctx["form_title"] = f"Edit stage: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            self.object = form.save()
+            # Upsert the SoccerStageConfig alongside the stage edit so a
+            # stage-type change and its matching config value commit
+            # together (apply_config nulls the other type fields).
+            form.apply_config(self.object)
+        return redirect(self.get_success_url())
 
     def get_success_url(self):
         return reverse(

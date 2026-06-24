@@ -11,7 +11,11 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SWISS,
+    SoccerStageConfig,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -70,7 +74,7 @@ def test_stage_create_host_creates_with_defaults(client):
     )
     response = client.post(
         url,
-        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN},
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1},
     )
     assert response.status_code == 302
     assert response["Location"] == reverse(
@@ -85,6 +89,48 @@ def test_stage_create_host_creates_with_defaults(client):
     assert stage.order == 1
 
 
+def test_stage_create_writes_soccer_config(client):
+    """Creating a stage also writes its one-to-one SoccerStageConfig so
+    fixture generation has the value it needs — the host never has to
+    open the Django admin."""
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 2},
+    )
+    assert response.status_code == 302
+    stage = Stage.objects.get(league=league)
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert config.rr_legs == 2
+    assert config.swiss_rounds is None
+    assert config.se_bracket_size is None
+
+
+def test_stage_create_missing_config_value_rerenders_without_creating(client):
+    """A round-robin stage without rr_legs is rejected at the form: the
+    page re-renders and no stage row is written."""
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": t.slug, "abbrev": "IR"},
+    )
+    response = client.post(
+        url,
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN},
+    )
+    assert response.status_code == 200  # re-render, not redirect
+    assert league.stages.count() == 0
+    assert SoccerStageConfig.objects.count() == 0
+
+
 def test_stage_create_auto_appends_order(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
@@ -97,7 +143,7 @@ def test_stage_create_auto_appends_order(client):
     )
     client.post(
         url,
-        {"name": "Finals", "stage_type": STAGE_TYPE_SWISS},
+        {"name": "Finals", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 4},
     )
     assert league.stages.get(name="Finals").order == 3
 
@@ -157,6 +203,7 @@ def test_stage_update_host_renames_and_redirects(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league, name="Original", stage_type=STAGE_TYPE_ROUND_ROBIN)
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
     client.force_login(_host_on(t))
     url = reverse(
         "tournament:stage_edit",
@@ -164,12 +211,15 @@ def test_stage_update_host_renames_and_redirects(client):
     )
     response = client.post(
         url,
-        {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS},
+        {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 6},
     )
     assert response.status_code == 302
     stage.refresh_from_db()
     assert stage.name == "Renamed"
     assert stage.stage_type == STAGE_TYPE_SWISS
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert config.rr_legs is None
+    assert config.swiss_rounds == 6
 
 
 def test_stage_update_rejects_pk_from_different_league(client):

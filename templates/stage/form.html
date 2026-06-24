@@ -1,16 +1,34 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>
 <form method="post" novalidate>
   {% csrf_token %}
-  {% for field in form %}
-    {% include "tournament/_form_field.html" with field=field %}
-  {% endfor %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.stage_type %}
+
+  {% comment %}
+    Each type-specific config field is shown only when its stage type
+    is selected (see stage_config_toggle.js). With JS off, all three
+    stay visible and the form's clean() still requires only the one
+    matching the chosen stage type.
+  {% endcomment %}
+  <div data-stage-config-for="round_robin">
+    {% include "tournament/_form_field.html" with field=form.rr_legs %}
+  </div>
+  <div data-stage-config-for="swiss">
+    {% include "tournament/_form_field.html" with field=form.swiss_rounds %}
+  </div>
+  <div data-stage-config-for="single_elim">
+    {% include "tournament/_form_field.html" with field=form.se_bracket_size %}
+  </div>
+
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
   </div>
 </form>
+<script src="{% static 'js/stage_config_toggle.js' %}" defer></script>
 {% endblock %}
