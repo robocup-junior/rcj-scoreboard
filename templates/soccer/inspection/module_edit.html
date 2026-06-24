@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -24,4 +25,6 @@
       <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
     </form>
   </div>
+
+  <script src="{% static 'js/mac_input.js' %}" defer></script>
 {% endblock %}
