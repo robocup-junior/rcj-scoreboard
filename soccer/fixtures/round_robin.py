@@ -125,9 +125,12 @@ def generate_round_robin(stage, *, actor=None):
 
     All reads of participants, config, and existing matches happen inside
     a single ``transaction.atomic()`` block that begins with a row-level
-    lock on the ``Stage``. This means two concurrent generators serialise
-    here, and any concurrent roster edit either wins the lock and
-    commits before us (we see its state) or waits for us to finish.
+    lock on the ``Stage``. Two concurrent generators serialise here, as do
+    host-facing roster-edit views, which take the same Stage lock via
+    ``core.stage_entry_views._lock_stage_for_write`` — so such an edit
+    either wins the lock and commits before us (we see its state) or waits
+    for us to finish. The ``StageEntry`` admin does not take that lock, so
+    admin-time roster edits are not coordinated here.
     """
     with transaction.atomic(), actor_context(actor):
         # Lock the Stage row: it is the serialization point between
