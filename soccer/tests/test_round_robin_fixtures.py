@@ -558,6 +558,10 @@ class TestRoundRobinAtomicity:
         captured = []
         real_get = QuerySet.get
 
+        # The lock is taken via ``Stage.objects.select_for_update(...).get()``;
+        # spy on ``.get`` to capture the lock target of every locked Stage
+        # fetch. If the lock path ever stops using ``.get``, ``captured`` is
+        # empty and the assertion flags it rather than silently passing.
         def spy_get(self, *args, **kwargs):
             if self.model is Stage and self.query.select_for_update:
                 captured.append(self.query.select_for_update_of)
@@ -567,10 +571,12 @@ class TestRoundRobinAtomicity:
             generate_round_robin(stage)
 
         assert captured, "generate_round_robin did not lock the Stage row"
-        assert captured[0] == ("self",), (
-            "Stage lock must use of=('self',); a bare select_for_update() "
-            "would FOR UPDATE across the nullable soccer_config outer join "
-            "and 500 on PostgreSQL"
+        # Check *every* locked Stage fetch, not just the first, so a later
+        # bare select_for_update() can't slip past the guard.
+        assert all(of == ("self",) for of in captured), (
+            f"every locked Stage fetch must use of=('self',); got {captured}. "
+            "A bare select_for_update() would FOR UPDATE across the nullable "
+            "soccer_config outer join and 500 on PostgreSQL"
         )
 
     def test_stale_stage_type_is_caught_under_lock(self):
