@@ -1,0 +1,24 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">{{ form_title }}</h2>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_next_field.html" %}
+  {% if form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">
+      {{ form.non_field_errors }}
+    </div>
+  {% endif %}
+  {% for field in form %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+  <div class="form-text mb-3">Times are in the tournament timezone ({{ tournament.timezone }}).</div>
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary"
+       href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

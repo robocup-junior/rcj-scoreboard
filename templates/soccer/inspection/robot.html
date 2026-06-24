@@ -101,7 +101,7 @@
       <form method="post" class="photo-upload-row"
             action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
-        <input type="text" name="mac_address" class="form-control" maxlength="17"
+        <input type="text" name="mac_address" class="form-control" maxlength="17" data-mac-scan
                placeholder="MAC (e.g. A1:B2:C3:D4:E5:F6)" aria-label="MAC address" required>
         <input type="text" name="label" class="form-control" placeholder="Label (optional)" aria-label="Label">
         <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
@@ -141,4 +141,6 @@
   </div>
 
   <script src="{% static 'js/mac_input.js' %}" defer></script>
+  <script src="{% static 'js/jsqr.min.js' %}" defer></script>
+  <script src="{% static 'js/mac_scanner.js' %}" defer></script>
 {% endblock %}

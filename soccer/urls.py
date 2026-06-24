@@ -24,6 +24,11 @@ urlpatterns = [
         name="match_edit",
     ),
     path(
+        "matches/<str:code>/referee-app/",
+        views.MatchCapabilityTokenCreateView.as_view(),
+        name="match_referee_app",
+    ),
+    path(
         "enter-result/",
         views.DashboardJumpToMatchView.as_view(),
         name="dashboard_jump_to_match",

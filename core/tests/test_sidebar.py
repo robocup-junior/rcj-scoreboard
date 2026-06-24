@@ -495,7 +495,12 @@ class TestTournamentScopedSidebar:
 
     @pytest.mark.django_db
     def test_no_disabled_nav_placeholders(self, client):
-        """No more Referees/Schedule/Matches/Standings/Publish disabled rows."""
+        """No more Schedule/Matches/Standings/Publish disabled rows.
+
+        (Referees was previously a disabled placeholder too; it is now a
+        real, host-reachable nav link — see
+        ``test_referees_nav_link_present`` — so it is no longer forbidden.)
+        """
         user = UserFactory()
         tournament = TournamentFactory(slug="clean", is_public=True)
         TournamentMembershipFactory(user=user, tournament=tournament, role="host")
@@ -505,8 +510,23 @@ class TestTournamentScopedSidebar:
         aside_start = html.find('<aside class="sidebar"')
         aside_end = html.find("</aside>", aside_start)
         aside_html = html[aside_start:aside_end]
-        for label in ("Referees", "Schedule", "Publish"):
+        for label in ("Schedule", "Publish"):
             assert label not in aside_html, f"{label} should not be in sidebar"
+
+    @pytest.mark.django_db
+    def test_referees_nav_link_present(self, client):
+        """The Referees row is a real link to the tournament referee list."""
+        user = UserFactory()
+        tournament = TournamentFactory(slug="refnav", is_public=True)
+        TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+        client.force_login(user)
+        resp = client.get(f"/t/{tournament.slug}/")
+        html = resp.content.decode()
+        aside_start = html.find('<aside class="sidebar"')
+        aside_end = html.find("</aside>", aside_start)
+        aside_html = html[aside_start:aside_end]
+        assert "Referees" in aside_html
+        assert f"/t/{tournament.slug}/referees/" in aside_html
 
     @pytest.mark.django_db
     def test_account_row_shows_tournament_role(self, client):
