@@ -24,8 +24,17 @@ from soccer.views import (
 from .auth import authenticate_capability_token
 
 
-def _request_hash(home, away, comment):
-    blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
+def _request_hash(home, away, comment, home_confirmed=False, away_confirmed=False):
+    blob = json.dumps(
+        {
+            "home_goals": home,
+            "away_goals": away,
+            "comment": comment,
+            "home_confirmed": home_confirmed,
+            "away_confirmed": away_confirmed,
+        },
+        sort_keys=True,
+    )
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
@@ -90,12 +99,22 @@ class MatchResultAPIView(View):
             errors["comment"] = ["must be a string"]
         elif "\x00" in comment:
             errors["comment"] = ["must not contain NUL bytes"]
+        # Per-team confirmations are optional and strictly boolean. Absent/None
+        # -> False; a non-bool (incl. 0/1/"true"/[]) is rejected, not coerced,
+        # mirroring the strictness applied to `comment`. `isinstance(x, bool)`
+        # also rejects ints, so JSON true/false is the only accepted form.
+        home_confirmed = self._parse_confirmation(
+            body.get("home_confirmed"), "home_confirmed", errors
+        )
+        away_confirmed = self._parse_confirmation(
+            body.get("away_confirmed"), "away_confirmed", errors
+        )
         if errors:
             return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
 
         idem = idem.strip()[:128]
         comment = comment.strip()[:2000]
-        req_hash = _request_hash(home, away, comment)
+        req_hash = _request_hash(home, away, comment, home_confirmed, away_confirmed)
 
         prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
         if prior is not None:
@@ -136,6 +155,8 @@ class MatchResultAPIView(View):
             "home_points": hp,
             "away_points": ap,
             "comment": comment,
+            "home_confirmed": home_confirmed,
+            "away_confirmed": away_confirmed,
             "reported_by": token.created_by,
             "reported_at": timezone.now(),
             "version": F("version") + 1,
@@ -242,6 +263,17 @@ class MatchResultAPIView(View):
             {"ok": False, "reason": "conflict", "current": current_state}, status=409
         )
 
+    def _parse_confirmation(self, value, field, errors):
+        """Coerce an optional per-team confirmation flag. Absent/None -> False;
+        a non-bool records a 422 error and returns False (the value is unused
+        once `errors` is non-empty)."""
+        if value is None:
+            return False
+        if not isinstance(value, bool):
+            errors[field] = ["must be a boolean"]
+            return False
+        return value
+
     def _parse_body(self, request):
         if request.content_type == "application/json":
             try:
@@ -259,6 +291,8 @@ class MatchResultAPIView(View):
             "away_goals": match.away_goals,
             "home_points": match.home_points,
             "away_points": match.away_points,
+            "home_confirmed": match.home_confirmed,
+            "away_confirmed": match.away_confirmed,
             "version": match.version,
             "propagation_failed": propagation_failed,
         }
