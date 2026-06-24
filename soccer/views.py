@@ -9,6 +9,7 @@ import logging
 import zoneinfo
 
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
@@ -25,7 +26,7 @@ from core.models import Stage
 from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_statuses
-from soccer.models import LeagueInspectionProfile, Match
+from soccer.models import LeagueInspectionProfile, Match, MatchCapabilityToken
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     MATCH_RESULT_AUDIT_FIELDS,
@@ -1019,3 +1020,83 @@ class MatchReopenView(HostRequiredMixin, View):
         # new reason string MUST update this dispatch — fail loudly
         # rather than silently fall through to a success flash.
         raise RuntimeError(f"Unknown ReopenOutcome.reason: {outcome.reason!r}")
+
+
+class RefereeAppLandingView(View):
+    """Fallback page for the App Link when the app is not installed.
+
+    When the app IS installed the OS intercepts /r/<token> and this view is
+    never hit. It never echoes the token into the (cacheable) HTML.
+    """
+
+    def get(self, request, token):
+        resp = render(
+            request,
+            "soccer/referee_app_landing.html",
+            {"store_url": settings.REFEREE_APP_STORE_URL},
+        )
+        resp["Cache-Control"] = "no-store"
+        resp["Referrer-Policy"] = "no-referrer"
+        return resp
+
+
+def android_assetlinks(request):
+    return JsonResponse(
+        [
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": settings.REFEREE_APP_ANDROID_PACKAGE,
+                    "sha256_cert_fingerprints": settings.REFEREE_APP_ANDROID_SHA256_FINGERPRINTS,
+                },
+            }
+        ],
+        safe=False,
+    )
+
+
+def apple_app_site_association(request):
+    return JsonResponse(
+        {
+            "applinks": {
+                "apps": [],
+                "details": [
+                    {"appID": app_id, "paths": ["/r/*"]}
+                    for app_id in settings.REFEREE_APP_IOS_APP_IDS
+                ],
+            }
+        }
+    )
+
+
+class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
+    """POST-only: mint a per-match referee-app token and return the App Link.
+
+    Auth is tournament-wide (EditorRequiredMixin), exactly like the result
+    form — the capability token, not this gate, scopes the write to one match.
+    """
+
+    def post(self, request, *args, **kwargs):
+        match = get_object_or_404(
+            Match.objects.select_related("stage__league__tournament"),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(request, "Only scheduled matches can be opened in the referee app.")
+            return redirect("soccer:match_edit", slug=self.tournament.slug, code=match.code)
+        _token, raw = MatchCapabilityToken.mint(
+            match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+        )
+        # Build from the route (not a hand-written path) so the URL matches the
+        # `r/<token>/` pattern exactly — a missing trailing slash would trigger a
+        # CommonMiddleware 301 whose redirect lacks the no-store/no-referrer
+        # headers and exposes the token in the redirect log line.
+        app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
+        resp = render(
+            request, "soccer/referee_app_handoff.html", {"app_link": app_link, "match": match}
+        )
+        resp["Cache-Control"] = "no-store"
+        resp["Referrer-Policy"] = "no-referrer"
+        return resp

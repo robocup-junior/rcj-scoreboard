@@ -17,7 +17,7 @@ def test_reserved_mounts_resolve_without_error():
     resolver = get_resolver()
     prefixes = {str(p.pattern) for p in resolver.url_patterns}
     # Each entry below is the string form of the reserved prefix.
-    for expected in ("admin/", "api/v1/", "accounts/", "t/<slug:slug>/", ""):
+    for expected in ("admin/", "api/v1/soccer/", "accounts/", "t/<slug:slug>/", ""):
         assert expected in prefixes, f"mount {expected!r} not reserved; got {prefixes}"
 
 
@@ -32,5 +32,5 @@ def test_all_reserved_namespaces_registered():
     # re-register `public` under a fresh mounting strategy for the
     # public read pages.
     namespaces = set(get_resolver().namespace_dict)
-    for expected in ("api_v1", "accounts", "core", "tournament"):
+    for expected in ("soccer_api", "accounts", "core", "tournament"):
         assert expected in namespaces, f"namespace {expected!r} not registered; got {namespaces}"

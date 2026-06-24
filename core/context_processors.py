@@ -36,6 +36,10 @@ Exposed keys
 """
 
 import logging
+import os
+import re
+import subprocess
+from functools import lru_cache
 
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
@@ -246,3 +250,45 @@ def pending_toasts(request):
             level = message_constants.INFO
         messages.add_message(request, level, row.text)
     return {}
+
+
+# ─────────────────────── deployed-commit banner ───────────────────────
+# Surface the commit the running instance was built from so anyone can
+# confirm at a glance what is live. In production scripts/start-web.sh
+# fetches the SHA from the Portainer API and exports it as GIT_COMMIT
+# (Portainer CE deletes .git after cloning, and the slim image has no
+# git binary). Locally we fall back to the checked-out HEAD via git.
+
+
+@lru_cache(maxsize=1)
+def deployed_commit():
+    """The full commit SHA the instance is running, or None.
+
+    Cached for the process lifetime: the commit can't change without a
+    redeploy, and GIT_COMMIT is exported before gunicorn forks workers.
+    """
+    sha = os.environ.get("GIT_COMMIT", "").strip()
+    if not sha:
+        try:
+            sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True,
+                check=True,
+                text=True,
+                timeout=1,
+            ).stdout.strip()
+        except OSError, subprocess.SubprocessError:
+            return None
+    sha = sha.lower()
+    # Guard against a branch name / garbage in the env var or API field.
+    return sha if re.fullmatch(r"[0-9a-f]{7,40}", sha) else None
+
+
+def deployment_metadata(_request):
+    """Expose the deployed commit SHA to every template. Empty dict (so
+    the `{% if deployed_commit_short %}` guard hides the banner) when no
+    commit can be resolved — e.g. a source checkout with no git."""
+    sha = deployed_commit()
+    if not sha:
+        return {}
+    return {"deployed_commit_short": sha[:7], "deployed_commit_full": sha}

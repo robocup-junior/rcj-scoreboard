@@ -87,6 +87,24 @@
 
         {% block content %}{% endblock %}
       </main>
+
+      {# ═════════════ FOOTER ═════════════ #}
+      <footer class="site-footer">
+        <nav class="site-footer-links" aria-label="Site links">
+          <a href="https://github.com/robocup-junior/rcj-scoreboard"
+             target="_blank" rel="noopener">Source</a>
+          <a href="https://junior.robocup.org"
+             target="_blank" rel="noopener">RoboCup Junior</a>
+        </nav>
+
+        {% if deployed_commit_short %}
+          {# Which commit is live. Resolved in core.context_processors. #}
+          <a class="site-footer-commit mono"
+             href="https://github.com/robocup-junior/rcj-scoreboard/commit/{{ deployed_commit_full }}"
+             target="_blank" rel="noopener"
+             title="Deployed commit {{ deployed_commit_full }}">{{ deployed_commit_short }}</a>
+        {% endif %}
+      </footer>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"

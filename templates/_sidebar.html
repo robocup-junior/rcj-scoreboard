@@ -42,6 +42,11 @@
     <span>Teams</span>
     <span class="count">{{ nav_tournament_team_count }}</span>
   </a>
+  <a class="side-item{% if request.resolver_match.view_name == 'tournament:referee_list' %} active{% endif %}"
+     href="{% url 'tournament:referee_list' slug=tournament.slug %}">
+    <span class="icon">⚑</span>
+    <span>Referees</span>
+  </a>
   {% if nav_can_enter_results %}
     <a class="side-item{% if request.resolver_match.view_name == 'soccer:results_entry' %} active{% endif %}"
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">

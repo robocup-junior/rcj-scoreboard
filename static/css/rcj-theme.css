@@ -109,7 +109,10 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .app {
   display: grid;
   grid-template-columns: 232px 1fr;
-  grid-template-rows: 48px 1fr;
+  /* topbar | body | footer. The body row is 1fr under min-height:100vh,
+     so the auto footer row sticks to the viewport bottom on short pages
+     and falls below the content on long ones. */
+  grid-template-rows: 48px 1fr auto;
   min-height: 100vh;
 }
 .app.nosidebar { grid-template-columns: 1fr; }
@@ -244,6 +247,39 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   margin-left: 12px;
 }
 .topbar-actions .logout-form { display: inline-block; margin: 0; }
+
+/* ═══ Footer ═══ */
+/* Full-width footer spanning both shell columns at the bottom row.
+   Holds outbound links and the deployed-commit hash (the build that's
+   live, resolved in core.context_processors). Wraps rather than hides
+   the hash on narrow screens. */
+.site-footer {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--mute);
+}
+.site-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.site-footer-links a,
+.site-footer-commit {
+  color: var(--mute);
+  text-decoration: none;
+}
+.site-footer-links a:hover,
+.site-footer-commit:hover { color: var(--accent); }
 
 /* ═══ Sidebar ═══ */
 .side-section {
@@ -1478,4 +1514,50 @@ dl.kv .desc {
   .photo-upload-row .form-control,
   .photo-upload-row .form-select { width: 100%; max-width: none; flex: none; }
   .photo-upload-row .btn { width: 100%; justify-content: center; }
+}
+
+/* Module MAC QR scanner (issue #67) */
+.mac-scan-btn {
+  margin-left: 0.5rem;
+}
+/* Inside .photo-upload-row (robot page) the flex gap already spaces the
+   button; the margin would double-space on desktop and, combined with the
+   mobile width:100% rule, overflow the row on the primary phone workflow. */
+.photo-upload-row .mac-scan-btn {
+  margin-left: 0;
+}
+.mac-scan-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.8);
+  padding: 1rem;
+}
+.mac-scan-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 32rem;
+  width: 100%;
+}
+.mac-scan-video {
+  width: 100%;
+  max-height: 70vh;
+  border-radius: 0.5rem;
+  background: #000;
+  object-fit: cover;
+}
+.mac-scan-hint {
+  color: #fff;
+  margin: 0;
+  text-align: center;
+}
+.mac-scan-error {
+  color: #fff;
+  margin: 0;
+  text-align: center;
 }

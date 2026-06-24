@@ -4,6 +4,7 @@ Env-driven via django-environ. See `.env.example` for documented keys.
 Design spec: docs/superpowers/specs/2026-04-15-project-scaffolding-design.md
 """
 
+import datetime
 from pathlib import Path
 
 import environ
@@ -101,6 +102,11 @@ TEMPLATES = [
                 # base.html `{% for message in messages %}` block renders
                 # them with no template changes.
                 "core.context_processors.pending_toasts",
+                # Exposes deployed_commit_short / deployed_commit_full so
+                # base.html can show which commit is live. Resolved from
+                # env / git / the .commit_sha file written at container
+                # start. See core/context_processors.py.
+                "core.context_processors.deployment_metadata",
             ],
         },
     },
@@ -204,6 +210,11 @@ LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "redact_referee_token": {
+            "()": "core.logging_filters.RedactRefereeToken",
+        },
+    },
     "formatters": {
         "json": {
             "()": "pythonjsonlogger.json.JsonFormatter",
@@ -218,6 +229,7 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "json" if LOG_JSON else "plain",
+            "filters": ["redact_referee_token"],
         },
     },
     "root": {"handlers": ["stdout"], "level": LOG_LEVEL},
@@ -245,6 +257,18 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+
+# --- Referee app ---------------------------------------------------------
+REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
+REFEREE_APP_STORE_URL = env(
+    "REFEREE_APP_STORE_URL",
+    default="https://play.google.com/store/apps/details?id=com.robocup.rcj_soccer",
+)
+REFEREE_APP_ANDROID_PACKAGE = env("REFEREE_APP_ANDROID_PACKAGE", default="com.robocup.rcj_soccer")
+REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
+    "REFEREE_APP_ANDROID_SHA256_FINGERPRINTS", default=[]
+)
+REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 
 # --- Production-safety tripwires ----------------------------------------
 # Guard against the most common "I accidentally shipped dev config"

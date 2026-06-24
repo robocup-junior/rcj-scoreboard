@@ -25,6 +25,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 from core.forms import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import Venue
+from core.nav import NextUrlMixin, safe_next_url
 from core.scopes import can_edit_tournament
 
 
@@ -53,7 +54,7 @@ class _VenueScopedMixin(_LeagueScopedMixin):
         return self._venue_cache
 
 
-class VenueListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
+class VenueListView(NextUrlMixin, PublicOrMemberMixin, _LeagueScopedMixin, ListView):
     """Per-league venue list. Host-only chrome gated on ``can_edit``."""
 
     template_name = "venue/list.html"
@@ -74,7 +75,7 @@ class VenueListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
         return ctx
 
 
-class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
+class VenueDetailView(NextUrlMixin, PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
     """Venue metadata + its availability list. Host-only add/edit/
     delete chrome is template-gated on ``can_edit``."""
 
@@ -91,7 +92,7 @@ class VenueDetailView(PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
         return ctx
 
 
-class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, CreateView):
     """Create a new venue pinned to the URL league.
 
     ``validate_unique`` catches the common (tournament, name)
@@ -129,6 +130,25 @@ class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
                 "A venue with this name already exists in this tournament. Try a different name.",
             )
             return self.form_invalid(form)
+        # Creating a venue is an INTERMEDIATE step of the guided round-trip:
+        # the venue still has no availability windows, so when ``next`` is
+        # present, send the host to the venue detail page (carrying ``next``)
+        # to add a window rather than jumping back early. No ``next`` -> the
+        # original venue-list redirect.
+        next_url = self.get_next_url()
+        if next_url:
+            return redirect(
+                self.with_next(
+                    reverse(
+                        "tournament:venue_detail",
+                        kwargs={
+                            "slug": self.tournament.slug,
+                            "abbrev": self.get_league().abbrev,
+                            "pk": self.object.pk,
+                        },
+                    )
+                )
+            )
         return redirect(
             "tournament:venue_list",
             slug=self.tournament.slug,
@@ -136,7 +156,7 @@ class VenueCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         )
 
 
-class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
+class VenueUpdateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, UpdateView):
     """Edit a venue. Host-only.
 
     ``venue.leagues`` is intentionally NOT re-assigned here so
@@ -165,13 +185,17 @@ class VenueUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         return ctx
 
     def get_success_url(self):
-        return reverse(
-            "tournament:venue_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": self.object.pk,
-            },
+        # Carry ``next`` onto the detail redirect so editing an existing
+        # venue mid-fix keeps the host in the auto-place round-trip.
+        return self.with_next(
+            reverse(
+                "tournament:venue_detail",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "abbrev": self.get_league().abbrev,
+                    "pk": self.object.pk,
+                },
+            )
         )
 
     def form_valid(self, form):
@@ -219,7 +243,7 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
         )
 
 
-class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, CreateView):
+class AvailabilityCreateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, CreateView):
     """Create one availability window for the scoped venue.
 
     On successful save, any non-blocking warnings collected by the
@@ -250,6 +274,12 @@ class AvailabilityCreateView(HostRequiredMixin, _VenueScopedMixin, CreateView):
         self.object = form.save()
         for warning in form.warnings:
             messages.warning(self.request, warning)
+        # Adding a window is the TERMINAL step that satisfies the venue
+        # precondition: consume ``next`` and jump straight back when it is
+        # present (and same-host). Otherwise fall back to the venue detail.
+        next_url = safe_next_url(self.request)
+        if next_url:
+            return redirect(next_url)
         return redirect(
             "tournament:venue_detail",
             slug=self.tournament.slug,

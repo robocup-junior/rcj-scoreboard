@@ -9,7 +9,8 @@ def test_form_has_a_field_per_criterion_for_infrared():
     FormClass = build_inspection_form_class("infrared")
     form = FormClass()
     # Numeric + bool criterion fields are present, plus result + notes.
-    assert "crit_diameter_cm" in form.fields
+    assert "crit_dimensions_ok" in form.fields  # combined diameter+height pass/fail
+    assert "crit_ball_zone_ok" in form.fields  # ball zone pass/fail
     assert "crit_weight_g" in form.fields
     assert "crit_no_ir_emission" in form.fields
     assert "crit_top_marker" in form.fields

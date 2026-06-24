@@ -69,6 +69,12 @@ services:
       # Robot inspection photos — must live on the mounted volume so
       # uploads survive image redeploys (settings.MEDIA_ROOT).
       MEDIA_ROOT: /data/media
+      # Optional: lets the app show which commit is live (footer badge).
+      # start-web.sh asks the Portainer API for this stack's deployed
+      # commit. All three must be set or the badge is simply hidden.
+      PORTAINER_URL: "${PORTAINER_URL:-}"
+      PORTAINER_API_KEY: "${PORTAINER_API_KEY:-}"
+      PORTAINER_STACK_ID: "${PORTAINER_STACK_ID:-}"
     volumes:
       - media_data:/data/media
     ports:
