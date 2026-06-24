@@ -77,12 +77,29 @@ def _request_hash(home, away, comment, home_confirmed, away_confirmed):
 
 Add `home_confirmed` and `away_confirmed` to the `payload` dict committed via
 `commit_match_result_cas`. They flow to the model the same way `comment` and
-`reported_by` already do.
+`reported_by` already do, and are added to `MATCH_RESULT_AUDIT_FIELDS` so the
+auditlog diff records confirmation changes (the CAS writes via
+`QuerySet.update()`, so the explicit snapshot is the only audit source).
 
 The crash-recovery "recognize our own committed-but-unrecorded write" block
-(currently keyed on goals + comment + reporter) is left unchanged — that tuple
-already uniquely identifies the submission; the flags add nothing for
-correctness there.
+**must** compare both confirmation flags (alongside goals + comment + reporter).
+Because the flags are part of the request hash, a same-key retry with flipped
+flags is a *different* submission; without the comparison it would be falsely
+replayed as our write and return the stored (stale) flags with a 200. Absent/
+None normalize to `False`, so a legitimate same-payload retry still recovers.
+
+### Confirmation-clearing invariant
+
+`home_confirmed`/`away_confirmed` describe agreement with one specific referee
+submission, so any path that **replaces or clears** a match result must reset
+both to `False`:
+
+- `reopen_match` (result reset back to SCHEDULED),
+- `MatchEditView._build_payload` and `MatchResultJSONView._build_completion_payload`
+  (host enters/amends a result by hand; the host UI does not collect the flags).
+
+Only the referee API endpoint sets them `True`. There is no host-side read or
+edit control for the flags in v1 (API-write + RefMate-read by design).
 
 ### Response (`_success_body`)
 
