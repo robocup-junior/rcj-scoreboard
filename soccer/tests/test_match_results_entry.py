@@ -374,6 +374,31 @@ class TestJSONHappyPath:
         assert match.reported_by == editor
         assert match.reported_at is not None
 
+    def test_completion_clears_referee_confirmations(self, client):
+        # A host completing via the grid enters the result by hand; any prior
+        # referee-app confirmation no longer applies. _build_completion_payload
+        # resets both flags to False. (Normally a SCHEDULED row already carries
+        # False; seeding True pins the reset site directly.)
+        tournament, match = _tournament_with_match()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
+        match.refresh_from_db()
+        url = reverse(
+            "soccer:match_result_json",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = _post_json(
+            client,
+            url,
+            {"home_goals": 2, "away_goals": 0, "version": match.version},
+        )
+        assert response.status_code == 200
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        assert match.home_confirmed is False
+        assert match.away_confirmed is False
+
     def test_writes_auditlog_entry(self, client):
         # Audit-parity contract between /edit/ and the JSON endpoint: both
         # write paths must emit a LogEntry with the right actor/action and
