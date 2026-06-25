@@ -585,6 +585,59 @@ def test_confirmations_recorded_in_auditlog(client):
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 
+def test_legacy_hash_retry_replays(client):
+    # A ResultSubmission written before the confirmation fields existed stored a
+    # hash over (home, away, comment) only. A confirmation-free retry of the
+    # same key after the upgrade must still replay it, not return 409 — the new
+    # default-False fields would otherwise change the hash shape.
+    from soccer.api.views import _legacy_request_hash
+
+    match, token, raw, _ = _setup()
+    stored_body = {"ok": True, "code": match.code, "home_goals": 2, "away_goals": 1}
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=_legacy_request_hash(2, 1, ""),
+        response_status=200,
+        response_body=stored_body,
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == stored_body
+
+
+def test_legacy_hash_retry_with_confirmation_is_409(client):
+    # Back-compat must not swallow NEW information: a retry of a legacy row that
+    # now carries a confirmation flag is a different submission -> 409 reuse.
+    from soccer.api.views import _legacy_request_hash
+
+    match, token, raw, _ = _setup()
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=_legacy_request_hash(2, 1, ""),
+        response_status=200,
+        response_body={"ok": True},
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
 def test_record_lock_branches(client):
     # Direct unit test of _record's row-locked branches:
     #   1st call  -> consumes token + stores the row, returns (200, body1)

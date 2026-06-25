@@ -38,6 +38,31 @@ def _request_hash(home, away, comment, home_confirmed=False, away_confirmed=Fals
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+def _legacy_request_hash(home, away, comment):
+    """The pre-confirmation-fields hash shape (home, away, comment only).
+
+    Kept so a same-key replay of a ``ResultSubmission`` written *before*
+    confirmations existed still matches across the upgrade — see
+    :func:`_is_replay`. New rows always store :func:`_request_hash`.
+    """
+    blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
+    """Whether ``prior`` is a same-payload replay of the current request.
+
+    A direct hash match is a replay. As back-compat, a row written before
+    the confirmation fields existed (hashed over goals + comment only) is
+    also a replay — but ONLY when the retry carries no confirmation info
+    (both flags absent/False), so a genuinely new confirmation can never be
+    swallowed as an old confirmation-free submission.
+    """
+    if prior.request_hash == req_hash:
+        return True
+    return confirmations_absent and prior.request_hash == legacy_hash
+
+
 def _match_payload(match):
     tournament = match.stage.league.tournament
     return {
@@ -115,10 +140,12 @@ class MatchResultAPIView(View):
         idem = idem.strip()[:128]
         comment = comment.strip()[:2000]
         req_hash = _request_hash(home, away, comment, home_confirmed, away_confirmed)
+        legacy_hash = _legacy_request_hash(home, away, comment)
+        confirmations_absent = not (home_confirmed or away_confirmed)
 
         prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
         if prior is not None:
-            if prior.request_hash != req_hash:
+            if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
                 return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
             return JsonResponse(prior.response_body, status=prior.response_status)
 
@@ -199,11 +226,11 @@ class MatchResultAPIView(View):
         else:
             # CAS miss. Re-check the idempotency table: a concurrent same-key
             # request may have won the CAS and recorded between our top-of-handler
-            # lookup and here. Repeat the SAME hash check as that lookup so a
+            # lookup and here. Repeat the SAME replay check as that lookup so a
             # same-key/different-payload request still gets 409 reuse, not a 200.
             prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if prior is not None:
-                if prior.request_hash != req_hash:
+                if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
                     return JsonResponse(
                         {"ok": False, "reason": "idempotency_key_reused"}, status=409
                     )
