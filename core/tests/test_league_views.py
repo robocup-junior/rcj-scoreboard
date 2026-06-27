@@ -355,6 +355,109 @@ def test_detail_view_upcoming_is_capped(client):
     assert len(resp.context["upcoming_matches"]) == UPCOMING_MATCHES_LIMIT
 
 
+def test_detail_view_upcoming_unscheduled_sorts_last_and_renders_tbd(client):
+    """A SCHEDULED match with no kickoff time sorts after timed matches
+    (nulls-last) and renders as 'TBD' under a 'Time to be scheduled' head."""
+    import datetime
+
+    from django.utils import timezone
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    timed = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(hours=1))
+    tbd = MatchFactory(stage=stage, scheduled_start=None)
+
+    resp = client.get(_detail_url(league))
+    assert [m.pk for m in resp.context["upcoming_matches"]] == [timed.pk, tbd.pk]
+    body = resp.content.decode()
+    assert "TBD" in body
+    assert "Time to be scheduled" in body
+
+
+def test_detail_view_upcoming_multistage_flag_and_stage_tag(client):
+    """When the queue spans >1 stage the flag is True and each row is
+    tagged with its stage; a single-stage queue is untagged."""
+    import datetime
+
+    from django.utils import timezone
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    base = timezone.now() + datetime.timedelta(hours=1)
+
+    # Single stage → flag False, no stage tag.
+    groups = StageFactory(league=league, name="Group Stage", order=1)
+    MatchFactory(stage=groups, scheduled_start=base)
+    resp = client.get(_detail_url(league))
+    assert resp.context["upcoming_multistage"] is False
+
+    # Add a second stage with its own scheduled match → flag True, tags shown.
+    finals = StageFactory(league=league, name="Finals", order=2)
+    MatchFactory(stage=finals, scheduled_start=base + datetime.timedelta(minutes=30))
+    resp = client.get(_detail_url(league))
+    assert resp.context["upcoming_multistage"] is True
+    assert "Finals" in resp.content.decode()
+
+
+def test_detail_view_upcoming_link_only_for_scorekeepers(client):
+    """Rows link to match edit for scorekeepers; viewers get a plain
+    div with no edit link."""
+    import datetime
+
+    from django.utils import timezone
+
+    from core.models import TournamentMembership
+    from core.tests.factories import StageFactory, UserFactory
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(hours=1))
+    url = _detail_url(league)
+
+    # Anonymous viewer of a public tournament: plain div, no edit link.
+    anon_body = client.get(url).content.decode()
+    assert '<div class="upnext-link"' in anon_body
+    assert "match" not in anon_body or 'class="upnext-link" href' not in anon_body
+
+    # Host (a scorekeeper): the row is an anchor to match edit.
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    host_body = client.get(url).content.decode()
+    assert '<a class="upnext-link" href' in host_body
+
+
+def test_detail_view_upcoming_day_subhead_splits_on_tournament_local_day(client):
+    """Day subheads are grouped in the tournament's timezone, so two
+    matches that straddle local midnight get two separate heads even
+    when they share a UTC day."""
+    import datetime
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    # Sydney is UTC+10 in June (no DST): 13:00Z = 23:00 local, 15:00Z =
+    # 01:00 next local day — same UTC day, different Sydney days.
+    t = TournamentFactory(is_public=True, timezone="Australia/Sydney")
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    utc = datetime.UTC
+    MatchFactory(stage=stage, scheduled_start=datetime.datetime(2026, 6, 27, 13, 0, tzinfo=utc))
+    MatchFactory(stage=stage, scheduled_start=datetime.datetime(2026, 6, 27, 15, 0, tzinfo=utc))
+
+    body = client.get(_detail_url(league)).content.decode()
+    assert body.count("upnext-dayhead") == 2
+
+
 def test_detail_view_renders_manage_entries_link_per_stage(client):
     """Every stage row surfaces a 'Manage entries' link so any
     tournament viewer can reach the StageEntry list. Read-gating lives
