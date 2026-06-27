@@ -1035,8 +1035,8 @@ dl.kv .desc {
 /* --- "Up next" fixture queue (league detail) --------------------- */
 /* Aligned fixture list: kickoff time anchors each row (mono, the data
    face shared with standings), team names carry the row, the field is
-   a quiet tag. The single imminent match gets a soft accent so the eye
-   lands on what plays next; everything else stays disciplined. */
+   a quiet tag. Every row reads with equal weight — no single match is
+   highlighted, so a referee can scan for their own fixture. */
 .upnext { list-style: none; margin: 0; padding: 0; }
 .upnext-row { border-bottom: 1px solid var(--line); }
 .upnext-row:last-child { border-bottom: 0; }

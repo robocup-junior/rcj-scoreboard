@@ -362,6 +362,13 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # spans more than one stage — otherwise the tag is noise that
         # repeats the (single) stage name on every row.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
+        # True league-wide count of still-to-play matches, so the header
+        # can say "next 6 of 23" rather than implying only 6 remain.
+        # Reuses the already-computed fixture summaries (outstanding_count
+        # is SCHEDULED non-bye matches per stage) — no extra query.
+        ctx["upcoming_total"] = sum(
+            s.fixture_summary.outstanding_count for s in stages if s.fixture_summary
+        )
         return ctx
 
 

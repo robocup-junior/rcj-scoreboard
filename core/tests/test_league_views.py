@@ -353,6 +353,10 @@ def test_detail_view_upcoming_is_capped(client):
 
     resp = client.get(_detail_url(league))
     assert len(resp.context["upcoming_matches"]) == UPCOMING_MATCHES_LIMIT
+    # The header reports the true total, not the capped slice length.
+    total = UPCOMING_MATCHES_LIMIT + 3
+    assert resp.context["upcoming_total"] == total
+    assert f"next {UPCOMING_MATCHES_LIMIT} of {total}" in resp.content.decode()
 
 
 def test_detail_view_upcoming_unscheduled_sorts_last_and_renders_tbd(client):
@@ -392,18 +396,19 @@ def test_detail_view_upcoming_multistage_flag_and_stage_tag(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     base = timezone.now() + datetime.timedelta(hours=1)
 
-    # Single stage → flag False, no stage tag.
+    # Single stage → flag False, no stage tag on the rows.
     groups = StageFactory(league=league, name="Group Stage", order=1)
     MatchFactory(stage=groups, scheduled_start=base)
     resp = client.get(_detail_url(league))
     assert resp.context["upcoming_multistage"] is False
+    assert '<span class="pill mute">Group Stage</span>' not in resp.content.decode()
 
     # Add a second stage with its own scheduled match → flag True, tags shown.
     finals = StageFactory(league=league, name="Finals", order=2)
     MatchFactory(stage=finals, scheduled_start=base + datetime.timedelta(minutes=30))
     resp = client.get(_detail_url(league))
     assert resp.context["upcoming_multistage"] is True
-    assert "Finals" in resp.content.decode()
+    assert '<span class="pill mute">Finals</span>' in resp.content.decode()
 
 
 def test_detail_view_upcoming_link_only_for_scorekeepers(client):

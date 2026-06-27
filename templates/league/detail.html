@@ -162,7 +162,7 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        Up next <span class="muted">· {{ upcoming_matches|length }} scheduled</span>
+        Up next <span class="muted">· {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
       </div>
     </div>
     <ul class="upnext">
