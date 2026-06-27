@@ -14,6 +14,7 @@
 {% endcomment %}
 
 {% if rows %}
+  <div class="table-wrap">
   <table class="table standings">
     <thead>
       <tr>
@@ -58,6 +59,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <div class="panel-empty">No standings to show.</div>
 {% endif %}

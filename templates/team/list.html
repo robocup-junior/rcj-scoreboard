@@ -14,6 +14,7 @@
 <h2 class="h4 mb-3">Teams — {{ league.abbrev }}</h2>
 
 {% if teams %}
+  <div class="table-wrap">
   <table class="table table-sm align-middle">
     <thead>
       <tr>
@@ -62,6 +63,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <p class="text-muted">
     No teams yet.

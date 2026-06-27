@@ -12,6 +12,7 @@
 <h2 class="h4 mb-3">Venues — {{ league.abbrev }}</h2>
 
 {% if venues %}
+  <div class="table-wrap">
   <table class="table table-sm align-middle">
     <thead>
       <tr>
@@ -43,6 +44,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <p class="text-muted">
     No venues yet.

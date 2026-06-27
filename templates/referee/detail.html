@@ -24,6 +24,7 @@
 
 <h3 class="h5 mt-4 mb-2">Availability</h3>
 {% if availability %}
+  <div class="table-wrap">
   <table class="table table-sm align-middle">
     <thead>
       <tr>
@@ -57,6 +58,7 @@
       {% endtimezone %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <p class="text-muted">No availability yet. Add at least one window so this referee can be scheduled.</p>
 {% endif %}

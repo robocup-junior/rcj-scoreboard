@@ -1504,7 +1504,19 @@ dl.kv .desc {
 /* Wide tables inside a panel (which clips overflow for its rounded
    corners) scroll horizontally on narrow screens instead of having
    their right-hand columns — e.g. row actions — cut off. */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap > .table { margin-bottom: 0; }
+
+@media (max-width: 760px) {
+  /* On a phone, let the table reach its natural width and have the
+     wrapper scroll, rather than Bootstrap's width:100% squeezing
+     columns into unreadable slivers or the panel clipping the
+     right-hand columns (numbers, status, row actions) off-screen.
+     Keeping cells on one line also stops the standings tie-break
+     note from collapsing into a vertical sliver. */
+  .table-wrap .table th,
+  .table-wrap .table td { white-space: nowrap; }
+}
 
 @media (max-width: 760px) {
   /* Stack the file-upload / inline-register control rows so each field

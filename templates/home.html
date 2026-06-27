@@ -43,6 +43,7 @@
       <div class="panel-head">
         <div class="panel-title">Tournaments <span class="muted">· {{ visible_tournaments|length }}</span></div>
       </div>
+      <div class="table-wrap">
       <table class="table table-sm table-borderless" aria-label="Visible tournaments">
         <thead>
           <tr>
@@ -78,6 +79,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
   {% else %}
     <div class="panel">

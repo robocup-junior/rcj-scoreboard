@@ -16,6 +16,7 @@
   </div>
 {% endif %}
 
+<div class="table-wrap">
 <table class="table table-sm">
   <thead>
     <tr>
@@ -68,6 +69,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 
 <div class="d-flex gap-2 mt-3">
   {% if not has_errors and summary.create|add:summary.update > 0 %}
