@@ -157,6 +157,40 @@
   {% endif %}
 </div>
 
+{% if upcoming_matches %}
+  {% load tz %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        Up next <span class="muted">· {{ upcoming_matches|length }} scheduled</span>
+      </div>
+    </div>
+    <ul class="upnext">
+      {% for m in upcoming_matches %}
+        {% timezone tournament.timezone %}
+          {% ifchanged m.scheduled_start|date:"Y-m-d" %}
+            <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
+          {% endifchanged %}
+        {% endtimezone %}
+        <li class="upnext-row">
+          {% if nav_can_enter_results %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
+            <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBD{% endif %}</span>
+            <span class="upnext-match">
+              <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+              <span class="upnext-vs">v</span>
+              <span class="upnext-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+            </span>
+            <span class="upnext-meta">
+              {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}
+              {% if m.venue_id %}<span class="upnext-venue">{{ m.venue.short_name|default:m.venue.name }}</span>{% endif %}
+            </span>
+          {% if nav_can_enter_results %}</a>{% else %}</div>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
 {% if featured_stage %}
   <div class="panel">
     <div class="panel-head">

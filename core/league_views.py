@@ -24,6 +24,9 @@ from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
 from soccer.advance_views import _advance_state
 
+#: How many upcoming matches the league-detail "Up next" panel shows.
+UPCOMING_MATCHES_LIMIT = 6
+
 
 @dataclass
 class _FixtureSummary:
@@ -332,6 +335,35 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         if featured is not None:
             ctx["featured_stage"] = featured
             ctx["featured_standings_rows"] = _standings_mod.compute(featured)
+
+        # "Up next" panel: the league-wide list of matches still to be
+        # played, soonest first. The standings panel answers "where do
+        # things stand"; this answers "what plays next". League-wide
+        # (not featured-stage-only) so a Group→Knockout league still
+        # shows whatever has the nearest kickoff. One query, bounded by
+        # the LIMIT slice and select_related to keep the public page's
+        # query budget flat. Matches without a scheduled_start sort last
+        # (nulls_last) and render a "TBD" time.
+        from django.db.models import F
+
+        from soccer.models import Match
+
+        upcoming = list(
+            Match.objects.filter(
+                stage__league=self.get_league(),
+                status=Match.Status.SCHEDULED,
+                is_bye=False,
+            )
+            .select_related("home_team", "away_team", "venue", "stage")
+            .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")[
+                :UPCOMING_MATCHES_LIMIT
+            ]
+        )
+        ctx["upcoming_matches"] = upcoming
+        # Only label each row with its stage when the queue actually
+        # spans more than one stage — otherwise the tag is noise that
+        # repeats the (single) stage name on every row.
+        ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         return ctx
 
 

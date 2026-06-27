@@ -247,6 +247,114 @@ def test_detail_view_shows_stages_in_order(client):
     assert body.index("Groups") < body.index("Finals")
 
 
+# ---------------------------------------------------------------------------
+# LeagueDetailView — "Up next" panel
+# ---------------------------------------------------------------------------
+
+
+def _detail_url(league):
+    return reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def test_detail_view_lists_next_scheduled_matches(client):
+    """The league page surfaces upcoming (scheduled) matches in time
+    order so a viewer sees what plays next, not just the standings."""
+    import datetime
+
+    from django.utils import timezone
+
+    from core.tests.factories import StageFactory, TeamFactory
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    base = timezone.now() + datetime.timedelta(hours=1)
+    later = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=league, name="Late Home"),
+        away_team=TeamFactory(league=league, name="Late Away"),
+        scheduled_start=base + datetime.timedelta(hours=2),
+    )
+    sooner = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=league, name="Soon Home"),
+        away_team=TeamFactory(league=league, name="Soon Away"),
+        scheduled_start=base,
+    )
+
+    resp = client.get(_detail_url(league))
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    assert "Up next" in body
+    assert "Soon Home" in body and "Late Home" in body
+    # Sooner match must render before the later one (time order).
+    assert body.index("Soon Home") < body.index("Late Home")
+    ctx_pks = [m.pk for m in resp.context["upcoming_matches"]]
+    assert ctx_pks == [sooner.pk, later.pk]
+
+
+def test_detail_view_upcoming_excludes_completed_and_byes(client):
+    import datetime
+
+    from django.utils import timezone
+
+    from core.tests.factories import StageFactory, TeamFactory
+    from soccer.models import Match
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    base = timezone.now() + datetime.timedelta(hours=1)
+    MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=league, name="Done Home"),
+        away_team=TeamFactory(league=league, name="Done Away"),
+        status=Match.Status.COMPLETED,
+        home_goals=3,
+        away_goals=1,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+        scheduled_start=base,
+    )
+    MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=league, name="Bye Home"),
+        away_team=None,
+        is_bye=True,
+    )
+
+    resp = client.get(_detail_url(league))
+    assert list(resp.context["upcoming_matches"]) == []
+    body = resp.content.decode()
+    assert "Done Home" not in body
+    assert "Bye Home" not in body
+
+
+def test_detail_view_upcoming_is_capped(client):
+    import datetime
+
+    from django.utils import timezone
+
+    from core.league_views import UPCOMING_MATCHES_LIMIT
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    t = TournamentFactory(is_public=True)
+    league = LeagueFactory(tournament=t, abbrev="IR")
+    stage = StageFactory(league=league)
+    base = timezone.now() + datetime.timedelta(hours=1)
+    for i in range(UPCOMING_MATCHES_LIMIT + 3):
+        MatchFactory(stage=stage, scheduled_start=base + datetime.timedelta(minutes=i))
+
+    resp = client.get(_detail_url(league))
+    assert len(resp.context["upcoming_matches"]) == UPCOMING_MATCHES_LIMIT
+
+
 def test_detail_view_renders_manage_entries_link_per_stage(client):
     """Every stage row surfaces a 'Manage entries' link so any
     tournament viewer can reach the StageEntry list. Read-gating lives
