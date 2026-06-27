@@ -1503,19 +1503,206 @@ dl.kv .desc {
 
 /* Wide tables inside a panel (which clips overflow for its rounded
    corners) scroll horizontally on narrow screens instead of having
-   their right-hand columns — e.g. row actions — cut off. */
+   their right-hand columns — e.g. row actions — cut off. This is the
+   fallback for tables that are NOT converted to mobile cards (`.stack`)
+   below — e.g. the host-only confirm/preview grids. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-wrap > .table { margin-bottom: 0; }
 
 @media (max-width: 760px) {
-  /* On a phone, let the table reach its natural width and have the
-     wrapper scroll, rather than Bootstrap's width:100% squeezing
-     columns into unreadable slivers or the panel clipping the
-     right-hand columns (numbers, status, row actions) off-screen.
-     Keeping cells on one line also stops the standings tie-break
-     note from collapsing into a vertical sliver. */
-  .table-wrap .table th,
-  .table-wrap .table td { white-space: nowrap; }
+  .table-wrap .table:not(.stack) th,
+  .table-wrap .table:not(.stack) td { white-space: nowrap; }
+}
+
+/* ═══ Responsive "table → labeled cards" (opt-in: <table class="… stack">) ═══
+ * On phones each row becomes a bordered card and each cell a label/value
+ * line, the label coming from the cell's data-label. This surfaces the
+ * important fields and the row actions up front instead of clipping them
+ * off the right edge or hiding them behind a horizontal scroll. Every
+ * rule is scoped `.table.stack > tbody > tr > td` (specificity 0-2-3) so
+ * it beats Bootstrap's `.table > :not(caption) > * > *` and the nowrap
+ * fallback above without `!important`. Mono caps labels reuse the thead /
+ * dl.kv look. */
+@media (max-width: 760px) {
+  /* Header is meaningless once stacked, but keep it for screen readers. */
+  .table.stack thead {
+    position: absolute; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .table.stack,
+  .table.stack > tbody,
+  .table.stack > tbody > tr,
+  .table.stack > tbody > tr > td,
+  .table.stack > tbody > tr > th { display: block; width: auto; }
+
+  /* Each row is a card, separated by a single line inside the panel frame. */
+  .table.stack > tbody > tr {
+    padding: 8px 14px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .table.stack > tbody > tr:last-child { border-bottom: 0; }
+
+  /* Each cell: label (left) / value (right), quiet dashed separator. */
+  .table.stack > tbody > tr > td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 38px;
+    padding: 7px 0;
+    border: 0;
+    border-bottom: 1px dashed var(--line);
+    text-align: right;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .table.stack > tbody > tr > td:last-child { border-bottom: 0; }
+  .table.stack > tbody > tr > td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    text-align: left;
+    color: var(--mute);
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+  .table.stack > tbody > tr > td[data-label=""]::before { content: none; }
+
+  /* Cells not worth a line on a phone (e.g. ordinal #, drag grip). */
+  .table.stack > tbody > tr > td.hide-sm { display: none; }
+
+  /* Title cell: the row's name/identity — a full-width heading, no label. */
+  .table.stack > tbody > tr > td.stack-title {
+    display: block;
+    text-align: left;
+    border-bottom: 0;
+    padding: 2px 0 4px;
+    min-height: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .table.stack > tbody > tr > td.stack-title::before { content: none; }
+
+  /* Actions cell: full-width tappable button band at the foot of the card. */
+  .table.stack > tbody > tr > td.stack-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 10px;
+    border-bottom: 0;
+  }
+  .table.stack > tbody > tr > td.stack-actions::before { content: none; }
+  .table.stack > tbody > tr > td.stack-actions .row-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+  .table.stack > tbody > tr > td.stack-actions .row-actions form { display: block; margin: 0; }
+  .table.stack > tbody > tr > td.stack-actions .btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+    padding: 9px 14px;
+  }
+}
+
+/* ═══ Standings: bespoke compact card (rank · team · points + meta line) ═══
+ * The 10-column standings table would stack into ~8 label/value lines per
+ * team. Instead, on phones we show rank + team + points on one prominent
+ * line and fold the rest (P · W-D-L · GD) into a single muted meta line;
+ * GF/GA drop out. `.st-meta` is desktop-hidden and mobile-shown; the
+ * per-stat `.st-stat` cells are the reverse. */
+.table.standings .st-meta { display: none; }
+
+@media (max-width: 760px) {
+  .table.standings thead { display: none; }
+  .table.standings > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .table.standings > tbody > tr:last-child { border-bottom: 0; }
+  /* The accent qualifier/non-qualifier divider moves from the cells to the
+     row, since the cells no longer form a table row. */
+  .table.standings > tbody > tr[data-cut="true"] { border-top: 2px solid var(--accent); }
+
+  .table.standings > tbody > tr > td {
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .table.standings .st-rank { font-weight: 600; color: var(--mute); min-width: 1.4em; }
+  .table.standings .st-team { flex: 1; min-width: 0; font-weight: 500; }
+  /* The verbose tie-break pill would collide with Pts on one line; on a
+     phone it is folded into the compact meta line instead (see _table.html). */
+  .table.standings .st-team .pill { display: none; }
+  .table.standings .st-pts { font-weight: 700; }
+  .table.standings .st-pts::after {
+    content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px;
+  }
+  .table.standings .st-stat { display: none; }
+  .table.standings .st-meta {
+    display: block;
+    flex-basis: 100%;
+    color: var(--mute);
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+  }
+}
+
+/* ═══ Inline disclosure for secondary row actions (no JS) ═══
+ * A native <details> "More" toggle, used to keep one or two primary
+ * actions prominent while folding admin/destructive actions away. Compact
+ * inline pill on desktop; full-width inside a stacked card on a phone. */
+.row-disclosure { display: inline-block; }
+.row-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  padding: 5px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  user-select: none;
+}
+.row-disclosure > summary::-webkit-details-marker { display: none; }
+.row-disclosure > summary::after {
+  content: "▸"; color: var(--mute); font-size: 10px; transition: transform .12s;
+}
+.row-disclosure[open] > summary { color: var(--ink); border-color: var(--ink-2); }
+.row-disclosure[open] > summary::after { transform: rotate(90deg); }
+.row-disclosure > summary:hover { background: var(--surface-2); color: var(--ink); }
+.row-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.row-disclosure-body form { display: block; margin: 0; }
+
+@media (max-width: 760px) {
+  .table.stack .row-disclosure,
+  .table.stack .row-disclosure > summary { width: 100%; }
+  .table.stack .row-disclosure > summary { justify-content: center; min-height: 40px; }
+  .table.stack .row-disclosure-body .btn { width: 100%; justify-content: center; min-height: 40px; }
 }
 
 @media (max-width: 760px) {

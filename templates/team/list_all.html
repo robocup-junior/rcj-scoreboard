@@ -31,7 +31,7 @@
         {% endif %}
       </div>
       <div class="table-wrap">
-      <table class="table table-sm align-middle mb-0">
+      <table class="table table-sm align-middle mb-0 stack">
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -47,23 +47,23 @@
         <tbody>
           {% for team in teams %}
             <tr>
-              <td>{{ team.name }}</td>
-              <td>
+              <td class="stack-title">{{ team.name }}</td>
+              <td data-label="Country">
                 {% if team.country %}
                   <span title="{{ team.country.name }}">{{ team.country.code }}</span>
                 {% endif %}
               </td>
-              <td class="text-end">{{ team.start_number|default:"—" }}</td>
-              <td class="text-end">{{ team.seed|default:"—" }}</td>
+              <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
+              <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
               {% if can_see_member_fields %}
-                <td>
+                <td data-label="Mentor">
                   {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
                 </td>
               {% endif %}
               {% if can_edit %}
-                <td class="text-end">
-                  <span class="btn-group btn-group-sm">
-                    <a class="btn btn-outline-secondary"
+                <td class="text-end stack-actions" data-label="">
+                  <span class="row-actions">
+                    <a class="btn btn-sm btn-outline-secondary"
                        href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
                   </span>
                 </td>
