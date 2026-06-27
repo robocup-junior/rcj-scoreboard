@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, Max, OuterRef, ProtectedError, RestrictedError
+from django.db.models import Exists, F, Max, OuterRef, ProtectedError, RestrictedError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -344,8 +344,6 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # the LIMIT slice and select_related to keep the public page's
         # query budget flat. Matches without a scheduled_start sort last
         # (nulls_last) and render a "TBD" time.
-        from django.db.models import F
-
         from soccer.models import Match
 
         upcoming = list(

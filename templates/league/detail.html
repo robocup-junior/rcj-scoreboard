@@ -166,15 +166,14 @@
       </div>
     </div>
     <ul class="upnext">
+      {% timezone tournament.timezone %}
       {% for m in upcoming_matches %}
-        {% timezone tournament.timezone %}
-          {% ifchanged m.scheduled_start|date:"Y-m-d" %}
-            <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
-          {% endifchanged %}
-        {% endtimezone %}
+        {% ifchanged m.scheduled_start|date:"Y-m-d" %}
+          <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
+        {% endifchanged %}
         <li class="upnext-row">
           {% if nav_can_enter_results %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
-            <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBD{% endif %}</span>
+            <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
               <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
               <span class="upnext-vs">v</span>
@@ -187,6 +186,7 @@
           {% if nav_can_enter_results %}</a>{% else %}</div>{% endif %}
         </li>
       {% endfor %}
+      {% endtimezone %}
     </ul>
   </div>
 {% endif %}

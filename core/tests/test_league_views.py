@@ -426,7 +426,7 @@ def test_detail_view_upcoming_link_only_for_scorekeepers(client):
     # Anonymous viewer of a public tournament: plain div, no edit link.
     anon_body = client.get(url).content.decode()
     assert '<div class="upnext-link"' in anon_body
-    assert "match" not in anon_body or 'class="upnext-link" href' not in anon_body
+    assert '<a class="upnext-link"' not in anon_body
 
     # Host (a scorekeeper): the row is an anchor to match edit.
     host = UserFactory()
