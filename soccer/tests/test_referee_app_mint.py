@@ -101,9 +101,17 @@ def test_button_hidden_on_non_scheduled_match_edit_page(client):
 
 
 def _primary_button_href(body):
-    """href of the primary 'Open referee app' anchor (class btn-primary btn-lg)."""
-    m = re.search(r'<a\s+href="([^"]+)"[^>]*class="btn btn-primary btn-lg"', body)
-    return m.group(1) if m else None
+    """href of the primary 'Open referee app' anchor (the btn-primary button).
+
+    Locate the anchor by its class then read its href, so a benign template
+    attribute reorder (class before href) or an added class doesn't silently
+    break the assertion.
+    """
+    for tag in re.findall(r"<a\b[^>]*>", body):
+        if "btn-primary" in tag:
+            m = re.search(r'href="([^"]+)"', tag)
+            return m.group(1) if m else None
+    return None
 
 
 def test_handoff_primary_button_uses_custom_scheme_deeplink(client):
