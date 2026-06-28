@@ -1,4 +1,7 @@
 # soccer/tests/test_referee_app_mint.py
+import re
+from urllib.parse import quote
+
 import pytest
 from django.urls import reverse
 
@@ -96,50 +99,60 @@ def test_button_hidden_on_non_scheduled_match_edit_page(client):
     assert _url(tournament, match).encode() not in resp.content
 
 
+def _primary_button_href(body):
+    """href of the primary 'Open referee app' anchor (class btn-primary btn-lg)."""
+    m = re.search(r'<a\s+href="([^"]+)"[^>]*class="btn btn-primary btn-lg"', body)
+    return m.group(1) if m else None
+
+
 def test_handoff_primary_button_uses_custom_scheme_deeplink(client):
     # iOS suppresses Universal Links tapped from a page on the same domain, so
-    # the primary button must use the rcjrefmate:// custom scheme (exempt from
-    # the same-domain rule) rather than the https universal link.
-    import re
-    from urllib.parse import quote
-
+    # the PRIMARY button specifically must use the custom scheme (exempt from the
+    # same-domain rule) rather than the https universal link — assert the primary
+    # anchor's href, not just that a custom-scheme link exists somewhere.
     tournament, match, editor = _setup()
     client.force_login(editor)
     resp = client.post(_url(tournament, match))
     assert resp.status_code == 200
 
     body = resp.content.decode()
-    m = re.search(r'href="rcjrefmate://r/([^"]+)"', body)
-    assert m, "no rcjrefmate:// deep link found in handoff page"
-    encoded_token = m.group(1)
+    href = _primary_button_href(body)
+    assert href, "primary 'Open referee app' button not found"
+    assert href.startswith("rcjrefmate://r/"), f"primary button is not the deep link: {href}"
+    assert not href.startswith("http"), "primary button regressed to the https universal link"
 
     # The token in the deep link must be the same one carried by the https link,
-    # percent-encoded into a single path segment so it round-trips through the
+    # percent-encoded into the single path segment so it round-trips through the
     # app's Uri.decodeComponent(pathSegments.first).
+    encoded_token = href[len("rcjrefmate://r/") :]
     https = re.search(r"/r/([^/\"\s]+)/", body)
     assert https, "https landing link missing from handoff page"
     raw_token = https.group(1)
     assert encoded_token == quote(raw_token, safe="")
 
 
-def test_handoff_keeps_universal_landing_link_as_secondary(client):
+def test_handoff_keeps_universal_link_as_secondary_fallback(client):
+    # The https universal link stays on the page as the secondary "open in
+    # browser instead" fallback — distinct from the primary deep-link button.
     tournament, match, editor = _setup()
     client.force_login(editor)
     resp = client.post(_url(tournament, match))
     body = resp.content.decode()
-    # The absolute universal link (not-installed fallback / open-in-browser) is
-    # still present alongside the rcjrefmate:// deep link. The test client serves
-    # over http://testserver; in production this is the https universal link.
-    assert "rcjrefmate://r/" in body
-    assert "http://testserver/r/" in body
+
+    primary = _primary_button_href(body)
+    secondary = re.search(r">\s*Open in browser instead", body)
+    assert secondary, "secondary 'open in browser' link missing"
+    # The absolute /r/<token>/ universal link is present and is NOT the primary
+    # button's href (host-agnostic: production serves it over https, tests http).
+    universal = re.search(r'href="(https?://[^"]+/r/[^"]+/)"', body)
+    assert universal, "absolute universal /r/ link missing"
+    assert universal.group(1) != primary
 
 
 def test_app_link_has_trailing_slash_and_no_redirect(client):
     # The minted App Link must match the r/<token>/ route exactly. Without the
     # trailing slash, opening it triggers a CommonMiddleware 301 whose redirect
     # lacks the no-store/no-referrer headers and logs the token.
-    import re
-
     tournament, match, editor = _setup()
     client.force_login(editor)
     resp = client.post(_url(tournament, match))
