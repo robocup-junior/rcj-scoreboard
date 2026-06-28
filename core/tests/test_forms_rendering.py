@@ -58,3 +58,25 @@ def test_referee_leagues_renders_as_real_checkboxes():
     # Bootstrap .form-check layout: each option wrapped, label aligned.
     assert 'class="form-check"' in html
     assert 'class="form-check-label"' in html
+
+
+def test_radio_select_renders_as_form_check_radios():
+    """The multiple_input.html override also governs RadioSelect.
+
+    CheckboxSelectMultiple and RadioSelect share the override (via
+    checkbox_select.html / radio.html), so the radio path needs its own
+    markup assertion — e.g. the soccer ResultForm ``forfeit_side`` field
+    renders through this template.
+    """
+
+    field = forms.ChoiceField(
+        choices=[("home", "Home forfeits"), ("away", "Away forfeits")],
+        widget=forms.RadioSelect,
+    )
+    form = type("F", (forms.Form,), {"forfeit_side": field})()
+    html = str(form["forfeit_side"])
+    assert 'type="radio"' in html
+    assert "form-check-input" in html
+    assert "form-control" not in html
+    assert 'class="form-check"' in html
+    assert 'class="form-check-label"' in html
