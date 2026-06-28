@@ -47,6 +47,7 @@ def test_partition_splits_and_orders():
     [unscheduled] = MatchReferee.objects.bulk_create(
         [MatchReferee(match=unscheduled_match, referee=ref)]
     )
+    unscheduled.refresh_from_db()
     # MatchReferee.clean() requires scheduled_start to be set, so we create
     # the assignment while the match is SCHEDULED, then flip to COMPLETED via
     # .update() which bypasses clean().
