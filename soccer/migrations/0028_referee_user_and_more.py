@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0013_pendingtoast_level_check'),
-        ('soccer', '0026_matchcapabilitytoken_resultsubmission'),
+        ('soccer', '0027_match_away_confirmed_match_home_confirmed'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
