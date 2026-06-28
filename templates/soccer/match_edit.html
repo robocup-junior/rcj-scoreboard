@@ -20,9 +20,12 @@
   {% endif %}
 
   {% if match.status == "scheduled" %}
-    <form method="post" action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
+    <form method="post" class="mb-3"
+          action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
       {% csrf_token %}
-      <button type="submit">Open in referee app</button>
+      <button type="submit" class="btn btn-outline-primary">
+        Open in referee app <span aria-hidden="true">↗</span>
+      </button>
     </form>
   {% endif %}
 

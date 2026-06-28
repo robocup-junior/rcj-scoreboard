@@ -1384,6 +1384,22 @@ dl.kv .desc {
 }
 .mre-meta .mre-open-link:hover { text-decoration: underline; }
 
+/* Referee-app affordance on a submittable row — a <button> (it POSTs a
+   sibling mint form) reset to read as the quiet accent link the locked
+   rows use for "Open →". */
+.mre-meta .mre-refapp-link {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--accent);
+  font-weight: 500;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.mre-meta .mre-refapp-link:hover { text-decoration: underline; }
+
 /* Inline status slot — absorbs error/conflict/lock messages from JS. */
 .mre-status {
   grid-column: 1 / -1;
