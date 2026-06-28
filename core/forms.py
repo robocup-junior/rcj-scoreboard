@@ -613,6 +613,7 @@ class RefereeForm(forms.ModelForm):
             # used by the availability / stage-entry forms.
             raise TypeError("RefereeForm requires tournament=")
         self._tournament = tournament
+        self._linked_user = None
         # Only pin the tournament on create. On edit the referee already
         # carries its tournament FK; rewriting it would silently hijack
         # a referee into the wrong tournament.
