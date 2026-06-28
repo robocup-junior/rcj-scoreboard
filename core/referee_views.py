@@ -14,7 +14,6 @@ sub-resource mirroring venue availability — minus the warning flow, since
 ``RefereeAvailability.clean()`` rejects out-of-range windows outright.
 """
 
-from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Count, F, ProtectedError
 from django.http import Http404
@@ -24,7 +23,12 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import RefereeAvailabilityForm, RefereeForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _TournamentScopedMixin
+from core.mixins import (
+    HostRequiredMixin,
+    LoginRequiredVisibleMixin,
+    PublicOrMemberMixin,
+    _TournamentScopedMixin,
+)
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament
@@ -124,7 +128,7 @@ class RefereeMatchesView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView)
         return ctx
 
 
-class MyMatchesView(LoginRequiredMixin, PublicOrMemberMixin, TemplateView):
+class MyMatchesView(LoginRequiredVisibleMixin, TemplateView):
     """The logged-in user's own schedule in THIS tournament.
 
     Auto-resolves the Referee record linked to request.user within the

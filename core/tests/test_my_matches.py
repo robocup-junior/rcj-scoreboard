@@ -65,6 +65,24 @@ def test_referee_with_no_matches_sees_empty_state(client):
     assert b"No upcoming matches" in resp.content
 
 
+def test_private_tournament_anon_gets_404_not_redirect(client):
+    """Anon on a PRIVATE tournament must 404, not 302 (slug-existence leak guard).
+
+    An anonymous user must get the same 404 response for a private
+    tournament's my-matches URL as for a completely nonexistent slug, so
+    that slug existence cannot be inferred from the HTTP status code.
+    """
+    private_t = TournamentFactory(is_public=False)
+    # Anonymous request to a private tournament → 404, not login redirect
+    resp_private = client.get(_url(private_t))
+    assert resp_private.status_code == 404
+
+    # Anonymous request to a nonexistent slug → also 404
+    nonexistent_url = reverse("tournament:my_matches", kwargs={"slug": "does-not-exist"})
+    resp_nonexistent = client.get(nonexistent_url)
+    assert resp_nonexistent.status_code == 404
+
+
 def test_sidebar_link_present_only_for_referees(client):
     t = TournamentFactory(is_public=True)
     dash = reverse("tournament:dashboard", kwargs={"slug": t.slug})

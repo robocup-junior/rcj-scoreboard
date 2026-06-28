@@ -135,6 +135,21 @@ class _RoleGuardedMixin(_TournamentScopedMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
+class LoginRequiredVisibleMixin(_RoleGuardedMixin):
+    """Allow any *authenticated* caller who can see the tournament.
+
+    Same visibility → authentication order as the role mixins (login
+    redirect baked into _RoleGuardedMixin.dispatch), but with no extra
+    role requirement. Use for member-facing pages that need a logged-in
+    user but no host/editor privilege. Anonymous callers get a login
+    redirect on visible tournaments and a 404 on private ones (so private
+    slugs stay indistinguishable from nonexistent ones).
+    """
+
+    def has_required_role(self, user, tournament) -> bool:
+        return True
+
+
 class EditorRequiredMixin(_RoleGuardedMixin):
     """Allow if the caller can write match results (scopes.can_enter_results)."""
 

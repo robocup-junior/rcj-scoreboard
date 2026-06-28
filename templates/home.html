@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {% block title %}Home · RCJ Scoreboard{% endblock %}
 
@@ -50,7 +51,7 @@
         <tbody>
           {% for a in my_upcoming %}
             <tr>
-              <td class="mono">{{ a.match.scheduled_start|date:"Y-m-d H:i" }}</td>
+              <td class="mono">{% timezone a.referee.tournament.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
               <td>
                 <a href="{% url 'tournament:my_matches' slug=a.referee.tournament.slug %}"
                    style="color:var(--ink);font-weight:500;text-decoration:none">{{ a.referee.tournament.name }}</a>
