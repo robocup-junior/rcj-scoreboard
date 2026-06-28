@@ -188,7 +188,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   .topbar .crumbs,
   .topbar .kbar { display: none; }
 
-  .nav-toggle { display: inline-flex; }
+  /* Revealed only once nav.js adds .nav-ready, so a no-JS page never shows
+     a hamburger that can't open the (JS-driven) drawer. */
+  .app.nav-ready .nav-toggle { display: inline-flex; }
 
   /* The sidebar becomes an off-canvas drawer: fixed, parked off the left
      edge, slid into view when .app gains .nav-open (toggled in nav.js).
@@ -202,10 +204,14 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     max-height: none;
     z-index: 30;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    /* Closed: off-canvas AND removed from the tab order / a11y tree so
+       keyboard and screen-reader users can't land on hidden nav links.
+       visibility transitions discretely at the end of the slide-out. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s ease;
     box-shadow: 2px 0 14px rgba(44, 26, 16, 0.14);
   }
-  .app.nav-open .sidebar { transform: translateX(0); }
+  .app.nav-open .sidebar { transform: translateX(0); visibility: visible; }
   .app.nav-open .nav-scrim { display: block; }
 }
 

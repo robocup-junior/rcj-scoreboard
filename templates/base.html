@@ -76,7 +76,7 @@
 
       {# ═════════════ SIDEBAR ═════════════ #}
       {% if request.user.is_authenticated %}
-        <aside class="sidebar" id="app-sidebar" aria-label="Primary navigation">
+        <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
           {% include "_sidebar.html" %}
         </aside>
         {# Backdrop behind the open drawer (≤760px). Click to dismiss.   #}
