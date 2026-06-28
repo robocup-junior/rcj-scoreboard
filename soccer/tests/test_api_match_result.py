@@ -360,6 +360,284 @@ def test_falsey_nonstring_comment_is_422(client, bad_comment):
     assert match.status == Match.Status.SCHEDULED
 
 
+def test_confirmations_accepted_and_stored(client):
+    # Both teams agreed: the two booleans are accepted, persisted on the Match,
+    # and reflected back in the success body.
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": True,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["home_confirmed"] is True
+    assert body["away_confirmed"] is True
+    match.refresh_from_db()
+    assert match.home_confirmed is True
+    assert match.away_confirmed is True
+
+
+def test_confirmations_absent_default_false(client):
+    # Existing clients send no confirmation fields: both default to False and are
+    # surfaced as False in the response.
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["home_confirmed"] is False
+    assert body["away_confirmed"] is False
+    match.refresh_from_db()
+    assert match.home_confirmed is False
+    assert match.away_confirmed is False
+
+
+def test_one_team_confirmed(client):
+    # A disagreeing team is submitted unconfirmed; the other is confirmed.
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 3,
+            "away_goals": 0,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": False,
+        },
+    )
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert match.home_confirmed is True
+    assert match.away_confirmed is False
+
+
+@pytest.mark.parametrize("field", ["home_confirmed", "away_confirmed"])
+@pytest.mark.parametrize("bad_value", [0, 1, "true", "false", [], {}])
+def test_nonbool_confirmation_is_422(client, field, bad_value):
+    # Strict bool: anything that is not a JSON true/false is rejected, and the
+    # match is left untouched (no commit).
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 1,
+            "away_goals": 0,
+            "version": match.version,
+            "idempotency_key": "k1",
+            field: bad_value,
+        },
+    )
+    assert resp.status_code == 422
+    assert field in resp.json()["errors"]
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
+def test_identical_retry_with_confirmations_replays(client):
+    # Same key, same flags -> the stored 200 is replayed, no second row.
+    match, token, raw, _ = _setup()
+    body = {
+        "home_goals": 2,
+        "away_goals": 1,
+        "version": match.version,
+        "idempotency_key": "k1",
+        "home_confirmed": True,
+        "away_confirmed": False,
+    }
+    first = _post(client, raw, body)
+    second = _post(client, raw, body)
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
+
+
+def test_same_key_different_confirmation_is_409_reuse(client):
+    # Confirmations are part of the request hash: a same-key resubmit that flips a
+    # confirmation flag is a key reuse, not a replay.
+    match, _token, raw, _ = _setup()
+    _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": True,
+        },
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": False,
+        },
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+def test_recovery_rejects_mismatched_confirmation(client):
+    # Crash recovery, but the retry flips a confirmation flag (different payload,
+    # same idempotency key). Because the flags are part of the request hash, the
+    # "recognize our own write" predicate must NOT claim this as a replay — it is
+    # a different submission, so the already-COMPLETED match is terminal.
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=1,
+        reported_by=editor,
+        home_confirmed=False,
+        away_confirmed=False,
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "terminal"
+    assert ResultSubmission.objects.filter(token=token).count() == 0
+    token.refresh_from_db()
+    assert token.consumed_at is None
+
+
+def test_recovery_accepts_matching_confirmation(client):
+    # Genuine idempotent retry of a committed-but-unrecorded write: the flags
+    # match, so recovery fires and the recovered body reflects the stored
+    # confirmations (read off the row, not the request).
+    match, token, raw, editor = _setup()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED,
+        home_goals=2,
+        away_goals=1,
+        reported_by=editor,
+        home_confirmed=True,
+        away_confirmed=False,
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+            "away_confirmed": False,
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["home_confirmed"] is True
+    assert body["away_confirmed"] is False
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+
+
+def test_confirmations_recorded_in_auditlog(client):
+    # The confirmation flags are written via QuerySet.update(), so they only
+    # reach the audit diff if listed in MATCH_RESULT_AUDIT_FIELDS. A submit that
+    # flips home_confirmed must show up in the LogEntry change-set.
+    from auditlog.models import LogEntry
+
+    match, _token, raw, _ = _setup()
+    _post(
+        client,
+        raw,
+        {
+            "home_goals": 1,
+            "away_goals": 0,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
+    assert entry is not None
+    assert entry.changes_dict["home_confirmed"] == ["False", "True"]
+
+
+def test_legacy_hash_retry_replays(client):
+    # A ResultSubmission written before the confirmation fields existed stored a
+    # hash over (home, away, comment) only. A confirmation-free retry of the
+    # same key after the upgrade must still replay it, not return 409 — the new
+    # default-False fields would otherwise change the hash shape.
+    from soccer.api.views import _legacy_request_hash
+
+    match, token, raw, _ = _setup()
+    stored_body = {"ok": True, "code": match.code, "home_goals": 2, "away_goals": 1}
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=_legacy_request_hash(2, 1, ""),
+        response_status=200,
+        response_body=stored_body,
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == stored_body
+
+
+def test_legacy_hash_retry_with_confirmation_is_409(client):
+    # Back-compat must not swallow NEW information: a retry of a legacy row that
+    # now carries a confirmation flag is a different submission -> 409 reuse.
+    from soccer.api.views import _legacy_request_hash
+
+    match, token, raw, _ = _setup()
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=_legacy_request_hash(2, 1, ""),
+        response_status=200,
+        response_body={"ok": True},
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "home_confirmed": True,
+        },
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
 def test_record_lock_branches(client):
     # Direct unit test of _record's row-locked branches:
     #   1st call  -> consumes token + stores the row, returns (200, body1)

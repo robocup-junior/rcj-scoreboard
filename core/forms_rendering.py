@@ -30,7 +30,12 @@ class RcjBoundField(forms.BoundField):
         widget = widget or self.field.widget
         if widget.is_hidden:
             return attrs
-        if isinstance(widget, forms.CheckboxInput):
+        if isinstance(widget, (forms.CheckboxInput, forms.RadioSelect)):
+            # Single checkbox plus the grouped checkbox/radio widgets.
+            # CheckboxSelectMultiple subclasses RadioSelect (a ChoiceWidget,
+            # *not* a Select), so it must be matched here — otherwise it
+            # falls through to ``form-control`` and Bootstrap renders each
+            # checkbox as a full-width text-input box.
             css = "form-check-input"
         elif isinstance(widget, forms.Select):
             # Covers NullBooleanSelect / SelectMultiple subclasses too.

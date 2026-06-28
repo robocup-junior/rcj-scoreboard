@@ -12,7 +12,8 @@
 <h2 class="h4 mb-3">Referees</h2>
 
 {% if referees %}
-  <table class="table table-sm align-middle">
+  <div class="table-wrap">
+  <table class="table table-sm align-middle stack">
     <thead>
       <tr>
         <th scope="col">Name</th>
@@ -25,20 +26,20 @@
     <tbody>
       {% for referee in referees %}
         <tr>
-          <td>
+          <td class="stack-title">
             <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.first_name }} {{ referee.last_name }}</a>
           </td>
-          <td>{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
-          <td>
+          <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
+          <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          <td class="text-end">{{ referee.availability_count }}</td>
+          <td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>
           {% if can_edit %}
-            <td class="text-end">
-              <span class="btn-group btn-group-sm">
-                <a class="btn btn-outline-secondary"
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
-                <a class="btn btn-outline-danger"
+                <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
               </span>
             </td>
@@ -47,6 +48,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <p class="text-muted">
     No referees yet.

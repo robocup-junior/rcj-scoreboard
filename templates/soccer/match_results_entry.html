@@ -135,6 +135,15 @@
               <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
               <span class="mre-meta-sep">·</span>
               <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
+              {% comment %}
+                Submits the sibling refapp-<code> form declared after the grid
+                via the HTML `form` attribute: a nested form here would be
+                invalid markup, and the row form itself is owned by the JS
+                submit handler.
+              {% endcomment %}
+              <button type="submit" form="refapp-{{ m.code }}" class="mre-refapp-link">
+                Referee app <span aria-hidden="true">↗</span>
+              </button>
             </div>
 
             <div class="mre-status" role="status"></div>
@@ -184,6 +193,18 @@
     </div>
   {% endif %}
 </section>
+
+{% comment %}
+  Referee-app mint forms for each scheduled row. Kept out of .mre-rows so they
+  don't sit between two .mre-row elements and break the adjacent-row dividers;
+  the in-row buttons target them by id via their HTML `form` attribute.
+{% endcomment %}
+{% for group in time_groups %}{% for m in group.matches %}{% if m.is_submittable %}
+  <form id="refapp-{{ m.code }}" method="post" hidden
+        action="{% url 'soccer:match_referee_app' slug=tournament.slug code=m.code %}">
+    {% csrf_token %}
+  </form>
+{% endif %}{% endfor %}{% endfor %}
 
 <ul id="mre-ghost" class="mre-ghost" aria-live="polite"></ul>
 

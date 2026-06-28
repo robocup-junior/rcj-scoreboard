@@ -12,7 +12,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.models import Referee, SoccerStageConfig
+from soccer.models import Match, Referee, SoccerStageConfig
 from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
@@ -60,6 +60,17 @@ def test_stage_is_readonly_on_change_but_editable_on_add():
     cfg = SoccerStageConfigFactory()
     assert "stage" in ma.get_readonly_fields(request=None, obj=cfg)
     assert "stage" not in ma.get_readonly_fields(request=None, obj=None)
+
+
+@pytest.mark.django_db
+def test_match_confirmations_are_readonly_in_admin():
+    """The per-team confirmation flags are a referee-app signal set only by
+    the result API. The admin exposes them display-only so staff cannot
+    hand-toggle "team agreed"; verify the get_readonly_fields contract."""
+    ma = admin.site._registry[Match]
+    readonly = ma.get_readonly_fields(request=None, obj=None)
+    assert "home_confirmed" in readonly
+    assert "away_confirmed" in readonly
 
 
 @pytest.mark.django_db

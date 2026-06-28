@@ -438,6 +438,14 @@ class Match(models.Model):
     )
 
     comment = models.TextField(blank=True, default="")
+    home_confirmed = models.BooleanField(
+        default=False,
+        help_text="Home team agreed with the submitted result (referee app).",
+    )
+    away_confirmed = models.BooleanField(
+        default=False,
+        help_text="Away team agreed with the submitted result (referee app).",
+    )
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

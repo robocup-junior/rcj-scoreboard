@@ -3,24 +3,29 @@
 {% block title %}Create tournament · RCJ Scoreboard{% endblock %}
 
 {% block content %}
-<div class="row">
-  <div class="col-lg-8 col-xl-6">
-    <h1 class="h3 mb-3">Create tournament</h1>
-
-    <form method="post" novalidate>
-      {% csrf_token %}
-
-      {% for field in form %}
-        {% include "tournament/_form_field.html" with field=field %}
-      {% endfor %}
-
-      {% if form.non_field_errors %}
-        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-      {% endif %}
-
-      <button type="submit" class="btn btn-primary">Create tournament</button>
-      <a href="/" class="btn btn-link">Cancel</a>
-    </form>
+<div class="main-head">
+  <div>
+    <div class="eyebrow">new</div>
+    <h1>Create tournament</h1>
   </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Create tournament</button>
+      <a href="/" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
 </div>
 {% endblock %}
