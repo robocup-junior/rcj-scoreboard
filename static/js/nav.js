@@ -21,14 +21,27 @@
   const scrim = document.querySelector(".nav-scrim");
   const main = document.querySelector(".main");
   const footer = document.querySelector(".site-footer");
+  const topbar = toggle.closest(".topbar");
   const mobile = window.matchMedia("(max-width: 760px)");
+
+  // Everything that must go inert while the drawer is open: the main column,
+  // the footer, and every topbar control EXCEPT the toggle itself (which
+  // stays live as the close control). With only the toggle and the drawer
+  // links left focusable, Tab cycles within them — native containment, no
+  // manual focus trap needed. The scrim is deliberately excluded so it can
+  // still receive the dismiss click.
+  const inertTargets = [main, footer].filter(Boolean);
+  if (topbar) {
+    Array.prototype.forEach.call(topbar.children, function (child) {
+      if (child !== toggle) inertTargets.push(child);
+    });
+  }
 
   // Reveal the toggle now that the drawer is wired up.
   app.classList.add("nav-ready");
 
   function setBackgroundInert(on) {
-    [main, footer].forEach(function (el) {
-      if (!el) return;
+    inertTargets.forEach(function (el) {
       if (on) el.setAttribute("inert", "");
       else el.removeAttribute("inert");
     });
@@ -40,13 +53,20 @@
     if (open === app.classList.contains("nav-open")) return;
     app.classList.toggle("nav-open", open);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.setAttribute(
+      "aria-label",
+      open ? "Close navigation menu" : "Open navigation menu",
+    );
     // Keep focus and the accessibility tree inside the drawer while open;
     // the closed drawer is already removed from both by the theme's
     // `visibility: hidden`.
     setBackgroundInert(open);
     if (open) {
       (sidebar.querySelector("a, button, [tabindex]") || sidebar).focus();
-    } else {
+    } else if (mobile.matches) {
+      // Only return focus to the toggle when it's the visible control. On a
+      // desktop-breakpoint close it's display:none, so leave focus on the
+      // now-visible sidebar rail rather than sending it nowhere.
       toggle.focus();
     }
   }
