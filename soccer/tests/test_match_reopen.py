@@ -66,6 +66,21 @@ class TestReopenServiceHappyPath:
         assert match.comment == ""
         assert match.version == pre_version + 1
 
+    def test_reopen_clears_referee_confirmations(self):
+        # A reopened match wipes the previous result, including the referee
+        # app's per-team confirmation flags — otherwise a re-completed match
+        # would carry stale agreement from a result the teams never saw.
+        _, match = _completed_match()
+        Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
+        match.refresh_from_db()
+        host = UserFactory()
+
+        outcome = reopen_match(match=match, actor=host, submitted_version=match.version)
+
+        assert outcome.ok is True
+        assert match.home_confirmed is False
+        assert match.away_confirmed is False
+
     def test_forfeited_match_becomes_scheduled(self):
         # Build a fresh scheduled match and transition scheduled→forfeited
         # (the completed→forfeited transition is blocked by the state

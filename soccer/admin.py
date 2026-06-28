@@ -111,7 +111,21 @@ class MatchAdmin(admin.ModelAdmin):
     )
     search_fields = ("code", "home_team__name", "away_team__name")
     autocomplete_fields = ("stage", "home_team", "away_team", "venue", "reported_by")
-    readonly_fields = ("code", "version", "created_at", "updated_at")
+    # `home_confirmed`/`away_confirmed` are display-only here: they are a
+    # referee-app signal set exclusively by the result API, never hand-set.
+    # Leaving them editable would render checkboxes inviting staff to toggle
+    # "team agreed" for a result the teams never saw. Readonly keeps them
+    # inspectable without making admin a write path that can flip them True
+    # (clearing on result *amend* is left to the audited host flows, matching
+    # how admin already bypasses the version-CAS, audit snapshot, and points).
+    readonly_fields = (
+        "code",
+        "version",
+        "created_at",
+        "updated_at",
+        "home_confirmed",
+        "away_confirmed",
+    )
     inlines = (MatchRefereeInline,)
 
 

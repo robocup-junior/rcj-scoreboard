@@ -228,6 +228,36 @@ class TestMatchEditPostHappy:
         assert match.reported_at is not None
         assert match.version == before_version + 1
 
+    def test_completed_amend_clears_referee_confirmations(self, client):
+        # A host amending a referee-confirmed result enters a new result by
+        # hand; the teams never confirmed it, so both confirmation flags must
+        # be cleared (the edit form does not collect them).
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            home_confirmed=True,
+            away_confirmed=True,
+        )
+        match.refresh_from_db()
+
+        response = self._post(
+            client, tournament, match, home_goals=3, away_goals=1, version=match.version
+        )
+
+        assert response.status_code == 302
+        match.refresh_from_db()
+        assert match.home_goals == 3
+        assert match.home_confirmed is False
+        assert match.away_confirmed is False
+
     def test_cancel_clears_result_fields(self, client):
         tournament, match = _match_for_tournament()
         editor = _editor(tournament)
