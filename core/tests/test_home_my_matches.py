@@ -48,6 +48,17 @@ def test_section_shows_upcoming_across_tournaments(client):
     assert resp.status_code == 200
     assert b"Your upcoming matches" in resp.content
 
+    # Verify both tournaments appear in the rendered content
+    content = resp.content.decode("utf-8")
+    assert ref_a.tournament.name in content
+    assert ref_b.tournament.name in content
+
+    # Verify earlier match (Jan 1) appears before later match (Feb 1)
+    # using rendered datetime strings as ordering markers
+    earlier_marker = "2027-01-01 09:00"
+    later_marker = "2027-02-01 09:00"
+    assert content.index(earlier_marker) < content.index(later_marker)
+
 
 def test_section_hidden_when_referee_but_no_upcoming(client):
     user = UserFactory()
