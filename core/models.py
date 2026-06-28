@@ -454,7 +454,16 @@ class Venue(models.Model):
         ],
         help_text="Must contain a number, e.g. 'Field 1'.",
     )
-    short_name = models.CharField(max_length=20)
+    short_name = models.CharField(
+        max_length=20,
+        validators=[
+            RegexValidator(
+                r"\d",
+                "Venue short name must contain a number.",
+            )
+        ],
+        help_text="Must contain a number, e.g. 'F1'.",
+    )
     leagues = models.ManyToManyField(
         League,
         blank=True,

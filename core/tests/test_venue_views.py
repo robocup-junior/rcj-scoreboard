@@ -199,7 +199,7 @@ def test_venue_update_preserves_admin_set_multi_league(client):
     client.force_login(_host(t))
     response = client.post(
         _edit_url(t, ir, venue),
-        data={"name": "Shared Renamed 2", "short_name": "SR"},
+        data={"name": "Shared Renamed 2", "short_name": "SR2"},
     )
     assert response.status_code == 302
     venue.refresh_from_db()
@@ -704,7 +704,7 @@ def test_venue_update_with_next_carries_to_detail(client):
             "tournament:venue_edit",
             kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
         ),
-        data={"name": "Renamed 2", "short_name": "RN", "next": back},
+        data={"name": "Renamed 2", "short_name": "RN2", "next": back},
     )
     assert response.status_code == 302
     assert response.url.startswith(_detail_url(t, league, venue))
