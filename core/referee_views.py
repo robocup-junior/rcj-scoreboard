@@ -14,8 +14,10 @@ sub-resource mirroring venue availability — minus the warning flow, since
 ``RefereeAvailability.clean()`` rejects out-of-range windows outright.
 """
 
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Count, F, ProtectedError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
@@ -116,6 +118,31 @@ class RefereeMatchesView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView)
         ctx["tournament"] = self.tournament
         ctx["referee"] = referee
         ctx["schedule_title"] = f"{referee.first_name} {referee.last_name}"
+        ctx["upcoming"] = upcoming
+        ctx["unscheduled"] = unscheduled
+        ctx["past"] = past
+        return ctx
+
+
+class MyMatchesView(LoginRequiredMixin, PublicOrMemberMixin, TemplateView):
+    """The logged-in user's own schedule in THIS tournament.
+
+    Auto-resolves the Referee record linked to request.user within the
+    tournament (404 if they are not a referee here), so a referee need not
+    know their own id. Read-only.
+    """
+
+    template_name = "referee/matches.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.tournament.referees.filter(user=self.request.user).first()
+        if referee is None:
+            raise Http404("You are not a referee in this tournament.")
+        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        ctx["tournament"] = self.tournament
+        ctx["referee"] = referee
+        ctx["schedule_title"] = f"My matches — {referee.first_name} {referee.last_name}"
         ctx["upcoming"] = upcoming
         ctx["unscheduled"] = unscheduled
         ctx["past"] = past
