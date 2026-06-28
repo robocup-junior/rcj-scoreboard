@@ -1,0 +1,18 @@
+{% comment %}
+Project override of Django's multiple_input.html (used by both
+CheckboxSelectMultiple and RadioSelect via checkbox_select.html /
+radio.html). Wraps each option in Bootstrap's `.form-check` row so the
+`form-check-input` class injected by core.forms_rendering.RcjBoundField
+lays out as a proper checkbox/radio with an aligned `.form-check-label`.
+
+The widget-level `class` (form-check-input) is intentionally NOT rendered
+on the outer wrapper — it only belongs on the option <input>s, which
+inherit it via ChoiceWidget.option_inherits_attrs.
+{% endcomment %}
+{% with id=widget.attrs.id %}<div{% if id %} id="{{ id }}"{% endif %}>{% for group, options, index in widget.optgroups %}{% if group %}
+  <div class="mb-2"><label class="form-label">{{ group }}</label>{% endif %}{% for option in options %}
+  <div class="form-check">{% include "django/forms/widgets/input.html" with widget=option %}{% if option.label %}
+    <label class="form-check-label"{% if option.attrs.id %} for="{{ option.attrs.id }}"{% endif %}>{{ option.label }}</label>{% endif %}
+  </div>{% endfor %}{% if group %}
+  </div>{% endif %}{% endfor %}
+</div>{% endwith %}
