@@ -44,6 +44,7 @@ from functools import lru_cache
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
 from django.db.models import Prefetch
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PendingToast, RegionAdmin
@@ -151,8 +152,6 @@ def nav(request):
 
         is_ref = Referee.objects.filter(tournament__slug=current_slug, user=user).exists()
         if is_ref:
-            from django.urls import reverse
-
             nav_my_matches_url = reverse("tournament:my_matches", kwargs={"slug": current_slug})
 
     return {

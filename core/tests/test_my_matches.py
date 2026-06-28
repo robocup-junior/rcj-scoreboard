@@ -36,6 +36,7 @@ def test_resolves_to_logged_in_users_referee(client):
     client.force_login(user)
     resp = client.get(_url(t))
     assert resp.status_code == 200
+    assert b"My matches" in resp.content
     assert ref.last_name.encode() in resp.content
 
 
@@ -67,6 +68,9 @@ def test_referee_with_no_matches_sees_empty_state(client):
 def test_sidebar_link_present_only_for_referees(client):
     t = TournamentFactory(is_public=True)
     dash = reverse("tournament:dashboard", kwargs={"slug": t.slug})
+
+    # Anonymous user
+    assert b"My matches" not in client.get(dash).content
 
     non_ref = UserFactory()
     client.force_login(non_ref)
