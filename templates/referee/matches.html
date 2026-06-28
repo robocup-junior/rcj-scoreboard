@@ -1,0 +1,24 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Schedule · {{ schedule_title }}</h2>
+
+<h3 class="h5 mb-2">Upcoming</h3>
+{% if upcoming %}
+  {% include "referee/_match_rows.html" with assignments=upcoming %}
+{% else %}
+  <p class="text-muted">No upcoming matches.</p>
+{% endif %}
+
+{% if unscheduled %}
+  <h3 class="h5 mt-4 mb-2">Unscheduled</h3>
+  {% include "referee/_match_rows.html" with assignments=unscheduled %}
+{% endif %}
+
+{% if past %}
+  <details class="mt-4">
+    <summary class="h5">Past matches ({{ past|length }})</summary>
+    {% include "referee/_match_rows.html" with assignments=past %}
+  </details>
+{% endif %}
+{% endblock %}

@@ -8,6 +8,8 @@
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}
+  <a class="btn btn-outline-secondary btn-sm"
+     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
 {% endblock %}
 
 {% block tournament_content %}

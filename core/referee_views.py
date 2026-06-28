@@ -24,6 +24,7 @@ from django.views.generic.edit import CreateView, DeleteView, UpdateView
 from core.forms import RefereeAvailabilityForm, RefereeForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _TournamentScopedMixin
 from core.nav import NextUrlMixin, safe_next_url
+from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament
 from soccer.models import Referee
 
@@ -95,6 +96,29 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         # on validation error.
         if ctx["can_edit"]:
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
+        return ctx
+
+
+class RefereeMatchesView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+    """Public per-referee schedule: that referee's upcoming + past matches.
+
+    Read-only and gated by PublicOrMemberMixin, so it is visible to anyone
+    for a public tournament and 404s for private tournaments to non-members,
+    matching the rest of the referee surface.
+    """
+
+    template_name = "referee/matches.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.get_referee()
+        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        ctx["tournament"] = self.tournament
+        ctx["referee"] = referee
+        ctx["schedule_title"] = f"{referee.first_name} {referee.last_name}"
+        ctx["upcoming"] = upcoming
+        ctx["unscheduled"] = unscheduled
+        ctx["past"] = past
         return ctx
 
 

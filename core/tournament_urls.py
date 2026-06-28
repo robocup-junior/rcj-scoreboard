@@ -253,6 +253,11 @@ urlpatterns = [
         name="referee_detail",
     ),
     path(
+        "referees/<int:pk>/matches/",
+        referee_views.RefereeMatchesView.as_view(),
+        name="referee_matches",
+    ),
+    path(
         "referees/<int:pk>/edit/",
         referee_views.RefereeUpdateView.as_view(),
         name="referee_edit",
