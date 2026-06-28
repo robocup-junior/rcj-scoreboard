@@ -96,6 +96,44 @@ def test_button_hidden_on_non_scheduled_match_edit_page(client):
     assert _url(tournament, match).encode() not in resp.content
 
 
+def test_handoff_primary_button_uses_custom_scheme_deeplink(client):
+    # iOS suppresses Universal Links tapped from a page on the same domain, so
+    # the primary button must use the rcjrefmate:// custom scheme (exempt from
+    # the same-domain rule) rather than the https universal link.
+    import re
+    from urllib.parse import quote
+
+    tournament, match, editor = _setup()
+    client.force_login(editor)
+    resp = client.post(_url(tournament, match))
+    assert resp.status_code == 200
+
+    body = resp.content.decode()
+    m = re.search(r'href="rcjrefmate://r/([^"]+)"', body)
+    assert m, "no rcjrefmate:// deep link found in handoff page"
+    encoded_token = m.group(1)
+
+    # The token in the deep link must be the same one carried by the https link,
+    # percent-encoded into a single path segment so it round-trips through the
+    # app's Uri.decodeComponent(pathSegments.first).
+    https = re.search(r"/r/([^/\"\s]+)/", body)
+    assert https, "https landing link missing from handoff page"
+    raw_token = https.group(1)
+    assert encoded_token == quote(raw_token, safe="")
+
+
+def test_handoff_keeps_universal_landing_link_as_secondary(client):
+    tournament, match, editor = _setup()
+    client.force_login(editor)
+    resp = client.post(_url(tournament, match))
+    body = resp.content.decode()
+    # The absolute universal link (not-installed fallback / open-in-browser) is
+    # still present alongside the rcjrefmate:// deep link. The test client serves
+    # over http://testserver; in production this is the https universal link.
+    assert "rcjrefmate://r/" in body
+    assert "http://testserver/r/" in body
+
+
 def test_app_link_has_trailing_slash_and_no_redirect(client):
     # The minted App Link must match the r/<token>/ route exactly. Without the
     # trailing slash, opening it triggers a CommonMiddleware 301 whose redirect
@@ -105,8 +143,11 @@ def test_app_link_has_trailing_slash_and_no_redirect(client):
     tournament, match, editor = _setup()
     client.force_login(editor)
     resp = client.post(_url(tournament, match))
-    m = re.search(rb'/r/[^"\s]+', resp.content)
-    assert m, "no /r/ link found in handoff page"
+    # Target the absolute universal link specifically — the page also carries a
+    # rcjrefmate://r/<token> deep link (intentionally without a trailing slash),
+    # so an unanchored /r/ search would match the wrong one.
+    m = re.search(rb'https?://[^"\s]+/r/[^"\s]+', resp.content)
+    assert m, "no universal /r/ link found in handoff page"
     link = m.group(0).decode()
     assert link.endswith("/"), f"app link missing trailing slash: {link}"
     follow = client.get(link)
