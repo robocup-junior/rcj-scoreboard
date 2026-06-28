@@ -3,6 +3,7 @@ import re
 from urllib.parse import quote
 
 import pytest
+from django.conf import settings
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -116,15 +117,18 @@ def test_handoff_primary_button_uses_custom_scheme_deeplink(client):
     assert resp.status_code == 200
 
     body = resp.content.decode()
+    # Read the scheme from settings so the assertion tracks the configured value
+    # (REFEREE_APP_DEEPLINK_SCHEME), not a hardcoded literal.
+    prefix = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/"
     href = _primary_button_href(body)
     assert href, "primary 'Open referee app' button not found"
-    assert href.startswith("rcjrefmate://r/"), f"primary button is not the deep link: {href}"
+    assert href.startswith(prefix), f"primary button is not the deep link: {href}"
     assert not href.startswith("http"), "primary button regressed to the https universal link"
 
     # The token in the deep link must be the same one carried by the https link,
     # percent-encoded into the single path segment so it round-trips through the
     # app's Uri.decodeComponent(pathSegments.first).
-    encoded_token = href[len("rcjrefmate://r/") :]
+    encoded_token = href[len(prefix) :]
     https = re.search(r"/r/([^/\"\s]+)/", body)
     assert https, "https landing link missing from handoff page"
     raw_token = https.group(1)
