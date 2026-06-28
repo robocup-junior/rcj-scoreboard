@@ -12,7 +12,8 @@
 <h2 class="h4 mb-3">Venues — {{ league.abbrev }}</h2>
 
 {% if venues %}
-  <table class="table table-sm align-middle">
+  <div class="table-wrap">
+  <table class="table table-sm align-middle stack">
     <thead>
       <tr>
         <th scope="col">Name</th>
@@ -24,17 +25,17 @@
     <tbody>
       {% for venue in venues %}
         <tr>
-          <td>
+          <td class="stack-title">
             <a href="{% url_with_next 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">{{ venue.name }}</a>
           </td>
-          <td><code>{{ venue.short_name }}</code></td>
-          <td class="text-end">{{ venue.availability_count }}</td>
+          <td data-label="Short"><code>{{ venue.short_name }}</code></td>
+          <td class="text-end" data-label="Windows">{{ venue.availability_count }}</td>
           {% if can_edit %}
-            <td class="text-end">
-              <span class="btn-group btn-group-sm">
-                <a class="btn btn-outline-secondary"
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">Edit</a>
-                <a class="btn btn-outline-danger"
+                <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:venue_delete' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Delete</a>
               </span>
             </td>
@@ -43,6 +44,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 {% else %}
   <p class="text-muted">
     No venues yet.

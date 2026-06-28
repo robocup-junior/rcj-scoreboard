@@ -68,6 +68,7 @@
         <div class="panel-head">
           <div class="panel-title">Will place — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
         </div>
+        <div class="table-wrap">
         <table class="table table-sm">
           <thead>
             <tr><th>Match</th><th>Start</th><th>Venue</th><th>Referees</th></tr>
@@ -83,6 +84,7 @@
             {% endfor %}
           </tbody>
         </table>
+        </div>
       </div>
     {% endif %}
 
@@ -91,6 +93,7 @@
         <div class="panel-head">
           <div class="panel-title">Won't place — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
         </div>
+        <div class="table-wrap">
         <table class="table table-sm">
           <thead>
             <tr><th>Match</th><th>Reason</th><th>Detail</th></tr>
@@ -105,6 +108,7 @@
             {% endfor %}
           </tbody>
         </table>
+        </div>
       </div>
     {% endif %}
   {% endif %}
