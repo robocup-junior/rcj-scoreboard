@@ -24,6 +24,15 @@
 
       {# ═════════════ TOPBAR ═════════════ #}
       <header class="topbar">
+        {% if request.user.is_authenticated %}
+          {# Drawer trigger — only visible ≤760px (see .nav-toggle in the   #}
+          {# theme). Toggles the off-canvas sidebar; wired up in js/nav.js.  #}
+          <button type="button" class="nav-toggle"
+                  aria-label="Open navigation menu"
+                  aria-controls="app-sidebar" aria-expanded="false">
+            <span aria-hidden="true">☰</span>
+          </button>
+        {% endif %}
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">R</span>
           <a class="brand-name" href="/">rcj</a>
@@ -67,9 +76,12 @@
 
       {# ═════════════ SIDEBAR ═════════════ #}
       {% if request.user.is_authenticated %}
-        <aside class="sidebar" aria-label="Primary navigation">
+        <aside class="sidebar" id="app-sidebar" aria-label="Primary navigation">
           {% include "_sidebar.html" %}
         </aside>
+        {# Backdrop behind the open drawer (≤760px). Click to dismiss.   #}
+        {# Visibility is CSS-driven via .app.nav-open; default is hidden. #}
+        <div class="nav-scrim"></div>
       {% endif %}
 
       {# ═════════════ MAIN ═════════════ #}
@@ -115,5 +127,6 @@
             crossorigin="anonymous"
             defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
+    <script src="{% static 'js/nav.js' %}" defer></script>
   </body>
 </html>
