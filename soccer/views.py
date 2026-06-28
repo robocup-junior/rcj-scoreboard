@@ -1108,11 +1108,14 @@ class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
         # iOS suppresses Universal Links tapped from a page on the *same* domain
         # (this handoff page is served from the scoreboard domain, same as the
-        # https app_link), so the primary button uses the rcjrefmate:// custom
-        # scheme instead — custom schemes are exempt from that rule and always
-        # launch the registered app. Percent-encode `raw` into the single path
-        # segment so it round-trips the app's Uri.decodeComponent(pathSegments.first).
-        app_deeplink = f"rcjrefmate://r/{quote(raw, safe='')}"
+        # https app_link), so the primary button uses the custom scheme instead —
+        # custom schemes are exempt from that rule and always launch the
+        # registered app. Security trade-off (custom schemes are not domain-
+        # verified, so a local app could claim them) is documented and accepted
+        # in the referee-app design spec §7. `quote(raw, safe="")` is a no-op for
+        # today's `token_urlsafe` alphabet; it is kept so the link stays valid if
+        # the token format ever gains characters that need percent-encoding.
+        app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
         resp = render(
             request,
             "soccer/referee_app_handoff.html",
