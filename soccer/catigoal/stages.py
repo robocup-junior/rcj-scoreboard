@@ -17,6 +17,48 @@ UNKNOWN = "unknown"  # no rule matched; surfaced as a warning
 _SWISS_RE = re.compile(r"^\s*Swiss\s*R?(\d+)\s*$", re.I)
 _GP_NUM_RE = re.compile(r"group\s*phase\s*(\d+)\s*$", re.I)
 
+# Substrings (matched anywhere, case-insensitive) that mark a knockout /
+# single-elimination bracket. "final" already covers quarter-/semi-final
+# spellings; the bare "quarter"/"semi" entries also catch "Quarters"/"Semis".
+# Deliberately NOT included: "bracket" — too generic (a bracket can be RR
+# groups just as easily), so it stays UNKNOWN and is surfaced for review.
+_SINGLE_ELIM_KEYWORDS = (
+    "final",
+    "semi",
+    "quarter",
+    "playoff",
+    "play-off",
+    "play off",
+    "knockout",
+    "knock-out",
+    "knock out",
+    "elimination",
+    "round of",  # "Round of 16"
+    "last 16",
+    "last 8",
+    "last 4",
+    "repechage",
+    "third place",
+    "3rd place",
+    "bronze",
+)
+# Short abbreviations, matched only when they make up the whole stage name
+# (optionally with a trailing leg number) so "sf" can't fire inside an
+# unrelated word: QF, QF1, SF 2, GF, KO, RO16, RO 8.
+_SINGLE_ELIM_ABBREV_RE = re.compile(r"^(?:(?:qf|sf|gf|ko)\s*\d*|ro\s*\d+)$", re.I)
+
+# Substrings that mark a round-robin / group stage.
+_ROUND_ROBIN_KEYWORDS = (
+    "group",
+    "round robin",
+    "round-robin",
+    "pool",
+    "preliminary",
+    "prelim",
+    "division",
+    "league",
+)
+
 
 def classify_stage(name):
     low = name.strip().lower()
@@ -28,9 +70,11 @@ def classify_stage(name):
     m = _GP_NUM_RE.search(name)
     if m:
         return ROUND_ROBIN, int(m.group(1))
-    if "final" in low or "semi" in low:
+    # Single-elim before round-robin: a name carrying both (e.g. "Final Group")
+    # is treated as a knockout, preserving the historical precedence.
+    if any(k in low for k in _SINGLE_ELIM_KEYWORDS) or _SINGLE_ELIM_ABBREV_RE.match(low):
         return SINGLE_ELIM, None
-    if "group" in low or "round robin" in low or low == "rr" or low.startswith("stage"):
+    if any(k in low for k in _ROUND_ROBIN_KEYWORDS) or low == "rr" or low.startswith("stage"):
         return ROUND_ROBIN, None
     return UNKNOWN, None
 

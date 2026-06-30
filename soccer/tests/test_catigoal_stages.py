@@ -21,9 +21,30 @@ def test_classify_stage():
     assert classify_stage("Semifinals") == (SINGLE_ELIM, None)
     assert classify_stage("Finals") == (SINGLE_ELIM, None)
     assert classify_stage("Final") == (SINGLE_ELIM, None)
+    # Broader knockout vocabulary
+    assert classify_stage("Quarterfinals") == (SINGLE_ELIM, None)
+    assert classify_stage("Quarters") == (SINGLE_ELIM, None)
+    assert classify_stage("Playoffs") == (SINGLE_ELIM, None)
+    assert classify_stage("Play-off") == (SINGLE_ELIM, None)
+    assert classify_stage("Knockout") == (SINGLE_ELIM, None)
+    assert classify_stage("Round of 16") == (SINGLE_ELIM, None)
+    assert classify_stage("Last 8") == (SINGLE_ELIM, None)
+    assert classify_stage("Third place") == (SINGLE_ELIM, None)
+    assert classify_stage("Bronze Match") == (SINGLE_ELIM, None)
+    # Abbreviations only when they form the whole name (with optional leg no.)
+    assert classify_stage("QF") == (SINGLE_ELIM, None)
+    assert classify_stage("SF2") == (SINGLE_ELIM, None)
+    assert classify_stage("RO16") == (SINGLE_ELIM, None)
+    # Broader round-robin / group vocabulary
+    assert classify_stage("Pool A") == (ROUND_ROBIN, None)
+    assert classify_stage("Preliminary") == (ROUND_ROBIN, None)
+    assert classify_stage("Division 2") == (ROUND_ROBIN, None)
     assert classify_stage("Interview 3") == (SKIP, None)
     assert classify_stage("Friendly Match") == (SKIP, None)
+    # "bracket" stays deliberately unclassified (too generic), and a bare
+    # abbreviation embedded in a word must not trigger a false knockout match.
     assert classify_stage("Mystery Bracket") == (UNKNOWN, None)
+    assert classify_stage("Transfer Window") == (UNKNOWN, None)
 
 
 def test_group_name_to_int():
