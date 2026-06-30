@@ -168,9 +168,13 @@ def test_imported_scores_populate_standings():
     commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
-    stage = Stage.objects.filter(
-        league__tournament=t, stage_type="round_robin", matches__status="completed"
-    ).distinct().first()
+    stage = (
+        Stage.objects.filter(
+            league__tournament=t, stage_type="round_robin", matches__status="completed"
+        )
+        .distinct()
+        .first()
+    )
     assert stage is not None
     rows = standings.compute(stage)
     assert rows, "standings should list the stage's teams"
