@@ -1,5 +1,8 @@
 """Turn a Plan into template-safe context for the web preview page."""
 
+import datetime
+import zoneinfo
+
 # Warning kinds the host can act on before importing (supply a country, pick a
 # timezone, accept a mismatch). Everything not listed here that is also not a
 # "cannot import" kind falls back into this bucket, so a new warning kind is
@@ -46,6 +49,37 @@ def _grouped(plan, kinds, *, default):
     ]
 
 
+def _utc_offset_label(tz_name, ref_date):
+    """Human-readable UTC offset for ``tz_name`` (e.g. 'UTC-3'), or '' if the
+    name can't be resolved. CatiGoal publishes ``Etc/GMT±N`` with the sign
+    inverted vs the real offset (``Etc/GMT+3`` is UTC-3), so the bare name is
+    confusing — showing the resolved offset disambiguates it (#105 follow-up).
+    The offset is evaluated at the tournament's start date so a DST-aware zone
+    reflects the value that actually applies during the event."""
+    if not tz_name:
+        return ""
+    # Separate except clauses (not a tuple) so ruff's formatter can't rewrite
+    # them into the Py2-looking ``except A, B:`` form that is a SyntaxError on
+    # 3.14 — same hazard worked around in core.models.validate_timezone.
+    try:
+        zi = zoneinfo.ZoneInfo(tz_name)
+    except zoneinfo.ZoneInfoNotFoundError:
+        return ""
+    except ValueError:
+        return ""
+    ref = datetime.datetime.combine(
+        ref_date or datetime.date(2025, 1, 1), datetime.time(12, 0), tzinfo=zi
+    )
+    offset = ref.utcoffset()
+    if offset is None:
+        return ""
+    total = int(offset.total_seconds())
+    sign = "+" if total >= 0 else "-"
+    total = abs(total)
+    hours, minutes = total // 3600, (total % 3600) // 60
+    return f"UTC{sign}{hours}" + (f":{minutes:02d}" if minutes else "")
+
+
 def plan_to_context(plan):
     warnings_by_kind = {}
     for w in plan.warnings:
@@ -66,6 +100,7 @@ def plan_to_context(plan):
         "tournament_name": t.name if t else "",
         "tournament_action": t.action.value if t else "",
         "timezone": t.timezone if t else "",
+        "timezone_offset": _utc_offset_label(t.timezone if t else "", plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "warning_count": len(plan.warnings),

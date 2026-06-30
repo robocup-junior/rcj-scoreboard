@@ -4,7 +4,7 @@
 <div class="page">
   <h1>Preview import — {{ tournament_name }}</h1>
   <p class="text-muted">
-    Region {{ region.name }} · timezone {{ timezone }} ·
+    Region {{ region.name }} · timezone {{ timezone }}{% if timezone_offset %} ({{ timezone_offset }}){% endif %} ·
     {{ start_date }} – {{ end_date }} · tournament will be {{ tournament_action }}d
   </p>
 
