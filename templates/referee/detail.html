@@ -8,6 +8,8 @@
     <a class="btn btn-outline-danger btn-sm"
        href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}
+  <a class="btn btn-outline-secondary btn-sm ms-2"
+     href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -20,6 +22,7 @@
   Eligible leagues:
   {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
 </p>
+{% if can_edit and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
 {% if can_edit and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 <h3 class="h5 mt-4 mb-2">Availability</h3>

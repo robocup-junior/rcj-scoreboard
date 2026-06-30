@@ -1,0 +1,34 @@
+{% load tz %}
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col">When</th>
+      <th scope="col">Match</th>
+      <th scope="col">League</th>
+      <th scope="col">Venue</th>
+      <th scope="col">Role</th>
+      <th scope="col">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% timezone tournament.timezone %}
+    {% for a in assignments %}
+      <tr>
+        <td class="mono">
+          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% else %}<span class="text-muted">—</span>{% endif %}
+        </td>
+        <td>
+          {{ a.match.home_team|default:a.match.home_placeholder|default:"TBD" }}
+          vs
+          {{ a.match.away_team|default:a.match.away_placeholder|default:"TBD" }}
+          <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
+        </td>
+        <td><code>{{ a.match.stage.league.abbrev }}</code></td>
+        <td>{% if a.match.venue %}{{ a.match.venue.short_name|default:a.match.venue.name }}{% else %}—{% endif %}</td>
+        <td>{{ a.get_role_display }}</td>
+        <td>{{ a.match.get_status_display }}</td>
+      </tr>
+    {% endfor %}
+    {% endtimezone %}
+  </tbody>
+</table>

@@ -16,14 +16,21 @@ sub-resource mirroring venue availability — minus the warning flow, since
 
 from django.db import transaction
 from django.db.models import Count, F, ProtectedError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import RefereeAvailabilityForm, RefereeForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _TournamentScopedMixin
+from core.mixins import (
+    HostRequiredMixin,
+    LoginRequiredVisibleMixin,
+    PublicOrMemberMixin,
+    _TournamentScopedMixin,
+)
 from core.nav import NextUrlMixin, safe_next_url
+from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament
 from soccer.models import Referee
 
@@ -95,6 +102,54 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         # on validation error.
         if ctx["can_edit"]:
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
+        return ctx
+
+
+class RefereeMatchesView(PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+    """Public per-referee schedule: that referee's upcoming + past matches.
+
+    Read-only and gated by PublicOrMemberMixin, so it is visible to anyone
+    for a public tournament and 404s for private tournaments to non-members,
+    matching the rest of the referee surface.
+    """
+
+    template_name = "referee/matches.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.get_referee()
+        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        ctx["tournament"] = self.tournament
+        ctx["referee"] = referee
+        ctx["schedule_title"] = f"{referee.first_name} {referee.last_name}"
+        ctx["upcoming"] = upcoming
+        ctx["unscheduled"] = unscheduled
+        ctx["past"] = past
+        return ctx
+
+
+class MyMatchesView(LoginRequiredVisibleMixin, TemplateView):
+    """The logged-in user's own schedule in THIS tournament.
+
+    Auto-resolves the Referee record linked to request.user within the
+    tournament (404 if they are not a referee here), so a referee need not
+    know their own id. Read-only.
+    """
+
+    template_name = "referee/matches.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.tournament.referees.filter(user=self.request.user).first()
+        if referee is None:
+            raise Http404("You are not a referee in this tournament.")
+        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        ctx["tournament"] = self.tournament
+        ctx["referee"] = referee
+        ctx["schedule_title"] = f"My matches — {referee.first_name} {referee.last_name}"
+        ctx["upcoming"] = upcoming
+        ctx["unscheduled"] = unscheduled
+        ctx["past"] = past
         return ctx
 
 

@@ -29,6 +29,7 @@ from django.views.generic.edit import DeleteView, FormView, UpdateView
 from core.forms import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament, can_enter_results
 
 
@@ -59,6 +60,15 @@ class HomeView(TemplateView):
             user.is_authenticated
             and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
         )
+        my_upcoming = []
+        if user.is_authenticated:
+            referee_ids = list(user.referee_records.values_list("pk", flat=True))
+            if referee_ids:
+                upcoming, _unscheduled, _past = partition_assignments(
+                    referee_assignments_qs(referee_ids)
+                )
+                my_upcoming = upcoming
+        ctx["my_upcoming"] = my_upcoming
         return ctx
 
 

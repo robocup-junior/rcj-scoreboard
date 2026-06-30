@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {% block title %}Home · RCJ Scoreboard{% endblock %}
 
@@ -38,6 +39,35 @@
 </div>
 
 {% if request.user.is_authenticated %}
+  {% if my_upcoming %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Your upcoming matches <span class="muted">· {{ my_upcoming|length }}</span></div>
+      </div>
+      <table class="table table-sm table-borderless" aria-label="Your upcoming matches">
+        <thead>
+          <tr><th>When</th><th>Tournament</th><th>Match</th><th>Role</th></tr>
+        </thead>
+        <tbody>
+          {% for a in my_upcoming %}
+            <tr>
+              <td class="mono">{% timezone a.referee.tournament.timezone %}{{ a.match.scheduled_start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+              <td>
+                <a href="{% url 'tournament:my_matches' slug=a.referee.tournament.slug %}"
+                   style="color:var(--ink);font-weight:500;text-decoration:none">{{ a.referee.tournament.name }}</a>
+              </td>
+              <td>
+                {{ a.match.home_team|default:a.match.home_placeholder|default:"TBD" }}
+                vs
+                {{ a.match.away_team|default:a.match.away_placeholder|default:"TBD" }}
+              </td>
+              <td>{{ a.get_role_display }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
   {% if visible_tournaments %}
     <div class="panel">
       <div class="panel-head">

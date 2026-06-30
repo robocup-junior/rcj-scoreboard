@@ -1177,6 +1177,17 @@ class Referee(models.Model):
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="referee_records",
+        help_text=(
+            "Login account for this referee, used to show them their own "
+            "match schedule. Optional; set by linking an email on the form."
+        ),
+    )
 
     class Meta:
         # NULLs-last ordering is pinned via F().asc(nulls_last=True) so
@@ -1188,6 +1199,13 @@ class Referee(models.Model):
             "last_name",
             "first_name",
             "id",
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "user"],
+                condition=models.Q(user__isnull=False),
+                name="referee_one_account_per_tournament",
+            ),
         ]
 
     def __str__(self):

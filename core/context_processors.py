@@ -44,6 +44,7 @@ from functools import lru_cache
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
 from django.db.models import Prefetch
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PendingToast, RegionAdmin
@@ -107,6 +108,7 @@ def nav(request):
     nav_tournament_leagues = []
     nav_tournament_team_count = 0
     nav_can_enter_results = False
+    nav_my_matches_url = None
     if authed and current_slug is not None:
         from core.models import League, Stage, Team, TournamentMembership
 
@@ -146,6 +148,12 @@ def nav(request):
                 user=user, region__tournaments__slug=current_slug
             ).exists()
 
+        from soccer.models import Referee
+
+        is_ref = Referee.objects.filter(tournament__slug=current_slug, user=user).exists()
+        if is_ref:
+            nav_my_matches_url = reverse("tournament:my_matches", kwargs={"slug": current_slug})
+
     return {
         "nav_tournaments": nav_tournaments,
         "current_tournament_slug": current_slug,
@@ -155,6 +163,7 @@ def nav(request):
         "nav_tournament_leagues": nav_tournament_leagues,
         "nav_tournament_team_count": nav_tournament_team_count,
         "nav_can_enter_results": nav_can_enter_results,
+        "nav_my_matches_url": nav_my_matches_url,
     }
 
 

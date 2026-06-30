@@ -5,6 +5,7 @@ import re
 import zoneinfo
 
 from django import forms
+from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
@@ -588,6 +589,15 @@ class RefereeForm(forms.ModelForm):
         help_text="Leagues this referee may officiate.",
     )
 
+    email = forms.EmailField(
+        required=False,
+        label="Login email",
+        help_text=(
+            "Optional. Links this referee to a login account so they can "
+            "see their own schedule. Leave blank to keep them unlinked."
+        ),
+    )
+
     class Meta:
         model = Referee
         fields = ["first_name", "last_name", "active", "position", "notes"]
@@ -603,6 +613,7 @@ class RefereeForm(forms.ModelForm):
             # used by the availability / stage-entry forms.
             raise TypeError("RefereeForm requires tournament=")
         self._tournament = tournament
+        self._linked_user = None
         # Only pin the tournament on create. On edit the referee already
         # carries its tournament FK; rewriting it would silently hijack
         # a referee into the wrong tournament.
@@ -613,6 +624,27 @@ class RefereeForm(forms.ModelForm):
             self.fields["leagues"].initial = list(
                 self.instance.league_eligibilities.values_list("league_id", flat=True)
             )
+        if self.instance.pk is not None and self.instance.user_id is not None:
+            self.fields["email"].initial = self.instance.user.email
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        self._linked_user = None
+        if email:
+            User = get_user_model()
+            existing = User.objects.filter(email__iexact=email).first()
+            if existing is not None:
+                clash = (
+                    Referee.objects.filter(tournament=self._tournament, user=existing)
+                    .exclude(pk=self.instance.pk or 0)
+                    .exists()
+                )
+                if clash:
+                    raise forms.ValidationError(
+                        "That account is already linked to another referee in this tournament."
+                    )
+                self._linked_user = existing
+        return email
 
     def clean(self):
         cleaned = super().clean()
@@ -660,6 +692,18 @@ class RefereeForm(forms.ModelForm):
                 ),
             )
         return cleaned
+
+    def save(self, commit=True):
+        email = self.cleaned_data.get("email", "")
+        if not email:
+            self.instance.user = None
+        else:
+            User = get_user_model()
+            user = self._linked_user or User.objects.filter(email__iexact=email).first()
+            if user is None:
+                user = User.objects.create_user(email=email)
+            self.instance.user = user
+        return super().save(commit=commit)
 
     def sync_eligibility(self, referee):
         """Diff selected leagues against existing eligibility rows.
