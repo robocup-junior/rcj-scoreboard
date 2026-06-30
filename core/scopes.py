@@ -47,10 +47,22 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
         return Tournament.objects.filter(is_public=True)
     if user.is_superuser:
         return Tournament.objects.all()
+    # Local import to avoid a core→soccer import at module load (scopes is
+    # imported very early); mirrors core.context_processors / autoplace_views.
+    from soccer.models import Referee
+
     admin_regions = RegionAdmin.objects.filter(user=user).values("region")
     member_tournaments = TournamentMembership.objects.filter(user=user).values("tournament")
+    # A referee linked to a tournament (Referee.user) may *see* it even with no
+    # membership — needed to reach their read-only schedule on a private (the
+    # default) tournament. Read-only: this deliberately does NOT touch
+    # tournaments_editable_by / can_enter_results (scoped entry is Spec #2).
+    referee_tournaments = Referee.objects.filter(user=user).values("tournament")
     return Tournament.objects.filter(
-        Q(is_public=True) | Q(region__in=admin_regions) | Q(pk__in=member_tournaments)
+        Q(is_public=True)
+        | Q(region__in=admin_regions)
+        | Q(pk__in=member_tournaments)
+        | Q(pk__in=referee_tournaments)
     )
 
 

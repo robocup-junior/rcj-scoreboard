@@ -91,6 +91,35 @@ class TestTournamentsVisibleTo:
         assert qs.count() == 1
         assert qs.get().pk == private.pk
 
+    def test_linked_referee_sees_own_private_tournament(self, public, private):
+        # A referee linked to a private tournament has no membership, yet must
+        # be able to *see* that tournament to reach their read-only schedule
+        # surfaces (#93 follow-up: home/sidebar linked them to a dead 404).
+        from soccer.tests.factories import RefereeFactory
+
+        user = UserFactory()
+        RefereeFactory(tournament=private, user=user)
+        assert _ids(scopes.tournaments_visible_to(user)) == {public.pk, private.pk}
+
+    def test_referee_link_does_not_grant_edit(self, private):
+        # Visibility only — Spec #2 (scoped result entry) is out of scope, so a
+        # referee link must not leak into the editable-by set.
+        from soccer.tests.factories import RefereeFactory
+
+        user = UserFactory()
+        RefereeFactory(tournament=private, user=user)
+        assert _ids(scopes.tournaments_editable_by(user)) == set()
+
+    def test_referee_and_member_of_same_tournament_appears_once(self, private):
+        from soccer.tests.factories import RefereeFactory
+
+        user = UserFactory()
+        RefereeFactory(tournament=private, user=user)
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        qs = scopes.tournaments_visible_to(user)
+        assert qs.count() == 1
+        assert qs.get().pk == private.pk
+
 
 # ---------------------------------------------------------------------------
 # tournaments_editable_by

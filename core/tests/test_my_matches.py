@@ -83,6 +83,27 @@ def test_private_tournament_anon_gets_404_not_redirect(client):
     assert resp_nonexistent.status_code == 404
 
 
+def test_linked_referee_reaches_schedule_on_private_tournament(client):
+    """Linked referee on a PRIVATE tournament can open their own schedule.
+
+    Regression for the #93 follow-up: tournaments default private and a
+    referee link creates no membership, so LoginRequiredVisibleMixin used to
+    404 in dispatch before the view body — making the home/sidebar "my
+    matches" link dead for the common (private) case.
+    """
+    t = TournamentFactory(is_public=False)
+    user = UserFactory()
+    ref = RefereeFactory(tournament=t, user=user)
+    MatchRefereeFactory(
+        referee=ref,
+        match=_match_in(t, datetime.datetime(2027, 3, 1, 12, tzinfo=TZ)),
+    )
+    client.force_login(user)
+    resp = client.get(_url(t))
+    assert resp.status_code == 200
+    assert ref.last_name.encode() in resp.content
+
+
 def test_sidebar_link_present_only_for_referees(client):
     t = TournamentFactory(is_public=True)
     dash = reverse("tournament:dashboard", kwargs={"slug": t.slug})
