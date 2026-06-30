@@ -1,13 +1,36 @@
 import pytest
+from django.urls import reverse
 
 from core.models import RegionAdmin, Tournament
-from core.tests.factories import RegionFactory, UserFactory
+from core.tests.factories import RegionFactory, TournamentFactory, UserFactory
 from soccer.catigoal.client import RawFeed
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import load_payload
 
 PREVIEW_URL = "/tournaments/import-catigoal/"
 CONFIRM_URL = "/tournaments/import-catigoal/confirm/"
+
+
+def _refresh_url(slug):
+    return reverse("tournament:catigoal_refresh", kwargs={"slug": slug})
+
+
+def _import_rcje26(client, region):
+    """Drive the preview->confirm flow to land an imported RCJE26 tournament."""
+    client.post(
+        PREVIEW_URL,
+        data={
+            "slug": "RCJE26",
+            "region": region.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+        },
+    )
+    client.post(CONFIRM_URL)
+    return Tournament.objects.get(slug="rcje26")
 
 
 @pytest.fixture
@@ -310,3 +333,146 @@ def test_confirm_fetch_error_flashes_and_redirects(client, patched_fetch, monkey
     resp = client.post(CONFIRM_URL, data={"preview_slug": "RCJE26"})
     assert resp.status_code == 302
     assert not Tournament.objects.filter(slug="rcje26").exists()
+
+
+# ---------------------------------------------------------------------------
+# Refresh-from-CatiGoal button (TournamentCatigoalRefreshView)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_refresh_resyncs_imported_tournament(client, patched_fetch):
+    _u, r = _region_admin(client)
+    t = _import_rcje26(client, r)
+    n_matches = Match.objects.filter(stage__league__tournament=t).count()
+    assert n_matches == 140
+
+    resp = client.post(_refresh_url(t.slug))
+    assert resp.status_code == 302
+    assert resp.url == f"/t/{t.slug}/"
+    # Idempotent: an unchanged feed adds nothing and removes nothing.
+    assert Match.objects.filter(stage__league__tournament=t).count() == n_matches
+
+
+@pytest.mark.django_db
+def test_refresh_picks_up_changed_feed_rows(client, patched_fetch, monkeypatch):
+    # A re-published row (advanced last_published) is synced by the refresh.
+    import copy
+
+    _u, r = _region_admin(client)
+    t = _import_rcje26(client, r)
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+    old_start = m.scheduled_start
+
+    payload = copy.deepcopy(load_payload("RCJE26", "matches"))
+    for row in payload["matches"]:
+        if row["number"] == 1:
+            row["start"] = "2099-01-01T09:00:00"
+            row["last_published"] = "2099-01-01T10:00:00"
+
+    def changed_fetch(slug, **kwargs):
+        return RawFeed(
+            slug=slug,
+            base_url="https://catigoal.com",
+            matches_payload=payload,
+            leagues_payload=load_payload("RCJE26", "leagues"),
+        )
+
+    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", changed_fetch)
+    resp = client.post(_refresh_url(t.slug))
+    assert resp.status_code == 302
+    m.refresh_from_db()
+    assert m.scheduled_start != old_start and m.scheduled_start.year == 2099
+
+
+@pytest.mark.django_db
+def test_refresh_remembers_import_scores_setting(client, patched_fetch):
+    # Importing WITH scores persists the choice; a later refresh keeps marking
+    # results completed without re-specifying it.
+    _u, r = _region_admin(client)
+    client.post(
+        PREVIEW_URL,
+        data={
+            "slug": "RCJE26",
+            "region": r.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+            "import_scores": "on",
+        },
+    )
+    client.post(CONFIRM_URL)
+    t = Tournament.objects.get(slug="rcje26")
+    assert t.external_ref["catigoal"]["import_scores"] is True
+
+    resp = client.post(_refresh_url(t.slug))
+    assert resp.status_code == 302
+    assert Match.objects.filter(
+        stage__league__tournament=t, is_bye=False, status=Match.Status.COMPLETED
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_refresh_non_catigoal_tournament_errors(client):
+    u = UserFactory()
+    r = RegionFactory(slug="europe")
+    RegionAdmin.objects.create(user=u, region=r)
+    client.force_login(u)
+    t = TournamentFactory(region=r)  # no CatiGoal external_ref
+
+    resp = client.post(_refresh_url(t.slug))
+    assert resp.status_code == 302  # redirected back to dashboard with an error
+    assert resp.url == f"/t/{t.slug}/"
+
+
+@pytest.mark.django_db
+def test_refresh_forbidden_for_non_host(client, patched_fetch):
+    # Import as a region admin, then a different (public-visible) tournament is
+    # refreshed by an unrelated authenticated user -> denied (403/404).
+    admin = UserFactory()
+    r = RegionFactory(slug="europe")
+    RegionAdmin.objects.create(user=admin, region=r)
+    client.force_login(admin)
+    t = _import_rcje26(client, r)
+    t.is_public = True
+    t.save(update_fields=["is_public"])
+
+    other = client.__class__()
+    other.force_login(UserFactory())
+    resp = other.post(_refresh_url(t.slug))
+    assert resp.status_code in (403, 404)
+
+
+@pytest.mark.django_db
+def test_refresh_requires_login(client):
+    # Public so the visibility gate passes and the auth gate (login redirect)
+    # is what an anonymous caller actually hits. A private tournament would
+    # 404 instead (leak-free design), which doesn't test the auth path.
+    t = TournamentFactory(is_public=True)
+    resp = client.post(_refresh_url(t.slug))
+    assert resp.status_code == 302
+    assert "login" in resp.url
+
+
+@pytest.mark.django_db
+def test_dashboard_shows_refresh_button_for_imported(client, patched_fetch):
+    _u, r = _region_admin(client)
+    t = _import_rcje26(client, r)
+    resp = client.get(f"/t/{t.slug}/")
+    assert resp.status_code == 200
+    assert b"Refresh from CatiGoal" in resp.content
+    assert _refresh_url(t.slug).encode() in resp.content
+
+
+@pytest.mark.django_db
+def test_dashboard_hides_refresh_button_for_non_catigoal(client):
+    u = UserFactory()
+    r = RegionFactory(slug="europe")
+    RegionAdmin.objects.create(user=u, region=r)
+    client.force_login(u)
+    t = TournamentFactory(region=r)  # not a CatiGoal import
+    resp = client.get(f"/t/{t.slug}/")
+    assert resp.status_code == 200
+    assert b"Refresh from CatiGoal" not in resp.content

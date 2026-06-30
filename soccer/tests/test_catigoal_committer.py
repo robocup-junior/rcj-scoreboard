@@ -140,6 +140,22 @@ def test_reimport_syncs_changed_fixture_fields():
 
 
 @pytest.mark.django_db
+def test_commit_persists_import_settings_for_refresh():
+    # The refresh button reconstructs ImportParams from external_ref, so the
+    # committer must store the host's default_country + import_scores there.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(
+        region_slug="europe", slug="RCJE26", default_country="AT", import_scores=True
+    )
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    cat = Tournament.objects.get(slug="rcje26").external_ref["catigoal"]
+    assert cat["default_country"] == "AT"
+    assert cat["import_scores"] is True
+
+
+@pytest.mark.django_db
 def test_import_scores_commits_completed_results():
     # With import_scores, both-team RCJE26 matches land as completed results
     # carrying goals + recomputed points + reporter fields.

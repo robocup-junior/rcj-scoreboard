@@ -76,6 +76,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["can_enter_results"] = can_enter_results(self.request.user, self.tournament)
+        # Surface a "refresh from CatiGoal" action only for imported tournaments.
+        ctx["is_catigoal_import"] = bool(
+            (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
+        )
         return ctx
 
 

@@ -9,6 +9,7 @@ from django.urls import path
 from core import (
     auto_seed_views,
     autoplace_views,
+    catigoal_import_views,
     fixture_generation_views,
     league_views,
     referee_views,
@@ -37,6 +38,11 @@ urlpatterns = [
         "delete/",
         tournament_views.TournamentDeleteView.as_view(),
         name="delete",
+    ),
+    path(
+        "refresh-catigoal/",
+        catigoal_import_views.CatigoalRefreshView.as_view(),
+        name="catigoal_refresh",
     ),
     path(
         "leagues/",

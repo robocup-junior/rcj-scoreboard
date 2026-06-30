@@ -119,6 +119,12 @@ def commit_plan(plan, params, *, actor):
                     "slug": cat_slug,
                     "source_url": pt.source_url,
                     "header_type": pt.header_type,
+                    # Persist the host's import choices so a one-click refresh
+                    # (TournamentCatigoalRefreshView) can reproduce them. The
+                    # rest of the params live on the Tournament (region, tz,
+                    # points, is_public).
+                    "default_country": params.default_country,
+                    "import_scores": params.import_scores,
                 }
             },
         )
@@ -150,6 +156,22 @@ def commit_plan(plan, params, *, actor):
     if tournament.timezone != pt.timezone:
         tournament.timezone = pt.timezone
         tournament.save(update_fields=["timezone"])
+
+    # Keep the persisted import settings current so a later one-click refresh
+    # reproduces the most recent full-import choices (and backfills tournaments
+    # imported before these keys existed). No-op when nothing changed.
+    cat = dict((tournament.external_ref or {}).get("catigoal", {}))
+    desired = {
+        **cat,
+        "slug": cat_slug,
+        "source_url": pt.source_url,
+        "header_type": pt.header_type,
+        "default_country": params.default_country,
+        "import_scores": params.import_scores,
+    }
+    if cat != desired:
+        tournament.external_ref = {**(tournament.external_ref or {}), "catigoal": desired}
+        tournament.save(update_fields=["external_ref"])
 
     # ---- leagues ----
     # League.save() uppercases abbrev; get_or_create must query with the same

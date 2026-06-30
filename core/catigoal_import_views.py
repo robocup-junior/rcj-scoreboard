@@ -17,7 +17,7 @@ from django.views import View
 from django.views.generic import FormView
 
 from core.forms import CatigoalImportForm
-from core.mixins import RegionAdminRequiredMixin
+from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
 from core.models import Region
 from core.scopes import can_create_tournament_in_region
 
@@ -191,4 +191,73 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         )
         # Redirect to the persisted slug, not raw_slug: the committer resolves
         # by CatiGoal identity, so a locally-renamed tournament keeps its slug.
+        return redirect("tournament:dashboard", slug=result.tournament_slug)
+
+
+class CatigoalRefreshView(HostRequiredMixin, View):
+    """One-click re-sync of an already-imported CatiGoal tournament.
+
+    Re-runs fetch -> plan -> commit using the settings persisted at import time
+    (Tournament.external_ref.catigoal) plus the tournament's own region /
+    timezone / points / visibility — no form, no preview. Idempotent: an
+    unchanged feed is a near-zero-write re-poll, changed rows update in place,
+    and results played here are never overwritten (the committer only syncs
+    rows still in the SCHEDULED state). Host-only via HostRequiredMixin
+    (site/region admin or tournament host); the live upstream fetch happens in
+    the request, capped at WEB_FETCH_TIMEOUT like the import confirm.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament  # resolved + access-checked by the mixin
+        cat = (tournament.external_ref or {}).get("catigoal") or {}
+        slug = cat.get("slug")
+        if not slug:
+            messages.error(request, "This tournament was not imported from CatiGoal.")
+            return redirect("tournament:dashboard", slug=tournament.slug)
+
+        from soccer.catigoal.client import CatigoalError, fetch_feed
+        from soccer.catigoal.committer import ImportConflict, commit_plan
+        from soccer.catigoal.dto import parse_feed
+        from soccer.catigoal.params import ImportParams
+        from soccer.catigoal.planner import build_plan
+        from soccer.catigoal.snapshot import load_snapshot
+
+        params = ImportParams(
+            region_slug=tournament.region.slug,
+            slug=slug,
+            # Pin the tournament's own timezone so a feed that omits one doesn't
+            # re-trigger the missing-timezone path on refresh.
+            timezone=tournament.timezone,
+            default_country=cat.get("default_country", ""),
+            points_win=tournament.points_win,
+            points_draw=tournament.points_draw,
+            points_loss=tournament.points_loss,
+            is_public=tournament.is_public,
+            import_scores=cat.get("import_scores", False),
+            # A refresh only ever touches CatiGoal-keyed rows; any hand-added
+            # local matches are left untouched, so allow the merge implicitly.
+            replace_imported=True,
+        )
+
+        try:
+            feed = parse_feed(fetch_feed(slug, timeout=WEB_FETCH_TIMEOUT))
+            snap = load_snapshot(slug)
+            plan = build_plan(feed, params, snap)
+            result = commit_plan(plan, params, actor=request.user)
+        except CatigoalError as exc:
+            messages.error(request, f"Could not refresh from CatiGoal: {exc}")
+            return redirect("tournament:dashboard", slug=tournament.slug)
+        except ImportConflict as exc:
+            messages.error(request, str(exc))
+            return redirect("tournament:dashboard", slug=tournament.slug)
+
+        messages.success(
+            request,
+            f"Refreshed from CatiGoal ({slug}): "
+            f"{result.created.get('matches', 0)} new, "
+            f"{result.updated.get('matches', 0)} updated, "
+            f"{result.skipped.get('matches', 0)} unchanged.",
+        )
         return redirect("tournament:dashboard", slug=result.tournament_slug)
