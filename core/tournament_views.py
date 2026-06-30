@@ -17,8 +17,6 @@ Exposes four tournament-scoped views plus a minimal root landing:
 """
 
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
@@ -27,7 +25,7 @@ from django.views.generic import TemplateView
 from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament, can_enter_results
@@ -88,32 +86,25 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["can_enter_results"] = can_enter_results(self.request.user, self.tournament)
+        # Surface a "refresh from CatiGoal" action only for imported tournaments.
+        ctx["is_catigoal_import"] = bool(
+            (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
+        )
         return ctx
 
 
-class TournamentCreateView(LoginRequiredMixin, FormView):
+class TournamentCreateView(RegionAdminRequiredMixin, FormView):
     """Create a new tournament; caller becomes host (non-superusers).
 
     Site admins pass through without needing a RegionAdmin row, and
     intentionally do NOT get a host membership — their `is_superuser`
     already grants every tournament-scope right; a redundant row would
-    only add noise to the audit trail.
+    only add noise to the audit trail. The region-admin gate is the shared
+    RegionAdminRequiredMixin (also used by the CatiGoal import flow).
     """
 
     template_name = "tournament/create.html"
     form_class = TournamentCreateForm
-
-    def dispatch(self, request, *args, **kwargs):
-        # Non-superuser must be a region admin somewhere to see the form
-        # at all. LoginRequiredMixin handles the anonymous redirect
-        # before this branch via super().dispatch below.
-        if (
-            request.user.is_authenticated
-            and not request.user.is_superuser
-            and not RegionAdmin.objects.filter(user=request.user).exists()
-        ):
-            raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()

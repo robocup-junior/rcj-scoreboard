@@ -3,6 +3,16 @@
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
+    {% if is_catigoal_import %}
+      <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
+            class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn"
+                title="Re-fetch the latest data from CatiGoal and sync it here">
+          ↻ Refresh from CatiGoal
+        </button>
+      </form>
+    {% endif %}
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}

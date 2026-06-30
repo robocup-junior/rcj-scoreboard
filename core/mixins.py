@@ -13,12 +13,13 @@ the slug-existence leak. Prefer the redirect_to_login call already baked
 into _RoleGuardedMixin.dispatch over composing with LoginRequiredMixin.
 """
 
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from core.models import League, Stage, Tournament
+from core.models import League, RegionAdmin, Stage, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
@@ -162,3 +163,24 @@ class HostRequiredMixin(_RoleGuardedMixin):
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
+
+
+class RegionAdminRequiredMixin(LoginRequiredMixin):
+    """Login + the user administers at least one region (or is a superuser).
+
+    For region-level actions that CREATE a tournament (tournament creation,
+    CatiGoal import). There is no tournament/slug yet, so the visibility-leak
+    concern that governs the tournament-scoped mixins above does not apply —
+    composing with ``LoginRequiredMixin`` is correct here. Anonymous users fall
+    through to its login redirect; an authenticated non-superuser who
+    administers no region gets 403.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if (
+            request.user.is_authenticated
+            and not request.user.is_superuser
+            and not RegionAdmin.objects.filter(user=request.user).exists()
+        ):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)

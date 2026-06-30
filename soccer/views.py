@@ -431,7 +431,9 @@ class MatchEditView(EditorRequiredMixin, View):
         """
         status = cleaned["status"]
         hg, ag = cleaned["home_goals"], cleaned["away_goals"]
-        tournament = self.tournament
+        # Points use the match's league scheme (per-league overrides, #102),
+        # falling back to the tournament's scheme when the league sets none.
+        scheme = match.stage.league.scoring()
 
         payload = {
             "status": status,
@@ -452,16 +454,16 @@ class MatchEditView(EditorRequiredMixin, View):
             payload["home_points"], payload["away_points"] = Match.auto_points_for(
                 hg,
                 ag,
-                tournament,
+                scheme,
             )
             payload["reported_by"] = user
             payload["reported_at"] = timezone.now()
         elif status == Match.Status.FORFEITED:
             if cleaned["forfeit_side"] == "home":
                 payload["home_points"] = 0
-                payload["away_points"] = tournament.points_win
+                payload["away_points"] = scheme.points_win
             else:
-                payload["home_points"] = tournament.points_win
+                payload["home_points"] = scheme.points_win
                 payload["away_points"] = 0
             payload["reported_by"] = user
             payload["reported_at"] = timezone.now()
@@ -774,7 +776,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 {"ok": False, "reason": "invalid", "errors": parse_errors}, status=422
             )
 
-        payload = self._build_completion_payload(submission, request.user)
+        payload = self._build_completion_payload(submission, request.user, match)
 
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
@@ -880,11 +882,12 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         submission["comment"] = comment_raw.strip()[:2000] if isinstance(comment_raw, str) else ""
         return submission, errors
 
-    def _build_completion_payload(self, submission, user):
+    def _build_completion_payload(self, submission, user, match):
         """Translate a parsed submission into the CAS update payload."""
         hg = submission["home_goals"]
         ag = submission["away_goals"]
-        hp, ap = Match.auto_points_for(hg, ag, self.tournament)
+        # Per-league scheme (#102), inheriting the tournament's where unset.
+        hp, ap = Match.auto_points_for(hg, ag, match.stage.league.scoring())
         return {
             "status": Match.Status.COMPLETED,
             "home_goals": hg,

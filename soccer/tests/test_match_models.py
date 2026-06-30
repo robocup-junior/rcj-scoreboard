@@ -1096,3 +1096,62 @@ class TestMatchAutoPointsFor:
     def test_draw(self):
         tournament = TournamentFactory(points_win=3, points_draw=1, points_loss=0)
         assert Match.auto_points_for(2, 2, tournament) == (1, 1)
+
+
+# ---------------------------------------------------------------------------
+# Per-league scoring + bye override (#102)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_league_scoring_inherits_tournament_when_unset():
+    t = TournamentFactory(points_win=5, points_draw=2, points_loss=1)
+    league = LeagueFactory(tournament=t)  # no per-league overrides
+    s = league.scoring()
+    assert (s.points_win, s.points_draw, s.points_loss) == (5, 2, 1)
+    assert s.bye_home_goals == 10  # field default
+
+
+@pytest.mark.django_db
+def test_league_scoring_overrides_take_precedence():
+    t = TournamentFactory(points_win=5, points_loss=0)
+    league = LeagueFactory(tournament=t, points_win=9, bye_home_goals=4)
+    s = league.scoring()
+    assert s.points_win == 9  # league override
+    assert s.points_loss == t.points_loss  # still inherited
+    assert s.bye_home_goals == 4
+
+
+@pytest.mark.django_db
+def test_completed_match_uses_league_points_override():
+    t = TournamentFactory(points_win=3, points_loss=0)
+    league = LeagueFactory(tournament=t, points_win=10)
+    stage = StageFactory(league=league)
+    m = MatchFactory(stage=stage)
+    m.status = Match.Status.COMPLETED
+    m.home_goals, m.away_goals = 2, 1
+    m.reported_by = UserFactory()
+    m.reported_at = tz.now()
+    m.save()
+    assert m.home_points == 10  # league override, not the tournament's 3
+    assert m.away_points == t.points_loss
+
+
+@pytest.mark.django_db
+def test_bye_uses_league_bye_home_goals_override():
+    t = TournamentFactory(points_win=3)
+    league = LeagueFactory(tournament=t, bye_home_goals=5)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    m = Match(
+        stage=stage,
+        sequence=1,
+        home_team=home,
+        is_bye=True,
+        reported_by=UserFactory(),
+        reported_at=tz.now(),
+    )
+    m.save()
+    assert m.home_goals == 5  # league bye override, not the hardcoded 10
+    assert m.away_goals == 0
+    assert m.home_points == 3

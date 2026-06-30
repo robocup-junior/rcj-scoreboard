@@ -46,12 +46,35 @@ def test_region_str_returns_name():
 
 
 @pytest.mark.django_db
+def test_seed_default_region_is_idempotent_and_guarded():
+    # Issue #101: the data migration seeds one "Global" region only when none
+    # exist, and never duplicates it.
+    import importlib
+
+    from django.apps import apps
+
+    mod = importlib.import_module("core.migrations.0016_seed_default_region")
+    Region.objects.all().delete()  # simulate a brand-new install
+
+    mod.seed_default_region(apps, None)
+    assert list(Region.objects.values_list("slug", flat=True)) == ["global"]
+
+    mod.seed_default_region(apps, None)  # rerun: regions now exist -> no-op
+    assert Region.objects.filter(slug="global").count() == 1
+
+
+@pytest.mark.django_db
 def test_region_default_ordering_is_by_name():
     RegionFactory(name="Zebra")
     RegionFactory(name="Alpha")
     RegionFactory(name="Middle")
+    # The migration-seeded default region (issue #101) may also be present, so
+    # assert the result is globally name-sorted and the created rows keep their
+    # relative order rather than assuming an otherwise-empty table.
     names = list(Region.objects.values_list("name", flat=True))
-    assert names == ["Alpha", "Middle", "Zebra"]
+    assert names == sorted(names)
+    created = [n for n in names if n in {"Zebra", "Alpha", "Middle"}]
+    assert created == ["Alpha", "Middle", "Zebra"]
 
 
 # ---------------------------------------------------------------------------

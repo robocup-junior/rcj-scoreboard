@@ -7,6 +7,7 @@ import zoneinfo
 from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
+from django_countries import countries
 
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
@@ -104,6 +105,13 @@ class TournamentUpdateForm(forms.ModelForm):
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        help_texts = {
+            "is_public": (
+                "Public: anyone can view the schedule, standings and results "
+                "without logging in. Private: visible only to you and members "
+                "you add."
+            ),
+        }
 
     timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
@@ -137,9 +145,36 @@ class LeagueForm(forms.ModelForm):
 
     abbrev = forms.CharField(max_length=10)
 
+    # Per-league scoring (#102). Points overrides are optional — blank inherits
+    # the tournament's scheme. All are declared explicitly (required=False) so a
+    # caller that omits them (e.g. a minimal POST) stays valid; bye_home_goals
+    # then falls back to the league's current value / model default.
+    points_win = forms.IntegerField(
+        required=False, min_value=0, help_text="Win points. Blank inherits the tournament's value."
+    )
+    points_draw = forms.IntegerField(
+        required=False, min_value=0, help_text="Draw points. Blank inherits the tournament's value."
+    )
+    points_loss = forms.IntegerField(
+        required=False, min_value=0, help_text="Loss points. Blank inherits the tournament's value."
+    )
+    bye_home_goals = forms.IntegerField(
+        required=False,
+        min_value=0,
+        help_text="Goals credited to the team that gets a bye (the other side gets 0).",
+    )
+
     class Meta:
         model = League
-        fields = ["name", "abbrev"]
+        fields = ["name", "abbrev", "points_win", "points_draw", "points_loss", "bye_home_goals"]
+
+    def clean_bye_home_goals(self):
+        # Non-null column: an omitted/blank value keeps the current value on
+        # edit, or the model default (10) on create, rather than writing NULL.
+        value = self.cleaned_data.get("bye_home_goals")
+        if value is None:
+            return self.instance.bye_home_goals
+        return value
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
@@ -562,6 +597,71 @@ class StageEntryForm(forms.ModelForm):
             self.instance.validate_constraints(exclude=exclude)
         except forms.ValidationError as e:
             self._update_errors(e)
+
+
+class CatigoalImportForm(forms.Form):
+    """Region-level form to import a CatiGoal tournament. The region picker
+    is scoped to the regions the user administers (mirrors
+    TournamentCreateForm); clean_region re-verifies the choice."""
+
+    slug = forms.CharField(
+        label="CatiGoal tournament code",
+        help_text="The code in the CatiGoal URL, e.g. RCJI25.",
+    )
+    region = forms.ModelChoiceField(queryset=Region.objects.none())
+    default_country = forms.ChoiceField(
+        required=False,
+        choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],
+        help_text="Applied to teams whose country can't be parsed from CatiGoal.",
+    )
+    timezone = forms.ChoiceField(
+        required=False,
+        choices=[("", "— use CatiGoal's published timezone —"), *_TIMEZONE_CHOICES],
+        help_text="Override the tournament timezone (required if CatiGoal omits it).",
+    )
+    points_win = forms.IntegerField(initial=3, min_value=0)
+    points_draw = forms.IntegerField(initial=1, min_value=0)
+    points_loss = forms.IntegerField(initial=0, min_value=0)
+    is_public = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Make tournament public",
+        help_text="Public: anyone can view this tournament's schedule, standings "
+        "and results without logging in. Private (default): visible only to you "
+        "and people you add as members. You can change this later in tournament "
+        "settings.",
+    )
+    import_scores = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Import scores from CatiGoal",
+        help_text="Bring in already-played results as completed matches (points "
+        "recomputed from the scheme above). Off = import as empty fixtures to "
+        "score here.",
+    )
+    replace_imported = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Allow merging into a tournament that has non-CatiGoal matches",
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._user = user
+        if user is None or not user.is_authenticated:
+            self.fields["region"].queryset = Region.objects.none()
+        elif user.is_superuser:
+            self.fields["region"].queryset = Region.objects.all().order_by("name")
+        else:
+            self.fields["region"].queryset = (
+                Region.objects.filter(admins__user=user).order_by("name").distinct()
+            )
+
+    def clean_region(self):
+        region = self.cleaned_data["region"]
+        if not can_create_tournament_in_region(self._user, region):
+            raise forms.ValidationError("You are not a region admin of the selected region.")
+        return region
 
 
 class RefereeForm(forms.ModelForm):

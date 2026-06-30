@@ -114,6 +114,11 @@
       <a class="side-item nested" href="{% url 'core:tournament_create' %}">
         <span>＋ New tournament</span>
       </a>
+      <a class="side-item nested{% if request.resolver_match.view_name == 'core:catigoal_import' %} active{% endif %}"
+         href="{% url 'core:catigoal_import' %}">
+        <span class="icon">⇩</span>
+        <span>Import from CatiGoal</span>
+      </a>
     {% endif %}
   {% endif %}
 {% endif %}

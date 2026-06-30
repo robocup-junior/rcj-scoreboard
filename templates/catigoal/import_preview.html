@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Preview CatiGoal import{% endblock %}
+{% block content %}
+<div class="page">
+  <h1>Preview import — {{ tournament_name }}</h1>
+  <p class="text-muted">
+    Region {{ region.name }} · timezone {{ timezone }}{% if timezone_offset %} ({{ timezone_offset }}){% endif %} ·
+    {{ start_date }} – {{ end_date }} · tournament will be {{ tournament_action }}d
+  </p>
+
+  <h2 class="h5">What will be imported</h2>
+  <table class="table table-sm w-auto">
+    <thead>
+      <tr><th>Type</th><th class="text-end">Create</th>
+          <th class="text-end">Update</th><th class="text-end">Skip (unchanged)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Leagues</td><td class="text-end">{{ summary.leagues.create }}</td><td class="text-end">{{ summary.leagues.update }}</td><td class="text-end">{{ summary.leagues.skip }}</td></tr>
+      <tr><td>Stages</td><td class="text-end">{{ summary.stages.create }}</td><td class="text-end">{{ summary.stages.update }}</td><td class="text-end">{{ summary.stages.skip }}</td></tr>
+      <tr><td>Teams</td><td class="text-end">{{ summary.teams.create }}</td><td class="text-end">{{ summary.teams.update }}</td><td class="text-end">{{ summary.teams.skip }}</td></tr>
+      <tr><td>Venues</td><td class="text-end">{{ summary.venues.create }}</td><td class="text-end">{{ summary.venues.update }}</td><td class="text-end">{{ summary.venues.skip }}</td></tr>
+      <tr><td>Matches</td><td class="text-end">{{ summary.matches.create }}</td><td class="text-end">{{ summary.matches.update }}</td><td class="text-end">{{ summary.matches.skip }}</td></tr>
+      <tr><td>Referees</td><td class="text-end">{{ summary.referees.create }}</td><td class="text-end">{{ summary.referees.update }}</td><td class="text-end">{{ summary.referees.skip }}</td></tr>
+    </tbody>
+  </table>
+  <p>Stage entries to create: {{ summary.stage_entries }}</p>
+  {% if scored_count %}
+    <p class="text-success">
+      Importing results: {{ scored_count }} match(es) will be marked completed
+      with their CatiGoal scores (points recomputed from the scheme).
+    </p>
+  {% else %}
+    <p class="text-muted">
+      Matches import as scheduled fixtures (no scores). Standings are computed
+      here from results — tick “Import scores” on the form to bring CatiGoal’s
+      results in, otherwise standings stay empty until you score matches here.
+    </p>
+  {% endif %}
+
+  {% if needs_resolution %}
+    <div class="alert alert-warning">
+      <strong>Needs your attention before importing</strong>
+      {% for group in needs_resolution %}
+        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
+        <ul class="mb-0">
+          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
+        </ul>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if cannot_import %}
+    <div class="alert alert-secondary">
+      <strong>Cannot be imported (left out)</strong>
+      {% for group in cannot_import %}
+        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
+        <ul class="mb-0">
+          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
+        </ul>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if has_non_catigoal %}
+    <div class="alert alert-danger">
+      This tournament already has non-CatiGoal matches. Go back and enable the
+      merge option to proceed.
+    </div>
+  {% endif %}
+
+  <div class="d-flex gap-2">
+    {% if not needs_replace_ack %}
+      <form method="post" action="{% url 'core:catigoal_import_confirm' %}">
+        {% csrf_token %}
+        <input type="hidden" name="preview_slug" value="{{ raw_slug }}">
+        <button type="submit" class="btn btn-primary">Confirm import</button>
+      </form>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'core:catigoal_import' %}">Start over</a>
+  </div>
+</div>
+{% endblock %}
