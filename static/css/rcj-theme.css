@@ -148,9 +148,38 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
 }
 
+/* Drawer trigger. Hidden on desktop (the sidebar is always visible there);
+   revealed as the hamburger in the ≤760px block below. */
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 10px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.nav-toggle:hover { background: var(--surface-2); color: var(--ink); }
+
+/* Backdrop behind the open drawer. CSS-driven via .app.nav-open so it
+   stays hidden when JS is unavailable. */
+.nav-scrim {
+  display: none;
+  position: fixed;
+  inset: 48px 0 0 0;
+  background: rgba(44, 26, 16, 0.32);
+  z-index: 25;
+}
+
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
   .main { grid-column: 1; }
   /* The breadcrumb trail and the (decorative, keyboard-only) command
      bar force the topbar wider than a phone viewport, causing
@@ -158,6 +187,36 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
      the page heading conveys location and the bar is non-functional. */
   .topbar .crumbs,
   .topbar .kbar { display: none; }
+
+  /* Revealed only once nav.js adds .nav-ready, so a no-JS page never shows
+     a hamburger that can't open the (JS-driven) drawer. */
+  .app.nav-ready .nav-toggle { display: inline-flex; }
+
+  /* The sidebar becomes an off-canvas drawer: fixed, parked off the left
+     edge, slid into view when .app gains .nav-open (toggled in nav.js).
+     Reuses the same _sidebar.html partial as the desktop rail. */
+  .sidebar {
+    position: fixed;
+    top: 48px;
+    left: 0;
+    bottom: 0;
+    width: 264px;
+    max-height: none;
+    z-index: 30;
+    transform: translateX(-100%);
+    /* Closed: off-canvas AND removed from the tab order / a11y tree so
+       keyboard and screen-reader users can't land on hidden nav links.
+       visibility transitions discretely at the end of the slide-out. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s ease;
+    box-shadow: 2px 0 14px rgba(44, 26, 16, 0.14);
+  }
+  .app.nav-open .sidebar { transform: translateX(0); visibility: visible; }
+  .app.nav-open .nav-scrim { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
 }
 
 /* ═══ Topbar ═══ */
