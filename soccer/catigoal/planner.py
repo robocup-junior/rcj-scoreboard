@@ -78,7 +78,17 @@ def plan_stages(feed):
             raws = [mem[1] for mem in run["members"]]
 
             if kind == SWISS:
-                rounds = sorted(r for _, _, r in run["members"])
+                # Per-round source stages ("SwissR1".."SwissRN") carry their
+                # round number; a single bare "Swiss" stage carries None. When
+                # the rounds are unknown, seed a one-round shell so the stage is
+                # valid (Swiss matches require a stage_round) and the host can
+                # extend it — a later feed that splits rounds adds them on
+                # re-import.
+                numbered = sorted(r for _, _, r in run["members"] if r is not None)
+                if numbered:
+                    swiss_rounds, round_indexes = max(numbered), numbered
+                else:
+                    swiss_rounds, round_indexes = 1, [1]
                 plan.append(
                     PlannedStage(
                         action=Action.CREATE,
@@ -86,8 +96,8 @@ def plan_stages(feed):
                         name="Swiss",
                         stage_type=SWISS,
                         order=first_pos,
-                        swiss_rounds=max(rounds),
-                        stage_round_indexes=rounds,
+                        swiss_rounds=swiss_rounds,
+                        stage_round_indexes=round_indexes,
                         source_stages=raws,
                     )
                 )

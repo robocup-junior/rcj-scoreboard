@@ -13,6 +13,11 @@ from soccer.catigoal.stages import (
 def test_classify_stage():
     assert classify_stage("SwissR3") == (SWISS, 3)
     assert classify_stage("Swiss R7") == (SWISS, 7)
+    # A whole Swiss phase published as a single stage (RCJI26), no round number.
+    assert classify_stage("Swiss") == (SWISS, None)
+    assert classify_stage("swiss") == (SWISS, None)
+    assert classify_stage("Swiss System") == (SWISS, None)
+    assert classify_stage("Swiss Stage") == (SWISS, None)
     assert classify_stage("2vs2LW Groupphase 5") == (ROUND_ROBIN, 5)
     assert classify_stage("Round Robin") == (ROUND_ROBIN, None)
     assert classify_stage("Group Phase") == (ROUND_ROBIN, None)

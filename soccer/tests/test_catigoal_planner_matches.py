@@ -16,6 +16,45 @@ def _feed(slug):
     )
 
 
+def _synthetic_feed(stage_names, matches=None):
+    """Build a FeedDTO from a one-league feed with the given stage names."""
+    return parse_feed(
+        RawFeed(
+            slug="SYN",
+            base_url="https://catigoal.com",
+            matches_payload={
+                "tournament_name": "Synthetic",
+                "tournament_abbrev": "SYN",
+                "tournament_publishing_timezone": "UTC",
+                "matches": matches or [],
+            },
+            leagues_payload={
+                "leagues": [
+                    {
+                        "abbrev": "V",
+                        "name": "Vision",
+                        "league_stages": [{"name": n} for n in stage_names],
+                    }
+                ]
+            },
+        )
+    )
+
+
+def test_bare_swiss_stage_becomes_one_round_shell():
+    # RCJI26 publishes a single stage named "Swiss" (no per-round breakdown) and
+    # no matches yet. It must classify as a Swiss stage (not be left out), with
+    # a one-round shell the host can extend.
+    feed = _synthetic_feed(["Swiss"])
+    stages = plan_stages(feed)
+    assert len(stages) == 1
+    s = stages[0]
+    assert s.name == "Swiss"
+    assert s.stage_type == "swiss"
+    assert s.swiss_rounds == 1
+    assert s.stage_round_indexes == [1]
+
+
 def test_two_team_match_is_scheduled_with_no_result():
     feed = _feed("RCJI25")
     stages = plan_stages(feed)

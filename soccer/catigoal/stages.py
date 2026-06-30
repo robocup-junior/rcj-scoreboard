@@ -15,6 +15,10 @@ SKIP = "skip"  # non-competitive (Interview / Friendly)
 UNKNOWN = "unknown"  # no rule matched; surfaced as a warning
 
 _SWISS_RE = re.compile(r"^\s*Swiss\s*R?(\d+)\s*$", re.I)
+# A whole Swiss phase published as a single stage (no per-round breakdown),
+# e.g. RCJI26's "Swiss" (vs RCJI25/RCJE26's "SwissR1".."SwissR7"). round_index
+# is None — the planner gives it a one-round shell the host can extend.
+_SWISS_BARE_RE = re.compile(r"^\s*swiss(\s+(system|stage|phase))?\s*$", re.I)
 _GP_NUM_RE = re.compile(r"group\s*phase\s*(\d+)\s*$", re.I)
 
 # Substrings (matched anywhere, case-insensitive) that mark a knockout /
@@ -67,6 +71,8 @@ def classify_stage(name):
     m = _SWISS_RE.match(name)
     if m:
         return SWISS, int(m.group(1))
+    if _SWISS_BARE_RE.match(name):
+        return SWISS, None  # whole Swiss phase as one stage; rounds unknown
     m = _GP_NUM_RE.search(name)
     if m:
         return ROUND_ROBIN, int(m.group(1))
