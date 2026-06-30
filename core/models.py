@@ -444,8 +444,26 @@ class Venue(models.Model):
     """
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
-    name = models.CharField(max_length=120)
-    short_name = models.CharField(max_length=20)
+    name = models.CharField(
+        max_length=120,
+        validators=[
+            RegexValidator(
+                r"\d",
+                "Venue name must contain a number.",
+            )
+        ],
+        help_text="Must contain a number, e.g. 'Field 1'.",
+    )
+    short_name = models.CharField(
+        max_length=20,
+        validators=[
+            RegexValidator(
+                r"\d",
+                "Venue short name must contain a number.",
+            )
+        ],
+        help_text="Must contain a number, e.g. 'F1'.",
+    )
     leagues = models.ManyToManyField(
         League,
         blank=True,
