@@ -261,9 +261,25 @@ def commit_plan(plan, params, *, actor):
                 obj.venue = venue_by_name.get(pm.venue_name)
                 obj.group = pm.group
                 obj.stage_round = sr
+                # Apply the upstream result only onto a still-unplayed fixture.
+                # A result played here is no longer SCHEDULED (outer guard), so
+                # this app's result is never overwritten by a re-import.
+                if params.import_scores and pm.status == Match.Status.COMPLETED:
+                    obj.status = Match.Status.COMPLETED
+                    obj.home_goals = pm.home_goals
+                    obj.away_goals = pm.away_goals
+                    obj.home_points = pm.home_points
+                    obj.away_points = pm.away_points
+                    obj.reported_by = actor
+                    obj.reported_at = now
             obj.save()
             n_update += 1
             continue
+        # A completed row (a bye, or — with --import-scores — a both-team match
+        # carrying an upstream result) needs reported_by/reported_at; the DB
+        # CheckConstraints don't require them, but the model invariants do, and
+        # standings/audit read them. Scheduled fixtures leave both null.
+        completed = pm.status == Match.Status.COMPLETED
         new_objs.append(
             Match(
                 stage=stage,
@@ -283,8 +299,8 @@ def commit_plan(plan, params, *, actor):
                 stage_round=sr,
                 group=pm.group,
                 version=0,
-                reported_by=actor if pm.is_bye else None,
-                reported_at=now if pm.is_bye else None,
+                reported_by=actor if completed else None,
+                reported_at=now if completed else None,
                 external_ref=ext,
             )
         )

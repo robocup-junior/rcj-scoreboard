@@ -139,6 +139,19 @@ def _group_int(group_name):
     return group_name_to_int(group_name)
 
 
+def _points_for(home_goals, away_goals, params):
+    """Recompute (home_points, away_points) from goals + the host points scheme.
+
+    Mirrors ``Match.auto_points_for`` but reads the scheme off ImportParams (the
+    planner is pure and has no Tournament). Design §3 is explicit: CatiGoal
+    standings stats are not imported — points are derived locally."""
+    if home_goals > away_goals:
+        return params.points_win, params.points_loss
+    if home_goals < away_goals:
+        return params.points_loss, params.points_win
+    return params.points_draw, params.points_draw
+
+
 def plan_teams(feed, params):
     """One PlannedTeam per distinct catigoal team id. Resolves country;
     unresolved -> host default + country_flagged=True."""
@@ -221,6 +234,50 @@ def plan_matches(feed, stages, params):
             continue
 
         already = m.goals1 is not None and m.goals2 is not None
+
+        # Import the upstream result (status=completed) only when the host opted
+        # in AND the feed actually carries a score. A tied score in a single-elim
+        # stage can't be a completed match (the model forbids a tied knockout —
+        # _record_completed_errors), so fall back to a scheduled fixture and flag
+        # it rather than plan a row the committer/DB would reject.
+        if params.import_scores and already:
+            if stage.stage_type == SINGLE_ELIM and m.goals1 == m.goals2:
+                matches.append(
+                    PlannedMatch(
+                        home_team_cid=m.team1_id,
+                        away_team_cid=m.team2_id,
+                        is_bye=False,
+                        status="scheduled",
+                        already_scored=True,
+                        **base,
+                    )
+                )
+                warnings.append(
+                    (
+                        "score_not_imported",
+                        f"Match {m.number} is a tied single-elim result "
+                        f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
+                        f"so it was imported as a scheduled fixture to score here.",
+                    )
+                )
+                continue
+            hp, ap = _points_for(m.goals1, m.goals2, params)
+            matches.append(
+                PlannedMatch(
+                    home_team_cid=m.team1_id,
+                    away_team_cid=m.team2_id,
+                    is_bye=False,
+                    status="completed",
+                    already_scored=True,
+                    home_goals=m.goals1,
+                    away_goals=m.goals2,
+                    home_points=hp,
+                    away_points=ap,
+                    **base,
+                )
+            )
+            continue
+
         matches.append(
             PlannedMatch(
                 home_team_cid=m.team1_id,
@@ -347,8 +404,23 @@ def build_plan(feed, params, snapshot):
         plan.warnings.append(ImportWarning(kind=kind, message=msg))
     for m in matches:
         prev = snapshot.match_lastpub_by_seq.get(m.sequence)
-        if prev is not None:
-            m.action = Action.SKIP if prev == m.last_published else Action.UPDATE
+        if prev is None:
+            continue  # not present locally -> CREATE (the dataclass default)
+        if prev != m.last_published:
+            m.action = Action.UPDATE
+        elif (
+            params.import_scores
+            and m.status == "completed"
+            and not m.is_bye
+            and snapshot.match_status_by_seq.get(m.sequence) == "scheduled"
+        ):
+            # Feed unchanged, but the host has now opted into scores and this
+            # still-unplayed local fixture has an upstream result to apply. A
+            # result already played here is no longer 'scheduled', so it stays
+            # SKIP and is never overwritten.
+            m.action = Action.UPDATE
+        else:
+            m.action = Action.SKIP
     plan.matches = matches
 
     # ---- stage entries (distinct teams per stage from its matches) ----

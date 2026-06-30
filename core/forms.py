@@ -414,6 +414,14 @@ class CatigoalImportForm(forms.Form):
     points_draw = forms.IntegerField(initial=1, min_value=0)
     points_loss = forms.IntegerField(initial=0, min_value=0)
     is_public = forms.BooleanField(required=False, initial=False)
+    import_scores = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Import scores from CatiGoal",
+        help_text="Bring in already-played results as completed matches (points "
+        "recomputed from the scheme above). Off = import as empty fixtures to "
+        "score here.",
+    )
     replace_imported = forms.BooleanField(
         required=False,
         initial=False,

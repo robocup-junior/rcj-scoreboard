@@ -31,6 +31,12 @@ class Command(BaseCommand):
         parser.add_argument("--actor-email", default=None)
         parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
         parser.add_argument("--replace-imported", action="store_true")
+        parser.add_argument(
+            "--import-scores",
+            action="store_true",
+            help="Import CatiGoal goals as completed results (points recomputed "
+            "from the scheme), instead of empty scheduled fixtures.",
+        )
 
     def handle(self, *args, **opts):
         slug = opts["slug"]
@@ -58,6 +64,7 @@ class Command(BaseCommand):
             timezone=opts["timezone"],
             default_country=opts["default_country"],
             replace_imported=opts["replace_imported"],
+            import_scores=opts["import_scores"],
         )
         snap = load_snapshot(slug)
         plan = build_plan(feed, params, snap)

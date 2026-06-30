@@ -1,4 +1,5 @@
 import pytest
+from django.utils import timezone as djtz
 
 from core.models import League, Stage, Team, Tournament
 from core.tests.factories import RegionFactory, UserFactory
@@ -136,6 +137,77 @@ def test_reimport_syncs_changed_fixture_fields():
     assert result.updated["matches"] == 1
     assert m.scheduled_start != old_start
     assert m.scheduled_start.year == 2099
+
+
+@pytest.mark.django_db
+def test_import_scores_commits_completed_results():
+    # With import_scores, both-team RCJE26 matches land as completed results
+    # carrying goals + recomputed points + reporter fields.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    feed = _feed("RCJE26")
+    params = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
+    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    completed = Match.objects.filter(
+        stage__league__tournament=t, is_bye=False, status=Match.Status.COMPLETED
+    )
+    assert completed.exists()
+    m = completed.first()
+    assert m.home_goals is not None and m.away_goals is not None
+    assert m.home_points is not None and m.away_points is not None
+    assert m.reported_by_id == actor.id and m.reported_at is not None
+
+
+@pytest.mark.django_db
+def test_import_scores_off_then_reimport_on_applies_to_scheduled():
+    # Import without scores (scheduled fixtures), then re-import WITH scores on
+    # the same unchanged feed: still-unplayed fixtures pick up the result.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    feed = _feed("RCJE26")
+    p_off = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(feed, p_off, ExistingSnapshot.empty()), p_off, actor=actor)
+    t = Tournament.objects.get(slug="rcje26")
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+    assert m.status == Match.Status.SCHEDULED
+
+    p_on = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
+    result = commit_plan(build_plan(feed, p_on, load_snapshot("RCJE26")), p_on, actor=actor)
+
+    m.refresh_from_db()
+    assert m.status == Match.Status.COMPLETED
+    assert m.home_goals is not None and m.reported_by_id == actor.id
+    assert result.updated["matches"] >= 1
+
+
+@pytest.mark.django_db
+def test_reimport_with_scores_never_clobbers_local_result():
+    # A result played HERE (scheduled -> completed via the app) must survive a
+    # re-import even with import_scores on: the committer only writes onto rows
+    # still in SCHEDULED state.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    feed = _feed("RCJE26")
+    p_off = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(feed, p_off, ExistingSnapshot.empty()), p_off, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+    # Score it locally with values that differ from the feed.
+    m.status = Match.Status.COMPLETED
+    m.home_goals, m.away_goals = 7, 1
+    m.home_points, m.away_points = None, None  # auto-compute
+    m.reported_by = actor
+    m.reported_at = djtz.now()
+    m.save()
+
+    p_on = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
+    commit_plan(build_plan(feed, p_on, load_snapshot("RCJE26")), p_on, actor=actor)
+
+    m.refresh_from_db()
+    assert (m.home_goals, m.away_goals) == (7, 1)  # local result preserved
 
 
 @pytest.mark.django_db

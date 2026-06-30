@@ -38,6 +38,7 @@ def load_snapshot(slug):
         ref = (m.external_ref or {}).get("catigoal")
         if ref and "number" in ref:
             snap.match_lastpub_by_seq[ref["number"]] = ref.get("last_published")
+            snap.match_status_by_seq[ref["number"]] = m.status
         else:
             has_foreign = True
     snap.has_non_catigoal_matches = has_foreign

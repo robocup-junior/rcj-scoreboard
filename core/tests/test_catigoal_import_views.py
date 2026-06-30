@@ -79,6 +79,35 @@ def test_preview_then_confirm_creates_tournament(client, patched_fetch):
 
 
 @pytest.mark.django_db
+def test_preview_then_confirm_imports_scores(client, patched_fetch):
+    # Ticking "Import scores" flows through preview -> stash -> confirm and
+    # commits completed results, not empty fixtures.
+    _u, r = _region_admin(client)
+    resp = client.post(
+        PREVIEW_URL,
+        data={
+            "slug": "RCJE26",
+            "region": r.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+            "import_scores": "on",
+        },
+    )
+    assert resp.status_code == 200
+    assert b"Importing results" in resp.content
+    assert client.session["catigoal_import"]["import_scores"] is True
+
+    assert client.post(CONFIRM_URL).status_code == 302
+    t = Tournament.objects.get(slug="rcje26")
+    assert Match.objects.filter(
+        stage__league__tournament=t, is_bye=False, status=Match.Status.COMPLETED
+    ).exists()
+
+
+@pytest.mark.django_db
 def test_preview_requires_default_country_for_rcji25(client, patched_fetch):
     _u, r = _region_admin(client)
     resp = client.post(

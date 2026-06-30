@@ -23,6 +23,12 @@
     </tbody>
   </table>
   <p>Stage entries to create: {{ summary.stage_entries }}</p>
+  {% if scored_count %}
+    <p class="text-success">
+      Importing results: {{ scored_count }} match(es) will be marked completed
+      with their CatiGoal scores (points recomputed from the scheme).
+    </p>
+  {% endif %}
 
   {% if warning_count %}
     <div class="alert alert-warning">

@@ -5,7 +5,8 @@
   <h1>Import from CatiGoal</h1>
   <p class="text-muted">
     Load a published CatiGoal tournament — its leagues, stages, teams, venues
-    and matches (as scheduled fixtures) — into a region you administer.
+    and matches — into a region you administer. Matches import as scheduled
+    fixtures by default; tick “Import scores” to bring in already-played results.
   </p>
   <form method="post" novalidate>
     {% csrf_token %}

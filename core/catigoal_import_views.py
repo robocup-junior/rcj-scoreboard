@@ -59,6 +59,9 @@ def _build_params(data, raw_slug, region_slug):
         points_loss=data["points_loss"],
         is_public=data["is_public"],
         replace_imported=data["replace_imported"],
+        # .get for forward-compat: a session stashed by an older preview (before
+        # this field existed) must still confirm rather than KeyError.
+        import_scores=data.get("import_scores", False),
     )
 
 
@@ -107,6 +110,7 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
             "points_loss": cd["points_loss"],
             "is_public": cd["is_public"],
             "replace_imported": cd["replace_imported"],
+            "import_scores": cd["import_scores"],
         }
 
         ctx = plan_to_context(plan)
