@@ -145,9 +145,36 @@ class LeagueForm(forms.ModelForm):
 
     abbrev = forms.CharField(max_length=10)
 
+    # Per-league scoring (#102). Points overrides are optional — blank inherits
+    # the tournament's scheme. All are declared explicitly (required=False) so a
+    # caller that omits them (e.g. a minimal POST) stays valid; bye_home_goals
+    # then falls back to the league's current value / model default.
+    points_win = forms.IntegerField(
+        required=False, min_value=0, help_text="Win points. Blank inherits the tournament's value."
+    )
+    points_draw = forms.IntegerField(
+        required=False, min_value=0, help_text="Draw points. Blank inherits the tournament's value."
+    )
+    points_loss = forms.IntegerField(
+        required=False, min_value=0, help_text="Loss points. Blank inherits the tournament's value."
+    )
+    bye_home_goals = forms.IntegerField(
+        required=False,
+        min_value=0,
+        help_text="Goals credited to the team that gets a bye (the other side gets 0).",
+    )
+
     class Meta:
         model = League
-        fields = ["name", "abbrev"]
+        fields = ["name", "abbrev", "points_win", "points_draw", "points_loss", "bye_home_goals"]
+
+    def clean_bye_home_goals(self):
+        # Non-null column: an omitted/blank value keeps the current value on
+        # edit, or the model default (10) on create, rather than writing NULL.
+        value = self.cleaned_data.get("bye_home_goals")
+        if value is None:
+            return self.instance.bye_home_goals
+        return value
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()

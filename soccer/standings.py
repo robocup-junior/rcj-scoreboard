@@ -73,8 +73,8 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
     if group is not None:
         matches_qs = matches_qs.filter(group=group)
     matches = list(matches_qs)
-    tournament = stage.league.tournament
-    _annotate_effective_points(matches, tournament)
+    scheme = stage.league.scoring()
+    _annotate_effective_points(matches, scheme)
 
     _fold_match_stats(rows, matches)
 
@@ -89,7 +89,7 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
     return ranked
 
 
-def _annotate_effective_points(matches: list[Match], tournament) -> None:
+def _annotate_effective_points(matches: list[Match], scheme) -> None:
     """Attach ``_eff_home_points``, ``_eff_away_points``, ``_eff_home_goals``,
     ``_eff_away_goals`` to each match instance so downstream folders
     never hit ``None`` arithmetic.
@@ -99,12 +99,13 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
     .update``, raw SQL) bypasses ``save()`` and leaves points or goals
     null on a scored row, we derive them:
 
-    - Byes: goals default to 10:0, points to ``(points_win, 0)`` —
-      the canonical bye shape from spec §8.3 and ``_record_bye_errors``.
+    - Byes: goals default to ``(bye_home_goals, 0)``, points to
+      ``(points_win, 0)`` — the canonical bye shape from the league's
+      ``scoring()`` scheme and ``_record_bye_errors``.
     - Non-byes with persisted points: use them as-is (explicit host
       overrides survive).
     - Non-byes with null points, ``COMPLETED`` status, persisted goals:
-      derive via goal comparison + ``tournament.points_{win,draw,loss}``
+      derive via goal comparison + ``scheme.points_{win,draw,loss}``
       — same formula as ``Match._auto_points``.
     - Non-byes with null points, FORFEITED or WITHDRAWN_FORFEIT status:
       malformed. Mark ``_eff_skip=True`` and skip in both fold and
@@ -122,14 +123,14 @@ def _annotate_effective_points(matches: list[Match], tournament) -> None:
     refers to persisted state, not to scratch attributes on
     instances already headed for garbage collection.)
     """
-    pw = tournament.points_win
-    pl = tournament.points_loss
-    pd = tournament.points_draw
+    pw = scheme.points_win
+    pl = scheme.points_loss
+    pd = scheme.points_draw
     for m in matches:
         m._eff_skip = False
 
         if m.is_bye:
-            m._eff_home_goals = m.home_goals if m.home_goals is not None else 10
+            m._eff_home_goals = m.home_goals if m.home_goals is not None else scheme.bye_home_goals
             m._eff_away_goals = 0
             m._eff_home_points = m.home_points if m.home_points is not None else pw
             m._eff_away_points = 0

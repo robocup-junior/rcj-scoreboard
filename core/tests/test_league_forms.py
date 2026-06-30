@@ -8,9 +8,20 @@ from core.tests.factories import LeagueFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_form_fields_are_name_and_abbrev():
+def test_form_fields_include_name_abbrev_and_scoring_overrides():
+    # name + abbrev plus the per-league scoring overrides (#102), which are all
+    # optional (blank inherits the tournament scheme).
     form = LeagueForm()
-    assert list(form.fields.keys()) == ["name", "abbrev"]
+    assert list(form.fields.keys()) == [
+        "name",
+        "abbrev",
+        "points_win",
+        "points_draw",
+        "points_loss",
+        "bye_home_goals",
+    ]
+    assert not form.fields["points_win"].required
+    assert not form.fields["bye_home_goals"].required
 
 
 def test_form_uppercases_lowercase_abbrev():

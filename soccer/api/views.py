@@ -173,8 +173,8 @@ class MatchResultAPIView(View):
             )
 
         match = token.match
-        tournament = match.stage.league.tournament
-        hp, ap = Match.auto_points_for(home, away, tournament)
+        # Per-league scoring scheme (#102), inheriting the tournament's default.
+        hp, ap = Match.auto_points_for(home, away, match.stage.league.scoring())
         payload = {
             "status": Match.Status.COMPLETED,
             "home_goals": home,

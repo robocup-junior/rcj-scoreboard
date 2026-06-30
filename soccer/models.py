@@ -673,28 +673,35 @@ class Match(models.Model):
         """
         return self.stage.league.tournament
 
-    @staticmethod
-    def auto_points_for(home_goals, away_goals, tournament):
-        """Compute ``(home_points, away_points)`` from goals + scheme.
+    def _league(self):
+        """Resolve the owning league via the FK chain (the scoring scope).
 
-        Public entrypoint for the CAS path in ``MatchEditView.post``,
-        which cannot call the instance-bound ``_auto_points`` because
-        it operates on ``.filter().update()`` payloads, not a loaded
-        ``Match`` row. The instance method delegates here so there
-        is one place that encodes the points scheme.
+        Same ``_has_stage()`` precondition as ``_tournament()``."""
+        return self.stage.league
+
+    @staticmethod
+    def auto_points_for(home_goals, away_goals, scheme):
+        """Compute ``(home_points, away_points)`` from goals + a points scheme.
+
+        ``scheme`` is anything exposing ``points_win``/``points_draw``/
+        ``points_loss`` — a ``League.scoring()`` result (the per-league scheme,
+        issue #102) or, equivalently, a ``Tournament``. Public entrypoint for
+        the CAS path in ``MatchEditView.post``, which cannot call the
+        instance-bound ``_auto_points`` because it operates on
+        ``.filter().update()`` payloads, not a loaded ``Match`` row.
         """
         if home_goals > away_goals:
-            return (tournament.points_win, tournament.points_loss)
+            return (scheme.points_win, scheme.points_loss)
         if home_goals < away_goals:
-            return (tournament.points_loss, tournament.points_win)
-        return (tournament.points_draw, tournament.points_draw)
+            return (scheme.points_loss, scheme.points_win)
+        return (scheme.points_draw, scheme.points_draw)
 
     def _auto_points(self):
         """Instance-method wrapper used by ``save()``'s auto-fill path."""
         return self.auto_points_for(
             self.home_goals,
             self.away_goals,
-            self._tournament(),
+            self._league().scoring(),
         )
 
     def _generate_code(self):
@@ -726,15 +733,15 @@ class Match(models.Model):
         see the same object state.
         """
         if self.is_bye and self._has_stage():
-            t = self._tournament()
+            scheme = self._league().scoring()
             if self.status != self.Status.COMPLETED:
                 self.status = self.Status.COMPLETED
             if self.home_goals is None:
-                self.home_goals = 10
+                self.home_goals = scheme.bye_home_goals
             if self.away_goals is None:
                 self.away_goals = 0
             if self.home_points is None:
-                self.home_points = t.points_win
+                self.home_points = scheme.points_win
             if self.away_points is None:
                 self.away_points = 0
             return
@@ -925,14 +932,14 @@ class Match(models.Model):
         """
         if not self._has_stage():
             return
-        t = self._tournament()
-        allowed_pairs = {(t.points_win, 0), (0, t.points_win)}
+        scheme = self._league().scoring()
+        allowed_pairs = {(scheme.points_win, 0), (0, scheme.points_win)}
         if (self.home_points, self.away_points) not in allowed_pairs:
             self._add_error(
                 errors,
                 "__all__",
-                f"{label} requires points {t.points_win}:0 or "
-                f"0:{t.points_win}; got "
+                f"{label} requires points {scheme.points_win}:0 or "
+                f"0:{scheme.points_win}; got "
                 f"{self.home_points}:{self.away_points}.",
             )
         if self.reported_by_id is None:
@@ -954,7 +961,7 @@ class Match(models.Model):
         """
         if not self._has_stage():
             return
-        t = self._tournament()
+        scheme = self._league().scoring()
         if self.status != self.Status.COMPLETED:
             self._add_error(errors, "is_bye", "is_bye=True requires status=completed.")
         if self.pk is not None and self.match_referees.exists():
@@ -985,15 +992,17 @@ class Match(models.Model):
         # Attach goal-shape errors directly to the goal fields so a
         # concurrent points-shape error doesn't collapse the two into
         # one ``__all__`` message.
-        if self.home_goals != 10:
-            self._add_error(errors, "home_goals", "Byes must have home_goals=10.")
+        if self.home_goals != scheme.bye_home_goals:
+            self._add_error(
+                errors, "home_goals", f"Byes must have home_goals={scheme.bye_home_goals}."
+            )
         if self.away_goals != 0:
             self._add_error(errors, "away_goals", "Byes must have away_goals=0.")
-        if self.home_points != t.points_win:
+        if self.home_points != scheme.points_win:
             self._add_error(
                 errors,
                 "home_points",
-                f"Byes must have home_points={t.points_win}.",
+                f"Byes must have home_points={scheme.points_win}.",
             )
         if self.away_points != 0:
             self._add_error(errors, "away_points", "Byes must have away_points=0.")

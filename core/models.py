@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -284,6 +285,21 @@ class TournamentMembership(models.Model):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
 
 
+@dataclass(frozen=True)
+class LeagueScoring:
+    """Resolved points scheme + bye score for a league (override or inherited).
+
+    Duck-types as the ``tournament``-shaped scheme argument that
+    ``Match.auto_points_for`` and the standings/validation code already expect
+    (``points_win``/``points_draw``/``points_loss``), plus the league-specific
+    ``bye_home_goals``."""
+
+    points_win: int
+    points_draw: int
+    points_loss: int
+    bye_home_goals: int
+
+
 class League(models.Model):
     """A competition category within a tournament (e.g. 'Infrared')."""
 
@@ -300,6 +316,18 @@ class League(models.Model):
         help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
     )
     order = models.PositiveIntegerField()
+    # Per-league scoring overrides (issue #102). NULL means "inherit the
+    # tournament's value", so existing leagues keep the tournament-wide scheme
+    # until a host sets a league-specific one. ``bye_home_goals`` has no
+    # tournament-level counterpart, so it carries its own default — the
+    # historical canonical bye score of 10:0.
+    points_win = models.PositiveSmallIntegerField(null=True, blank=True)
+    points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
+    points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
+    bye_home_goals = models.PositiveSmallIntegerField(
+        default=10,
+        help_text="Goals credited to the present team in a bye win (away gets 0).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -327,6 +355,19 @@ class League(models.Model):
         if self.abbrev:
             self.abbrev = self.abbrev.upper()
         super().save(*args, **kwargs)
+
+    def scoring(self) -> LeagueScoring:
+        """Effective scoring scheme for this league: per-league overrides where
+        set, falling back to the tournament's scheme. The returned object
+        duck-types as the points scheme consumed by ``Match.auto_points_for``
+        and the standings/validation paths."""
+        t = self.tournament
+        return LeagueScoring(
+            points_win=self.points_win if self.points_win is not None else t.points_win,
+            points_draw=self.points_draw if self.points_draw is not None else t.points_draw,
+            points_loss=self.points_loss if self.points_loss is not None else t.points_loss,
+            bye_home_goals=self.bye_home_goals,
+        )
 
 
 class Stage(models.Model):
