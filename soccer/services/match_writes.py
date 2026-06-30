@@ -40,6 +40,8 @@ MATCH_RESULT_AUDIT_FIELDS = (
     "home_points",
     "away_points",
     "comment",
+    "home_confirmed",
+    "away_confirmed",
     "reported_by_id",
     "reported_at",
     "version",

@@ -76,6 +76,7 @@
 <div class="panel">
   {% if entries %}
     {% regroup entries by group as group_list %}
+    <div class="table-wrap">
     <table class="table table-sm table-borderless" aria-label="Stage entries">
       <thead>
         <tr>
@@ -160,6 +161,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <div class="panel-empty">
       No entries yet.

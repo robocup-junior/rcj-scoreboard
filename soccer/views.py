@@ -438,6 +438,12 @@ class MatchEditView(EditorRequiredMixin, View):
             "home_goals": hg,
             "away_goals": ag,
             "comment": cleaned["comment"],
+            # Per-team confirmations are a referee-app signal about a specific
+            # referee submission. A host write enters/replaces the result by
+            # hand (the form does not collect them), so any prior agreement no
+            # longer applies — clear both, mirroring reopen_match.
+            "home_confirmed": False,
+            "away_confirmed": False,
             "version": F("version") + 1,
             "updated_at": timezone.now(),
         }
@@ -886,6 +892,11 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             "home_points": hp,
             "away_points": ap,
             "comment": submission["comment"],
+            # Host-entered result: clear any referee-app confirmations (see
+            # MatchEditView._build_payload). The grid only completes SCHEDULED
+            # matches, which already carry False, so this is belt-and-braces.
+            "home_confirmed": False,
+            "away_confirmed": False,
             "reported_by": user,
             "reported_at": timezone.now(),
             "version": F("version") + 1,

@@ -5,11 +5,21 @@ import re
 import zoneinfo
 
 from django import forms
+from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 from django_countries import countries
 
 from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
 from core.scopes import can_create_tournament_in_region
+
+# Which SoccerStageConfig field each soccer stage type drives. Reused from
+# soccer.models rather than re-declared so the form's required-field and
+# upsert logic can't drift from the model's set of stage types — the form
+# already depends on several soccer internals (SoccerStageConfig,
+# SUPPORTED_SE_BRACKET_SIZES, max_rounds_for), so importing this mapping
+# crosses no new boundary. (The template's show/hide toggle still lists the
+# stage-type slugs literally; a fourth type would also need a wrapper there.)
+from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 
 # The stage-type choices live in the soccer app because stage types
 # are app-specific. Importing them here is the only place core depends
@@ -19,10 +29,13 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    SUPPORTED_SE_BRACKET_SIZES,
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
+    SoccerStageConfig,
     VenueAvailability,
+    max_rounds_for,
 )
 
 # Timezone choices computed once at module import; same set for the
@@ -151,13 +164,175 @@ class StageForm(forms.ModelForm):
     the view; soccer is the only supported league app today.
     ``status`` stays at the model default and is not host-editable —
     transitions are driven by fixture generation and match entry.
+
+    The three type-specific fields (``rr_legs`` / ``swiss_rounds`` /
+    ``se_bracket_size``) are *not* ``Stage`` columns — they live on the
+    one-to-one ``SoccerStageConfig``. They are declared here so a host
+    can set the value fixture generation requires straight from the
+    stage form instead of dropping into the Django admin (without this,
+    the fixture-generation precondition tells the host to "edit the
+    stage" to set a value that the edit form never exposed). Each is
+    ``required=False`` at the field level; ``clean()`` enforces the one
+    that matches the chosen ``stage_type`` and ignores the other two.
+    ``apply_config()`` then upserts the config row.
     """
 
-    stage_type = forms.ChoiceField(choices=_STAGE_TYPE_CHOICES)
+    stage_type = forms.ChoiceField(
+        choices=_STAGE_TYPE_CHOICES,
+        widget=forms.Select(attrs={"data-stage-type-select": ""}),
+    )
+    rr_legs = forms.TypedChoiceField(
+        choices=SoccerStageConfig.RRLegs.choices,
+        coerce=int,
+        required=False,
+        label="Round-robin legs",
+        help_text="How many times each pair plays: single (1) or double (2).",
+    )
+    swiss_rounds = forms.IntegerField(
+        min_value=1,
+        # Cap at the PositiveIntegerField range so an oversized value is a
+        # form error, not a DB overflow (DataError 500) at save time —
+        # rr_legs/se_bracket_size are bounded by their choices, this is the
+        # only free-form numeric config field.
+        max_value=2_147_483_647,
+        required=False,
+        label="Swiss rounds",
+        help_text="Total number of Swiss rounds to run.",
+    )
+    se_bracket_size = forms.TypedChoiceField(
+        choices=[(n, str(n)) for n in SUPPORTED_SE_BRACKET_SIZES],
+        coerce=int,
+        required=False,
+        label="Bracket size",
+        help_text="Number of bracket slots (a power of 2). Byes fill any gap.",
+    )
 
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.is_bound:
+            self._drop_unselected_config_fields()
+        # On edit, pre-fill the field matching the existing config so the
+        # host sees the current value instead of a blank control. Setting
+        # self.initial is what BoundField.value() reads (it wins over
+        # field.initial), so that single assignment is load-bearing.
+        config = getattr(self.instance, "soccer_config", None)
+        if config is not None:
+            for field_name in _STAGE_TYPE_CONFIG_FIELD.values():
+                value = getattr(config, field_name)
+                if value is not None:
+                    self.initial.setdefault(field_name, value)
+
+    def _drop_unselected_config_fields(self):
+        """Blank the config fields that don't match the submitted
+        ``stage_type`` before per-field validation runs.
+
+        Django cleans each field (running ``IntegerField``/
+        ``TypedChoiceField`` validators) before ``clean()`` gets a chance
+        to ignore the non-matching ones. A stale, individually-invalid
+        value left behind in a JS-hidden input — e.g. ``swiss_rounds=0``
+        after the host switched the stage to round-robin — would otherwise
+        raise an error on a field the host can no longer see, leaving the
+        form mysteriously un-submittable. Clearing the irrelevant keys
+        from the bound data sidesteps that; the JS also disables hidden
+        inputs, so this is the no-JS safety net.
+        """
+        submitted_type = self.data.get(self.add_prefix("stage_type"))
+        keep = _STAGE_TYPE_CONFIG_FIELD.get(submitted_type)
+        irrelevant = [
+            self.add_prefix(name) for name in _STAGE_TYPE_CONFIG_FIELD.values() if name != keep
+        ]
+        self.data = self.data.copy()
+        for key in irrelevant:
+            self.data.pop(key, None)
+
+    def clean(self):
+        cleaned = super().clean()
+        stage_type = cleaned.get("stage_type")
+        required_field = _STAGE_TYPE_CONFIG_FIELD.get(stage_type)
+        # Skip when the matching field already has a field-level error
+        # (e.g. an out-of-range value): Django drops invalid values from
+        # cleaned_data, so a naive "missing?" check would stack a
+        # misleading "required" message on top of the real one.
+        if required_field and required_field not in self.errors:
+            if cleaned.get(required_field) in (None, ""):
+                self.add_error(
+                    required_field,
+                    forms.ValidationError("This field is required for this stage type."),
+                )
+            elif stage_type == STAGE_TYPE_SWISS:
+                self._validate_swiss_rounds_feasible(cleaned.get("swiss_rounds"))
+        return cleaned
+
+    def _validate_swiss_rounds_feasible(self, swiss_rounds):
+        """Reject a Swiss round count above ``max_rounds_for(N)`` when the
+        stage already has N >= 2 active entries.
+
+        At create time (no pk, or fewer than two active entries) N is not
+        yet meaningful, so the count is left to the fixture generator —
+        matching ``SoccerStageConfig.clean()``. But once entries exist,
+        validate here so the host gets a form error instead of the
+        next-round UI accepting an infeasible maximum that only fails when
+        rematch-free pairings are exhausted at generation time.
+        """
+        if not swiss_rounds or self.instance.pk is None:
+            return
+        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        if n < 2:
+            return
+        r_max = max_rounds_for(n)
+        if swiss_rounds > r_max:
+            self.add_error(
+                "swiss_rounds",
+                forms.ValidationError(
+                    "A Swiss stage with %(n)s teams admits at most %(r_max)s "
+                    "rounds before rematches become forced.",
+                    params={"n": n, "r_max": r_max},
+                ),
+            )
+
+    def apply_config(self, stage):
+        """Create or update the stage's ``SoccerStageConfig`` from the
+        cleaned, type-matched value. Must be called after ``save()`` (the
+        stage needs a pk) and inside the view's transaction.
+
+        Sets the field matching ``stage.stage_type`` and nulls the other
+        two so the 'exactly one type field set' DB constraint holds even
+        when the host changes the stage type on edit. Seeding fields
+        (``seed_source_stage`` / ``num_qualifiers`` / ``auto_seeded_at``)
+        are kept out of ``defaults`` so an existing row's seeding survives
+        a config-shape edit untouched.
+
+        Uses ``update_or_create`` rather than a read-then-save: the form's
+        ``__init__`` may have cached a missing relation as ``None``, and a
+        concurrent request could have created the row since. A manual
+        ``filter().first() or save()`` is a check-then-insert race — on the
+        edit path the view holds no row lock, so two simultaneous POSTs for
+        a config-less legacy stage could both INSERT and trip the OneToOne
+        unique constraint (a host-facing 500). ``update_or_create`` runs
+        ``select_for_update`` + ``get_or_create`` inside the view's
+        transaction, so the losing INSERT re-fetches and updates instead.
+
+        Swiss feasibility (rounds vs. entry count) is not re-checked
+        here: ``clean()`` already rejects an over-max round count once the
+        stage has entries, and for a freshly created stage with no entries
+        the fixture-generation precondition remains the authoritative gate
+        — matching ``SoccerStageConfig.clean()``.
+        """
+        field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
+        config, _ = SoccerStageConfig.objects.update_or_create(
+            stage=stage,
+            defaults={
+                "rr_legs": None,
+                "swiss_rounds": None,
+                "se_bracket_size": None,
+                field_name: self.cleaned_data[field_name],
+            },
+        )
+        return config
 
 
 class TeamForm(forms.ModelForm):
@@ -472,6 +647,15 @@ class RefereeForm(forms.ModelForm):
         help_text="Leagues this referee may officiate.",
     )
 
+    email = forms.EmailField(
+        required=False,
+        label="Login email",
+        help_text=(
+            "Optional. Links this referee to a login account so they can "
+            "see their own schedule. Leave blank to keep them unlinked."
+        ),
+    )
+
     class Meta:
         model = Referee
         fields = ["first_name", "last_name", "active", "position", "notes"]
@@ -487,6 +671,7 @@ class RefereeForm(forms.ModelForm):
             # used by the availability / stage-entry forms.
             raise TypeError("RefereeForm requires tournament=")
         self._tournament = tournament
+        self._linked_user = None
         # Only pin the tournament on create. On edit the referee already
         # carries its tournament FK; rewriting it would silently hijack
         # a referee into the wrong tournament.
@@ -497,6 +682,27 @@ class RefereeForm(forms.ModelForm):
             self.fields["leagues"].initial = list(
                 self.instance.league_eligibilities.values_list("league_id", flat=True)
             )
+        if self.instance.pk is not None and self.instance.user_id is not None:
+            self.fields["email"].initial = self.instance.user.email
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        self._linked_user = None
+        if email:
+            User = get_user_model()
+            existing = User.objects.filter(email__iexact=email).first()
+            if existing is not None:
+                clash = (
+                    Referee.objects.filter(tournament=self._tournament, user=existing)
+                    .exclude(pk=self.instance.pk or 0)
+                    .exists()
+                )
+                if clash:
+                    raise forms.ValidationError(
+                        "That account is already linked to another referee in this tournament."
+                    )
+                self._linked_user = existing
+        return email
 
     def clean(self):
         cleaned = super().clean()
@@ -544,6 +750,18 @@ class RefereeForm(forms.ModelForm):
                 ),
             )
         return cleaned
+
+    def save(self, commit=True):
+        email = self.cleaned_data.get("email", "")
+        if not email:
+            self.instance.user = None
+        else:
+            User = get_user_model()
+            user = self._linked_user or User.objects.filter(email__iexact=email).first()
+            if user is None:
+                user = User.objects.create_user(email=email)
+            self.instance.user = user
+        return super().save(commit=commit)
 
     def sync_eligibility(self, referee):
         """Diff selected leagues against existing eligibility rows.

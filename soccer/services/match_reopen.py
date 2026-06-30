@@ -112,6 +112,8 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             reported_by=None,
             reported_at=None,
             comment="",
+            home_confirmed=False,
+            away_confirmed=False,
             version=F("version") + 1,
             updated_at=timezone.now(),
         )

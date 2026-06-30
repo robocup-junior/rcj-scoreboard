@@ -1,6 +1,22 @@
 {% extends "base.html" %}
+
+{% block title %}Open {{ match.code }} in the referee app{% endblock %}
+
 {% block content %}
-  <h1>Open match {{ match.code }} in the referee app</h1>
-  <p>Tap to open the RoboCup Soccer referee app on this device:</p>
-  <p><a href="{{ app_link }}" rel="noreferrer">Open referee app</a></p>
+<div class="container py-3">
+  <div class="panel" style="max-width:480px">
+    <div class="panel-head">
+      <div class="panel-title">
+        Open <span class="lg-code">{{ match.code }}</span> in the referee app
+      </div>
+    </div>
+    <div class="panel-body" style="padding:18px">
+      <p>Tap below to open this match in the RoboCup Soccer referee app on
+         this device.</p>
+      <a href="{{ app_link }}" rel="noreferrer" class="btn btn-primary btn-lg">
+        Open referee app <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </div>
+</div>
 {% endblock %}

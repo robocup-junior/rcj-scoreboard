@@ -24,9 +24,43 @@ from soccer.views import (
 from .auth import authenticate_capability_token
 
 
-def _request_hash(home, away, comment):
+def _request_hash(home, away, comment, home_confirmed=False, away_confirmed=False):
+    blob = json.dumps(
+        {
+            "home_goals": home,
+            "away_goals": away,
+            "comment": comment,
+            "home_confirmed": home_confirmed,
+            "away_confirmed": away_confirmed,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _legacy_request_hash(home, away, comment):
+    """The pre-confirmation-fields hash shape (home, away, comment only).
+
+    Kept so a same-key replay of a ``ResultSubmission`` written *before*
+    confirmations existed still matches across the upgrade — see
+    :func:`_is_replay`. New rows always store :func:`_request_hash`.
+    """
     blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
+    """Whether ``prior`` is a same-payload replay of the current request.
+
+    A direct hash match is a replay. As back-compat, a row written before
+    the confirmation fields existed (hashed over goals + comment only) is
+    also a replay — but ONLY when the retry carries no confirmation info
+    (both flags absent/False), so a genuinely new confirmation can never be
+    swallowed as an old confirmation-free submission.
+    """
+    if prior.request_hash == req_hash:
+        return True
+    return confirmations_absent and prior.request_hash == legacy_hash
 
 
 def _match_payload(match):
@@ -90,16 +124,28 @@ class MatchResultAPIView(View):
             errors["comment"] = ["must be a string"]
         elif "\x00" in comment:
             errors["comment"] = ["must not contain NUL bytes"]
+        # Per-team confirmations are optional and strictly boolean. Absent/None
+        # -> False; a non-bool (incl. 0/1/"true"/[]) is rejected, not coerced,
+        # mirroring the strictness applied to `comment`. `isinstance(x, bool)`
+        # also rejects ints, so JSON true/false is the only accepted form.
+        home_confirmed = self._parse_confirmation(
+            body.get("home_confirmed"), "home_confirmed", errors
+        )
+        away_confirmed = self._parse_confirmation(
+            body.get("away_confirmed"), "away_confirmed", errors
+        )
         if errors:
             return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
 
         idem = idem.strip()[:128]
         comment = comment.strip()[:2000]
-        req_hash = _request_hash(home, away, comment)
+        req_hash = _request_hash(home, away, comment, home_confirmed, away_confirmed)
+        legacy_hash = _legacy_request_hash(home, away, comment)
+        confirmations_absent = not (home_confirmed or away_confirmed)
 
         prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
         if prior is not None:
-            if prior.request_hash != req_hash:
+            if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
                 return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
             return JsonResponse(prior.response_body, status=prior.response_status)
 
@@ -136,6 +182,8 @@ class MatchResultAPIView(View):
             "home_points": hp,
             "away_points": ap,
             "comment": comment,
+            "home_confirmed": home_confirmed,
+            "away_confirmed": away_confirmed,
             "reported_by": token.created_by,
             "reported_at": timezone.now(),
             "version": F("version") + 1,
@@ -178,11 +226,11 @@ class MatchResultAPIView(View):
         else:
             # CAS miss. Re-check the idempotency table: a concurrent same-key
             # request may have won the CAS and recorded between our top-of-handler
-            # lookup and here. Repeat the SAME hash check as that lookup so a
+            # lookup and here. Repeat the SAME replay check as that lookup so a
             # same-key/different-payload request still gets 409 reuse, not a 200.
             prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if prior is not None:
-                if prior.request_hash != req_hash:
+                if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
                     return JsonResponse(
                         {"ok": False, "reason": "idempotency_key_reused"}, status=409
                     )
@@ -190,17 +238,22 @@ class MatchResultAPIView(View):
 
             current = Match.objects.get(pk=match.pk)
             # Recognize our OWN committed-but-unrecorded write (a crash between
-            # the CAS commit and _record). The full field match (incl. comment
-            # AND reporter) ensures we never claim a completion another user
-            # (e.g. a Host entering by hand) made. Single-use is enforced inside
-            # _record under a row lock, NOT by the stale in-memory consumed_at.
-            # Re-run propagation too — the original may have crashed after the
-            # CAS commit but before propagation ran.
+            # the CAS commit and _record). The full field match (incl. comment,
+            # the confirmation flags, AND reporter) ensures we never claim a
+            # completion another user (e.g. a Host entering by hand) made, and —
+            # because the flags are part of the request hash — that a same-key
+            # retry with DIFFERENT confirmations is not falsely replayed as our
+            # write. Single-use is enforced inside _record under a row lock, NOT
+            # by the stale in-memory consumed_at. Re-run propagation too — the
+            # original may have crashed after the CAS commit but before
+            # propagation ran.
             if (
                 current.status == Match.Status.COMPLETED
                 and current.home_goals == home
                 and current.away_goals == away
                 and current.comment == comment
+                and current.home_confirmed == home_confirmed
+                and current.away_confirmed == away_confirmed
                 and current.reported_by_id == token.created_by_id
                 # Cheap pre-gate: skip the (idempotent) propagation work when the
                 # token is already consumed — that is a different-key reuse the
@@ -242,6 +295,17 @@ class MatchResultAPIView(View):
             {"ok": False, "reason": "conflict", "current": current_state}, status=409
         )
 
+    def _parse_confirmation(self, value, field, errors):
+        """Coerce an optional per-team confirmation flag. Absent/None -> False;
+        a non-bool records a 422 error and returns False (the value is unused
+        once `errors` is non-empty)."""
+        if value is None:
+            return False
+        if not isinstance(value, bool):
+            errors[field] = ["must be a boolean"]
+            return False
+        return value
+
     def _parse_body(self, request):
         if request.content_type == "application/json":
             try:
@@ -259,6 +323,8 @@ class MatchResultAPIView(View):
             "away_goals": match.away_goals,
             "home_points": match.home_points,
             "away_points": match.away_points,
+            "home_confirmed": match.home_confirmed,
+            "away_confirmed": match.away_confirmed,
             "version": match.version,
             "propagation_failed": propagation_failed,
         }

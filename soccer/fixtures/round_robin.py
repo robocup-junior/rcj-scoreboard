@@ -125,16 +125,31 @@ def generate_round_robin(stage, *, actor=None):
 
     All reads of participants, config, and existing matches happen inside
     a single ``transaction.atomic()`` block that begins with a row-level
-    lock on the ``Stage``. This means two concurrent generators serialise
-    here, and any concurrent roster edit either wins the lock and
-    commits before us (we see its state) or waits for us to finish.
+    lock on the ``Stage``. Two concurrent generators serialise here, as do
+    host-facing roster-edit views, which take the same Stage lock via
+    ``core.stage_entry_views._lock_stage_for_write`` — so such an edit
+    either wins the lock and commits before us (we see its state) or waits
+    for us to finish. The ``StageEntry`` admin does not take that lock, so
+    admin-time roster edits are not coordinated here.
     """
     with transaction.atomic(), actor_context(actor):
-        # Lock the stage and fetch the freshly-joined config in one
-        # query. All subsequent reads run against committed state
-        # that cannot change until we release the lock.
+        # Lock the Stage row: it is the serialization point between
+        # concurrent generators. Host-facing roster-edit views take the
+        # same Stage lock (core/stage_entry_views.py::_lock_stage_for_write),
+        # so they serialise against generation too; the StageEntry admin
+        # does not. The joined soccer_config/league are a one-query
+        # snapshot of committed state, not separately locked.
+        #
+        # ``of=("self",)`` scopes the lock to core_stage: ``soccer_config``
+        # is a reverse OneToOne, so ``select_related`` emits a LEFT OUTER
+        # JOIN, and PostgreSQL refuses ``FOR UPDATE`` on the nullable side
+        # of an outer join — a bare ``select_for_update()`` raised
+        # ``NotSupportedError`` in production. (SQLite makes the lock a
+        # no-op, so it only bites on PostgreSQL.) swiss.py/single_elim.py
+        # instead drop soccer_config from the join and read it via the
+        # accessor; RR keeps the join because it uses config inline here.
         locked_stage = (
-            Stage.objects.select_for_update()
+            Stage.objects.select_for_update(of=("self",))
             .select_related("soccer_config", "league")
             .get(pk=stage.pk)
         )

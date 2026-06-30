@@ -148,9 +148,38 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
 }
 
+/* Drawer trigger. Hidden on desktop (the sidebar is always visible there);
+   revealed as the hamburger in the ≤760px block below. */
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 10px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.nav-toggle:hover { background: var(--surface-2); color: var(--ink); }
+
+/* Backdrop behind the open drawer. CSS-driven via .app.nav-open so it
+   stays hidden when JS is unavailable. */
+.nav-scrim {
+  display: none;
+  position: fixed;
+  inset: 48px 0 0 0;
+  background: rgba(44, 26, 16, 0.32);
+  z-index: 25;
+}
+
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
   .main { grid-column: 1; }
   /* The breadcrumb trail and the (decorative, keyboard-only) command
      bar force the topbar wider than a phone viewport, causing
@@ -158,6 +187,36 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
      the page heading conveys location and the bar is non-functional. */
   .topbar .crumbs,
   .topbar .kbar { display: none; }
+
+  /* Revealed only once nav.js adds .nav-ready, so a no-JS page never shows
+     a hamburger that can't open the (JS-driven) drawer. */
+  .app.nav-ready .nav-toggle { display: inline-flex; }
+
+  /* The sidebar becomes an off-canvas drawer: fixed, parked off the left
+     edge, slid into view when .app gains .nav-open (toggled in nav.js).
+     Reuses the same _sidebar.html partial as the desktop rail. */
+  .sidebar {
+    position: fixed;
+    top: 48px;
+    left: 0;
+    bottom: 0;
+    width: 264px;
+    max-height: none;
+    z-index: 30;
+    transform: translateX(-100%);
+    /* Closed: off-canvas AND removed from the tab order / a11y tree so
+       keyboard and screen-reader users can't land on hidden nav links.
+       visibility transitions discretely at the end of the slide-out. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s ease;
+    box-shadow: 2px 0 14px rgba(44, 26, 16, 0.14);
+  }
+  .app.nav-open .sidebar { transform: translateX(0); visibility: visible; }
+  .app.nav-open .nav-scrim { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
 }
 
 /* ═══ Topbar ═══ */
@@ -1032,6 +1091,81 @@ dl.kv .desc {
   font-weight: 500;
 }
 
+/* --- "Up next" fixture queue (league detail) --------------------- */
+/* Aligned fixture list: kickoff time anchors each row (mono, the data
+   face shared with standings), team names carry the row, the field is
+   a quiet tag. Every row reads with equal weight — no single match is
+   highlighted, so a referee can scan for their own fixture. */
+.upnext { list-style: none; margin: 0; padding: 0; }
+.upnext-row { border-bottom: 1px solid var(--line); }
+.upnext-row:last-child { border-bottom: 0; }
+/* Day separator — only emitted when the match-day changes, so a
+   single-day event shows it once instead of repeating a date per row. */
+.upnext-dayhead {
+  padding: 8px 16px 4px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mute);
+  background: var(--surface);
+}
+.upnext-dayhead + .upnext-row { border-top: 0; }
+.upnext-link {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+a.upnext-link:hover { background: var(--surface-2); }
+a.upnext-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.upnext-time {
+  font-family: 'Geist Mono', monospace;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.upnext-time.upnext-tbd { color: var(--dim); }
+.upnext-match {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  min-width: 0;
+}
+.upnext-team { font-weight: 500; color: var(--ink); }
+.upnext-vs { font-size: 11px; color: var(--mute); }
+.upnext-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.upnext-venue {
+  font-family: 'Geist Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+@media (max-width: 620px) {
+  .upnext-link {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "time meta"
+      "match match";
+    gap: 4px 12px;
+  }
+  .upnext-time { grid-area: time; }
+  .upnext-match { grid-area: match; }
+  .upnext-meta { grid-area: meta; justify-self: end; }
+}
+
 /* Stage selector in the host standings header. */
 .inline-form {
   display: inline-flex;
@@ -1384,6 +1518,22 @@ dl.kv .desc {
 }
 .mre-meta .mre-open-link:hover { text-decoration: underline; }
 
+/* Referee-app affordance on a submittable row — a <button> (it POSTs a
+   sibling mint form) reset to read as the quiet accent link the locked
+   rows use for "Open →". */
+.mre-meta .mre-refapp-link {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--accent);
+  font-weight: 500;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.mre-meta .mre-refapp-link:hover { text-decoration: underline; }
+
 /* Inline status slot — absorbs error/conflict/lock messages from JS. */
 .mre-status {
   grid-column: 1 / -1;
@@ -1503,8 +1653,207 @@ dl.kv .desc {
 
 /* Wide tables inside a panel (which clips overflow for its rounded
    corners) scroll horizontally on narrow screens instead of having
-   their right-hand columns — e.g. row actions — cut off. */
-.table-wrap { overflow-x: auto; }
+   their right-hand columns — e.g. row actions — cut off. This is the
+   fallback for tables that are NOT converted to mobile cards (`.stack`)
+   below — e.g. the host-only confirm/preview grids. */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap > .table { margin-bottom: 0; }
+
+@media (max-width: 760px) {
+  .table-wrap .table:not(.stack) th,
+  .table-wrap .table:not(.stack) td { white-space: nowrap; }
+}
+
+/* ═══ Responsive "table → labeled cards" (opt-in: <table class="… stack">) ═══
+ * On phones each row becomes a bordered card and each cell a label/value
+ * line, the label coming from the cell's data-label. This surfaces the
+ * important fields and the row actions up front instead of clipping them
+ * off the right edge or hiding them behind a horizontal scroll. Every
+ * rule is scoped `.table.stack > tbody > tr > td` (specificity 0-2-3) so
+ * it beats Bootstrap's `.table > :not(caption) > * > *` and the nowrap
+ * fallback above without `!important`. Mono caps labels reuse the thead /
+ * dl.kv look. */
+@media (max-width: 760px) {
+  /* Header is meaningless once stacked, but keep it for screen readers. */
+  .table.stack thead {
+    position: absolute; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .table.stack,
+  .table.stack > tbody,
+  .table.stack > tbody > tr,
+  .table.stack > tbody > tr > td,
+  .table.stack > tbody > tr > th { display: block; width: auto; }
+
+  /* Each row is a card, separated by a single line inside the panel frame. */
+  .table.stack > tbody > tr {
+    padding: 8px 14px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .table.stack > tbody > tr:last-child { border-bottom: 0; }
+
+  /* Each cell: label (left) / value (right), quiet dashed separator. */
+  .table.stack > tbody > tr > td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 38px;
+    padding: 7px 0;
+    border: 0;
+    border-bottom: 1px dashed var(--line);
+    text-align: right;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .table.stack > tbody > tr > td:last-child { border-bottom: 0; }
+  .table.stack > tbody > tr > td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    text-align: left;
+    color: var(--mute);
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+  .table.stack > tbody > tr > td[data-label=""]::before { content: none; }
+
+  /* Cells not worth a line on a phone (e.g. ordinal #, drag grip). */
+  .table.stack > tbody > tr > td.hide-sm { display: none; }
+
+  /* Title cell: the row's name/identity — a full-width heading, no label. */
+  .table.stack > tbody > tr > td.stack-title {
+    display: block;
+    text-align: left;
+    border-bottom: 0;
+    padding: 2px 0 4px;
+    min-height: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .table.stack > tbody > tr > td.stack-title::before { content: none; }
+
+  /* Actions cell: full-width tappable button band at the foot of the card. */
+  .table.stack > tbody > tr > td.stack-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 10px;
+    border-bottom: 0;
+  }
+  .table.stack > tbody > tr > td.stack-actions::before { content: none; }
+  .table.stack > tbody > tr > td.stack-actions .row-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+  .table.stack > tbody > tr > td.stack-actions .row-actions form { display: block; margin: 0; }
+  .table.stack > tbody > tr > td.stack-actions .btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+    padding: 9px 14px;
+  }
+}
+
+/* ═══ Standings: bespoke compact card (rank · team · points + meta line) ═══
+ * The 10-column standings table would stack into ~8 label/value lines per
+ * team. Instead, on phones we show rank + team + points on one prominent
+ * line and fold the rest (P · W-D-L · GD) into a single muted meta line;
+ * GF/GA drop out. `.st-meta` is desktop-hidden and mobile-shown; the
+ * per-stat `.st-stat` cells are the reverse. */
+.table.standings .st-meta { display: none; }
+
+@media (max-width: 760px) {
+  .table.standings thead { display: none; }
+  .table.standings > tbody > tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .table.standings > tbody > tr:last-child { border-bottom: 0; }
+  /* The accent qualifier/non-qualifier divider moves from the cells to the
+     row, since the cells no longer form a table row. */
+  .table.standings > tbody > tr[data-cut="true"] { border-top: 2px solid var(--accent); }
+
+  .table.standings > tbody > tr > td {
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .table.standings .st-rank { font-weight: 600; color: var(--mute); min-width: 1.4em; }
+  .table.standings .st-team { flex: 1; min-width: 0; font-weight: 500; }
+  /* The verbose tie-break pill would collide with Pts on one line; on a
+     phone it is folded into the compact meta line instead (see _table.html). */
+  .table.standings .st-team .pill { display: none; }
+  .table.standings .st-pts { font-weight: 700; }
+  .table.standings .st-pts::after {
+    content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px;
+  }
+  .table.standings .st-stat { display: none; }
+  .table.standings .st-meta {
+    display: block;
+    flex-basis: 100%;
+    color: var(--mute);
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+  }
+}
+
+/* ═══ Inline disclosure for secondary row actions (no JS) ═══
+ * A native <details> "More" toggle, used to keep one or two primary
+ * actions prominent while folding admin/destructive actions away. Compact
+ * inline pill on desktop; full-width inside a stacked card on a phone. */
+.row-disclosure { display: inline-block; }
+.row-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  padding: 5px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  user-select: none;
+}
+.row-disclosure > summary::-webkit-details-marker { display: none; }
+.row-disclosure > summary::after {
+  content: "▸"; color: var(--mute); font-size: 10px; transition: transform .12s;
+}
+.row-disclosure[open] > summary { color: var(--ink); border-color: var(--ink-2); }
+.row-disclosure[open] > summary::after { transform: rotate(90deg); }
+.row-disclosure > summary:hover { background: var(--surface-2); color: var(--ink); }
+.row-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.row-disclosure-body form { display: block; margin: 0; }
+
+@media (max-width: 760px) {
+  .table.stack .row-disclosure,
+  .table.stack .row-disclosure > summary { width: 100%; }
+  .table.stack .row-disclosure > summary { justify-content: center; min-height: 40px; }
+  .table.stack .row-disclosure-body .btn { width: 100%; justify-content: center; min-height: 40px; }
+}
 
 @media (max-width: 760px) {
   /* Stack the file-upload / inline-register control rows so each field

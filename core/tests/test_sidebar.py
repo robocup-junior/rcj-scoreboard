@@ -244,16 +244,17 @@ class TestNavTournamentLeagues:
     def test_query_count_bounded(self, django_assert_num_queries):
         """Ceiling contract for `nav()` on a tournament-scoped request.
 
-        Asserts the exact query count (6) to catch both N+1 regressions
+        Asserts the exact query count (7) to catch both N+1 regressions
         (too many queries) and silent over-eager re-querying. The goal
         is a stable upper bound: if you see this test fail after a
-        legitimate simplification drops the count to 5, lower the
-        assertion; if a new feature pushes it to 7, reconsider whether
+        legitimate simplification drops the count to 6, lower the
+        assertion; if a new feature pushes it to 8, reconsider whether
         the extra query is justified rather than padding this number.
 
-        The 6 queries are: (1) tournaments_visible_to SELECT,
+        The 7 queries are: (1) tournaments_visible_to SELECT,
         (2) RegionAdmin exists, (3) TournamentMembership role lookup,
-        (4) League SELECT, (5) Stage prefetch, (6) Team count."""
+        (4) League SELECT, (5) Stage prefetch, (6) Team count,
+        (7) Referee exists (for nav_my_matches_url)."""
         user = UserFactory()
         tournament = TournamentFactory(slug="q-bound", is_public=True)
         for i in range(3):
@@ -272,7 +273,7 @@ class TestNavTournamentLeagues:
 
         # Warm model-class caches to avoid counting one-time import-time queries
         nav(req)
-        with django_assert_num_queries(6):
+        with django_assert_num_queries(7):
             ctx = nav(req)
             # Force evaluation of any lazy structures
             list(ctx["nav_tournament_leagues"])

@@ -23,6 +23,37 @@ def test_venue_form_saves_with_tournament_pinned_from_league():
     assert venue.tournament_id == league.tournament_id
 
 
+def test_venue_form_rejects_name_without_a_number():
+    """A venue name must contain at least one digit; a purely
+    alphabetic name is rejected with a ``name`` field error."""
+    league = LeagueFactory()
+    form = VenueForm(data={"name": "Main Hall", "short_name": "MH"}, league=league)
+    assert not form.is_valid()
+    assert "name" in form.errors
+
+
+def test_venue_form_accepts_name_with_a_number():
+    league = LeagueFactory()
+    form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
+    assert form.is_valid(), form.errors
+
+
+def test_venue_form_rejects_short_name_without_a_number():
+    """A venue short name must also contain at least one digit; a
+    purely alphabetic short name is rejected with a ``short_name``
+    field error even when the full name is valid."""
+    league = LeagueFactory()
+    form = VenueForm(data={"name": "Field 01", "short_name": "FA"}, league=league)
+    assert not form.is_valid()
+    assert "short_name" in form.errors
+
+
+def test_venue_form_accepts_short_name_with_a_number():
+    league = LeagueFactory()
+    form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
+    assert form.is_valid(), form.errors
+
+
 def test_venue_form_duplicate_name_surfaces_as_form_error():
     """Duplicate ``(tournament, name)`` is reported on the form. The
     multi-field UniqueConstraint routes to NON_FIELD_ERRORS via

@@ -38,6 +38,7 @@
 
       {% if report.unplaced %}
         <div class="panel-subhead" style="padding:0 18px">Unplaced matches</div>
+        <div class="table-wrap">
         <table class="table table-sm">
           <thead>
             <tr><th>Match</th><th>Reason</th><th>Detail</th></tr>
@@ -52,6 +53,7 @@
             {% endfor %}
           </tbody>
         </table>
+        </div>
       {% endif %}
 
       <div style="padding:12px 18px">

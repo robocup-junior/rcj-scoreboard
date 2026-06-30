@@ -75,6 +75,19 @@ services:
       PORTAINER_URL: "${PORTAINER_URL:-}"
       PORTAINER_API_KEY: "${PORTAINER_API_KEY:-}"
       PORTAINER_STACK_ID: "${PORTAINER_STACK_ID:-}"
+      # Referee app universal/app links. These populate the
+      # /.well-known/apple-app-site-association and assetlinks.json
+      # files (soccer/views.py). Without forwarding them here the app
+      # only sees the in-code defaults, so the AASA `details` array is
+      # blank (see issue #79). The two list vars default to [] in
+      # settings.py, so an empty value parses back to [] safely. The
+      # two scalar vars carry meaningful in-code defaults, so we repeat
+      # them here — an empty "" would clobber the default rather than
+      # fall back to it (django-environ treats set-but-empty as a value).
+      REFEREE_APP_IOS_APP_IDS: "${REFEREE_APP_IOS_APP_IDS:-}"
+      REFEREE_APP_ANDROID_SHA256_FINGERPRINTS: "${REFEREE_APP_ANDROID_SHA256_FINGERPRINTS:-}"
+      REFEREE_APP_ANDROID_PACKAGE: "${REFEREE_APP_ANDROID_PACKAGE:-com.robocup.rcj_soccer}"
+      REFEREE_APP_STORE_URL: "${REFEREE_APP_STORE_URL:-https://play.google.com/store/apps/details?id=com.robocup.rcj_soccer}"
     volumes:
       - media_data:/data/media
     ports:

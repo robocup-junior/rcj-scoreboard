@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0026_matchcapabilitytoken_resultsubmission'),
+        ('soccer', '0028_referee_user_and_more'),
     ]
 
     operations = [
