@@ -105,6 +105,13 @@ class TournamentUpdateForm(forms.ModelForm):
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        help_texts = {
+            "is_public": (
+                "Public: anyone can view the schedule, standings and results "
+                "without logging in. Private: visible only to you and members "
+                "you add."
+            ),
+        }
 
     timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
@@ -588,7 +595,15 @@ class CatigoalImportForm(forms.Form):
     points_win = forms.IntegerField(initial=3, min_value=0)
     points_draw = forms.IntegerField(initial=1, min_value=0)
     points_loss = forms.IntegerField(initial=0, min_value=0)
-    is_public = forms.BooleanField(required=False, initial=False)
+    is_public = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Make tournament public",
+        help_text="Public: anyone can view this tournament's schedule, standings "
+        "and results without logging in. Private (default): visible only to you "
+        "and people you add as members. You can change this later in tournament "
+        "settings.",
+    )
     import_scores = forms.BooleanField(
         required=False,
         initial=False,

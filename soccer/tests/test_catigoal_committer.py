@@ -156,6 +156,29 @@ def test_commit_persists_import_settings_for_refresh():
 
 
 @pytest.mark.django_db
+def test_imported_scores_populate_standings():
+    # Issue #106: standings are recomputed locally from results. Importing with
+    # scores must therefore yield non-empty standings (teams with games played),
+    # whereas a scores-off import leaves them at zero.
+    from soccer import standings
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcje26")
+    stage = Stage.objects.filter(
+        league__tournament=t, stage_type="round_robin", matches__status="completed"
+    ).distinct().first()
+    assert stage is not None
+    rows = standings.compute(stage)
+    assert rows, "standings should list the stage's teams"
+    assert any(r.played > 0 for r in rows), "imported results should count toward standings"
+    assert any(r.points > 0 for r in rows)
+
+
+@pytest.mark.django_db
 def test_import_scores_commits_completed_results():
     # With import_scores, both-team RCJE26 matches land as completed results
     # carrying goals + recomputed points + reporter fields.

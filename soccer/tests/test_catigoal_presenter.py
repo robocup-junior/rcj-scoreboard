@@ -35,3 +35,20 @@ def test_plan_to_context_dates_and_tz():
     ctx = plan_to_context(_plan("RCJE26"))
     assert ctx["timezone"]  # non-empty
     assert ctx["start_date"] <= ctx["end_date"]
+
+
+def test_plan_to_context_groups_warnings_and_lists_dropped_fixtures():
+    # Issues #104/#107: warnings split into "needs attention" vs "cannot import",
+    # and the dropped-placeholder group carries the actual fixture numbers.
+    ctx = plan_to_context(_plan("RCJI25"))
+
+    res_kinds = {g["kind"] for g in ctx["needs_resolution"]}
+    cannot_kinds = {g["kind"] for g in ctx["cannot_import"]}
+    assert "country_unresolved" in res_kinds  # operator action
+    assert "placeholder_dropped" in cannot_kinds  # technically un-importable
+
+    dropped = next(g for g in ctx["cannot_import"] if g["kind"] == "placeholder_dropped")
+    # The exact dropped fixture numbers are surfaced, not just a count (#107).
+    assert dropped["messages"], "expected per-fixture messages"
+    assert any("154" in m for m in dropped["messages"])
+    assert dropped["label"]  # human-readable heading present

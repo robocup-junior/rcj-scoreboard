@@ -79,6 +79,26 @@ def test_build_plan_excludes_noncompetitive_leagues_and_teams_rcji25():
     assert sorted(lg.order for lg in plan.leagues) == [1, 2, 3, 4]
 
 
+def test_build_plan_warns_on_timezone_mismatch():
+    # Issue #105: host override differs from CatiGoal's published tz -> warn.
+    feed = _feed("RCJE26")  # feed tz is Etc/GMT-1
+    plan = build_plan(
+        feed,
+        ImportParams(region_slug="x", timezone="Europe/Rome"),
+        ExistingSnapshot.empty(),
+    )
+    kinds = {w.kind for w in plan.warnings}
+    assert "timezone_mismatch" in kinds
+    # No mismatch warning when the override equals the feed's tz.
+    plan_same = build_plan(
+        feed, ImportParams(region_slug="x", timezone="Etc/GMT-1"), ExistingSnapshot.empty()
+    )
+    assert "timezone_mismatch" not in {w.kind for w in plan_same.warnings}
+    # No mismatch warning when the host supplies no override.
+    plan_none = build_plan(feed, ImportParams(region_slug="x"), ExistingSnapshot.empty())
+    assert "timezone_mismatch" not in {w.kind for w in plan_none.warnings}
+
+
 def test_build_plan_flags_already_scored_but_imports_as_scheduled():
     # RCJE26's feed matches all carry a score; Part 1 still imports them as
     # scheduled fixtures (this app owns results) and flags them for the host.

@@ -347,6 +347,21 @@ def build_plan(feed, params, snapshot):
                 ),
             )
         )
+    elif params.timezone and feed.meta.timezone and params.timezone != feed.meta.timezone:
+        # The host overrode the feed's timezone with a different one. Feed start
+        # times are naive wall-clock; reading them in a zone other than the one
+        # CatiGoal published shifts every fixture. Surface it for confirmation
+        # rather than silently applying the override (issue #105).
+        plan.warnings.append(
+            ImportWarning(
+                kind="timezone_mismatch",
+                message=(
+                    f"Selected timezone {params.timezone!r} differs from CatiGoal's "
+                    f"published {feed.meta.timezone!r}; match times will be read as "
+                    f"{params.timezone!r}. Clear the override to use CatiGoal's."
+                ),
+            )
+        )
 
     # ---- stages (competitive only; non-competitive omitted) ----
     plan.stages = plan_stages(feed)

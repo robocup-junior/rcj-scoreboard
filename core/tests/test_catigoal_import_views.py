@@ -76,6 +76,14 @@ def test_region_admin_sees_form(client):
 
 
 @pytest.mark.django_db
+def test_import_form_explains_is_public(client):
+    # Issue #103: the "is public" choice carries help text on the form.
+    _region_admin(client)
+    resp = client.get(PREVIEW_URL)
+    assert b"anyone can view" in resp.content
+
+
+@pytest.mark.django_db
 def test_preview_then_confirm_creates_tournament(client, patched_fetch):
     _u, r = _region_admin(client)
     resp = client.post(

@@ -8,10 +8,11 @@
     {{ start_date }} – {{ end_date }} · tournament will be {{ tournament_action }}d
   </p>
 
+  <h2 class="h5">What will be imported</h2>
   <table class="table table-sm w-auto">
     <thead>
       <tr><th>Type</th><th class="text-end">Create</th>
-          <th class="text-end">Update</th><th class="text-end">Skip</th></tr>
+          <th class="text-end">Update</th><th class="text-end">Skip (unchanged)</th></tr>
     </thead>
     <tbody>
       <tr><td>Leagues</td><td class="text-end">{{ summary.leagues.create }}</td><td class="text-end">{{ summary.leagues.update }}</td><td class="text-end">{{ summary.leagues.skip }}</td></tr>
@@ -28,16 +29,35 @@
       Importing results: {{ scored_count }} match(es) will be marked completed
       with their CatiGoal scores (points recomputed from the scheme).
     </p>
+  {% else %}
+    <p class="text-muted">
+      Matches import as scheduled fixtures (no scores). Standings are computed
+      here from results — tick “Import scores” on the form to bring CatiGoal’s
+      results in, otherwise standings stay empty until you score matches here.
+    </p>
   {% endif %}
 
-  {% if warning_count %}
+  {% if needs_resolution %}
     <div class="alert alert-warning">
-      <strong>{{ warning_count }} warning(s):</strong>
-      <ul class="mb-0">
-        {% for kind, msgs in warnings_by_kind.items %}
-          <li>{{ kind }} ({{ msgs|length }})</li>
-        {% endfor %}
-      </ul>
+      <strong>Needs your attention before importing</strong>
+      {% for group in needs_resolution %}
+        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
+        <ul class="mb-0">
+          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
+        </ul>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if cannot_import %}
+    <div class="alert alert-secondary">
+      <strong>Cannot be imported (left out)</strong>
+      {% for group in cannot_import %}
+        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
+        <ul class="mb-0">
+          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
+        </ul>
+      {% endfor %}
     </div>
   {% endif %}
 
