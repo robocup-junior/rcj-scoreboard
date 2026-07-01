@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TournamentMembershipFactory, UserFactory
+from soccer import assignments
 from soccer.models import MatchReferee
 from soccer.tests.factories import (
     MatchFactory,
@@ -68,21 +69,28 @@ def test_assigned_referee_cannot_assign(client):
 @pytest.mark.django_db
 def test_match_edit_shows_referee_section_for_host(client):
     tournament, match, referee = _wire(client)
-    # assign one referee so the assignee list + a warning render
-    client.post(
-        reverse(
-            "soccer:match_referee_assign",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        ),
-        {"referee": referee.pk, "role": "main"},
-    )
+    # Assign via the service directly (not the HTTP endpoint) so no flash
+    # messages are involved -- the section itself must render everything.
+    mr = assignments.assign_referee(match, referee)
+
     resp = client.get(
         reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": match.code})
     )
     body = resp.content.decode()
-    assert "Referees" in body
-    assert str(referee) in body
-    assert "No availability window" in body  # soft warning shown inline
+
+    # These markers are only produced by templates/soccer/_match_referees.html
+    # when `can_assign` is true -- they don't appear in the sidebar nav or
+    # via flash messages, so they are a real guard for the section.
+    assign_url = reverse(
+        "soccer:match_referee_assign", kwargs={"slug": tournament.slug, "code": match.code}
+    )
+    remove_url = reverse(
+        "soccer:match_referee_remove",
+        kwargs={"slug": tournament.slug, "code": match.code, "mr_pk": mr.pk},
+    )
+    assert assign_url in body
+    assert remove_url in body
+    assert "No availability window" in body  # inline eligibility warning, no flash involved
 
 
 @pytest.mark.django_db
