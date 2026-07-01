@@ -11,6 +11,13 @@
     <div class="panel p-3">
       <div class="text-muted text-uppercase small">Home</div>
       <div class="h5 mb-2">{{ match.home_team.name|default:match.home_placeholder }}</div>
+      {% if match.status == "completed" %}
+        {% if match.home_confirmed %}
+          <div class="mb-2"><span class="badge text-bg-success" data-confirmation="home">✓ Team confirmed</span></div>
+        {% else %}
+          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="home">Awaiting confirmation</span></div>
+        {% endif %}
+      {% endif %}
       <div class="input-group input-group-lg match-stepper">
         <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
         {{ form.home_goals }}
@@ -23,6 +30,13 @@
     <div class="panel p-3">
       <div class="text-muted text-uppercase small">Away</div>
       <div class="h5 mb-2">{{ match.away_team.name|default:match.away_placeholder }}</div>
+      {% if match.status == "completed" %}
+        {% if match.away_confirmed %}
+          <div class="mb-2"><span class="badge text-bg-success" data-confirmation="away">✓ Team confirmed</span></div>
+        {% else %}
+          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="away">Awaiting confirmation</span></div>
+        {% endif %}
+      {% endif %}
       <div class="input-group input-group-lg match-stepper">
         <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
         {{ form.away_goals }}
