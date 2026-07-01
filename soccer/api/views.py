@@ -12,6 +12,12 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from soccer.inspection import (
+    team_inspection_notes,
+    team_inspection_robots,
+    team_inspection_status,
+    tournament_today,
+)
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
@@ -102,14 +108,83 @@ def _team_module_macs(team):
     return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
 
 
+def _team_inspection_status(team, date):
+    """Soft inspection status for ``team``'s fielded robots on ``date`` (#112).
+
+    Passes through :func:`soccer.inspection.team_inspection_status`, one of:
+
+      ``"ok"``      — every fielded robot has a PASS/CONDITIONAL record today
+      ``"failed"``  — all fielded robots inspected today, at least one FAIL
+      ``"missing"`` — no profile/robots, or a fielded robot lacks a record
+
+    An unresolved placeholder side (``team is None``) has no robots to inspect,
+    so it reports ``"missing"`` like any uninspected team — the key is always a
+    string, so the referee app parses it unconditionally (``home_team`` is the
+    field to test for an unfilled side).
+    """
+    if team is None:
+        return "missing"
+    return team_inspection_status(team, date)
+
+
+def _team_inspection_notes(team, date):
+    """Inspection note text for ``team``'s fielded robots on ``date`` (#112).
+
+    Passes through :func:`soccer.inspection.team_inspection_notes`; each entry is
+    ``{"robot": <number>, "note": <text>}`` for a fielded robot with a non-empty
+    note today. An unresolved placeholder side (``team is None``) has no robots,
+    so it reports ``[]`` — the key is always a list, so the referee app parses it
+    unconditionally.
+    """
+    if team is None:
+        return []
+    return team_inspection_notes(team, date)
+
+
+def _team_inspection_robots(team, date):
+    """Per-robot inspection status + note for ``team``'s fielded robots (#112).
+
+    Passes through :func:`soccer.inspection.team_inspection_robots`; each entry is
+    ``{"robot": <number>, "status": "ok"|"failed"|"missing", "note": <text>}`` for
+    a fielded robot, ordered by number. An unresolved placeholder side
+    (``team is None``) has no robots, so it reports ``[]`` — the key is always a
+    list, so the referee app parses it unconditionally.
+    """
+    if team is None:
+        return []
+    return team_inspection_robots(team, date)
+
+
 def _match_payload(match):
     tournament = match.stage.league.tournament
+    # "Current competition day" = today in the tournament's timezone, matching
+    # the inspection dashboard (soccer.inspection_views), so the status tracks
+    # the day the referee is actually running the match.
+    today = tournament_today(tournament)
     return {
         "match_code": match.code,
         "home_team": match.home_team.name if match.home_team_id else None,
         "away_team": match.away_team.name if match.away_team_id else None,
         "home_module_macs": _team_module_macs(match.home_team if match.home_team_id else None),
         "away_module_macs": _team_module_macs(match.away_team if match.away_team_id else None),
+        "home_inspection_status": _team_inspection_status(
+            match.home_team if match.home_team_id else None, today
+        ),
+        "away_inspection_status": _team_inspection_status(
+            match.away_team if match.away_team_id else None, today
+        ),
+        "home_inspection_notes": _team_inspection_notes(
+            match.home_team if match.home_team_id else None, today
+        ),
+        "away_inspection_notes": _team_inspection_notes(
+            match.away_team if match.away_team_id else None, today
+        ),
+        "home_inspection_robots": _team_inspection_robots(
+            match.home_team if match.home_team_id else None, today
+        ),
+        "away_inspection_robots": _team_inspection_robots(
+            match.away_team if match.away_team_id else None, today
+        ),
         "venue": match.venue.short_name if match.venue_id else None,
         "scheduled_start": match.scheduled_start.isoformat() if match.scheduled_start else None,
         "duration_seconds": int(effective_match_duration(match).total_seconds()),

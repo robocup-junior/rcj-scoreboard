@@ -153,3 +153,75 @@ def team_inspection_status(team, date) -> str:
     """
     profile = getattr(team.league, "inspection_profile", None)
     return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
+
+
+def team_inspection_notes(team, date) -> list:
+    """Inspection note text for a team's fielded robots on ``date``.
+
+    Returns a list of ``{"robot": <number>, "note": <text>}`` dicts, one per
+    fielded robot (``number <= robots_per_team``) whose inspection record for
+    ``date`` carries a non-empty ``notes`` field, ordered by robot number.
+    Surplus robots left behind by lowering the profile are excluded, matching
+    :func:`team_inspection_status`. A team whose league has no
+    LeagueInspectionProfile returns ``[]`` — there is nothing to inspect.
+
+    Only the current-day records are read: ``(robot, inspection_date)`` is
+    unique, so a robot contributes at most one entry.
+    """
+    from soccer.models import Inspection
+
+    profile = getattr(team.league, "inspection_profile", None)
+    if profile is None:
+        return []
+    rows = (
+        Inspection.objects.filter(
+            robot__team=team,
+            robot__number__lte=profile.robots_per_team,
+            inspection_date=date,
+        )
+        .exclude(notes="")
+        .order_by("robot__number")
+        .values_list("robot__number", "notes")
+    )
+    return [{"robot": number, "note": notes} for number, notes in rows]
+
+
+def team_inspection_robots(team, date) -> list:
+    """Per-robot inspection status + note for ``team`` on ``date``.
+
+    Returns one ``{"robot": <number>, "status": ..., "note": ...}`` dict per
+    fielded robot number ``1..robots_per_team``, ordered by number:
+
+      status "ok"      — the robot has a PASS/CONDITIONAL record on ``date``
+      status "failed"  — the robot has a FAIL record on ``date``
+      status "missing" — the robot has no record on ``date`` (or no Robot row yet)
+
+    ``note`` is the robot's ``Inspection.notes`` for ``date`` (``""`` when none).
+    A team whose league has no LeagueInspectionProfile returns ``[]`` — there is
+    nothing to inspect. Surplus robots (number > robots_per_team) are excluded,
+    matching :func:`team_inspection_status`.
+    """
+    from soccer.models import Inspection
+
+    profile = getattr(team.league, "inspection_profile", None)
+    if profile is None:
+        return []
+    # (robot, inspection_date) is unique, so at most one record per robot number.
+    records = {
+        number: (result, notes)
+        for number, result, notes in Inspection.objects.filter(
+            robot__team=team,
+            robot__number__lte=profile.robots_per_team,
+            inspection_date=date,
+        ).values_list("robot__number", "result", "notes")
+    }
+    robots = []
+    for number in range(1, profile.robots_per_team + 1):
+        record = records.get(number)
+        if record is None:
+            robots.append({"robot": number, "status": "missing", "note": ""})
+            continue
+        result, notes = record
+        status = "ok" if result in Inspection.OK_RESULTS else "failed"
+        robots.append({"robot": number, "status": status, "note": notes or ""})
+    return robots

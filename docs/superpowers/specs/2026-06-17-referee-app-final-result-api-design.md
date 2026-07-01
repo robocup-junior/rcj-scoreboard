@@ -139,6 +139,36 @@ auto-configure its screen.
   `soccer/scheduling.py:67`), tournament `timezone`, `version`, `status`. There is
   **no** period/half-time model — the app keeps its own half logic; the scoreboard
   only supplies the total match duration.
+- Additive, non-breaking extensions to the same payload (later issues, keys always
+  present so the app parses them unconditionally):
+  - `home_module_macs`/`away_module_macs` (#70) — per-side comm-module MACs indexed
+    by robot number for BLE auto-pairing; `[]` for an unresolved side or a
+    non-inspectable league. See `_team_module_macs` in `soccer/api/views.py`.
+  - `home_inspection_status`/`away_inspection_status` (#112) — each side's soft
+    inspection status for the **current competition day** (today in the tournament
+    timezone, `soccer.inspection.tournament_today`), one of `"ok"` (every fielded
+    robot cleared today), `"failed"` (all inspected today, ≥1 FAIL), or `"missing"`
+    (no profile/robots, an uninspected fielded robot, or an unresolved side). Passes
+    through `soccer.inspection.team_inspection_status`; see `_team_inspection_status`
+    in `soccer/api/views.py`.
+  - `home_inspection_notes`/`away_inspection_notes` (#112) — the free-text
+    inspection notes recorded for that side's fielded robots on the same **current
+    competition day**, as a list of `{"robot": <number>, "note": <text>}` objects
+    ordered by robot number. Only fielded robots (`number <= robots_per_team`) with
+    a non-empty note contribute an entry; `[]` for an unresolved side, a
+    non-inspectable league, or a day with no notes. Companion to
+    `*_inspection_status` so the referee app can show *why* a side is flagged.
+    Passes through `soccer.inspection.team_inspection_notes`; see
+    `_team_inspection_notes` in `soccer/api/views.py`.
+  - `home_inspection_robots`/`away_inspection_robots` (#112) — per-**robot**
+    inspection for the current competition day: a list of `{"robot": <number>,
+    "status": "ok"|"failed"|"missing", "note": <text>}`, one entry per fielded
+    robot (`number <= robots_per_team`) ordered by number. `status` uses the same
+    vocabulary as `_inspection_status`; a not-yet-minted robot reads `"missing"`.
+    `note` folds in the per-robot comment (`""` when none). `[]` for an
+    unresolved side or a non-inspecting league. The team-level `_inspection_status`
+    / `_inspection_notes` keys are retained unchanged for existing consumers. See
+    `team_inspection_robots` / `_team_inspection_robots`.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 
