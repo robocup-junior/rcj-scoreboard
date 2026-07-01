@@ -258,6 +258,16 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 
+# --- CatiGoal push-back (issue #100) -------------------------------------
+# Credentials for the authenticated CatiGoal webapp session used to push our
+# results back (CatiGoal has no token write API; we impersonate a browser
+# login + CSRF — see soccer/catigoal/write_client.py). Empty by default:
+# without credentials the push flow is unavailable. Never commit real values;
+# supply them via the environment on the deployment that runs the push.
+CATIGOAL_BASE_URL = env("CATIGOAL_BASE_URL", default="https://catigoal.com")
+CATIGOAL_USERNAME = env("CATIGOAL_USERNAME", default="")
+CATIGOAL_PASSWORD = env("CATIGOAL_PASSWORD", default="")
+
 # --- Referee app ---------------------------------------------------------
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(
