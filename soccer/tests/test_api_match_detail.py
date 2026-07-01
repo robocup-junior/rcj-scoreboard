@@ -283,6 +283,8 @@ def test_match_detail_inspection_status_missing_for_unresolved_side(client):
     # side passed with no note text, so it is empty too.
     assert body["home_inspection_notes"] == []
     assert body["away_inspection_notes"] == []
+    assert body["home_inspection_robots"] == []
+    assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
 
 
 def test_match_detail_inspection_notes_returned_per_fielded_robot(client):
@@ -336,6 +338,64 @@ def test_match_detail_inspection_notes_empty_without_profile(client):
     body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
     assert body["home_inspection_notes"] == []
     assert body["away_inspection_notes"] == []
+
+
+def test_match_detail_inspection_robots_status_and_note_per_robot(client):
+    # robots_per_team = max(2, 2) = 2 for the shared league.
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.CONDITIONAL, Inspection.Result.FAIL],
+        away_results=[Inspection.Result.PASS, Inspection.Result.PASS],
+        home_notes=["", "battery below spec"],
+    )
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_robots"] == [
+        {"robot": 1, "status": "ok", "note": ""},
+        {"robot": 2, "status": "failed", "note": "battery below spec"},
+    ]
+    assert body["away_inspection_robots"] == [
+        {"robot": 1, "status": "ok", "note": ""},
+        {"robot": 2, "status": "ok", "note": ""},
+    ]
+
+
+def test_match_detail_inspection_robots_missing_covers_uninspected_and_unminted(client):
+    # robots_per_team = max(2, 1) = 2. Home robot 2 exists but is uninspected;
+    # away robot 2 was never minted. Both must read "missing".
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.PASS, None],
+        away_results=[Inspection.Result.PASS],
+    )
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_robots"] == [
+        {"robot": 1, "status": "ok", "note": ""},
+        {"robot": 2, "status": "missing", "note": ""},
+    ]
+    assert body["away_inspection_robots"] == [
+        {"robot": 1, "status": "ok", "note": ""},
+        {"robot": 2, "status": "missing", "note": ""},
+    ]
+
+
+def test_match_detail_inspection_robots_reflect_current_day_only(client):
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.PASS],
+        away_results=[Inspection.Result.PASS],
+        home_notes=["seen yesterday"],
+    )
+    match = Match.objects.get()
+    home_robot = match.home_team.robots.get(number=1)
+    today = tournament_today(match.stage.league.tournament)
+    Inspection.objects.filter(robot=home_robot).update(inspection_date=today - dt.timedelta(days=1))
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_robots"] == [{"robot": 1, "status": "missing", "note": ""}]
+    assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
+
+
+def test_match_detail_inspection_robots_empty_without_profile(client):
+    _match, raw = _token()
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_robots"] == []
+    assert body["away_inspection_robots"] == []
 
 
 def test_match_detail_without_token_is_401(client):

@@ -160,6 +160,15 @@ auto-configure its screen.
     `*_inspection_status` so the referee app can show *why* a side is flagged.
     Passes through `soccer.inspection.team_inspection_notes`; see
     `_team_inspection_notes` in `soccer/api/views.py`.
+  - `home_inspection_robots`/`away_inspection_robots` (#112) — per-**robot**
+    inspection for the current competition day: a list of `{"robot": <number>,
+    "status": "ok"|"failed"|"missing", "note": <text>}`, one entry per fielded
+    robot (`number <= robots_per_team`) ordered by number. `status` uses the same
+    vocabulary as `_inspection_status`; a not-yet-minted robot reads `"missing"`.
+    `note` folds in the per-robot comment (`""` when none). `[]` for an
+    unresolved side or a non-inspecting league. The team-level `_inspection_status`
+    / `_inspection_notes` keys are retained unchanged for existing consumers. See
+    `team_inspection_robots` / `_team_inspection_robots`.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 
