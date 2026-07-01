@@ -706,18 +706,10 @@ Expected: FAIL — `assert "Referees" in body` fails (section not rendered yet).
 
 - [ ] **Step 3: Write minimal implementation**
 
-In `soccer/views.py`, add `match_referees` to `MatchEditView.match_select_related` so the section query is cheap:
-
-```python
-    match_select_related = (
-        "stage__league__tournament",
-        "home_team",
-        "away_team",
-        "venue",
-    )
-```
-
-(unchanged tuple above — the assignees use a separate prefetch below.)
+In `soccer/views.py`, leave `MatchEditView.match_select_related` unchanged. The
+assignees are loaded with a separate reverse query
+(`match.match_referees.select_related("referee")`) inside `get`, so no change to
+the `select_related` tuple is needed.
 
 Replace the non-terminal `render(...)` block in `MatchEditView.get` with one that adds the referee context for editors:
 
