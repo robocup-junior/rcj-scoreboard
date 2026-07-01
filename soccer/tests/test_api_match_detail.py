@@ -177,14 +177,17 @@ def test_match_detail_excludes_non_comm_and_surplus_robot_modules(client):
     assert resp.json()["home_module_macs"] == ["11:11:11:11:11:11", ""]
 
 
-def _inspection_match(home_results, away_results):
+def _inspection_match(home_results, away_results, home_notes=None, away_notes=None):
     """Build a match whose two fielded-robot teams carry today's inspections.
 
     ``home_results``/``away_results`` are lists of ``Inspection.Result`` values
     (or ``None`` to leave that robot uninspected today), one per fielded robot;
     the profile's ``robots_per_team`` is sized to the longer list. Records are
     dated with :func:`tournament_today` so they land on the "current day" the
-    payload reports. Returns ``(match, raw_token)``.
+    payload reports. ``home_notes``/``away_notes`` optionally give each robot's
+    inspection ``notes`` text (positional, parallel to the results; ``""`` or a
+    short list leaves the remaining robots' notes blank). Returns
+    ``(match, raw_token)``.
     """
     tournament = TournamentFactory(timezone="Europe/Bratislava")
     league = LeagueFactory(tournament=tournament)
@@ -196,11 +199,15 @@ def _inspection_match(home_results, away_results):
     away = TeamFactory(league=league, name="Beta")
     match = MatchFactory(stage=stage, home_team=home, away_team=away)
     today = tournament_today(tournament)
-    for team, results in ((home, home_results), (away, away_results)):
+    for team, results, notes in (
+        (home, home_results, home_notes or []),
+        (away, away_results, away_notes or []),
+    ):
         for i, result in enumerate(results, start=1):
             robot = RobotFactory(team=team, number=i)
             if result is not None:
-                InspectionFactory(robot=robot, inspection_date=today, result=result)
+                note = notes[i - 1] if i - 1 < len(notes) else ""
+                InspectionFactory(robot=robot, inspection_date=today, result=result, notes=note)
     editor = UserFactory()
     TournamentMembershipFactory(
         user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
@@ -272,6 +279,63 @@ def test_match_detail_inspection_status_missing_for_unresolved_side(client):
     assert body["home_team"] is None
     assert body["home_inspection_status"] == "missing"
     assert body["away_inspection_status"] == "ok"
+    # The unresolved side has no robots, so its notes list is empty; the away
+    # side passed with no note text, so it is empty too.
+    assert body["home_inspection_notes"] == []
+    assert body["away_inspection_notes"] == []
+
+
+def test_match_detail_inspection_notes_returned_per_fielded_robot(client):
+    # Each fielded robot with a non-empty note today contributes one entry,
+    # ordered by robot number; the sibling side with no notes reports [].
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.CONDITIONAL, Inspection.Result.PASS],
+        away_results=[Inspection.Result.PASS, Inspection.Result.PASS],
+        home_notes=["battery low", "wheels re-seated"],
+    )
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_notes"] == [
+        {"robot": 1, "note": "battery low"},
+        {"robot": 2, "note": "wheels re-seated"},
+    ]
+    assert body["away_inspection_notes"] == []
+
+
+def test_match_detail_inspection_notes_skip_empty_and_uninspected_robots(client):
+    # A blank note and an uninspected robot both contribute nothing; only the
+    # fielded robot carrying real text shows up.
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.FAIL, Inspection.Result.PASS, None],
+        away_results=[Inspection.Result.PASS],
+        home_notes=["cracked chassis", "", ""],
+    )
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_notes"] == [{"robot": 1, "note": "cracked chassis"}]
+    assert body["away_inspection_notes"] == []
+
+
+def test_match_detail_inspection_notes_reflect_current_day_only(client):
+    # A note attached to yesterday's record must not leak into today's payload.
+    _match, raw = _inspection_match(
+        home_results=[Inspection.Result.PASS],
+        away_results=[Inspection.Result.PASS],
+        home_notes=["seen yesterday"],
+    )
+    match = Match.objects.get()
+    home_robot = match.home_team.robots.get(number=1)
+    today = tournament_today(match.stage.league.tournament)
+    Inspection.objects.filter(robot=home_robot).update(inspection_date=today - dt.timedelta(days=1))
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_notes"] == []
+    assert body["away_inspection_notes"] == []
+
+
+def test_match_detail_inspection_notes_empty_without_profile(client):
+    # A league with no inspection profile exposes the keys but never any notes.
+    _match, raw = _token()
+    body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()
+    assert body["home_inspection_notes"] == []
+    assert body["away_inspection_notes"] == []
 
 
 def test_match_detail_without_token_is_401(client):
