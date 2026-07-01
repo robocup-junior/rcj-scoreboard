@@ -28,6 +28,7 @@ from core.scopes import can_edit_tournament
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_statuses
 from soccer.models import LeagueInspectionProfile, Match, MatchCapabilityToken
+from soccer.permissions import can_edit_match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     MATCH_RESULT_AUDIT_FIELDS,
@@ -168,20 +169,46 @@ def _raw_user_submission(post):
     }
 
 
-class MatchEditView(EditorRequiredMixin, View):
-    """Per-match result entry form."""
+class MatchEditAccessMixin(EditorRequiredMixin):
+    """Grant access to a tournament editor OR a referee assigned to *this* match.
+
+    Widens the tournament-wide editor gate (``EditorRequiredMixin`` →
+    ``can_enter_results``) with a per-match grant delegated to
+    :func:`soccer.permissions.can_edit_match`: a referee assigned to the
+    match named in the URL passes, scoped to that one match. The match is
+    loaded once here (during the role check) and cached, so view bodies
+    reuse ``self.get_match()`` without a second query. A nonexistent code
+    raises 404 during the role check — same leak-free outcome as before.
+    """
+
+    #: ``select_related`` used when loading the match; override per view
+    #: to prefetch the relations that view renders.
+    match_select_related = ("stage__league__tournament",)
 
     def get_match(self) -> Match:
-        return get_object_or_404(
-            Match.objects.select_related(
-                "stage__league__tournament",
-                "home_team",
-                "away_team",
-                "venue",
-            ),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
+        if not hasattr(self, "_match_cache"):
+            self._match_cache = get_object_or_404(
+                Match.objects.select_related(*self.match_select_related),
+                stage__league__tournament=self.tournament,
+                code=self.kwargs["code"],
+            )
+        return self._match_cache
+
+    def has_required_role(self, user, tournament) -> bool:
+        # can_edit_match already folds in the editor grant, so this fully
+        # replaces (does not extend) EditorRequiredMixin.has_required_role.
+        return can_edit_match(user, self.get_match())
+
+
+class MatchEditView(MatchEditAccessMixin, View):
+    """Per-match result entry form."""
+
+    match_select_related = (
+        "stage__league__tournament",
+        "home_team",
+        "away_team",
+        "venue",
+    )
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
@@ -1085,19 +1112,16 @@ def apple_app_site_association(request):
     )
 
 
-class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
+class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
     """POST-only: mint a per-match referee-app token and return the App Link.
 
-    Auth is tournament-wide (EditorRequiredMixin), exactly like the result
-    form — the capability token, not this gate, scopes the write to one match.
+    Access is per-match (MatchEditAccessMixin): a tournament editor or a
+    referee assigned to this match may mint the link. The capability token,
+    not this gate, scopes the resulting write to one match.
     """
 
     def post(self, request, *args, **kwargs):
-        match = get_object_or_404(
-            Match.objects.select_related("stage__league__tournament"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
+        match = self.get_match()
         if match.status != Match.Status.SCHEDULED:
             messages.error(request, "Only scheduled matches can be opened in the referee app.")
             return redirect("soccer:match_edit", slug=self.tournament.slug, code=match.code)
