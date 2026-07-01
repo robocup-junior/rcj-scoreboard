@@ -102,6 +102,9 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role)]
             )
+    # role is already validated against MatchReferee.Role.values above, so the
+    # (match, referee) unique constraint is the only constraint that can
+    # realistically fire here — the "already assigned" message is accurate.
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]

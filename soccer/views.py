@@ -261,7 +261,11 @@ class MatchEditView(MatchEditAccessMixin, View):
             "can_assign": False,
         }
         if can_enter_results(request.user, self.tournament):
-            assignees = list(match.match_referees.select_related("referee").all())
+            assignees = list(
+                match.match_referees.select_related("referee").order_by(
+                    "assigned_at", "referee__last_name", "referee__first_name"
+                )
+            )
             context["can_assign"] = True
             context["referee_section"] = {
                 "assignees": [
@@ -993,36 +997,15 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         )
 
 
-class _RefereeAssignmentMatchMixin(EditorRequiredMixin):
-    """Shared match-loading for the host-only assign/remove views.
-
-    Overrides only ``_ensure_visible_or_404`` (not ``has_required_role``)
-    to widen visibility — never authorization — to a referee assigned to
-    *this* match. Without this, an assigned referee (``Referee.user`` set,
-    but no ``TournamentMembership`` — the common case, see
-    ``MatchEditAccessMixin``) would 404 on a private tournament before
-    ``EditorRequiredMixin``'s role check ever runs, masking the intended
-    403. ``has_required_role`` is deliberately left as
-    ``EditorRequiredMixin``'s own ``can_enter_results`` check: being
-    assigned to a match grants visibility of it, never the right to
-    (re)assign referees on it — that stays host/editor-only.
+class _RefereeAssignmentMatchMixin(MatchEditAccessMixin):
+    """Visibility of MatchEditAccessMixin (an assigned referee may SEE the match,
+    so a private-tournament referee gets a 403 rather than a masking 404), but the
+    ACTION gate stays editors-only: assigning/removing referees is host work, so a
+    referee assigned to this match must not be able to do it.
     """
 
-    match_select_related = ("stage__league__tournament",)
-
-    def get_match(self) -> Match:
-        if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related),
-                stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
-            )
-        return self._match_cache
-
-    def _ensure_visible_or_404(self, request):
-        if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
-            return
-        super()._ensure_visible_or_404(request)
+    def has_required_role(self, user, tournament) -> bool:
+        return can_enter_results(user, tournament)
 
 
 class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):

@@ -76,6 +76,7 @@ def test_match_edit_shows_referee_section_for_host(client):
     resp = client.get(
         reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": match.code})
     )
+    assert resp.status_code == 200
     body = resp.content.decode()
 
     # These markers are only produced by templates/soccer/_match_referees.html
@@ -91,6 +92,32 @@ def test_match_edit_shows_referee_section_for_host(client):
     assert assign_url in body
     assert remove_url in body
     assert "No availability window" in body  # inline eligibility warning, no flash involved
+
+
+@pytest.mark.django_db
+def test_assign_invalid_referee_flashes_error(client):
+    tournament, match, _referee = _wire(client)
+    assign_url = reverse(
+        "soccer:match_referee_assign", kwargs={"slug": tournament.slug, "code": match.code}
+    )
+    resp = client.post(assign_url, {"referee": "999999", "role": "main"})
+    assert resp.status_code == 302
+    assert MatchReferee.objects.filter(match=match).count() == 0
+
+
+@pytest.mark.django_db
+def test_remove_other_matchs_assignment_is_noop(client):
+    tournament, match, referee = _wire(client)
+    other_match = MatchFactory(stage=match.stage, scheduled_start=match.scheduled_start)
+    other_mr = assignments.assign_referee(other_match, referee)
+
+    remove_url = reverse(
+        "soccer:match_referee_remove",
+        kwargs={"slug": tournament.slug, "code": match.code, "mr_pk": other_mr.pk},
+    )
+    resp = client.post(remove_url)
+    assert resp.status_code == 302
+    assert MatchReferee.objects.filter(pk=other_mr.pk).exists()
 
 
 @pytest.mark.django_db
