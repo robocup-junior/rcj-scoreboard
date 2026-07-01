@@ -110,3 +110,11 @@ def test_assign_referee_rejects_unknown_role():
     match, referee = _wire_match()
     with pytest.raises(assignments.AssignmentError, match="role"):
         assignments.assign_referee(match, referee, role="umpire")
+
+
+@pytest.mark.django_db
+def test_assign_referee_rejects_bye():
+    match, referee = _wire_match()
+    match.is_bye = True  # in-memory: the guard reads the attribute and raises before any write
+    with pytest.raises(assignments.AssignmentError, match="bye"):
+        assignments.assign_referee(match, referee)
