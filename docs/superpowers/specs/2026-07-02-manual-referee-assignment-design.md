@@ -88,10 +88,13 @@ Both subclass `EditorRequiredMixin` and load the match scoped to
 
 ## Domain logic — new module `soccer/assignments.py`
 
-`MatchReferee.clean()` is left **untouched**. The manual path creates rows with
-`MatchReferee.objects.create(...)`, which never invokes `clean()`, and enforces
-only the hard subset in the service. Shared predicate helpers are extracted so
-`clean()` and the warning computation do not duplicate logic.
+`MatchReferee.clean()` is left **untouched**. Note that `MatchReferee.save()`
+calls `self.clean()`, so `objects.create()` / `instance.save()` would run the
+strict checks. The relaxed path therefore persists via
+`MatchReferee.objects.bulk_create([...])` — the model documents raw through-table
+writes as an intentional "operator-owned escape hatch" that bypasses both
+`clean()` and the `m2m_changed` guard — after the service has enforced the hard
+subset itself.
 
 Functions:
 
@@ -118,14 +121,16 @@ Functions:
 
 `role` is validated against `MatchReferee.Role` (default `MAIN`).
 
-### Predicate extraction
+### Predicate helpers
 
-Extract the window / league-eligibility / team-conflict checks currently inline
-in `MatchReferee.clean()` (and mirrored in `scheduling.check_referee_eligibility`)
-into small reusable helpers (e.g. `has_covering_window`, `league_eligible`,
-`team_conflict`) so `clean()`, the auto-placer's eligibility check, and
-`assignment_warnings` share one implementation. This is a refactor with no
-behavior change; existing tests must still pass.
+`assignment_warnings` uses small private read-only helpers in
+`soccer/assignments.py` (`_has_covering_window`, `_league_eligible`,
+`_conflicted_sides`) that mirror the exact ORM filters used in
+`MatchReferee.clean()` and `scheduling.check_referee_eligibility`. We
+deliberately **mirror** rather than refactor `clean()` itself: the acceptance
+validation is heavily tested and shared with the admin/auto-place paths, so we
+avoid destabilizing it for a small amount of duplicated, individually-tested
+query logic.
 
 ## Templates
 
