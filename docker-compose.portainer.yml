@@ -88,6 +88,7 @@ services:
       REFEREE_APP_ANDROID_SHA256_FINGERPRINTS: "${REFEREE_APP_ANDROID_SHA256_FINGERPRINTS:-}"
       REFEREE_APP_ANDROID_PACKAGE: "${REFEREE_APP_ANDROID_PACKAGE:-com.robocup.rcj_soccer}"
       REFEREE_APP_STORE_URL: "${REFEREE_APP_STORE_URL:-https://play.google.com/store/apps/details?id=com.robocup.rcj_soccer}"
+      REFEREE_APP_DEEPLINK_SCHEME: "${REFEREE_APP_DEEPLINK_SCHEME:-rcjrefmate}"
     volumes:
       - media_data:/data/media
     ports:

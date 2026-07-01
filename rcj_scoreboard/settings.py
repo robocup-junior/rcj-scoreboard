@@ -269,6 +269,11 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
     "REFEREE_APP_ANDROID_SHA256_FINGERPRINTS", default=[]
 )
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
+# Custom URL scheme the referee app registers (rcjrefmate://r/<token>). Used for
+# the same-device handoff button, where iOS suppresses same-domain Universal
+# Links. Kept alongside the other referee-app identity values so a scheme change
+# is a one-line settings edit, not a code grep.
+REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
 
 # --- Production-safety tripwires ----------------------------------------
 # Guard against the most common "I accidentally shipped dev config"

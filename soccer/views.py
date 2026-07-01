@@ -7,6 +7,7 @@ import datetime
 import json
 import logging
 import zoneinfo
+from urllib.parse import quote
 
 from auditlog.models import LogEntry
 from django.conf import settings
@@ -1108,8 +1109,20 @@ class MatchCapabilityTokenCreateView(EditorRequiredMixin, View):
         # CommonMiddleware 301 whose redirect lacks the no-store/no-referrer
         # headers and exposes the token in the redirect log line.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
+        # iOS suppresses Universal Links tapped from a page on the *same* domain
+        # (this handoff page is served from the scoreboard domain, same as the
+        # https app_link), so the primary button uses the custom scheme instead —
+        # custom schemes are exempt from that rule and always launch the
+        # registered app. Security trade-off (custom schemes are not domain-
+        # verified, so a local app could claim them) is documented and accepted
+        # in the referee-app design spec §7. `quote(raw, safe="")` is a no-op for
+        # today's `token_urlsafe` alphabet; it is kept so the link stays valid if
+        # the token format ever gains characters that need percent-encoding.
+        app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
         resp = render(
-            request, "soccer/referee_app_handoff.html", {"app_link": app_link, "match": match}
+            request,
+            "soccer/referee_app_handoff.html",
+            {"app_link": app_link, "app_deeplink": app_deeplink, "match": match},
         )
         resp["Cache-Control"] = "no-store"
         resp["Referrer-Policy"] = "no-referrer"

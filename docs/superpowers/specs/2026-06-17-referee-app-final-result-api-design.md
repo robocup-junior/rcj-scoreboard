@@ -295,9 +295,23 @@ pending claim. A row therefore always records a real, applied result.
 
 ## 7. Security
 
-- **App Links / Universal Links, not custom schemes.** Verified https links
-  (hosted `assetlinks.json` / AASA) prevent another app from claiming the scheme
-  and intercepting the token.
+- **App Links / Universal Links for external entry; custom scheme for the
+  same-device handoff button.** Verified https links (hosted `assetlinks.json` /
+  AASA) prevent another app from claiming the scheme and intercepting the token,
+  and remain the path for QR scans, Messages, and email. **Revision
+  (soccer-referee-app#57):** the *handoff page's* primary button cannot use the
+  Universal Link — iOS deliberately suppresses Universal Links tapped from a page
+  already on the same domain, so on iPhone the link only ever opened the landing
+  page, never the app. The button therefore uses the custom scheme
+  `rcjrefmate://r/<token>` (`settings.REFEREE_APP_DEEPLINK_SCHEME`), which is
+  exempt from the same-domain rule. The residual risk — a custom scheme is not
+  domain-verified, so a malicious app already installed on the referee's device
+  could register `rcjrefmate://` and receive the tapped link — is **accepted**:
+  it is the same class as the "first bearer wins" property below and is bounded
+  by the same compensating controls (tight TTL, single-use `consumed_at`,
+  `revoked_at`, fail-safe host-override, `no-store`/`no-referrer`), plus the tap
+  happens same-device on the referee's own phone. The https link stays on the
+  page as the secondary "open in browser" fallback (and the not-installed path).
 - **"First bearer wins" is an accepted property, not a solved one — but its window
   is small.** Unlike the SESAME magic link, which binds the URL token to a browser
   session (`core/auth_views.py:128`, `SESAME_*` in `settings.py:145`), a capability
