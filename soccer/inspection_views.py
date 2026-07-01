@@ -219,6 +219,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 "view_date": view_date,
                 "today": today,
                 "is_past": view_date < today,
+                "other_robots": self._other_robot_numbers(profile, robot),
             },
         )
 
@@ -300,6 +301,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 initial[f"crit_{m.criterion_key}"] = m.value_bool
         return initial
 
+    @staticmethod
+    def _other_robot_numbers(profile, robot):
+        # The team's sibling robots so the page can offer a one-tap jump to
+        # them during inspection (e.g. Robot 1 -> Robot 2 and back). Returns
+        # bare numbers, not Robot rows, so we don't mint rows for numbers the
+        # referee never visits — the sibling row is get_or_create'd only when
+        # the link is followed (see _RobotScopedMixin.get_robot).
+        return [n for n in range(1, profile.robots_per_team + 1) if n != robot.number]
+
     def _render(self, request, profile, robot, form):
         return render(
             request,
@@ -317,6 +327,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 "unassigned_modules": Module.objects.filter(
                     tournament=self.tournament, robot__isnull=True
                 ).order_by("mac_address"),
+                "other_robots": self._other_robot_numbers(profile, robot),
             },
         )
 
