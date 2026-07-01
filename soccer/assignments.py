@@ -16,7 +16,14 @@ we mirror rather than refactor that validated code on purpose.
 
 from __future__ import annotations
 
-from soccer.models import RefereeAvailability, RefereeLeagueEligibility, RefereeTeamConflict
+from django.db import IntegrityError, transaction
+
+from soccer.models import (
+    MatchReferee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
 from soccer.scheduling import effective_match_duration
 
 
@@ -66,3 +73,33 @@ def assignment_warnings(match, referee) -> list[str]:
         suffix = "s" if len(sides) > 1 else ""
         warnings.append(f"Referee has a conflict with the {' and '.join(sides)} team{suffix}.")
     return warnings
+
+
+class AssignmentError(Exception):
+    """A manual assignment violated a hard structural guard."""
+
+
+def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchReferee:
+    """Assign ``referee`` to ``match`` with ``role``, relaxed.
+
+    Enforces only the hard guards (active, same tournament, not a bye,
+    known role, not already assigned) and persists via bulk_create,
+    bypassing the soft ``clean()`` checks. Raises ``AssignmentError``
+    with a user-facing message on any hard-guard failure.
+    """
+    if role not in MatchReferee.Role.values:
+        raise AssignmentError(f"Unknown referee role {role!r}.")
+    if not referee.active:
+        raise AssignmentError("Referee is not active and cannot be assigned.")
+    if referee.tournament_id != match.stage.league.tournament_id:
+        raise AssignmentError("Referee belongs to a different tournament.")
+    if match.is_bye:
+        raise AssignmentError("Cannot assign a referee to a bye match.")
+    try:
+        with transaction.atomic():
+            rows = MatchReferee.objects.bulk_create(
+                [MatchReferee(match=match, referee=referee, role=role)]
+            )
+    except IntegrityError as exc:
+        raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
+    return rows[0]

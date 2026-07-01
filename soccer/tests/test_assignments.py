@@ -4,6 +4,7 @@ import pytest
 from django.utils import timezone
 
 from soccer import assignments
+from soccer.models import MatchReferee
 from soccer.tests.factories import (
     MatchFactory,
     RefereeAvailabilityFactory,
@@ -11,6 +12,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
     StageFactory,
+    TournamentFactory,
 )
 
 
@@ -66,3 +68,45 @@ def test_warnings_reports_unscheduled_match():
     match.save(update_fields=["scheduled_start"])
     warnings = assignments.assignment_warnings(match, referee)
     assert any("not scheduled" in w for w in warnings)
+
+
+@pytest.mark.django_db
+def test_assign_referee_succeeds_without_any_window():
+    """The core requirement: a window-less referee can still be assigned."""
+    match, referee = _wire_match()
+    mr = assignments.assign_referee(match, referee, role="main")
+    assert mr.pk is not None
+    assert mr.role == "main"
+    assert MatchReferee.objects.filter(match=match, referee=referee).count() == 1
+
+
+@pytest.mark.django_db
+def test_assign_referee_rejects_inactive():
+    match, referee = _wire_match()
+    referee.active = False
+    referee.save(update_fields=["active"])
+    with pytest.raises(assignments.AssignmentError, match="active"):
+        assignments.assign_referee(match, referee)
+
+
+@pytest.mark.django_db
+def test_assign_referee_rejects_cross_tournament():
+    match, _ = _wire_match()
+    other = RefereeFactory(tournament=TournamentFactory())
+    with pytest.raises(assignments.AssignmentError, match="different tournament"):
+        assignments.assign_referee(match, other)
+
+
+@pytest.mark.django_db
+def test_assign_referee_rejects_duplicate():
+    match, referee = _wire_match()
+    assignments.assign_referee(match, referee)
+    with pytest.raises(assignments.AssignmentError, match="already assigned"):
+        assignments.assign_referee(match, referee)
+
+
+@pytest.mark.django_db
+def test_assign_referee_rejects_unknown_role():
+    match, referee = _wire_match()
+    with pytest.raises(assignments.AssignmentError, match="role"):
+        assignments.assign_referee(match, referee, role="umpire")
