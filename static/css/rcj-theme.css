@@ -925,6 +925,20 @@ dl.row dt:last-of-type, dl.row dd:last-of-type { border-bottom: none; }
   text-align: center;
   font-size: 13px;
 }
+.module-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.module-search input[type="search"] {
+  width: 260px;
+  max-width: 100%;
+}
+.module-search-count {
+  font-family: 'Geist Mono', monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 /* ═══ Key-value property grid ═══ */
 dl.kv {
