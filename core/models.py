@@ -134,6 +134,11 @@ class User(AbstractUser):
     def save(self, *args, **kwargs):
         if self.email:
             self.email = UserManager._normalize_email_full(self.email)
+        # The admin's JSONField form coerces an empty textarea to None, but
+        # this column is NOT NULL with a dict default. Restore {} so clearing
+        # the box saves cleanly instead of raising an IntegrityError.
+        if self.external_ref is None:
+            self.external_ref = {}
         super().save(*args, **kwargs)
 
 
