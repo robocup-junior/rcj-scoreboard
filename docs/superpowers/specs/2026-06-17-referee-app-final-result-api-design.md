@@ -139,6 +139,18 @@ auto-configure its screen.
   `soccer/scheduling.py:67`), tournament `timezone`, `version`, `status`. There is
   **no** period/half-time model — the app keeps its own half logic; the scoreboard
   only supplies the total match duration.
+- Additive, non-breaking extensions to the same payload (later issues, keys always
+  present so the app parses them unconditionally):
+  - `home_module_macs`/`away_module_macs` (#70) — per-side comm-module MACs indexed
+    by robot number for BLE auto-pairing; `[]` for an unresolved side or a
+    non-inspectable league. See `_team_module_macs` in `soccer/api/views.py`.
+  - `home_inspection_status`/`away_inspection_status` (#112) — each side's soft
+    inspection status for the **current competition day** (today in the tournament
+    timezone, `soccer.inspection.tournament_today`), one of `"ok"` (every fielded
+    robot cleared today), `"failed"` (all inspected today, ≥1 FAIL), or `"missing"`
+    (no profile/robots, an uninspected fielded robot, or an unresolved side). Passes
+    through `soccer.inspection.team_inspection_status`; see `_team_inspection_status`
+    in `soccer/api/views.py`.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 
