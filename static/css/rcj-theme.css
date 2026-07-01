@@ -1650,6 +1650,42 @@ a.upnext-link:focus-visible {
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
 
+/* Searchable combobox for the "attach existing module" picker. The input
+   reuses .form-control sizing (via .photo-upload-row); the wrap is the
+   positioning context for the absolutely-positioned results list. */
+.module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
+.module-combobox .form-control { width: 100%; max-width: none; }
+.module-combobox-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.module-combobox-option {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.module-combobox-option:hover,
+.module-combobox-option.is-active {
+  background: var(--hover, rgba(0, 0, 0, 0.05));
+}
+.module-combobox-empty { padding: 6px 8px; font-size: 13px; }
+
 .photo-list {
   list-style: none;
   margin: 0;

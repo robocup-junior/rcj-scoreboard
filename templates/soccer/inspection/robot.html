@@ -86,13 +86,14 @@
     {% endif %}
     <div class="panel-body">
       {% if unassigned_modules %}
-        <form method="post" class="photo-upload-row"
+        <form method="post" class="photo-upload-row" data-module-combobox
               action="{% url 'soccer:robot_module_attach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
           {% csrf_token %}
           <select name="module_pk" class="form-select" aria-label="Unassigned module" required>
             <option value="">Assign existing module…</option>
             {% for module in unassigned_modules %}
-              <option value="{{ module.pk }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
+              <option value="{{ module.pk }}"
+                      data-search="{{ module.mac_address }} {{ module.label }} {{ module.module_type }}">{{ module.mac_address }}{% if module.label %} · {{ module.label }}{% endif %}</option>
             {% endfor %}
           </select>
           <button type="submit" class="btn btn-outline-primary">Assign</button>
@@ -143,4 +144,5 @@
   <script src="{% static 'js/mac_input.js' %}" defer></script>
   <script src="{% static 'js/jsqr.min.js' %}" defer></script>
   <script src="{% static 'js/mac_scanner.js' %}" defer></script>
+  <script src="{% static 'js/module_combobox.js' %}" defer></script>
 {% endblock %}
