@@ -124,6 +124,16 @@ class TestCanEditMatch:
         user.save(update_fields=["is_active"])
         assert can_edit_match(user, match) is False
 
+    def test_withdrawn_referee_cannot_edit(self):
+        """Referee.active=False is the documented mid-tournament withdrawal
+        switch, so it revokes access without deleting the assignment row."""
+        tournament, match = _scheduled_match()
+        user = _assigned_referee_user(tournament, match)
+        referee = match.match_referees.get(referee__user=user).referee
+        referee.active = False
+        referee.save(update_fields=["active"])
+        assert can_edit_match(user, match) is False
+
 
 class TestMatchEditViewRefereeAccess:
     def test_assigned_referee_gets_form(self, client):
@@ -239,4 +249,13 @@ class TestCapabilityTokenRefereeAuth:
         _token, raw = self._mint_for(match, user)
         user.is_active = False
         user.save(update_fields=["is_active"])
+        assert authenticate_capability_token(self._req(raw)) is None
+
+    def test_token_dies_when_referee_withdrawn(self):
+        tournament, match = _scheduled_match()
+        user = _assigned_referee_user(tournament, match)
+        _token, raw = self._mint_for(match, user)
+        referee = match.match_referees.get(referee__user=user).referee
+        referee.active = False
+        referee.save(update_fields=["active"])
         assert authenticate_capability_token(self._req(raw)) is None

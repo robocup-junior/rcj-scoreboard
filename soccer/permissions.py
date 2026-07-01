@@ -19,9 +19,10 @@ def can_edit_match(user_or_token, match) -> bool:
 
     - a tournament editor (site / region admin, host, or editor) via
       :func:`core.scopes.can_enter_results` — tournament-wide, unchanged;
-    - a referee **assigned to this specific match** (any role), scoped
-      to the one match. An assignment to a different match — even in the
-      same tournament — grants nothing here.
+    - an **active** referee **assigned to this specific match** (any
+      role), scoped to the one match. An assignment to a different match
+      — even in the same tournament — grants nothing here, and a referee
+      withdrawn via ``Referee.active=False`` loses access.
 
     Reopening a terminal match stays host-only (gated separately by
     ``can_edit_tournament`` inside the view), so widening edit access to
@@ -38,4 +39,11 @@ def can_edit_match(user_or_token, match) -> bool:
     # AnonymousUser (is_active is always False) is rejected here too.
     if not getattr(user_or_token, "is_active", False):
         return False
-    return MatchReferee.objects.filter(match=match, referee__user=user_or_token).exists()
+    # referee__active mirrors MatchReferee.clean's assignment-time check:
+    # Referee.active is the documented switch a host toggles to withdraw a
+    # referee mid-tournament, so flipping it revokes edit access (and, via the
+    # capability-token auth re-check, any live app tokens) without needing to
+    # delete the assignment rows.
+    return MatchReferee.objects.filter(
+        match=match, referee__user=user_or_token, referee__active=True
+    ).exists()
