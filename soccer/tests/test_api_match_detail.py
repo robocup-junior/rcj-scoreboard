@@ -14,7 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match, MatchCapabilityToken
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, ModuleFactory, RobotFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +53,50 @@ def test_match_detail_returns_config(client):
     assert body["venue"] is None
     assert body["scheduled_start"] is None
     assert body["status"] == Match.Status.SCHEDULED
+
+
+def test_match_detail_has_empty_module_macs_when_none_assigned(client):
+    _match, raw = _token()
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    body = resp.json()
+    # The keys are always present so the referee app can parse them
+    # unconditionally; no assigned modules means empty lists.
+    assert body["home_module_macs"] == []
+    assert body["away_module_macs"] == []
+
+
+def test_match_detail_returns_assigned_module_macs_ordered_by_robot(client):
+    tournament = TournamentFactory(timezone="Europe/Bratislava")
+    league = LeagueFactory(tournament=tournament)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league, name="Alpha")
+    away = TeamFactory(league=league, name="Beta")
+    match = MatchFactory(stage=stage, home_team=home, away_team=away)
+
+    # Two home robots, created out of number order so the test proves the
+    # payload sorts by robot.number rather than insertion/pk order.
+    home_r2 = RobotFactory(team=home, number=2)
+    home_r1 = RobotFactory(team=home, number=1)
+    ModuleFactory(tournament=tournament, robot=home_r2, mac_address="22:22:22:22:22:22")
+    ModuleFactory(tournament=tournament, robot=home_r1, mac_address="11:11:11:11:11:11")
+
+    away_r1 = RobotFactory(team=away, number=1)
+    ModuleFactory(tournament=tournament, robot=away_r1, mac_address="AA:BB:CC:DD:EE:FF")
+
+    # A module that belongs to the tournament but is unassigned (robot=None)
+    # must NOT leak into either side's list.
+    ModuleFactory(tournament=tournament, robot=None, mac_address="99:99:99:99:99:99")
+
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _t, raw = MatchCapabilityToken.mint(match=match, created_by=editor, ttl=dt.timedelta(hours=3))
+
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    body = resp.json()
+    assert body["home_module_macs"] == ["11:11:11:11:11:11", "22:22:22:22:22:22"]
+    assert body["away_module_macs"] == ["AA:BB:CC:DD:EE:FF"]
 
 
 def test_match_detail_without_token_is_401(client):

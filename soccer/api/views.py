@@ -12,7 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
-from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.views import (
@@ -63,12 +63,32 @@ def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
     return confirmations_absent and prior.request_hash == legacy_hash
 
 
+def _team_module_macs(team):
+    """MAC addresses of the modules assigned to ``team``'s robots, ordered by
+    robot number then MAC so the referee app can map them onto its per-side
+    module slots deterministically (see issue #70).
+
+    A robot's module always shares the robot's tournament (enforced by
+    ``Module.clean``), so filtering on ``robot__team`` needs no extra tournament
+    scope. Returns ``[]`` for an unresolved placeholder side (``team is None``).
+    """
+    if team is None:
+        return []
+    return list(
+        Module.objects.filter(robot__team=team)
+        .order_by("robot__number", "mac_address")
+        .values_list("mac_address", flat=True)
+    )
+
+
 def _match_payload(match):
     tournament = match.stage.league.tournament
     return {
         "match_code": match.code,
         "home_team": match.home_team.name if match.home_team_id else None,
         "away_team": match.away_team.name if match.away_team_id else None,
+        "home_module_macs": _team_module_macs(match.home_team if match.home_team_id else None),
+        "away_module_macs": _team_module_macs(match.away_team if match.away_team_id else None),
         "venue": match.venue.short_name if match.venue_id else None,
         "scheduled_start": match.scheduled_start.isoformat() if match.scheduled_start else None,
         "duration_seconds": int(effective_match_duration(match).total_seconds()),
