@@ -25,9 +25,21 @@ from django.views.generic import View
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
 from core.scopes import can_edit_tournament
+from soccer.assignments import (
+    AssignmentError,
+    assign_referee,
+    assignment_warnings,
+    remove_referee,
+)
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_statuses
-from soccer.models import LeagueInspectionProfile, Match, MatchCapabilityToken
+from soccer.models import (
+    LeagueInspectionProfile,
+    Match,
+    MatchCapabilityToken,
+    MatchReferee,
+    Referee,
+)
 from soccer.permissions import can_edit_match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
@@ -969,6 +981,74 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             },
             status=409,
         )
+
+
+class _RefereeAssignmentMatchMixin(EditorRequiredMixin):
+    """Shared match-loading for the host-only assign/remove views.
+
+    Overrides only ``_ensure_visible_or_404`` (not ``has_required_role``)
+    to widen visibility — never authorization — to a referee assigned to
+    *this* match. Without this, an assigned referee (``Referee.user`` set,
+    but no ``TournamentMembership`` — the common case, see
+    ``MatchEditAccessMixin``) would 404 on a private tournament before
+    ``EditorRequiredMixin``'s role check ever runs, masking the intended
+    403. ``has_required_role`` is deliberately left as
+    ``EditorRequiredMixin``'s own ``can_enter_results`` check: being
+    assigned to a match grants visibility of it, never the right to
+    (re)assign referees on it — that stays host/editor-only.
+    """
+
+    match_select_related = ("stage__league__tournament",)
+
+    def get_match(self) -> Match:
+        if not hasattr(self, "_match_cache"):
+            self._match_cache = get_object_or_404(
+                Match.objects.select_related(*self.match_select_related),
+                stage__league__tournament=self.tournament,
+                code=self.kwargs["code"],
+            )
+        return self._match_cache
+
+    def _ensure_visible_or_404(self, request):
+        if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
+            return
+        super()._ensure_visible_or_404(request)
+
+
+class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
+    """Host-only: assign a referee to this match (relaxed, warnings-only)."""
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        match = self.get_match()
+        raw_id = (request.POST.get("referee") or "").strip()
+        role = request.POST.get("role", MatchReferee.Role.MAIN)
+        referee = None
+        if raw_id.isdigit():
+            referee = Referee.objects.filter(pk=int(raw_id), tournament=tournament).first()
+        if referee is None:
+            messages.error(request, "Choose a referee to assign.")
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        try:
+            assign_referee(match, referee, role)
+        except AssignmentError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, f"Assigned {referee} to {match.code}.")
+            for warning in assignment_warnings(match, referee):
+                messages.warning(request, warning)
+        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+
+
+class MatchRefereeRemoveView(_RefereeAssignmentMatchMixin, View):
+    """Host-only: unassign a referee from this match."""
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        match = self.get_match()
+        if remove_referee(match, self.kwargs["mr_pk"]):
+            messages.success(request, "Referee unassigned.")
+        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")

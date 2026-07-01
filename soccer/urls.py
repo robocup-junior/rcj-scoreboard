@@ -29,6 +29,16 @@ urlpatterns = [
         name="match_referee_app",
     ),
     path(
+        "matches/<str:code>/referees/assign/",
+        views.MatchRefereeAssignView.as_view(),
+        name="match_referee_assign",
+    ),
+    path(
+        "matches/<str:code>/referees/<int:mr_pk>/remove/",
+        views.MatchRefereeRemoveView.as_view(),
+        name="match_referee_remove",
+    ),
+    path(
         "enter-result/",
         views.DashboardJumpToMatchView.as_view(),
         name="dashboard_jump_to_match",
