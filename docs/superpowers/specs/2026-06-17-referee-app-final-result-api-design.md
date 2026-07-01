@@ -151,6 +151,15 @@ auto-configure its screen.
     (no profile/robots, an uninspected fielded robot, or an unresolved side). Passes
     through `soccer.inspection.team_inspection_status`; see `_team_inspection_status`
     in `soccer/api/views.py`.
+  - `home_inspection_notes`/`away_inspection_notes` (#112) — the free-text
+    inspection notes recorded for that side's fielded robots on the same **current
+    competition day**, as a list of `{"robot": <number>, "note": <text>}` objects
+    ordered by robot number. Only fielded robots (`number <= robots_per_team`) with
+    a non-empty note contribute an entry; `[]` for an unresolved side, a
+    non-inspectable league, or a day with no notes. Companion to
+    `*_inspection_status` so the referee app can show *why* a side is flagged.
+    Passes through `soccer.inspection.team_inspection_notes`; see
+    `_team_inspection_notes` in `soccer/api/views.py`.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 

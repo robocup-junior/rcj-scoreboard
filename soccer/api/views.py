@@ -12,7 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
-from soccer.inspection import team_inspection_status, tournament_today
+from soccer.inspection import team_inspection_notes, team_inspection_status, tournament_today
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
@@ -122,6 +122,20 @@ def _team_inspection_status(team, date):
     return team_inspection_status(team, date)
 
 
+def _team_inspection_notes(team, date):
+    """Inspection note text for ``team``'s fielded robots on ``date`` (#112).
+
+    Passes through :func:`soccer.inspection.team_inspection_notes`; each entry is
+    ``{"robot": <number>, "note": <text>}`` for a fielded robot with a non-empty
+    note today. An unresolved placeholder side (``team is None``) has no robots,
+    so it reports ``[]`` — the key is always a list, so the referee app parses it
+    unconditionally.
+    """
+    if team is None:
+        return []
+    return team_inspection_notes(team, date)
+
+
 def _match_payload(match):
     tournament = match.stage.league.tournament
     # "Current competition day" = today in the tournament's timezone, matching
@@ -138,6 +152,12 @@ def _match_payload(match):
             match.home_team if match.home_team_id else None, today
         ),
         "away_inspection_status": _team_inspection_status(
+            match.away_team if match.away_team_id else None, today
+        ),
+        "home_inspection_notes": _team_inspection_notes(
+            match.home_team if match.home_team_id else None, today
+        ),
+        "away_inspection_notes": _team_inspection_notes(
             match.away_team if match.away_team_id else None, today
         ),
         "venue": match.venue.short_name if match.venue_id else None,
