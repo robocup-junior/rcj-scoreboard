@@ -12,7 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
-from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.views import (
@@ -63,12 +63,53 @@ def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
     return confirmations_absent and prior.request_hash == legacy_hash
 
 
+def _team_module_macs(team):
+    """Per-side comm-module MACs, indexed by robot number (see issue #70).
+
+    Element ``i`` is the MAC of fielded robot ``i + 1``'s communication module,
+    or ``""`` when that robot has none. Emitting a slot per fielded robot (not a
+    dense list of only-assigned MACs) keeps the array position aligned to the
+    robot number, so the referee app drops each MAC onto the right fixed slot
+    (A1..A5 / B1..B5) even when an earlier robot is unregistered.
+
+    Scoped to *fielded* robots (``number <= robots_per_team``) and
+    ``module_type == "comm"``: surplus robots left behind by a lowered
+    ``robots_per_team`` (see :func:`soccer.inspection.ensure_robots`) and
+    non-comm (e.g. motor) modules must never be BLE-paired. A robot's module
+    always shares the robot's tournament (enforced by ``Module.clean``), so
+    filtering on ``robot__team`` needs no extra tournament scope.
+
+    Returns ``[]`` for an unresolved placeholder side (``team is None``) or a
+    league with no inspection profile (no fielded robots).
+    """
+    if team is None:
+        return []
+    profile = getattr(team.league, "inspection_profile", None)
+    if profile is None:
+        return []
+    by_robot = {}
+    for mac, number in (
+        Module.objects.filter(
+            robot__team=team,
+            module_type="comm",
+            robot__number__lte=profile.robots_per_team,
+        )
+        .order_by("robot__number", "mac_address")
+        .values_list("mac_address", "robot__number")
+    ):
+        # A robot may hold several comm modules; the lowest MAC wins its slot.
+        by_robot.setdefault(number, mac)
+    return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
+
+
 def _match_payload(match):
     tournament = match.stage.league.tournament
     return {
         "match_code": match.code,
         "home_team": match.home_team.name if match.home_team_id else None,
         "away_team": match.away_team.name if match.away_team_id else None,
+        "home_module_macs": _team_module_macs(match.home_team if match.home_team_id else None),
+        "away_module_macs": _team_module_macs(match.away_team if match.away_team_id else None),
         "venue": match.venue.short_name if match.venue_id else None,
         "scheduled_start": match.scheduled_start.isoformat() if match.scheduled_start else None,
         "duration_seconds": int(effective_match_duration(match).total_seconds()),

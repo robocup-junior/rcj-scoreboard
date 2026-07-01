@@ -14,7 +14,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match, MatchCapabilityToken
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import (
+    LeagueInspectionProfileFactory,
+    MatchFactory,
+    ModuleFactory,
+    RobotFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +58,117 @@ def test_match_detail_returns_config(client):
     assert body["venue"] is None
     assert body["scheduled_start"] is None
     assert body["status"] == Match.Status.SCHEDULED
+
+
+def test_match_detail_has_empty_module_macs_when_none_assigned(client):
+    _match, raw = _token()
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    body = resp.json()
+    # The keys are always present so the referee app can parse them
+    # unconditionally. This league has no inspection profile, so it has no
+    # fielded robots and both sides are empty.
+    assert body["home_module_macs"] == []
+    assert body["away_module_macs"] == []
+
+
+def test_match_detail_returns_module_macs_indexed_by_robot(client):
+    tournament = TournamentFactory(timezone="Europe/Bratislava")
+    league = LeagueFactory(tournament=tournament)
+    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league, name="Alpha")
+    away = TeamFactory(league=league, name="Beta")
+    match = MatchFactory(stage=stage, home_team=home, away_team=away)
+
+    # Two home robots, created out of number order so the test proves the
+    # payload is keyed by robot.number rather than insertion/pk order.
+    home_r2 = RobotFactory(team=home, number=2)
+    home_r1 = RobotFactory(team=home, number=1)
+    ModuleFactory(tournament=tournament, robot=home_r2, mac_address="22:22:22:22:22:22")
+    ModuleFactory(tournament=tournament, robot=home_r1, mac_address="11:11:11:11:11:11")
+
+    # Away fields only robot 1; robot 2's slot is padded with "" so the array
+    # index stays aligned to the robot number (#70).
+    away_r1 = RobotFactory(team=away, number=1)
+    ModuleFactory(tournament=tournament, robot=away_r1, mac_address="AA:BB:CC:DD:EE:FF")
+
+    # A module that belongs to the tournament but is unassigned (robot=None)
+    # must NOT leak into either side's list.
+    ModuleFactory(tournament=tournament, robot=None, mac_address="99:99:99:99:99:99")
+
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _t, raw = MatchCapabilityToken.mint(match=match, created_by=editor, ttl=dt.timedelta(hours=3))
+
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    body = resp.json()
+    assert body["home_module_macs"] == ["11:11:11:11:11:11", "22:22:22:22:22:22"]
+    assert body["away_module_macs"] == ["AA:BB:CC:DD:EE:FF", ""]
+
+
+def test_match_detail_pads_a_leading_gap_to_keep_robot_alignment(client):
+    # Robot 1 has no comm module but robot 2 does: the array must be ["", MAC]
+    # so the app puts robot 2's MAC into its own slot, not robot 1's (#70).
+    tournament = TournamentFactory(timezone="Europe/Bratislava")
+    league = LeagueFactory(tournament=tournament)
+    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league, name="Alpha")
+    match = MatchFactory(
+        stage=stage, home_team=home, away_team=TeamFactory(league=league, name="Beta")
+    )
+
+    RobotFactory(team=home, number=1)  # fielded, but no module
+    home_r2 = RobotFactory(team=home, number=2)
+    ModuleFactory(tournament=tournament, robot=home_r2, mac_address="22:22:22:22:22:22")
+
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _t, raw = MatchCapabilityToken.mint(match=match, created_by=editor, ttl=dt.timedelta(hours=3))
+
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert resp.json()["home_module_macs"] == ["", "22:22:22:22:22:22"]
+
+
+def test_match_detail_excludes_non_comm_and_surplus_robot_modules(client):
+    # Only fielded (number <= robots_per_team) communication modules may be
+    # BLE-paired: a motor module and a module on a surplus robot must not leak
+    # into the payload (#70).
+    tournament = TournamentFactory(timezone="Europe/Bratislava")
+    league = LeagueFactory(tournament=tournament)
+    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league, name="Alpha")
+    match = MatchFactory(
+        stage=stage, home_team=home, away_team=TeamFactory(league=league, name="Beta")
+    )
+
+    home_r1 = RobotFactory(team=home, number=1)
+    ModuleFactory(tournament=tournament, robot=home_r1, mac_address="11:11:11:11:11:11")
+    # A non-comm module on the same fielded robot — must be excluded.
+    ModuleFactory(
+        tournament=tournament,
+        robot=home_r1,
+        module_type="motor",
+        mac_address="DE:AD:BE:EF:00:01",
+    )
+    # A comm module on a surplus robot (number > robots_per_team) — excluded.
+    surplus = RobotFactory(team=home, number=3)
+    ModuleFactory(tournament=tournament, robot=surplus, mac_address="DE:AD:BE:EF:00:02")
+
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _t, raw = MatchCapabilityToken.mint(match=match, created_by=editor, ttl=dt.timedelta(hours=3))
+
+    resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    # Robot 1's comm module only; robot 2 padded; surplus + motor absent.
+    assert resp.json()["home_module_macs"] == ["11:11:11:11:11:11", ""]
 
 
 def test_match_detail_without_token_is_401(client):
