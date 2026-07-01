@@ -24,10 +24,11 @@ from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
-from core.scopes import can_edit_tournament
+from core.scopes import can_edit_tournament, can_enter_results
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
+    assignable_referees,
     assignment_warnings,
     remove_referee,
 )
@@ -249,19 +250,28 @@ class MatchEditView(MatchEditAccessMixin, View):
                 {"tournament": self.tournament, "match": match},
             )
         form = MatchResultForm(instance=match)
-        return render(
-            request,
-            "soccer/match_edit.html",
-            {
-                "tournament": self.tournament,
-                "match": match,
-                "form": form,
-                "can_reopen": (
-                    match.status in (Match.Status.COMPLETED, Match.Status.FORFEITED)
-                    and can_edit_tournament(request.user, self.tournament)
-                ),
-            },
-        )
+        context = {
+            "tournament": self.tournament,
+            "match": match,
+            "form": form,
+            "can_reopen": (
+                match.status in (Match.Status.COMPLETED, Match.Status.FORFEITED)
+                and can_edit_tournament(request.user, self.tournament)
+            ),
+            "can_assign": False,
+        }
+        if can_enter_results(request.user, self.tournament):
+            assignees = list(match.match_referees.select_related("referee").all())
+            context["can_assign"] = True
+            context["referee_section"] = {
+                "assignees": [
+                    {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
+                    for mr in assignees
+                ],
+                "assignable": assignable_referees(match),
+                "roles": MatchReferee.Role.choices,
+            }
+        return render(request, "soccer/match_edit.html", context)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()

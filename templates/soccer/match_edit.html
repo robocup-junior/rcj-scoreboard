@@ -38,6 +38,10 @@
       <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>
+
+  {% if can_assign %}
+    {% include "soccer/_match_referees.html" %}
+  {% endif %}
 </div>
 
 <script src="{% static 'js/match_stepper.js' %}" defer></script>
