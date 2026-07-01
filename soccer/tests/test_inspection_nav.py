@@ -130,6 +130,38 @@ def test_sidebar_shows_inspection_link_for_inspectable_league(client):
     assert dash_url.encode() in resp.content
 
 
+def test_robot_page_links_to_sibling_robot(client):
+    from core.tests.factories import TeamFactory
+
+    profile = LeagueInspectionProfileFactory(robots_per_team=2)
+    league = profile.league
+    team = TeamFactory(league=league)
+    client.force_login(_editor(league.tournament))
+    url = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+    resp = client.get(url)
+    sibling_url = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 2,
+        },
+    )
+    assert sibling_url.encode() in resp.content
+    # Only the sibling is linked, not a self-link in the switcher.
+    assert b"Robot 2 \xe2\x86\x92" in resp.content
+    assert b"Robot 1 \xe2\x86\x92" not in resp.content
+
+
 def test_sidebar_no_inspection_link_without_profile(client):
     from core.tests.factories import LeagueFactory
 

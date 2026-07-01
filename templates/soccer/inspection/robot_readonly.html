@@ -15,6 +15,10 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% for n in other_robots %}
+    <a class="btn btn-sm btn-outline-primary"
+       href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=n %}?date={{ view_date|date:'Y-m-d' }}">Robot {{ n }} →</a>
+  {% endfor %}
   <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Record today</a>
 {% endblock %}
 
