@@ -116,7 +116,7 @@ class User(AbstractUser):
 
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
-    external_ref = models.JSONField(default=dict)
+    external_ref = models.JSONField(default=dict, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
