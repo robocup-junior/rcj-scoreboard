@@ -215,6 +215,7 @@ def plan_matches(feed, stages, params):
             last_published=m.last_published,
             stage_round_index=rnd if stage.stage_type == SWISS else None,
             group=_group_int(m.group_name),
+            referees=m.referees,
         )
 
         if m.team2_id is None:  # bye (team1 set, team2 null)

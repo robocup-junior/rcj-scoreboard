@@ -91,6 +91,21 @@ def test_import_scores_off_keeps_two_team_match_scheduled():
     assert [w for w in warnings if w[0] == "already_scored"]
 
 
+def test_planned_match_carries_feed_referees_in_order():
+    # The per-match referee list from the feed rides onto each PlannedMatch so
+    # the committer can bind officials; order is preserved (first = head ref).
+    feed = _feed("RCJI25")
+    stages = plan_stages(feed)
+    matches, _dropped, _warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
+    by_seq = {(m.league_abbrev, m.sequence): m for m in matches}
+    m1 = by_seq[("OPEN", 1)]
+    assert m1.referees == (
+        ("Fabian", "Weller"),
+        ("Paulo", "Torda"),
+        ("Daniel", "Vellone"),
+    )
+
+
 def test_import_scores_skips_tied_single_elim():
     # A tied knockout result can't be a completed match (the model forbids it),
     # so it stays a scheduled fixture and is flagged.

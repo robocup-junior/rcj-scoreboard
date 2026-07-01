@@ -254,6 +254,148 @@ def test_reimport_with_scores_never_clobbers_local_result():
 
 
 @pytest.mark.django_db
+def test_commit_assigns_match_referees_with_roles():
+    # The feed lists officials per match; the committer binds them via
+    # MatchReferee with the first entry as main and the rest as assistants.
+    from soccer.models import MatchReferee
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    feed = _feed("RCJI25")
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+    assigns = {
+        (mr.referee.first_name, mr.referee.last_name): mr.role
+        for mr in MatchReferee.objects.filter(match=m)
+    }
+    assert assigns == {
+        ("Fabian", "Weller"): MatchReferee.Role.MAIN,
+        ("Paulo", "Torda"): MatchReferee.Role.ASSISTANT,
+        ("Daniel", "Vellone"): MatchReferee.Role.ASSISTANT,
+    }
+
+
+@pytest.mark.django_db
+def test_match_referees_bypass_local_validation():
+    # CatiGoal is authoritative for officials; the import binds them even though
+    # no local RefereeAvailability / RefereeLeagueEligibility rows exist (which
+    # MatchReferee.clean() would otherwise require). bulk_create is the bypass.
+    from soccer.models import MatchReferee, RefereeAvailability, RefereeLeagueEligibility
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    assert MatchReferee.objects.filter(match__stage__league__tournament=t).exists()
+    # Precondition of the bypass: none of the supporting rows were imported.
+    assert not RefereeAvailability.objects.filter(referee__tournament=t).exists()
+    assert not RefereeLeagueEligibility.objects.filter(referee__tournament=t).exists()
+
+
+@pytest.mark.django_db
+def test_reimport_syncs_changed_match_referees():
+    # A re-published match row with a changed referee set is fully reconciled:
+    # new officials added, dropped ones removed, and roles updated in place.
+    import copy
+
+    from soccer.models import MatchReferee
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    m = Match.objects.get(stage__league__tournament=t, sequence=1)
+
+    payload = copy.deepcopy(load_payload("RCJI25", "matches"))
+    for row in payload["matches"]:
+        if row["number"] == 1:
+            row["referees"] = [
+                {"first_name": "Paulo", "last_name": "Torda"},  # kept, promoted to main
+                {"first_name": "Nora", "last_name": "Newby"},  # new assistant
+            ]
+            row["last_published"] = "2099-01-01T10:00:00"
+    feed2 = parse_feed(
+        RawFeed(
+            slug="RCJI25",
+            base_url="https://catigoal.com",
+            matches_payload=payload,
+            leagues_payload=load_payload("RCJI25", "leagues"),
+        )
+    )
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJI25")), params, actor=actor)
+
+    assigns = {
+        (mr.referee.first_name, mr.referee.last_name): mr.role
+        for mr in MatchReferee.objects.filter(match=m)
+    }
+    assert assigns == {
+        ("Paulo", "Torda"): MatchReferee.Role.MAIN,
+        ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
+    }
+
+
+@pytest.mark.django_db
+def test_reimport_match_referees_idempotent():
+    # An unchanged feed re-import leaves the assignment set exactly as-is (no
+    # duplicate rows, no churn).
+    from soccer.models import MatchReferee
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    n = MatchReferee.objects.count()
+    assert n > 0
+
+    commit_plan(build_plan(_feed("RCJI25"), params, load_snapshot("RCJI25")), params, actor=actor)
+    assert MatchReferee.objects.count() == n
+
+
+@pytest.mark.django_db
+def test_bye_match_never_gets_referees():
+    # A bye carries no on-field play; even if the feed lists officials on it,
+    # the importer must not bind them (mirrors the MatchReferee bye guard).
+    import copy
+
+    from soccer.models import MatchReferee
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+
+    payload = copy.deepcopy(load_payload("RCJI25", "matches"))
+    bye_num = None
+    for row in payload["matches"]:
+        if row.get("team1") and not row.get("team2"):
+            row["referees"] = [{"first_name": "Ghost", "last_name": "Ref"}]
+            bye_num = row["number"]
+            break
+    assert bye_num is not None, "fixture should contain a bye row"
+
+    feed = parse_feed(
+        RawFeed(
+            slug="RCJI25",
+            base_url="https://catigoal.com",
+            matches_payload=payload,
+            leagues_payload=load_payload("RCJI25", "leagues"),
+        )
+    )
+    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+
+    t = Tournament.objects.get(slug="rcji25")
+    m = Match.objects.get(stage__league__tournament=t, sequence=bye_num)
+    assert m.is_bye
+    assert not MatchReferee.objects.filter(match=m).exists()
+
+
+@pytest.mark.django_db
 def test_commit_refuses_foreign_slug_collision():
     # A non-CatiGoal tournament already owns the slug -> refuse to merge into it
     # rather than silently attaching the imported graph (cross-region hazard).
