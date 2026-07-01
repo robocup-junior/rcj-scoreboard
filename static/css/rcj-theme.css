@@ -1655,6 +1655,16 @@ a.upnext-link:focus-visible {
    positioning context for the absolutely-positioned results list. */
 .module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
 .module-combobox .form-control { width: 100%; max-width: none; }
+/* On the horizontal (desktop) layout, pin the combobox and the register
+   row's MAC field to the same fixed width so the Assign and Scan QR buttons
+   that trail them line up vertically. Without this the MAC input shrinks (it
+   shares its row with Label/Type/Register), pushing Scan QR left of Assign.
+   Gated on min-width so it never touches the mobile column layout below,
+   where a `flex-basis` would become a 320px *height*. */
+@media (min-width: 761px) {
+  .photo-upload-row .module-combobox,
+  .photo-upload-row input[data-mac-scan] { flex: 0 0 320px; max-width: 320px; }
+}
 .module-combobox-list {
   position: absolute;
   z-index: 20;
@@ -1911,7 +1921,8 @@ a.upnext-link:focus-visible {
      border-box globally via Bootstrap, so width:100% includes padding.) */
   .photo-upload-row { flex-direction: column; align-items: stretch; }
   .photo-upload-row .form-control,
-  .photo-upload-row .form-select { width: 100%; max-width: none; flex: none; }
+  .photo-upload-row .form-select,
+  .photo-upload-row .module-combobox { width: 100%; max-width: none; flex: none; }
   .photo-upload-row .btn { width: 100%; justify-content: center; }
 }
 
