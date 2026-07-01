@@ -118,3 +118,25 @@ def test_assign_referee_rejects_bye():
     match.is_bye = True  # in-memory: the guard reads the attribute and raises before any write
     with pytest.raises(assignments.AssignmentError, match="bye"):
         assignments.assign_referee(match, referee)
+
+
+@pytest.mark.django_db
+def test_assignable_excludes_inactive_and_already_assigned():
+    match, referee = _wire_match()
+    tournament = match.stage.league.tournament
+    other = RefereeFactory(tournament=tournament)
+    inactive = RefereeFactory(tournament=tournament, active=False)
+    assignments.assign_referee(match, referee)  # now assigned
+    ids = set(assignments.assignable_referees(match).values_list("pk", flat=True))
+    assert other.pk in ids
+    assert referee.pk not in ids  # already assigned
+    assert inactive.pk not in ids  # inactive
+
+
+@pytest.mark.django_db
+def test_remove_referee_deletes_row():
+    match, referee = _wire_match()
+    mr = assignments.assign_referee(match, referee)
+    assert assignments.remove_referee(match, mr.pk) is True
+    assert MatchReferee.objects.filter(pk=mr.pk).count() == 0
+    assert assignments.remove_referee(match, mr.pk) is False  # already gone

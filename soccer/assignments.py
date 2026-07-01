@@ -17,9 +17,11 @@ we mirror rather than refactor that validated code on purpose.
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
+from django.db.models import F
 
 from soccer.models import (
     MatchReferee,
+    Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
     RefereeTeamConflict,
@@ -103,3 +105,20 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]
+
+
+def assignable_referees(match):
+    """Active referees in the match's tournament not already assigned."""
+    tournament_id = match.stage.league.tournament_id
+    assigned_ids = MatchReferee.objects.filter(match=match).values_list("referee_id", flat=True)
+    return (
+        Referee.objects.filter(tournament_id=tournament_id, active=True)
+        .exclude(pk__in=assigned_ids)
+        .order_by(F("position").asc(nulls_last=True), "last_name", "first_name")
+    )
+
+
+def remove_referee(match, mr_pk) -> bool:
+    """Delete the assignment row scoped to ``match``. True if one was removed."""
+    deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
+    return bool(deleted)
