@@ -30,9 +30,12 @@ def can_edit_match(user_or_token, match) -> bool:
     tournament = match.stage.league.tournament
     if can_enter_results(user_or_token, tournament):
         return True
-    # Referee accounts are ordinary authenticated users; a capability
-    # token (future #32) is not a session principal and never reaches
-    # this branch, so a plain ``is_authenticated`` gate is sufficient.
-    if not getattr(user_or_token, "is_authenticated", False):
+    # Fail closed on inactive/anonymous principals so both grants agree on who
+    # counts as a principal: can_enter_results (via _resolve_principal) already
+    # treats an inactive User as anonymous. Gate on ``is_active`` — NOT
+    # ``is_authenticated``, which Django returns True for even a deactivated
+    # account — so a banned referee account cannot pass the referee branch, and
+    # AnonymousUser (is_active is always False) is rejected here too.
+    if not getattr(user_or_token, "is_active", False):
         return False
     return MatchReferee.objects.filter(match=match, referee__user=user_or_token).exists()
