@@ -132,6 +132,18 @@ def test_external_ref_defaults_to_empty_dict():
 
 
 @pytest.mark.django_db
+def test_save_coerces_none_external_ref_to_empty_dict():
+    """The admin JSONField form turns a cleared textarea into None, but the
+    column is NOT NULL. save() must restore {} rather than raise IntegrityError."""
+    User = get_user_model()
+    user = User(email="none-ref@example.test", external_ref=None)
+    user.set_password("x")
+    user.save()
+    user.refresh_from_db()
+    assert user.external_ref == {}
+
+
+@pytest.mark.django_db
 def test_external_ref_round_trips_arbitrary_json():
     payload = {
         "access_manager_member_id": "abc-123",
