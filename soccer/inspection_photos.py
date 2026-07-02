@@ -50,7 +50,11 @@ def normalize_robot_photo_upload(image: UploadedFile) -> SimpleUploadedFile:
                 quality=ROBOT_PHOTO_JPEG_QUALITY,
                 optimize=True,
             )
-    except OSError, UnidentifiedImageError, ValueError:
+    except (
+        OSError,
+        UnidentifiedImageError,
+        ValueError,
+    ):
         image.seek(0)
         raise
     finally:

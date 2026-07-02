@@ -145,11 +145,16 @@ def test_photo_served_to_editor_via_authorized_view(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     league, team = _setup()
     client.force_login(_editor(league.tournament))
-    client.post(_upload_url(league, team), {"image": _png_upload()})
+    upload_resp = client.post(_upload_url(league, team), {"image": _png_upload()})
+    assert upload_resp.status_code in (302, 303)
     photo = RobotPhoto.objects.get(robot__team=team)
     resp = client.get(_image_url(league, team, photo))
     assert resp.status_code == 200
-    assert b"".join(resp.streaming_content)[:8] == b"\x89PNG\r\n\x1a\n"
+    payload = b"".join(resp.streaming_content)
+    assert payload[:3] == b"\xff\xd8\xff"
+    with Image.open(io.BytesIO(payload)) as served:
+        assert served.format == "JPEG"
+        served.verify()
 
 
 def test_photo_not_served_to_anonymous(client, settings, tmp_path):
