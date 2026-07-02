@@ -337,6 +337,7 @@ req_hash = _request_hash(
     actual_modules_present=actual_modules_present,
     actual_modules=actual_modules,
 )
+```
 
 Add a modules-less current hash for app-first deployment compatibility:
 
