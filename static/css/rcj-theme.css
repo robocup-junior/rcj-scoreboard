@@ -666,6 +666,27 @@ main .table-responsive {
   overflow: hidden;
 }
 
+/* ═══ Linked table rows — the whole row is one clickable link ═══
+ * Add `linked-rows` to the .table, `row-link` to the single per-row
+ * anchor, and `data-href` to each <tr>. The anchor keeps the row
+ * keyboard-focusable and working with no JS; row-link.js expands the
+ * click/tap hit area to the whole row for mouse and touch. */
+.table.linked-rows tbody tr[data-href] { cursor: pointer; }
+.table.linked-rows tbody tr[data-href]:hover > *,
+.table.linked-rows tbody tr[data-href]:active > *,
+.table.linked-rows tbody tr:has(a.row-link:focus-visible) > * {
+  background: var(--surface-2);
+}
+.table.linked-rows td a.row-link { color: var(--ink); font-weight: 500; text-decoration: none; }
+/* Suppress the global a:hover accent+underline so the row reads as a row,
+   not a text link, when hovered. */
+.table.linked-rows td a.row-link:hover { color: var(--ink); text-decoration: none; }
+.table.linked-rows td a.row-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 /* ═══ Badges ═══ */
 .badge {
   font-family: 'Geist Mono', monospace;

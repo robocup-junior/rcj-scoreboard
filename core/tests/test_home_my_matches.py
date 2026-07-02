@@ -6,7 +6,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, UserFactory
+from core.tests.factories import LeagueFactory, StageFactory, UserFactory, VenueFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -66,3 +66,31 @@ def test_section_hidden_when_referee_but_no_upcoming(client):
     client.force_login(user)
     resp = client.get(_home())
     assert b"Your upcoming matches" not in resp.content
+
+
+def test_section_shows_venue_short_name(client):
+    """The Venue column renders the match venue's short_name."""
+    user = UserFactory()
+    ref = RefereeFactory(user=user)
+    venue = VenueFactory(tournament=ref.tournament)
+
+    # Build the match with a venue inline (the shared ``_match_in`` helper
+    # leaves ``venue`` null), keeping venue and stage in the same tournament.
+    league = LeagueFactory(tournament=ref.tournament)
+    stage = StageFactory(league=league)
+    match = MatchFactory(
+        stage=stage,
+        scheduled_start=datetime.datetime(2027, 5, 1, 9, tzinfo=TZ),
+        venue=venue,
+    )
+    MatchRefereeFactory(referee=ref, match=match)
+
+    client.force_login(user)
+    resp = client.get(_home())
+
+    assert resp.status_code == 200
+    assert b"Your upcoming matches" in resp.content
+    content = resp.content.decode("utf-8")
+    # The derived short_name (e.g. "F03") is specific enough that its only
+    # source in the rendered page is the Venue column for this match.
+    assert venue.short_name in content
