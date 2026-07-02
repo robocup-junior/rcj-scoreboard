@@ -6,7 +6,7 @@ import logging
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -228,6 +228,40 @@ def _other_module_uses_mac(module, reported_mac):
     )
 
 
+def _has_later_team_submission(team, current_match):
+    team_filter = Q(token__match__home_team=team) | Q(token__match__away_team=team)
+    other_match_filter = ~Q(token__match=current_match)
+    if current_match.scheduled_start is not None:
+        later_filter = Q(token__match__scheduled_start__gt=current_match.scheduled_start)
+        later_filter |= Q(
+            token__match__scheduled_start__isnull=True,
+            token__match__stage__order__gt=current_match.stage.order,
+        )
+        later_filter |= Q(
+            token__match__scheduled_start__isnull=True,
+            token__match__stage=current_match.stage,
+            token__match__sequence__gt=current_match.sequence,
+        )
+        later_filter |= Q(
+            token__match__scheduled_start__isnull=True,
+            token__match__stage=current_match.stage,
+            token__match__sequence=current_match.sequence,
+            token__match__pk__gt=current_match.pk,
+        )
+    else:
+        later_filter = Q(token__match__stage__order__gt=current_match.stage.order)
+        later_filter |= Q(
+            token__match__stage=current_match.stage,
+            token__match__sequence__gt=current_match.sequence,
+        )
+        later_filter |= Q(
+            token__match__stage=current_match.stage,
+            token__match__sequence=current_match.sequence,
+            token__match__pk__gt=current_match.pk,
+        )
+    return ResultSubmission.objects.filter(team_filter & other_match_filter & later_filter).exists()
+
+
 def _reconcile_actual_modules(match, submission, actual_modules):
     sides = (
         ("home", match.home_team if match.home_team_id else None, actual_modules.get("home", [])),
@@ -261,6 +295,18 @@ def _reconcile_side_modules(match, submission, side, team, rows):
                 "skipped_missing_team",
                 match,
                 side,
+                robot=row.get("robot"),
+                new_mac=row.get("mac"),
+                connected=row.get("connected"),
+            )
+        return
+    if _has_later_team_submission(team, match):
+        for row in rows:
+            _log_reconciliation(
+                "skipped_stale_report",
+                match,
+                side,
+                team=team,
                 robot=row.get("robot"),
                 new_mac=row.get("mac"),
                 connected=row.get("connected"),

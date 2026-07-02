@@ -659,6 +659,54 @@ def test_actual_modules_updates_existing_comm_module_after_score_commit(client):
     assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
 
 
+def test_actual_modules_skips_stale_report_when_later_played_match_already_submitted(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    later_match = MatchFactory(
+        stage=match.stage,
+        home_team=match.home_team,
+        away_team=TeamFactory(league=match.stage.league),
+        sequence=match.sequence + 1,
+        scheduled_start=(match.scheduled_start + dt.timedelta(hours=1))
+        if match.scheduled_start
+        else None,
+        status=Match.Status.SCHEDULED,
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=match.stage.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    later_token, _later_raw = MatchCapabilityToken.mint(
+        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    ResultSubmission.objects.create(
+        token=later_token,
+        idempotency_key="later",
+        request_hash="later-hash",
+        response_status=200,
+        response_body={"ok": True},
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
 def test_actual_modules_empty_mac_does_not_clear_existing_module(client):
     match, raw, home_module, _away_module = _inspection_match_with_modules()
     resp = _post(
