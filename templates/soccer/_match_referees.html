@@ -1,0 +1,48 @@
+{% comment %}Host-only referee assignment section for match_edit.html.{% endcomment %}
+<section class="card mb-3">
+  <div class="card-header">Referees</div>
+  <div class="card-body">
+    {% if referee_section.assignees %}
+      <ul class="list-unstyled mb-3">
+        {% for item in referee_section.assignees %}
+          <li class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <span>{{ item.mr.referee }} — {{ item.mr.get_role_display }}</span>
+            {% for warning in item.warnings %}
+              <span class="text-warning small">⚠ {{ warning }}</span>
+            {% endfor %}
+            <form method="post" class="d-inline"
+                  action="{% url 'soccer:match_referee_remove' slug=tournament.slug code=match.code mr_pk=item.mr.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-muted mb-3">No referees assigned yet.</p>
+    {% endif %}
+
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end"
+          action="{% url 'soccer:match_referee_assign' slug=tournament.slug code=match.code %}">
+      {% csrf_token %}
+      <div>
+        <label class="form-label small mb-0">Referee</label>
+        <select name="referee" class="form-select form-select-sm" required>
+          <option value="">Choose…</option>
+          {% for ref in referee_section.assignable %}
+            <option value="{{ ref.pk }}">{{ ref }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label small mb-0">Role</label>
+        <select name="role" class="form-select form-select-sm">
+          {% for value, label in referee_section.roles %}
+            <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-sm btn-primary">Assign</button>
+    </form>
+  </div>
+</section>

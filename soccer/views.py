@@ -25,9 +25,22 @@ from django.views.generic import View
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
 from core.scopes import can_edit_tournament
+from soccer.assignments import (
+    AssignmentError,
+    assign_referee,
+    assignable_referees,
+    assignment_warnings,
+    remove_referee,
+)
 from soccer.forms import MatchResultForm
 from soccer.inspection import team_inspection_statuses
-from soccer.models import LeagueInspectionProfile, Match, MatchCapabilityToken
+from soccer.models import (
+    LeagueInspectionProfile,
+    Match,
+    MatchCapabilityToken,
+    MatchReferee,
+    Referee,
+)
 from soccer.permissions import can_edit_match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
@@ -237,19 +250,35 @@ class MatchEditView(MatchEditAccessMixin, View):
                 {"tournament": self.tournament, "match": match},
             )
         form = MatchResultForm(instance=match)
-        return render(
-            request,
-            "soccer/match_edit.html",
-            {
-                "tournament": self.tournament,
-                "match": match,
-                "form": form,
-                "can_reopen": (
-                    match.status in (Match.Status.COMPLETED, Match.Status.FORFEITED)
-                    and can_edit_tournament(request.user, self.tournament)
-                ),
-            },
-        )
+        context = {
+            "tournament": self.tournament,
+            "match": match,
+            "form": form,
+            "can_reopen": (
+                match.status in (Match.Status.COMPLETED, Match.Status.FORFEITED)
+                and can_edit_tournament(request.user, self.tournament)
+            ),
+            "can_assign": False,
+        }
+        if (
+            can_edit_tournament(request.user, self.tournament)
+            and match.status == Match.Status.SCHEDULED
+        ):
+            assignees = list(
+                match.match_referees.select_related("referee").order_by(
+                    "assigned_at", "referee__last_name", "referee__first_name"
+                )
+            )
+            context["can_assign"] = True
+            context["referee_section"] = {
+                "assignees": [
+                    {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
+                    for mr in assignees
+                ],
+                "assignable": assignable_referees(match),
+                "roles": MatchReferee.Role.choices,
+            }
+        return render(request, "soccer/match_edit.html", context)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -969,6 +998,63 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             },
             status=409,
         )
+
+
+class _RefereeAssignmentMatchMixin(MatchEditAccessMixin):
+    """Visibility of MatchEditAccessMixin (an assigned referee may SEE the match,
+    so a private-tournament referee gets a 403 rather than a masking 404), but the
+    ACTION gate stays editors-only: assigning/removing referees is host work, so a
+    referee assigned to this match must not be able to do it.
+    """
+
+    def has_required_role(self, user, tournament) -> bool:
+        return can_edit_tournament(user, tournament)
+
+
+class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
+    """Host-only: assign a referee to this match (relaxed, warnings-only)."""
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        match = self.get_match()
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(
+                request, "Referee assignments can only be changed for scheduled matches."
+            )
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        raw_id = (request.POST.get("referee") or "").strip()
+        role = request.POST.get("role", MatchReferee.Role.MAIN)
+        referee = None
+        if raw_id.isdigit():
+            referee = Referee.objects.filter(pk=int(raw_id), tournament=tournament).first()
+        if referee is None:
+            messages.error(request, "Choose a referee to assign.")
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        try:
+            assign_referee(match, referee, role)
+        except AssignmentError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, f"Assigned {referee} to {match.code}.")
+            for warning in assignment_warnings(match, referee):
+                messages.warning(request, warning)
+        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+
+
+class MatchRefereeRemoveView(_RefereeAssignmentMatchMixin, View):
+    """Host-only: unassign a referee from this match."""
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        match = self.get_match()
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(
+                request, "Referee assignments can only be changed for scheduled matches."
+            )
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        if remove_referee(match, self.kwargs["mr_pk"]):
+            messages.success(request, "Referee unassigned.")
+        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
