@@ -24,7 +24,7 @@ from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import Stage
-from core.scopes import can_edit_tournament, can_enter_results
+from core.scopes import can_edit_tournament
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -260,7 +260,10 @@ class MatchEditView(MatchEditAccessMixin, View):
             ),
             "can_assign": False,
         }
-        if can_enter_results(request.user, self.tournament):
+        if (
+            can_edit_tournament(request.user, self.tournament)
+            and match.status == Match.Status.SCHEDULED
+        ):
             assignees = list(
                 match.match_referees.select_related("referee").order_by(
                     "assigned_at", "referee__last_name", "referee__first_name"
@@ -1005,7 +1008,7 @@ class _RefereeAssignmentMatchMixin(MatchEditAccessMixin):
     """
 
     def has_required_role(self, user, tournament) -> bool:
-        return can_enter_results(user, tournament)
+        return can_edit_tournament(user, tournament)
 
 
 class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
@@ -1014,6 +1017,11 @@ class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
         match = self.get_match()
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(
+                request, "Referee assignments can only be changed for scheduled matches."
+            )
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
         raw_id = (request.POST.get("referee") or "").strip()
         role = request.POST.get("role", MatchReferee.Role.MAIN)
         referee = None
@@ -1039,6 +1047,11 @@ class MatchRefereeRemoveView(_RefereeAssignmentMatchMixin, View):
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
         match = self.get_match()
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(
+                request, "Referee assignments can only be changed for scheduled matches."
+            )
+            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
         if remove_referee(match, self.kwargs["mr_pk"]):
             messages.success(request, "Referee unassigned.")
         return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
