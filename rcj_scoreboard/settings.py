@@ -311,6 +311,27 @@ if not DEBUG:
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
+    # Force HTTP->HTTPS at the app and advertise HSTS. Without this, a
+    # browser that reaches the app over plain http receives the `Secure`
+    # session/CSRF cookies above and silently discards them, which breaks
+    # magic-link login (verify sees no session -> 400) and every form POST
+    # (CSRF sees no cookie -> 403), e.g. venue create/edit — see #130.
+    # Owning the redirect here fixes that even when the TLS-terminating
+    # reverse proxy is not under our control and does not redirect itself.
+    #
+    # Both default ON only when we already trust the proxy's
+    # X-Forwarded-Proto (USE_X_FORWARDED_PROTO=1 sets SECURE_PROXY_SSL_HEADER
+    # above). Without that trust `request.is_secure()` is always False, so
+    # SECURE_SSL_REDIRECT would redirect even genuine https requests into an
+    # infinite loop; there the default stays OFF and an operator whose proxy
+    # already redirects can leave it off. Every value is env-overridable.
+    _proxy_proto_trusted = "SECURE_PROXY_SSL_HEADER" in globals()
+    SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=_proxy_proto_trusted)
+    SECURE_HSTS_SECONDS = env.int(
+        "SECURE_HSTS_SECONDS", default=31536000 if _proxy_proto_trusted else 0
+    )
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
+    SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
 else:
     SESSION_COOKIE_SECURE = False
     CSRF_COOKIE_SECURE = False
