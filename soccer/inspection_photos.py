@@ -6,7 +6,7 @@ from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.utils.text import get_valid_filename
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROBOT_PHOTO_MAX_EDGE = 1920
 ROBOT_PHOTO_JPEG_QUALITY = 80
@@ -20,14 +20,13 @@ def _jpg_name(original_name: str | None) -> str:
 def normalize_robot_photo_upload(image: UploadedFile) -> SimpleUploadedFile:
     """Return a bounded JPEG upload for storage as ``RobotPhoto.image``.
 
-    Pixel-level normalization: max dimensions, RGB JPEG output, and
-    filename/format consistency. EXIF orientation is added in Task 2 after its
-    own failing test.
+    Pixel-level normalization: max dimensions, EXIF orientation, RGB JPEG output,
+    and filename/format consistency.
     """
     try:
         image.seek(0)
         with Image.open(image) as opened:
-            normalized = opened.copy()
+            normalized = ImageOps.exif_transpose(opened)
             normalized.thumbnail(
                 (ROBOT_PHOTO_MAX_EDGE, ROBOT_PHOTO_MAX_EDGE),
                 Image.Resampling.LANCZOS,

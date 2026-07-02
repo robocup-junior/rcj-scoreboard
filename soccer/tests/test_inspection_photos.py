@@ -38,6 +38,15 @@ def _jpeg_upload(width=2600, height=1800, color="red", name="robot-original.jpg"
     return SimpleUploadedFile(name, payload, content_type="image/jpeg"), payload
 
 
+def _oriented_jpeg_upload():
+    buf = io.BytesIO()
+    image = Image.new("RGB", (120, 60), "blue")
+    exif = image.getexif()
+    exif[274] = 6  # Rotate 90 degrees clockwise when displayed.
+    image.save(buf, format="JPEG", exif=exif.tobytes(), quality=95)
+    return SimpleUploadedFile("sideways.jpg", buf.getvalue(), content_type="image/jpeg")
+
+
 def _setup():
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     team = TeamFactory(league=profile.league)
@@ -83,6 +92,20 @@ def test_upload_normalizes_large_photo_to_bounded_jpeg(client, settings, tmp_pat
     with Image.open(stored_path) as stored:
         assert stored.format == "JPEG"
         assert max(stored.size) <= ROBOT_PHOTO_MAX_EDGE
+
+
+def test_upload_applies_exif_orientation_before_storing(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+
+    resp = client.post(_upload_url(league, team), {"image": _oriented_jpeg_upload()})
+
+    assert resp.status_code in (302, 303)
+    photo = RobotPhoto.objects.get(robot=team.robots.get(number=1))
+    with Image.open(tmp_path / photo.image.name) as stored:
+        assert stored.size == (60, 120)
+        assert stored.getexif().get(274) is None
 
 
 def test_editor_can_delete_photo(client, settings, tmp_path):
