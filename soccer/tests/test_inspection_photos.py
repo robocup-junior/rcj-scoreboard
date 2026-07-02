@@ -212,6 +212,30 @@ def test_robot_page_renders_photo_through_authorized_url(client, settings, tmp_p
     assert photo.image.url.encode() not in resp.content
 
 
+def test_robot_page_wires_photo_upload_enhancer(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    page = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+
+    resp = client.get(page)
+
+    assert resp.status_code == 200
+    assert b"data-robot-photo-upload" in resp.content
+    assert b"data-robot-photo-input" in resp.content
+    assert b"data-robot-photo-status" in resp.content
+    assert b'aria-live="polite"' in resp.content
+    assert b"js/robot_photo_upload.js" in resp.content
+
+
 def test_deleting_photo_removes_file_from_storage(
     client, settings, tmp_path, django_capture_on_commit_callbacks
 ):

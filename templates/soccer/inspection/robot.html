@@ -120,13 +120,16 @@
       <div class="panel-title">Photos</div>
     </div>
     <form method="post" enctype="multipart/form-data" class="panel-body photo-upload-row"
+          data-robot-photo-upload
           action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
       {% csrf_token %}
       <input type="file" name="image" accept="image/*" capture="environment"
+             data-robot-photo-input
              class="form-control" aria-label="Photo">
       <input type="text" name="caption" placeholder="Caption (optional)"
              class="form-control" aria-label="Caption">
       <button type="submit" class="btn btn-outline-primary">Upload photo</button>
+      <span class="muted" data-robot-photo-status aria-live="polite"></span>
     </form>
     <ul class="photo-list">
       {% for photo in photos %}
@@ -149,4 +152,5 @@
   <script src="{% static 'js/jsqr.min.js' %}" defer></script>
   <script src="{% static 'js/mac_scanner.js' %}" defer></script>
   <script src="{% static 'js/module_combobox.js' %}" defer></script>
+  <script src="{% static 'js/robot_photo_upload.js' %}" defer></script>
 {% endblock %}
