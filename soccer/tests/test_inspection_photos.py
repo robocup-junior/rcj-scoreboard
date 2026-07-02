@@ -24,11 +24,11 @@ def _editor(tournament):
     return user
 
 
-def _png_upload():
+def _png_upload(name="robot.png"):
     buf = io.BytesIO()
     Image.new("RGB", (10, 10), "red").save(buf, format="PNG")
     buf.seek(0)
-    return SimpleUploadedFile("robot.png", buf.read(), content_type="image/png")
+    return SimpleUploadedFile(name, buf.read(), content_type="image/png")
 
 
 def _jpeg_upload(width=2600, height=1800, color="red", name="robot-original.jpg"):
@@ -350,3 +350,74 @@ def test_storage_failure_during_cleanup_is_logged_not_raised(
         photo.delete()
     assert not RobotPhoto.objects.filter(pk=photo.pk).exists()
     assert any("Failed to delete robot photo file" in r.message for r in caplog.records)
+
+
+def test_upload_accepts_photo_with_unsanitizable_filename(client, settings, tmp_path):
+    """A valid image whose filename sanitizes to empty (emoji-only) must
+    still upload: get_valid_filename raises SuspiciousFileOperation on such
+    stems, so _jpg_name must fall back to ``robot-photo`` rather than 400."""
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+
+    upload = _png_upload(name="\U0001f600\U0001f600\U0001f600.png")
+    resp = client.post(_upload_url(league, team), {"image": upload, "caption": "front"})
+
+    assert resp.status_code in (302, 303)
+    assert RobotPhoto.objects.count() == 1
+    photo = RobotPhoto.objects.get(robot=team.robots.get(number=1))
+    assert photo.image.name.endswith(".jpg")
+
+
+def test_corrupt_image_upload_shows_form_error(client, settings, tmp_path):
+    """An upload that passes ImageField's header check but fails full
+    decode in the normalizer (truncated JPEG) stores no row and surfaces a
+    user-facing error message."""
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 400), "red").save(buf, format="JPEG", quality=95)
+    full = buf.getvalue()
+    truncated = full[: len(full) // 2]
+    upload = SimpleUploadedFile("robot.jpg", truncated, content_type="image/jpeg")
+
+    resp = client.post(_upload_url(league, team), {"image": upload}, follow=True)
+
+    assert RobotPhoto.objects.count() == 0
+    assert b"Upload a valid image file." in resp.content
+
+
+def test_upload_composites_palette_transparency_on_white(client, settings, tmp_path):
+    """A P-mode PNG with a tRNS/transparency chunk has no ``A`` band, so it
+    must be promoted to RGBA before compositing; otherwise transparent
+    pixels keep their palette color instead of showing the white
+    background."""
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+
+    palette = Image.new("P", (20, 20))
+    # index 0 = red (marked transparent), index 1 = green (opaque)
+    palette.putpalette([255, 0, 0, 0, 255, 0] + [0] * (256 * 3 - 6))
+    for x in range(20):
+        for y in range(20):
+            palette.putpixel((x, y), 0 if x < 10 else 1)
+    palette.info["transparency"] = 0
+    pbuf = io.BytesIO()
+    palette.save(pbuf, format="PNG")
+    upload = SimpleUploadedFile("palette.png", pbuf.getvalue(), content_type="image/png")
+
+    resp = client.post(_upload_url(league, team), {"image": upload})
+
+    assert resp.status_code in (302, 303)
+    photo = RobotPhoto.objects.get(robot=team.robots.get(number=1))
+    with Image.open(tmp_path / photo.image.name) as stored:
+        assert stored.format == "JPEG"
+        stored.load()
+        rgb = stored.convert("RGB")
+        # A pixel from the transparent (index 0) left half must composite
+        # to near-white, not stay red.
+        transparent_pixel = rgb.getpixel((2, 2))
+        assert min(transparent_pixel) > 200, transparent_pixel
