@@ -56,6 +56,27 @@ def test_module_registry_page_loads_scanner(client):
     assert "data-mac-scan" in html
 
 
+def test_inspection_dashboard_loads_scan_forward_form(client):
+    profile = LeagueInspectionProfileFactory()
+    league = profile.league
+    client.force_login(_editor(league.tournament))
+    url = reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+
+    html = client.get(url).content.decode()
+    scan_url = reverse(
+        "soccer:inspection_scan_robot",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert scan_url in html
+    assert "js/jsqr.min.js" in html
+    assert "js/mac_scanner.js" in html
+    assert "data-mac-scan-submit" in html
+    assert 'name="mac_address"' in html
+
+
 def test_module_edit_page_has_no_scanner(client):
     # Scope guard: the edit page (rare typo-fix path) must not load the
     # scanner, even though ModuleForm's widget carries the inert attribute.
