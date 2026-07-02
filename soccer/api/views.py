@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import logging
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import JsonResponse
@@ -13,6 +15,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from soccer.inspection import (
+    normalize_mac,
     team_inspection_notes,
     team_inspection_robots,
     team_inspection_status,
@@ -29,18 +32,28 @@ from soccer.views import (
 
 from .auth import authenticate_capability_token
 
+logger = logging.getLogger(__name__)
 
-def _request_hash(home, away, comment, home_confirmed=False, away_confirmed=False):
-    blob = json.dumps(
-        {
-            "home_goals": home,
-            "away_goals": away,
-            "comment": comment,
-            "home_confirmed": home_confirmed,
-            "away_confirmed": away_confirmed,
-        },
-        sort_keys=True,
-    )
+
+def _request_hash(
+    home,
+    away,
+    comment,
+    home_confirmed=False,
+    away_confirmed=False,
+    actual_modules_present=False,
+    actual_modules=None,
+):
+    payload = {
+        "home_goals": home,
+        "away_goals": away,
+        "comment": comment,
+        "home_confirmed": home_confirmed,
+        "away_confirmed": away_confirmed,
+    }
+    if actual_modules_present:
+        payload["actual_modules"] = actual_modules or {"home": [], "away": []}
+    blob = json.dumps(payload, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
@@ -53,6 +66,82 @@ def _legacy_request_hash(home, away, comment):
     """
     blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+_MISSING = object()
+
+
+def _parse_actual_modules(value, logger_context=None):
+    """Tolerantly parse PR #91 actual_modules.
+
+    Returns (present, rows). Malformed module data is skipped rather than
+    rejected so a client bug cannot make the referee app drop a valid score.
+    """
+    if value is _MISSING:
+        return False, {"home": [], "away": []}
+    if not isinstance(value, dict):
+        logger.info(
+            "actual_modules reconciliation skipped",
+            extra={**(logger_context or {}), "reason": "skipped_malformed_report"},
+        )
+        return True, {"home": [], "away": []}
+
+    parsed = {"home": [], "away": []}
+    for side in ("home", "away"):
+        rows = value.get(side, [])
+        if rows is None:
+            rows = []
+        if not isinstance(rows, list):
+            logger.info(
+                "actual_modules reconciliation skipped",
+                extra={**(logger_context or {}), "reason": "skipped_malformed_side", "side": side},
+            )
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                logger.info(
+                    "actual_modules reconciliation skipped",
+                    extra={
+                        **(logger_context or {}),
+                        "reason": "skipped_malformed_row",
+                        "side": side,
+                    },
+                )
+                continue
+            robot = row.get("robot")
+            mac = row.get("mac")
+            connected = row.get("connected")
+            if not isinstance(robot, int) or isinstance(robot, bool):
+                logger.info(
+                    "actual_modules reconciliation skipped",
+                    extra={
+                        **(logger_context or {}),
+                        "reason": "skipped_malformed_row",
+                        "side": side,
+                    },
+                )
+                continue
+            if not isinstance(mac, str) or not isinstance(connected, bool):
+                logger.info(
+                    "actual_modules reconciliation skipped",
+                    extra={
+                        **(logger_context or {}),
+                        "reason": "skipped_malformed_row",
+                        "side": side,
+                        "robot": robot,
+                    },
+                )
+                continue
+            clean_mac = mac.strip()
+            if clean_mac:
+                try:
+                    clean_mac = normalize_mac(clean_mac)
+                except TypeError, ValueError, ValidationError:
+                    # Keep the row so reconciliation can log skipped_invalid_mac
+                    # with match/team context later.
+                    clean_mac = mac.strip()
+            parsed[side].append({"robot": robot, "mac": clean_mac, "connected": connected})
+    return True, parsed
 
 
 def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
@@ -250,18 +339,38 @@ class MatchResultAPIView(View):
         away_confirmed = self._parse_confirmation(
             body.get("away_confirmed"), "away_confirmed", errors
         )
+        actual_modules_present, actual_modules = _parse_actual_modules(
+            body.get("actual_modules", _MISSING)
+        )
         if errors:
             return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
 
         idem = idem.strip()[:128]
         comment = comment.strip()[:2000]
-        req_hash = _request_hash(home, away, comment, home_confirmed, away_confirmed)
+        req_hash = _request_hash(
+            home,
+            away,
+            comment,
+            home_confirmed,
+            away_confirmed,
+            actual_modules_present=actual_modules_present,
+            actual_modules=actual_modules,
+        )
+        req_hash_without_actual_modules = _request_hash(
+            home,
+            away,
+            comment,
+            home_confirmed,
+            away_confirmed,
+        )
         legacy_hash = _legacy_request_hash(home, away, comment)
         confirmations_absent = not (home_confirmed or away_confirmed)
 
         prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
         if prior is not None:
-            if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
+            if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent) and (
+                not actual_modules_present or prior.request_hash != req_hash_without_actual_modules
+            ):
                 return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
             return JsonResponse(prior.response_body, status=prior.response_status)
 
@@ -346,7 +455,10 @@ class MatchResultAPIView(View):
             # same-key/different-payload request still gets 409 reuse, not a 200.
             prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if prior is not None:
-                if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
+                if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent) and (
+                    not actual_modules_present
+                    or prior.request_hash != req_hash_without_actual_modules
+                ):
                     return JsonResponse(
                         {"ok": False, "reason": "idempotency_key_reused"}, status=409
                     )

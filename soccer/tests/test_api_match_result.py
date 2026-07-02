@@ -15,7 +15,9 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import (
+    MatchFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -495,6 +497,111 @@ def test_same_key_different_confirmation_is_409_reuse(client):
     )
     assert resp.status_code == 409
     assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+def test_request_hash_unchanged_when_actual_modules_absent():
+    from soccer.api.views import _request_hash
+
+    current = _request_hash(2, 1, "", False, False)
+    explicit_absent = _request_hash(
+        2,
+        1,
+        "",
+        False,
+        False,
+        actual_modules_present=False,
+        actual_modules={"home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}]},
+    )
+    assert explicit_absent == current
+
+
+def test_same_key_different_actual_modules_is_409_reuse(client):
+    match, _token, raw, _ = _setup()
+    body = {
+        "home_goals": 2,
+        "away_goals": 1,
+        "version": match.version,
+        "idempotency_key": "k1",
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
+            "away": [],
+        },
+    }
+    first = _post(client, raw, body)
+    assert first.status_code == 200
+
+    changed = body | {
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:02", "connected": True}],
+            "away": [],
+        }
+    }
+    resp = _post(client, raw, changed)
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+def test_malformed_actual_modules_does_not_reject_score(client):
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {"home": [{"robot": "one", "mac": [], "connected": "yes"}]},
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_retry_of_pre_deploy_actual_modules_submission_replays(client):
+    from soccer.api.views import _request_hash
+
+    match, token, raw, _ = _setup()
+    stored_hash = _request_hash(2, 1, "", False, False)
+    stored_body = {
+        "ok": True,
+        "code": match.code,
+        "home_goals": 2,
+        "away_goals": 1,
+        "home_points": 3,
+        "away_points": 0,
+        "home_confirmed": False,
+        "away_confirmed": False,
+        "version": match.version + 1,
+        "propagation_failed": False,
+    }
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=stored_hash,
+        response_status=200,
+        response_body=stored_body,
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json() == stored_body
+    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
 
 
 def test_recovery_rejects_mismatched_confirmation(client):
