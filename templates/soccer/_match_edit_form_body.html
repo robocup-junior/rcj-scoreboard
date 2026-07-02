@@ -15,7 +15,7 @@
         {% if match.home_confirmed %}
           <div class="mb-2"><span class="badge text-bg-success" data-confirmation="home">✓ Team confirmed</span></div>
         {% else %}
-          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="home">Awaiting confirmation</span></div>
+          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="home">Not confirmed</span></div>
         {% endif %}
       {% endif %}
       <div class="input-group input-group-lg match-stepper">
@@ -34,7 +34,7 @@
         {% if match.away_confirmed %}
           <div class="mb-2"><span class="badge text-bg-success" data-confirmation="away">✓ Team confirmed</span></div>
         {% else %}
-          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="away">Awaiting confirmation</span></div>
+          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="away">Not confirmed</span></div>
         {% endif %}
       {% endif %}
       <div class="input-group input-group-lg match-stepper">

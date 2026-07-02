@@ -127,9 +127,11 @@ class TestMatchEditGet:
         # Both sides expose a confirmation indicator...
         assert b'data-confirmation="home"' in content
         assert b'data-confirmation="away"' in content
-        # ...reflecting their independent state.
+        # ...reflecting their independent state. A completed result is
+        # final (the referee-app token is consumed at submission), so the
+        # unconfirmed side reads "Not confirmed", not a pending state.
         assert b"Team confirmed" in content
-        assert b"Awaiting confirmation" in content
+        assert b"Not confirmed" in content
 
     def test_scheduled_match_hides_confirmation_state(self, client):
         # A scheduled match has no submitted result, so there is nothing
