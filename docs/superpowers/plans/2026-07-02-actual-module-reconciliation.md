@@ -138,14 +138,60 @@ def test_malformed_actual_modules_does_not_reject_score(client):
     assert resp.json()["ok"] is True
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
+
+def test_retry_of_pre_deploy_actual_modules_submission_replays(client):
+    from soccer.api.views import _request_hash
+
+    match, token, raw, _ = _setup()
+    stored_hash = _request_hash(2, 1, "", False, False)
+    stored_body = {
+        "ok": True,
+        "code": match.code,
+        "home_goals": 2,
+        "away_goals": 1,
+        "home_points": 3,
+        "away_points": 0,
+        "home_confirmed": False,
+        "away_confirmed": False,
+        "version": match.version + 1,
+        "propagation_failed": False,
+    }
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=stored_hash,
+        response_status=200,
+        response_body=stored_body,
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json() == stored_body
+    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
 ```
+This test simulates app-first deployment: the old server recorded a request hash
+that ignored `actual_modules`, then the app retried the same outbox item after
+the new server learned to hash module data.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run:
 
 ```bash
-pytest soccer/tests/test_api_match_result.py::test_request_hash_unchanged_when_actual_modules_absent soccer/tests/test_api_match_result.py::test_same_key_different_actual_modules_is_409_reuse soccer/tests/test_api_match_result.py::test_malformed_actual_modules_does_not_reject_score -q
+pytest soccer/tests/test_api_match_result.py::test_request_hash_unchanged_when_actual_modules_absent soccer/tests/test_api_match_result.py::test_same_key_different_actual_modules_is_409_reuse soccer/tests/test_api_match_result.py::test_malformed_actual_modules_does_not_reject_score soccer/tests/test_api_match_result.py::test_retry_of_pre_deploy_actual_modules_submission_replays -q
 ```
 
 Expected:
@@ -153,12 +199,14 @@ Expected:
 - First test errors with `_request_hash() got an unexpected keyword argument 'actual_modules_present'`.
 - Second test fails because changed `actual_modules` is ignored and the replay returns `200`.
 - Third test may pass before implementation; if it passes, keep it as a regression and rely on the first two RED tests for this task.
+- Fourth test fails with `409 idempotency_key_reused` until the replay check accepts the stored modules-less hash.
 
 - [ ] **Step 3: Implement parser and hash extension**
 
 In `soccer/api/views.py`, add imports:
 
 ```python
+import logging
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
@@ -175,7 +223,7 @@ from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission,
 Add a module logger below imports:
 
 ```python
-logger = __import__("logging").getLogger(__name__)
+logger = logging.getLogger(__name__)
 ```
 
 Replace `_request_hash` with:
@@ -289,7 +337,32 @@ req_hash = _request_hash(
     actual_modules_present=actual_modules_present,
     actual_modules=actual_modules,
 )
+
+Add a modules-less current hash for app-first deployment compatibility:
+
+```python
+req_hash_without_actual_modules = _request_hash(
+    home,
+    away,
+    comment,
+    home_confirmed,
+    away_confirmed,
+)
 ```
+
+Change both `_is_replay(...)` call sites to accept the modules-less hash for
+the same score/comment/confirmation payload:
+
+```python
+if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent) and (
+    not actual_modules_present or prior.request_hash != req_hash_without_actual_modules
+):
+    return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
+```
+
+Keep `_legacy_request_hash()` unchanged. It still handles pre-confirmation rows;
+`req_hash_without_actual_modules` handles rows recorded after confirmations but
+before the server learned to hash `actual_modules`.
 
 Leave `legacy_hash = _legacy_request_hash(home, away, comment)` unchanged.
 
@@ -298,7 +371,7 @@ Leave `legacy_hash = _legacy_request_hash(home, away, comment)` unchanged.
 Run:
 
 ```bash
-pytest soccer/tests/test_api_match_result.py::test_request_hash_unchanged_when_actual_modules_absent soccer/tests/test_api_match_result.py::test_same_key_different_actual_modules_is_409_reuse soccer/tests/test_api_match_result.py::test_malformed_actual_modules_does_not_reject_score -q
+pytest soccer/tests/test_api_match_result.py::test_request_hash_unchanged_when_actual_modules_absent soccer/tests/test_api_match_result.py::test_same_key_different_actual_modules_is_409_reuse soccer/tests/test_api_match_result.py::test_malformed_actual_modules_does_not_reject_score soccer/tests/test_api_match_result.py::test_retry_of_pre_deploy_actual_modules_submission_replays -q
 ```
 
 Expected: all selected tests pass.
@@ -316,7 +389,7 @@ Malformed module rows are skipped so score submission remains durable.
 
 - Preserve the existing hash when `actual_modules` is absent
 - Include canonical module rows in hashes when the key is present
-- Add regression tests for malformed reports and key reuse
+- Add regression tests for malformed reports, key reuse, and app-first retry replay
 EOF
 ```
 
