@@ -893,6 +893,56 @@ def test_actual_modules_replay_does_not_reconcile_new_body(client):
     assert home_module.mac_address == "AA:BB:CC:DD:EF:02"
 
 
+def test_actual_modules_record_race_rechecks_hash_before_reconcile(client, monkeypatch):
+    import soccer.api.views as api_views
+
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    def record_mismatched_modules(self, token, idem, req_hash, status, out):
+        other_modules = {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True}],
+            "away": [],
+        }
+        other_hash = api_views._request_hash(
+            2,
+            1,
+            "",
+            False,
+            False,
+            actual_modules_present=True,
+            actual_modules=other_modules,
+        )
+        prior = ResultSubmission.objects.create(
+            token=token,
+            idempotency_key=idem,
+            request_hash=other_hash,
+            response_status=200,
+            response_body={"ok": True, "winner": "other"},
+        )
+        return prior.response_status, prior.response_body, prior
+
+    monkeypatch.setattr(api_views.MatchResultAPIView, "_record", record_mismatched_modules)
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
 def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
     match, raw, home_module, _away_module = _inspection_match_with_modules()
     # Robot 2 exists because the profile fields two robots, but it has no module.

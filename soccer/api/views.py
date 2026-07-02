@@ -169,6 +169,26 @@ def _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
     return confirmations_absent and prior.request_hash == legacy_hash
 
 
+def _is_compatible_replay(
+    prior,
+    req_hash,
+    legacy_hash,
+    confirmations_absent,
+    actual_modules_present,
+    req_hash_without_actual_modules,
+):
+    """Whether a stored submission is compatible with the current request.
+
+    Includes the historical replay shapes accepted by the top-of-handler
+    idempotency check, plus the app-first window where old server code stored
+    a confirmation-aware hash that ignored an already-present actual_modules
+    key.
+    """
+    if _is_replay(prior, req_hash, legacy_hash, confirmations_absent):
+        return True
+    return actual_modules_present and prior.request_hash == req_hash_without_actual_modules
+
+
 def _team_module_macs(team):
     """Per-side comm-module MACs, indexed by robot number (see issue #70).
 
@@ -643,11 +663,15 @@ class MatchResultAPIView(View):
         )
         legacy_hash = _legacy_request_hash(home, away, comment)
         confirmations_absent = not (home_confirmed or away_confirmed)
-
         prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
         if prior is not None:
-            if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent) and (
-                not actual_modules_present or prior.request_hash != req_hash_without_actual_modules
+            if not _is_compatible_replay(
+                prior,
+                req_hash,
+                legacy_hash,
+                confirmations_absent,
+                actual_modules_present,
+                req_hash_without_actual_modules,
             ):
                 return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
             return JsonResponse(prior.response_body, status=prior.response_status)
@@ -722,6 +746,17 @@ class MatchResultAPIView(View):
             out = self._success_body(match, propagation_failed)
             recorded = self._record(token, idem, req_hash, 200, out)
             if recorded is not None:
+                if not _is_compatible_replay(
+                    recorded[2],
+                    req_hash,
+                    legacy_hash,
+                    confirmations_absent,
+                    actual_modules_present,
+                    req_hash_without_actual_modules,
+                ):
+                    return JsonResponse(
+                        {"ok": False, "reason": "idempotency_key_reused"}, status=409
+                    )
                 if actual_modules_present:
                     _try_reconcile_actual_modules(match, recorded[2], actual_modules)
                 return JsonResponse(recorded[1], status=recorded[0])
@@ -735,9 +770,13 @@ class MatchResultAPIView(View):
             # same-key/different-payload request still gets 409 reuse, not a 200.
             prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if prior is not None:
-                if not _is_replay(prior, req_hash, legacy_hash, confirmations_absent) and (
-                    not actual_modules_present
-                    or prior.request_hash != req_hash_without_actual_modules
+                if not _is_compatible_replay(
+                    prior,
+                    req_hash,
+                    legacy_hash,
+                    confirmations_absent,
+                    actual_modules_present,
+                    req_hash_without_actual_modules,
                 ):
                     return JsonResponse(
                         {"ok": False, "reason": "idempotency_key_reused"}, status=409
@@ -777,6 +816,17 @@ class MatchResultAPIView(View):
                 out = self._success_body(current, propagation_failed)
                 recorded = self._record(token, idem, req_hash, 200, out)
                 if recorded is not None:
+                    if not _is_compatible_replay(
+                        recorded[2],
+                        req_hash,
+                        legacy_hash,
+                        confirmations_absent,
+                        actual_modules_present,
+                        req_hash_without_actual_modules,
+                    ):
+                        return JsonResponse(
+                            {"ok": False, "reason": "idempotency_key_reused"}, status=409
+                        )
                     if actual_modules_present:
                         _try_reconcile_actual_modules(current, recorded[2], actual_modules)
                     return JsonResponse(recorded[1], status=recorded[0])
