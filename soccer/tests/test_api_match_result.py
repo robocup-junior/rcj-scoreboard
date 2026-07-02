@@ -1,5 +1,6 @@
 # soccer/tests/test_api_match_result.py
 import datetime as dt
+import logging
 
 import pytest
 from django.db.models import F
@@ -54,6 +55,10 @@ def _post(client, raw, body):
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {raw}",
     )
+
+
+def _api_log_reasons(caplog):
+    return [record.reason for record in caplog.records if record.name == "soccer.api.views"]
 
 
 def test_happy_path_completes_match(client):
@@ -705,6 +710,116 @@ def test_actual_modules_skips_stale_report_when_later_played_match_already_submi
     assert resp.status_code == 200
     home_module.refresh_from_db()
     assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_skips_stale_report_for_later_scheduled_match(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    current_start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
+    match.sequence = 10
+    match.code = ""
+    match.scheduled_start = current_start
+    match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
+    later_match = MatchFactory(
+        stage=match.stage,
+        home_team=match.home_team,
+        away_team=TeamFactory(league=match.stage.league),
+        sequence=1,
+        scheduled_start=current_start + dt.timedelta(hours=1),
+        status=Match.Status.SCHEDULED,
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=match.stage.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    later_token, _later_raw = MatchCapabilityToken.mint(
+        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    ResultSubmission.objects.create(
+        token=later_token,
+        idempotency_key="later-scheduled",
+        request_hash="later-scheduled-hash",
+        response_status=200,
+        response_body={"ok": True},
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_invalid_mac_logs_invalid_reason(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": [{"robot": 1, "mac": "not-a-mac", "connected": True}],
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    reasons = _api_log_reasons(caplog)
+    assert "skipped_invalid_mac" in reasons
+    assert "skipped_save_error" not in reasons
+
+
+def test_actual_modules_missing_robot_takes_precedence_over_bad_mac(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": [
+                        {"robot": 2, "mac": "", "connected": True},
+                        {"robot": 2, "mac": "not-a-mac", "connected": False},
+                    ],
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    reasons = _api_log_reasons(caplog)
+    assert reasons.count("skipped_missing_robot") == 2
+    assert "skipped_empty_mac" not in reasons
+    assert "skipped_invalid_mac" not in reasons
 
 
 def test_actual_modules_empty_mac_does_not_clear_existing_module(client):

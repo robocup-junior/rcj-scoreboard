@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -15,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from soccer.inspection import (
+    MAC_PATTERN,
     normalize_mac,
     team_inspection_notes,
     team_inspection_robots,
@@ -69,6 +71,15 @@ def _legacy_request_hash(home, away, comment):
 
 
 _MISSING = object()
+
+
+def _normalize_reported_mac(reported_mac):
+    if not isinstance(reported_mac, str):
+        raise ValidationError("Enter a valid MAC address.")
+    normalized = normalize_mac(reported_mac)
+    if re.fullmatch(MAC_PATTERN, normalized) is None:
+        raise ValidationError("Enter a valid MAC address.")
+    return normalized
 
 
 def _parse_actual_modules(value, logger_context=None):
@@ -135,8 +146,8 @@ def _parse_actual_modules(value, logger_context=None):
             clean_mac = mac.strip()
             if clean_mac:
                 try:
-                    clean_mac = normalize_mac(clean_mac)
-                except TypeError, ValueError, ValidationError:
+                    clean_mac = _normalize_reported_mac(clean_mac)
+                except ValidationError:
                     # Keep the row so reconciliation can log skipped_invalid_mac
                     # with match/team context later.
                     clean_mac = mac.strip()
@@ -340,6 +351,18 @@ def _reconcile_side_modules(match, submission, side, team, rows):
                 connected=connected,
             )
             continue
+        robot = Robot.objects.filter(team=team, number=robot_number).first()
+        if robot is None:
+            _log_reconciliation(
+                "skipped_missing_robot",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
         if not reported_mac:
             _log_reconciliation(
                 "skipped_empty_mac",
@@ -352,22 +375,10 @@ def _reconcile_side_modules(match, submission, side, team, rows):
             )
             continue
         try:
-            reported_mac = normalize_mac(reported_mac)
-        except TypeError, ValueError, ValidationError:
+            reported_mac = _normalize_reported_mac(reported_mac)
+        except ValidationError:
             _log_reconciliation(
                 "skipped_invalid_mac",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
-            continue
-        robot = Robot.objects.filter(team=team, number=robot_number).first()
-        if robot is None:
-            _log_reconciliation(
-                "skipped_missing_robot",
                 match,
                 side,
                 team,
@@ -428,7 +439,19 @@ def _reconcile_side_modules(match, submission, side, team, rows):
         module.mac_address = reported_mac
         try:
             module.save(update_fields=["mac_address", "updated_at"])
-        except IntegrityError, ValidationError:
+        except IntegrityError:
+            _log_reconciliation(
+                "skipped_save_error",
+                match,
+                side,
+                team,
+                robot_number,
+                old_mac=old_mac,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        except ValidationError:
             _log_reconciliation(
                 "skipped_save_error",
                 match,
