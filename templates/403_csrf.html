@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{# Django renders this template (name fixed by CSRF_FAILURE_TEMPLATE_NAME)
+   on any CSRF failure — most commonly "CSRF cookie not set", which means
+   the browser sent no session/CSRF cookie. That is almost always a cookie-
+   delivery problem (reached the site over an insecure link so the `Secure`
+   cookie was dropped, or cookies disabled), NOT a bug in the form. This
+   page says so plainly instead of Django's opaque default. See #130. #}
+
+{% block title %}Security check failed · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <span class="cur">Security check failed</span>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div style="max-width:460px;margin:48px auto 0">
+    <div class="main-head" style="padding-left:0;padding-right:0">
+      <div>
+        <div class="eyebrow">something went wrong</div>
+        <h1>Security check failed</h1>
+        <div class="sub">
+          Your browser didn’t send the security cookie this page needs, so
+          the request was blocked. This usually isn’t your fault — it happens
+          when the cookie couldn’t be stored.
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-left:0;margin-right:0">
+      <div class="panel-body">
+        <p style="margin-top:0">Try, in order:</p>
+        <ul style="margin:0 0 16px 18px;padding:0">
+          <li>Make sure the address bar shows <strong>https://</strong>
+              (not http://), then reload.</li>
+          <li>Check that cookies are enabled for this site.</li>
+          <li>Go back, reload the previous page, and submit the form again.</li>
+        </ul>
+        <a class="btn btn-primary w-100" href="{{ request.path }}">Reload this page</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
