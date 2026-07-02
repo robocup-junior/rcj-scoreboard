@@ -44,8 +44,9 @@
     );
   }
 
-  function Scanner(input) {
+  function Scanner(input, options) {
     this.input = input;
+    this.submitOnFill = !!(options && options.submitOnFill);
     this.stream = null;
     this.raf = null;
     this.overlay = null;
@@ -130,6 +131,14 @@
     this.input.value = mac;
     this.input.dispatchEvent(new Event("input", { bubbles: true }));
     this.close();
+    if (this.submitOnFill && this.input.form) {
+      if (typeof this.input.form.requestSubmit === "function") {
+        this.input.form.requestSubmit();
+      } else {
+        this.input.form.submit();
+      }
+      return;
+    }
     this.input.focus();
   };
 
@@ -228,14 +237,14 @@
     this.video = video;
   };
 
-  function enhance(input) {
+  function enhance(input, options) {
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn btn-outline-secondary btn-sm mac-scan-btn";
     btn.textContent = "Scan QR";
     btn.addEventListener("click", function () {
       if (activeScanner) activeScanner.close();
-      activeScanner = new Scanner(input);
+      activeScanner = new Scanner(input, options);
       activeScanner.open();
     });
     input.insertAdjacentElement("afterend", btn);
@@ -243,8 +252,14 @@
 
   function init() {
     if (!supported()) return;
-    var inputs = document.querySelectorAll("input[data-mac-scan]");
-    Array.prototype.forEach.call(inputs, enhance);
+    var fillOnlyInputs = document.querySelectorAll("input[data-mac-scan]");
+    Array.prototype.forEach.call(fillOnlyInputs, function (input) {
+      enhance(input, { submitOnFill: false });
+    });
+    var submitInputs = document.querySelectorAll("input[data-mac-scan-submit]");
+    Array.prototype.forEach.call(submitInputs, function (input) {
+      enhance(input, { submitOnFill: true });
+    });
   }
 
   if (document.readyState === "loading") {
