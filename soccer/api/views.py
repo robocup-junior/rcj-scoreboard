@@ -237,6 +237,21 @@ def _reconcile_actual_modules(match, submission, actual_modules):
         _reconcile_side_modules(match, submission, side, team, rows)
 
 
+def _try_reconcile_actual_modules(match, submission, actual_modules):
+    try:
+        _reconcile_actual_modules(match, submission, actual_modules)
+    except Exception:
+        logger.exception(
+            "actual_modules reconciliation failed",
+            extra={
+                "reason": "skipped_reconciliation_exception",
+                "match_id": match.pk,
+                "match_code": match.code,
+                "submission_id": submission.pk,
+            },
+        )
+
+
 def _reconcile_side_modules(match, submission, side, team, rows):
     if not rows:
         return
@@ -639,7 +654,7 @@ class MatchResultAPIView(View):
             recorded = self._record(token, idem, req_hash, 200, out)
             if recorded is not None:
                 if actual_modules_present:
-                    _reconcile_actual_modules(match, recorded[2], actual_modules)
+                    _try_reconcile_actual_modules(match, recorded[2], actual_modules)
                 return JsonResponse(recorded[1], status=recorded[0])
             # Vanishingly rare: a concurrent finalize consumed the token first.
             # Fall through to the shared classification below.
@@ -694,7 +709,7 @@ class MatchResultAPIView(View):
                 recorded = self._record(token, idem, req_hash, 200, out)
                 if recorded is not None:
                     if actual_modules_present:
-                        _reconcile_actual_modules(current, recorded[2], actual_modules)
+                        _try_reconcile_actual_modules(current, recorded[2], actual_modules)
                     return JsonResponse(recorded[1], status=recorded[0])
                 # Token consumed by a concurrent finalize -> single-use refusal.
                 # Fall through to the shared classification below.

@@ -680,6 +680,118 @@ def test_actual_modules_empty_mac_does_not_clear_existing_module(client):
     assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
 
 
+def test_actual_modules_duplicate_mac_is_nonfatal_skip(client):
+    match, raw, home_module, away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": away_module.mac_address, "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    away_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    assert away_module.mac_address == "AA:BB:CC:DD:EE:02"
+
+
+def test_actual_modules_replay_does_not_reconcile_new_body(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    body = {
+        "home_goals": 2,
+        "away_goals": 1,
+        "version": match.version,
+        "idempotency_key": "k1",
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+            "away": [],
+        },
+    }
+    first = _post(client, raw, body)
+    assert first.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+    # Simulate an operator fixing the module after the first accepted write.
+    home_module.mac_address = "AA:BB:CC:DD:EF:02"
+    home_module.save(update_fields=["mac_address", "updated_at"])
+
+    replay = _post(client, raw, body)
+    assert replay.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:02"
+
+
+def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    # Robot 2 exists because the profile fields two robots, but it has no module.
+    RobotFactory(team=match.home_team, number=2)
+    ModuleFactory(
+        tournament=match.stage.league.tournament,
+        robot=home_module.robot,
+        mac_address="AA:BB:CC:DD:EE:03",
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [
+                    {"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True},
+                    {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
+                    {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
+                ],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_reconciliation_exception_still_returns_success(client, monkeypatch):
+    import soccer.api.views as api_views
+
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
 def test_recovery_rejects_mismatched_confirmation(client):
     # Crash recovery, but the retry flips a confirmation flag (different payload,
     # same idempotency key). Because the flags are part of the request hash, the
