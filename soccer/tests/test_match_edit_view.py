@@ -99,6 +99,55 @@ class TestMatchEditGet:
         # No form — terminal template has no submit button for the form.
         assert b'name="version"' not in response.content
 
+    def test_completed_match_shows_per_team_confirmation_state(self, client):
+        # A completed result carries per-team sign-off from the referee
+        # app. The edit page surfaces it so a host can see, per side,
+        # whether the team agreed with the submitted result.
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=3,
+            away_goals=1,
+            home_points=tournament.points_win,
+            away_points=tournament.points_loss,
+            reported_by=editor,
+            reported_at=timezone_now(),
+            home_confirmed=True,
+            away_confirmed=False,
+        )
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        assert response.status_code == 200
+        content = response.content
+        # Both sides expose a confirmation indicator...
+        assert b'data-confirmation="home"' in content
+        assert b'data-confirmation="away"' in content
+        # ...reflecting their independent state. A completed result is
+        # final (the referee-app token is consumed at submission), so the
+        # unconfirmed side reads "Not confirmed", not a pending state.
+        assert b"Team confirmed" in content
+        assert b"Not confirmed" in content
+
+    def test_scheduled_match_hides_confirmation_state(self, client):
+        # A scheduled match has no submitted result, so there is nothing
+        # for the teams to confirm — the indicator must not render.
+        tournament, match = _match_for_tournament()
+        editor = _editor(tournament)
+        client.force_login(editor)
+        url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": tournament.slug, "code": match.code},
+        )
+        response = client.get(url)
+        assert response.status_code == 200
+        assert b'data-confirmation="home"' not in response.content
+        assert b'data-confirmation="away"' not in response.content
+
 
 class TestMatchEditPermissions:
     def test_anonymous_redirects_to_login_on_public_tournament(self, client):
