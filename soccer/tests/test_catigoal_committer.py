@@ -395,6 +395,84 @@ def test_bye_match_never_gets_referees():
     assert not MatchReferee.objects.filter(match=m).exists()
 
 
+def _feed_with_extra_stage(slug, league_abbrev, stage_name, position):
+    """Re-parse the leagues payload with ``stage_name`` inserted into one
+    league's stage list at ``position`` (feed order = planner order input)."""
+    import copy
+
+    payload = copy.deepcopy(load_payload(slug, "leagues"))
+    for lg in payload["leagues"]:
+        if lg["abbrev"] == league_abbrev:
+            lg["league_stages"].insert(
+                position, {"name": stage_name, "standings_publishing_state": "UNPUBLISHED"}
+            )
+    return parse_feed(
+        RawFeed(
+            slug=slug,
+            base_url="https://catigoal.com",
+            matches_payload=load_payload(slug, "matches"),
+            leagues_payload=payload,
+        )
+    )
+
+
+@pytest.mark.django_db
+def test_refresh_with_feed_stage_inserted_mid_sequence_appends_free_order():
+    # Regression (prod 500): the planner re-derives gap-free per-league stage
+    # orders from the CURRENT feed, so a stage newly published mid-sequence
+    # planned an order an existing (different-named) stage already holds ->
+    # IntegrityError on core_stage_league_order_uniq. Existing stages must keep
+    # their orders (match codes embed the order and fixture placeholders
+    # reference those codes), so the new stage lands on the next free order.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    # Feed now publishes "Quarterfinals" between Round Robin and Semifinals.
+    feed2 = _feed_with_extra_stage("RCJE26", "1v1St", "Quarterfinals", position=1)
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+
+    stages = {s.name: s.order for s in Stage.objects.filter(league__abbrev="1V1ST")}
+    # Existing stages untouched; the new stage appended after them.
+    assert stages == {"Round Robin": 1, "Semifinals": 2, "Finals": 3, "Quarterfinals": 4}
+
+    # A further refresh with the same feed is idempotent (matched by name).
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+    assert Stage.objects.filter(league__abbrev="1V1ST").count() == 4
+
+
+@pytest.mark.django_db
+def test_refresh_with_local_stage_occupying_planned_order():
+    # Regression (prod 500 variant): the organizer hand-built a local stage
+    # (e.g. finals CatiGoal hadn't published yet) at the order the feed's newly
+    # published stage plans. The import must keep the local stage as-is and
+    # place the feed stage on the next free order instead of crashing.
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    lg = League.objects.get(abbrev="1V1ST")
+    Stage.objects.create(
+        league=lg, name="Local Playoffs", order=4, league_app="soccer", stage_type="single_elim"
+    )
+
+    # Feed appends its own 4th stage -> planned order 4 collides with the
+    # hand-built stage.
+    feed2 = _feed_with_extra_stage("RCJE26", "1v1St", "Grand Final", position=3)
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+
+    stages = {s.name: s.order for s in Stage.objects.filter(league=lg)}
+    assert stages == {
+        "Round Robin": 1,
+        "Semifinals": 2,
+        "Finals": 3,
+        "Local Playoffs": 4,
+        "Grand Final": 5,
+    }
+
+
 @pytest.mark.django_db
 def test_commit_refuses_foreign_slug_collision():
     # A non-CatiGoal tournament already owns the slug -> refuse to merge into it

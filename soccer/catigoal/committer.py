@@ -249,15 +249,29 @@ def commit_plan(plan, params, *, actor):
         league_by_abbrev[pl.abbrev] = lg
 
     # ---- stages + (swiss-only) stage rounds ----
+    # A stage's identity here is (league, name); the planner's ps.order is only
+    # advisory. The DB is unique on (league, order), and a refresh can plan a
+    # NEW-named stage onto an order an existing stage already holds (the feed
+    # published a stage mid-sequence, renamed one, or the host hand-built a
+    # local stage in the slot). Existing stages must never be renumbered —
+    # match codes embed stage.order at creation and fixture placeholders
+    # reference those codes — so a colliding new stage is appended on the
+    # league's next free order instead.
+    orders_by_league = {}  # league pk -> set of taken orders
     stage_by_key = {}
     round_by_stage_idx = {}
     for ps in plan.stages:
         lg = league_by_abbrev[ps.league_abbrev]
-        stage, _ = Stage.objects.get_or_create(
-            league=lg,
-            name=ps.name,
-            defaults=dict(order=ps.order, league_app="soccer", stage_type=ps.stage_type),
+        taken = orders_by_league.setdefault(
+            lg.pk, set(Stage.objects.filter(league=lg).values_list("order", flat=True))
         )
+        stage = Stage.objects.filter(league=lg, name=ps.name).first()
+        if stage is None:
+            order = ps.order if ps.order not in taken else max(taken) + 1
+            stage = Stage.objects.create(
+                league=lg, name=ps.name, order=order, league_app="soccer", stage_type=ps.stage_type
+            )
+        taken.add(stage.order)
         stage_by_key[ps.key] = stage
         _ensure_soccer_config(stage, ps)
         if ps.stage_type == SWISS:
