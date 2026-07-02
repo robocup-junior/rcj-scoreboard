@@ -266,6 +266,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
         messages.success(request, f"Inspection saved for robot {robot.number}.")
+        next_number = self._next_uncleared_robot_number(profile, robot, today)
+        if next_number is not None:
+            return redirect(
+                "soccer:robot_inspection",
+                slug=self.tournament.slug,
+                abbrev=self.get_league().abbrev,
+                team_pk=robot.team_id,
+                number=next_number,
+            )
         return redirect(
             "soccer:inspection_dashboard",
             slug=self.tournament.slug,
@@ -309,6 +318,24 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         # referee never visits — the sibling row is get_or_create'd only when
         # the link is followed (see _RobotScopedMixin.get_robot).
         return [n for n in range(1, profile.robots_per_team + 1) if n != robot.number]
+
+    @staticmethod
+    def _next_uncleared_robot_number(profile, robot, date):
+        candidate_numbers = [n for n in range(1, profile.robots_per_team + 1) if n != robot.number]
+        if not candidate_numbers:
+            return None
+
+        results_by_number = dict(
+            Inspection.objects.filter(
+                robot__team=robot.team,
+                robot__number__in=candidate_numbers,
+                inspection_date=date,
+            ).values_list("robot__number", "result")
+        )
+        for number in candidate_numbers:
+            if results_by_number.get(number) not in Inspection.OK_RESULTS:
+                return number
+        return None
 
     def _render(self, request, profile, robot, form):
         return render(

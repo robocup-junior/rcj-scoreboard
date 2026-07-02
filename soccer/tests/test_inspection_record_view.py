@@ -6,6 +6,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from soccer.inspection import tournament_today
 from soccer.models import Inspection, InspectionMeasurement
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
@@ -22,6 +23,19 @@ def _setup():
     profile = LeagueInspectionProfileFactory(category="infrared", robots_per_team=1)
     team = TeamFactory(league=profile.league)
     return profile.league, team
+
+
+def _setup_with_robots(robots_per_team):
+    profile = LeagueInspectionProfileFactory(category="infrared", robots_per_team=robots_per_team)
+    team = TeamFactory(league=profile.league)
+    return profile.league, team
+
+
+def _dashboard_url(league):
+    return reverse(
+        "soccer:inspection_dashboard",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
 
 
 def _url(league, team, number=1):
@@ -77,6 +91,105 @@ def test_post_creates_inspection_and_measurements(client):
     dims = InspectionMeasurement.objects.get(inspection=insp, criterion_key="dimensions_ok")
     assert dims.value_bool is True
     assert dims.passed is True
+
+
+def test_post_redirects_to_missing_sibling_robot(client):
+    league, team = _setup_with_robots(2)
+    client.force_login(_editor(league.tournament))
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _url(league, team, number=2)
+
+
+def test_post_redirects_to_failed_sibling_robot(client):
+    league, team = _setup_with_robots(2)
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team, number=2))
+    robot_2 = team.robots.get(number=2)
+    Inspection.objects.create(
+        robot=robot_2,
+        inspection_date=tournament_today(league.tournament),
+        result=Inspection.Result.FAIL,
+    )
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _url(league, team, number=2)
+
+
+def test_post_redirects_to_dashboard_when_sibling_passed(client):
+    league, team = _setup_with_robots(2)
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team, number=2))
+    robot_2 = team.robots.get(number=2)
+    Inspection.objects.create(
+        robot=robot_2,
+        inspection_date=tournament_today(league.tournament),
+        result=Inspection.Result.PASS,
+    )
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _dashboard_url(league)
+
+
+def test_post_redirects_to_dashboard_when_sibling_conditional(client):
+    league, team = _setup_with_robots(2)
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team, number=2))
+    robot_2 = team.robots.get(number=2)
+    Inspection.objects.create(
+        robot=robot_2,
+        inspection_date=tournament_today(league.tournament),
+        result=Inspection.Result.CONDITIONAL,
+    )
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _dashboard_url(league)
+
+
+def test_post_redirects_to_dashboard_for_single_robot_team(client):
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _dashboard_url(league)
+
+
+def test_post_redirects_to_lowest_numbered_uncleared_sibling(client):
+    league, team = _setup_with_robots(3)
+    client.force_login(_editor(league.tournament))
+
+    resp = client.post(
+        _url(league, team, number=2),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _url(league, team, number=1)
 
 
 def test_post_records_failing_boolean_dimensions(client):
@@ -141,6 +254,7 @@ def test_post_without_result_rerenders_no_inspection(client):
     client.force_login(_editor(league.tournament))
     resp = client.post(_url(league, team), {"crit_weight_g": "1400"})  # no 'result'
     assert resp.status_code == 200
+    assert "Location" not in resp.headers
     robot = team.robots.get(number=1)
     assert not Inspection.objects.filter(robot=robot).exists()
 
