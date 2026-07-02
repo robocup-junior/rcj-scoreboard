@@ -3,6 +3,7 @@
 from django import forms
 
 from soccer.inspection_criteria import BOOL, NUMBER, template_for
+from soccer.inspection_photos import normalize_robot_photo_upload
 from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
 
@@ -44,7 +45,10 @@ class RobotPhotoForm(forms.ModelForm):
         image = self.cleaned_data["image"]
         if image.size > self.MAX_IMAGE_BYTES:
             raise forms.ValidationError("Photo is too large (maximum 10 MB).")
-        return image
+        try:
+            return normalize_robot_photo_upload(image)
+        except (OSError, ValueError) as exc:
+            raise forms.ValidationError("Upload a valid image file.") from exc
 
 
 def build_inspection_form_class(category: str):

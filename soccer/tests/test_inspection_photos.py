@@ -11,6 +11,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.inspection_forms import RobotPhotoForm
+from soccer.inspection_photos import ROBOT_PHOTO_MAX_EDGE
 from soccer.models import RobotPhoto
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
@@ -28,6 +29,13 @@ def _png_upload():
     Image.new("RGB", (10, 10), "red").save(buf, format="PNG")
     buf.seek(0)
     return SimpleUploadedFile("robot.png", buf.read(), content_type="image/png")
+
+
+def _jpeg_upload(width=2600, height=1800, color="red", name="robot-original.jpg"):
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), color).save(buf, format="JPEG", quality=95)
+    payload = buf.getvalue()
+    return SimpleUploadedFile(name, payload, content_type="image/jpeg"), payload
 
 
 def _setup():
@@ -56,6 +64,25 @@ def test_editor_can_upload_photo(client, settings, tmp_path):
     assert resp.status_code in (302, 303)
     robot = team.robots.get(number=1)
     assert RobotPhoto.objects.filter(robot=robot).count() == 1
+
+
+def test_upload_normalizes_large_photo_to_bounded_jpeg(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    league, team = _setup()
+    client.force_login(_editor(league.tournament))
+    upload, original_payload = _jpeg_upload()
+
+    resp = client.post(_upload_url(league, team), {"image": upload, "caption": "front"})
+
+    assert resp.status_code in (302, 303)
+    photo = RobotPhoto.objects.get(robot=team.robots.get(number=1))
+    assert photo.image.name.endswith(".jpg")
+    stored_path = tmp_path / photo.image.name
+    assert stored_path.exists()
+    assert stored_path.stat().st_size < len(original_payload)
+    with Image.open(stored_path) as stored:
+        assert stored.format == "JPEG"
+        assert max(stored.size) <= ROBOT_PHOTO_MAX_EDGE
 
 
 def test_editor_can_delete_photo(client, settings, tmp_path):
