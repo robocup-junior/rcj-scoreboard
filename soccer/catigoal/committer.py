@@ -25,7 +25,7 @@ from core.models import (
     TournamentMembership,
     Venue,
 )
-from soccer.models import Match, Referee, SoccerStageConfig
+from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .plan import Action
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
@@ -82,6 +82,70 @@ def _parse_duration(value):
         return None
     h, m, s = (int(x) for x in value.split(":"))
     return datetime.timedelta(hours=h, minutes=m, seconds=s)
+
+
+def _sync_match_referees(plan, stage_by_key, referee_by_name):
+    """Reconcile each match's officials to the feed.
+
+    CatiGoal is authoritative for referee assignments, and the assignments it
+    publishes are already valid there — but ``MatchReferee.clean()`` re-checks
+    LOCAL ``RefereeAvailability`` / ``RefereeLeagueEligibility`` rows the import
+    never creates, so it would reject every assignment. We therefore write links
+    with ``bulk_create`` / ``bulk_update``, deliberately bypassing that
+    validation (the same trust-CatiGoal posture as the rest of the importer).
+
+    Every feed match is reconciled (create/update/skip alike) so the assignment
+    set always mirrors the feed and tournaments imported before this existed
+    backfill on the next refresh. The reconciliation is a diff, so an unchanged
+    feed writes nothing. The first referee on a match is the main official; the
+    rest are assistants. Byes never get officials (mirrors the model invariant),
+    and a name the feed lists but the roster lacks is skipped defensively.
+    """
+    from collections import defaultdict
+
+    stage_pks = {stage.pk for stage in stage_by_key.values()}
+    match_by_key = {
+        (m.stage_id, m.sequence): m for m in Match.objects.filter(stage_id__in=stage_pks)
+    }
+
+    desired = {}  # match_pk -> {referee_pk: role}
+    for pm in plan.matches:
+        stage = stage_by_key[pm.stage_key]
+        match = match_by_key.get((stage.pk, pm.sequence))
+        if match is None or match.is_bye:
+            continue
+        want = {}
+        for i, name in enumerate(pm.referees):
+            ref = referee_by_name.get(tuple(name))
+            if ref is None:
+                continue
+            want[ref.pk] = MatchReferee.Role.MAIN if i == 0 else MatchReferee.Role.ASSISTANT
+        desired[match.pk] = want
+
+    existing = defaultdict(dict)  # match_pk -> {referee_pk: MatchReferee}
+    for mr in MatchReferee.objects.filter(match_id__in=desired.keys()):
+        existing[mr.match_id][mr.referee_id] = mr
+
+    to_create, to_update, to_delete = [], [], []
+    for match_pk, want in desired.items():
+        current = existing.get(match_pk, {})
+        for ref_pk, mr in current.items():
+            if ref_pk not in want:
+                to_delete.append(mr.pk)
+        for ref_pk, role in want.items():
+            mr = current.get(ref_pk)
+            if mr is None:
+                to_create.append(MatchReferee(match_id=match_pk, referee_id=ref_pk, role=role))
+            elif mr.role != role:
+                mr.role = role
+                to_update.append(mr)
+
+    if to_delete:
+        MatchReferee.objects.filter(pk__in=to_delete).delete()
+    if to_create:
+        MatchReferee.objects.bulk_create(to_create, batch_size=500)
+    if to_update:
+        MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
 
 
 @transaction.atomic
@@ -233,10 +297,12 @@ def commit_plan(plan, params, *, actor):
         StageEntry.objects.get_or_create(stage=stage, team=team, defaults={"group": pe.group})
 
     # ---- referees ----
+    referee_by_name = {}
     for pr in plan.referees:
-        Referee.objects.get_or_create(
+        ref, _ = Referee.objects.get_or_create(
             tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
         )
+        referee_by_name[(pr.first_name, pr.last_name)] = ref
 
     # ---- matches (fast path) ----
     new_objs = []
@@ -328,6 +394,8 @@ def commit_plan(plan, params, *, actor):
         )
         n_create += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
+
+    _sync_match_referees(plan, stage_by_key, referee_by_name)
 
     result.created = {"matches": n_create}
     result.updated = {"matches": n_update}

@@ -95,6 +95,8 @@ class PlannedMatch:
     group: int | None = None
     code: str = ""
     already_scored: bool = False
+    # Ordered (first_name, last_name) tuples from the feed; first = head ref.
+    referees: tuple = ()
 
 
 @dataclass
