@@ -106,6 +106,23 @@ def test_post_redirects_to_missing_sibling_robot(client):
     assert resp["Location"] == _url(league, team, number=2)
 
 
+def test_post_redirects_to_existing_but_uninspected_sibling(client):
+    # Distinct from the missing-row case: robot 2's row exists (visited) but
+    # has no inspection today, so it still needs attention.
+    league, team = _setup_with_robots(2)
+    client.force_login(_editor(league.tournament))
+    client.get(_url(league, team, number=2))  # mints robot 2's row, no inspection
+    assert team.robots.filter(number=2).exists()
+
+    resp = client.post(
+        _url(league, team, number=1),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
+
+    assert resp.status_code in (302, 303)
+    assert resp["Location"] == _url(league, team, number=2)
+
+
 def test_post_redirects_to_failed_sibling_robot(client):
     league, team = _setup_with_robots(2)
     client.force_login(_editor(league.tournament))

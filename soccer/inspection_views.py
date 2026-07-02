@@ -321,7 +321,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
 
     @staticmethod
     def _next_uncleared_robot_number(profile, robot, date):
-        candidate_numbers = [n for n in range(1, profile.robots_per_team + 1) if n != robot.number]
+        candidate_numbers = RobotInspectionView._other_robot_numbers(profile, robot)
         if not candidate_numbers:
             return None
 
