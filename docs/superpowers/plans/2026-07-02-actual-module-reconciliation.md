@@ -774,6 +774,36 @@ def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
     assert resp.status_code == 200
     home_module.refresh_from_db()
     assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_reconciliation_exception_still_returns_success(client, monkeypatch):
+    import soccer.api.views as api_views
+
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
 ```
 
 - [ ] **Step 2: Run tests to verify failures**
@@ -781,13 +811,14 @@ def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
 Run:
 
 ```bash
-pytest soccer/tests/test_api_match_result.py::test_actual_modules_duplicate_mac_is_nonfatal_skip soccer/tests/test_api_match_result.py::test_actual_modules_replay_does_not_reconcile_new_body soccer/tests/test_api_match_result.py::test_actual_modules_missing_and_ambiguous_modules_are_nonfatal -q
+pytest soccer/tests/test_api_match_result.py::test_actual_modules_duplicate_mac_is_nonfatal_skip soccer/tests/test_api_match_result.py::test_actual_modules_replay_does_not_reconcile_new_body soccer/tests/test_api_match_result.py::test_actual_modules_missing_and_ambiguous_modules_are_nonfatal soccer/tests/test_api_match_result.py::test_actual_modules_reconciliation_exception_still_returns_success -q
 ```
 
 Expected:
 
 - Duplicate and ambiguous tests should pass if Task 2 already implemented skip logic correctly.
 - Replay test must fail if reconciliation is accidentally run on replay; if it passes, it confirms the Task 2 call placement is correct.
+- Reconciliation-exception test fails with `500` until reconciliation calls are wrapped so unexpected reconciliation crashes are logged and swallowed after the score has been recorded.
 
 - [ ] **Step 3: Fix any replay or skip defects**
 
@@ -818,12 +849,32 @@ if len(modules) != 1:
     continue
 ```
 
+If an unexpected reconciliation exception turns an accepted result into a 500, wrap the two `_reconcile_actual_modules(...)` call sites with a helper:
+
+```python
+def _try_reconcile_actual_modules(match, submission, actual_modules):
+    try:
+        _reconcile_actual_modules(match, submission, actual_modules)
+    except Exception:
+        logger.exception(
+            "actual_modules reconciliation failed",
+            extra={
+                "reason": "skipped_reconciliation_exception",
+                "match_id": match.pk,
+                "match_code": match.code,
+                "submission_id": submission.pk,
+            },
+        )
+```
+
+Then call `_try_reconcile_actual_modules(...)` instead of `_reconcile_actual_modules(...)` in the CAS-success and recognized-own-write recovery paths. Keep the direct `_reconcile_actual_modules` helper available for unit-level monkeypatching and for normal control flow inside the wrapper.
+
 - [ ] **Step 4: Run tests to verify Task 3 passes**
 
 Run:
 
 ```bash
-pytest soccer/tests/test_api_match_result.py::test_actual_modules_duplicate_mac_is_nonfatal_skip soccer/tests/test_api_match_result.py::test_actual_modules_replay_does_not_reconcile_new_body soccer/tests/test_api_match_result.py::test_actual_modules_missing_and_ambiguous_modules_are_nonfatal -q
+pytest soccer/tests/test_api_match_result.py::test_actual_modules_duplicate_mac_is_nonfatal_skip soccer/tests/test_api_match_result.py::test_actual_modules_replay_does_not_reconcile_new_body soccer/tests/test_api_match_result.py::test_actual_modules_missing_and_ambiguous_modules_are_nonfatal soccer/tests/test_api_match_result.py::test_actual_modules_reconciliation_exception_still_returns_success -q
 ```
 
 Expected: all selected tests pass.
