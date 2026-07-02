@@ -101,12 +101,19 @@
   async function submitEnhanced(form, file) {
     const formData = new FormData(form);
     formData.set("image", file, file.name);
-    const response = await fetch(form.action, {
+    // redirect: "manual" stops fetch from silently following the view's 302.
+    // Auto-following would issue a hidden GET that renders the page and drains
+    // the queued Django flash messages before the user's real navigation, so
+    // the success/error toast would never show. The upload view always
+    // redirects back to this same robot page, so reloading re-runs that GET
+    // with the messages still queued.
+    await fetch(form.action, {
       method: "POST",
       body: formData,
       credentials: "same-origin",
+      redirect: "manual",
     });
-    window.location.assign(response.url || window.location.href);
+    window.location.reload();
   }
 
   function enhanceForm(form) {
