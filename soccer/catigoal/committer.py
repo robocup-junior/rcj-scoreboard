@@ -54,6 +54,33 @@ def _ensure_soccer_config(stage, ps):
         config.save(update_fields=[field])
 
 
+def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
+    """Return the local stage that a feed RENAME turned into ``ps``, or None.
+
+    Matches are identified tournament-wide by their CatiGoal number, so a
+    renamed stage's fixtures still live under the old-name local stage. Adopt
+    that stage only when the evidence is unambiguous: every planned feed
+    number that exists locally lives in ONE league stage, that stage's name is
+    no longer in the feed (otherwise the matches merely moved between two
+    live stages), and the stage type is unchanged (a reclassified stage has
+    different fixture semantics and must not be silently merged). Extraction
+    is done in Python, mirroring snapshot.py, to stay backend-agnostic."""
+    if not planned_seqs:
+        return None
+    owner_pks = set()
+    for stage_id, ext in Match.objects.filter(stage__league=lg).values_list(
+        "stage_id", "external_ref"
+    ):
+        if ((ext or {}).get("catigoal") or {}).get("number") in planned_seqs:
+            owner_pks.add(stage_id)
+    if len(owner_pks) != 1:
+        return None
+    stage = Stage.objects.get(pk=owner_pks.pop())
+    if stage.name in planned_names or stage.stage_type != ps.stage_type:
+        return None
+    return stage
+
+
 class ImportConflict(Exception):
     """A local tournament already owns the planned slug but is NOT this
     CatiGoal import (different region / hand-built / different source). Raised
@@ -255,8 +282,18 @@ def commit_plan(plan, params, *, actor):
     # published a stage mid-sequence, renamed one, or the host hand-built a
     # local stage in the slot). Existing stages must never be renumbered —
     # match codes embed stage.order at creation and fixture placeholders
-    # reference those codes — so a colliding new stage is appended on the
-    # league's next free order instead.
+    # reference those codes — so a name miss first checks for a feed RENAME of
+    # an already-imported stage (the planned stage's feed match numbers all
+    # live in one local stage whose name left the feed: adopt it in place,
+    # keeping its order/matches/codes), and only then creates a new stage,
+    # appended on the league's next free order if the planned one is taken.
+    planned_seqs_by_key = {}  # (league_abbrev, stage name) -> {feed match numbers}
+    for pm in plan.matches:
+        planned_seqs_by_key.setdefault(pm.stage_key, set()).add(pm.sequence)
+    planned_names_by_league = {}  # league_abbrev -> {planned stage names}
+    for ps in plan.stages:
+        planned_names_by_league.setdefault(ps.league_abbrev, set()).add(ps.name)
+
     orders_by_league = {}  # league pk -> set of taken orders
     stage_by_key = {}
     round_by_stage_idx = {}
@@ -266,6 +303,16 @@ def commit_plan(plan, params, *, actor):
             lg.pk, set(Stage.objects.filter(league=lg).values_list("order", flat=True))
         )
         stage = Stage.objects.filter(league=lg, name=ps.name).first()
+        if stage is None:
+            stage = _find_renamed_stage(
+                lg,
+                ps,
+                planned_seqs_by_key.get(ps.key, set()),
+                planned_names_by_league[ps.league_abbrev],
+            )
+            if stage is not None:
+                stage.name = ps.name
+                stage.save(update_fields=["name"])
         if stage is None:
             order = ps.order if ps.order not in taken else max(taken) + 1
             stage = Stage.objects.create(
@@ -348,7 +395,16 @@ def commit_plan(plan, params, *, actor):
             # Lock the row: live scoring writes via the match CAS path, not the
             # tournament lock, so without this a result completed between
             # planning and here could be clobbered by the scheduled-field sync.
-            obj = Match.objects.select_for_update().get(stage=stage, sequence=pm.sequence)
+            obj = (
+                Match.objects.select_for_update().filter(stage=stage, sequence=pm.sequence).first()
+            )
+            if obj is None:
+                # The feed moved this already-imported number into a stage the
+                # rename adoption above could not resolve (an ambiguous
+                # restructure). Never duplicate a feed number into a second
+                # stage — leave the local row where it is.
+                n_skip += 1
+                continue
             obj.external_ref = ext
             # Sync the changed fixture fields from the re-published feed row,
             # but ONLY while the match is still an unplayed scheduled fixture:

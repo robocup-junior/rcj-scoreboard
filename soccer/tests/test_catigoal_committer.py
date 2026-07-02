@@ -474,6 +474,108 @@ def test_refresh_with_local_stage_occupying_planned_order():
 
 
 @pytest.mark.django_db
+def test_refresh_after_feed_stage_rename_adopts_existing_stage():
+    # When CatiGoal renames an already-imported stage, its matches (identified
+    # tournament-wide by feed number) still live in the local old-name stage.
+    # The committer must recognize the rename via that match ownership and
+    # rename the existing stage in place — keeping its order, matches, codes
+    # and placeholders — instead of appending an empty duplicate and crashing
+    # in the match UPDATE path (Codex P2 on #132).
+    import copy
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+
+    old_stage = Stage.objects.get(league__abbrev="1V1ST", name="Finals")
+    match_pks = set(old_stage.matches.values_list("pk", flat=True))
+    assert match_pks
+
+    # Feed renames "Finals" -> "Grand Finale" (leagues list + every match row)
+    # and re-publishes one of its matches with a new start.
+    leagues = copy.deepcopy(load_payload("RCJE26", "leagues"))
+    for lg in leagues["leagues"]:
+        for st in lg["league_stages"]:
+            if lg["abbrev"] == "1v1St" and st["name"] == "Finals":
+                st["name"] = "Grand Finale"
+    matches = copy.deepcopy(load_payload("RCJE26", "matches"))
+    for row in matches["matches"]:
+        if row["league"] == "1vs1 Entry League" and row["league_stage"] == "Finals":
+            row["league_stage"] = "Grand Finale"
+    renamed_num = None
+    for row in matches["matches"]:
+        if row["league_stage"] == "Grand Finale":
+            row["start"] = "2099-01-01T09:00:00"
+            row["last_published"] = "2099-01-01T10:00:00"
+            renamed_num = row["number"]
+            break
+    feed2 = parse_feed(
+        RawFeed(
+            slug="RCJE26",
+            base_url="https://catigoal.com",
+            matches_payload=matches,
+            leagues_payload=leagues,
+        )
+    )
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+
+    old_stage.refresh_from_db()
+    assert old_stage.name == "Grand Finale"
+    assert old_stage.order == 3  # order (and thus match codes) untouched
+    assert set(old_stage.matches.values_list("pk", flat=True)) == match_pks
+    assert Stage.objects.filter(league__abbrev="1V1ST").count() == 3  # no duplicate
+    updated = Match.objects.get(stage=old_stage, sequence=renamed_num)
+    assert updated.scheduled_start.year == 2099
+
+
+@pytest.mark.django_db
+def test_refresh_match_moved_to_new_stage_skips_instead_of_crashing():
+    # A feed restructure that MOVES an existing match number into a new stage
+    # is ambiguous (the old stage keeps other matches, so it is not a rename).
+    # The committer must not 500 on the UPDATE path's stage-scoped get() and
+    # must not duplicate the feed number into the new stage; the local row is
+    # left where it is.
+    import copy
+
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    params = ImportParams(region_slug="europe", slug="RCJE26")
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    n_matches = Match.objects.count()
+
+    leagues = copy.deepcopy(load_payload("RCJE26", "leagues"))
+    for lg in leagues["leagues"]:
+        if lg["abbrev"] == "1v1St":
+            lg["league_stages"].append(
+                {"name": "Grand Finale", "standings_publishing_state": "UNPUBLISHED"}
+            )
+    matches = copy.deepcopy(load_payload("RCJE26", "matches"))
+    moved_num = None
+    for row in matches["matches"]:
+        if row["league"] == "1vs1 Entry League" and row["league_stage"] == "Finals":
+            row["league_stage"] = "Grand Finale"  # moved, Finals keeps its other match
+            row["last_published"] = "2099-01-01T10:00:00"
+            moved_num = row["number"]
+            break
+    feed2 = parse_feed(
+        RawFeed(
+            slug="RCJE26",
+            base_url="https://catigoal.com",
+            matches_payload=matches,
+            leagues_payload=leagues,
+        )
+    )
+    commit_plan(build_plan(feed2, params, load_snapshot("RCJE26")), params, actor=actor)
+
+    assert Match.objects.count() == n_matches  # nothing duplicated
+    moved = Match.objects.get(
+        stage__league__abbrev="1V1ST", external_ref__catigoal__number=moved_num
+    )
+    assert moved.stage.name == "Finals"  # left in place
+
+
+@pytest.mark.django_db
 def test_commit_refuses_foreign_slug_collision():
     # A non-CatiGoal tournament already owns the slug -> refuse to merge into it
     # rather than silently attaching the imported graph (cross-region hazard).
