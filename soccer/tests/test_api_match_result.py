@@ -823,8 +823,8 @@ def test_legacy_hash_retry_with_confirmation_is_409(client):
 
 def test_record_lock_branches(client):
     # Direct unit test of _record's row-locked branches:
-    #   1st call  -> consumes token + stores the row, returns (200, body1)
-    #   same key  -> returns the STORED body1 (replay under the lock), no 2nd row
+    #   1st call  -> consumes token + stores the row, returns (200, body1, row)
+    #   same key  -> returns the STORED body1/row (replay under the lock), no 2nd row
     #   diff key  -> None (single-use refusal on a consumed token), no 2nd row
     from soccer.api.views import MatchResultAPIView, _request_hash
 
@@ -833,10 +833,19 @@ def test_record_lock_branches(client):
     h = _request_hash(2, 1, "")
 
     first = view._record(token, "k1", h, 200, {"ok": True, "n": 1})
-    assert first == (200, {"ok": True, "n": 1})
+    assert first[:2] == (200, {"ok": True, "n": 1})
+    assert isinstance(first[2], ResultSubmission)
+    assert first[2].token == token
+    assert first[2].idempotency_key == "k1"
 
     replay = view._record(token, "k1", h, 200, {"ok": True, "n": 2})
-    assert replay == (200, {"ok": True, "n": 1})  # stored body, not the new one
+    assert replay[:2] == (200, {"ok": True, "n": 1})  # stored body, not the new one
+    assert isinstance(replay[2], ResultSubmission)
+    assert replay[2].token == token
+    assert replay[2].idempotency_key == "k1"
+    stored = ResultSubmission.objects.get(token=token, idempotency_key="k1")
+    assert first[2] == stored
+    assert replay[2] == stored
 
     refused = view._record(token, "k2", h, 200, {"ok": True, "n": 3})
     assert refused is None  # different key on a consumed token
