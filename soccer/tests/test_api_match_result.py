@@ -16,7 +16,10 @@ from core.tests.factories import (
 )
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.tests.factories import (
+    LeagueInspectionProfileFactory,
     MatchFactory,
+    ModuleFactory,
+    RobotFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -602,6 +605,79 @@ def test_retry_of_pre_deploy_actual_modules_submission_replays(client):
     assert resp.status_code == 200
     assert resp.json() == stored_body
     assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
+
+
+def _inspection_match_with_modules():
+    tournament = TournamentFactory()
+    league = LeagueFactory(tournament=tournament)
+    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    away = TeamFactory(league=league)
+    match = MatchFactory(stage=stage, home_team=home, away_team=away, status=Match.Status.SCHEDULED)
+    home_robot = RobotFactory(team=home, number=1)
+    away_robot = RobotFactory(team=away, number=1)
+    home_module = ModuleFactory(
+        tournament=tournament,
+        robot=home_robot,
+        mac_address="AA:BB:CC:DD:EE:01",
+    )
+    away_module = ModuleFactory(
+        tournament=tournament,
+        robot=away_robot,
+        mac_address="AA:BB:CC:DD:EE:02",
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _token, raw = MatchCapabilityToken.mint(
+        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    return match, raw, home_module, away_module
+
+
+def test_actual_modules_updates_existing_comm_module_after_score_commit(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+
+def test_actual_modules_empty_mac_does_not_clear_existing_module(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "", "connected": False}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
 
 
 def test_recovery_rejects_mismatched_confirmation(client):

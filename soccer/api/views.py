@@ -21,7 +21,7 @@ from soccer.inspection import (
     team_inspection_status,
     tournament_today,
 )
-from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
+from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission, Robot
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.views import (
@@ -195,6 +195,200 @@ def _team_module_macs(team):
         # A robot may hold several comm modules; the lowest MAC wins its slot.
         by_robot.setdefault(number, mac)
     return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
+
+
+def _log_reconciliation(
+    reason, match, side, team=None, robot=None, old_mac=None, new_mac=None, connected=None
+):
+    logger.info(
+        "actual_modules reconciliation %s",
+        reason,
+        extra={
+            "reason": reason,
+            "match_id": match.pk,
+            "match_code": match.code,
+            "side": side,
+            "team_id": getattr(team, "pk", None),
+            "robot": robot,
+            "old_mac": old_mac,
+            "new_mac": new_mac,
+            "connected": connected,
+        },
+    )
+
+
+def _other_module_uses_mac(module, reported_mac):
+    return (
+        Module.objects.filter(
+            tournament=module.tournament,
+            mac_address=reported_mac,
+        )
+        .exclude(pk=module.pk)
+        .exists()
+    )
+
+
+def _reconcile_actual_modules(match, submission, actual_modules):
+    sides = (
+        ("home", match.home_team if match.home_team_id else None, actual_modules.get("home", [])),
+        ("away", match.away_team if match.away_team_id else None, actual_modules.get("away", [])),
+    )
+    for side, team, rows in sides:
+        _reconcile_side_modules(match, submission, side, team, rows)
+
+
+def _reconcile_side_modules(match, submission, side, team, rows):
+    if not rows:
+        return
+    if team is None:
+        for row in rows:
+            _log_reconciliation(
+                "skipped_missing_team",
+                match,
+                side,
+                robot=row.get("robot"),
+                new_mac=row.get("mac"),
+                connected=row.get("connected"),
+            )
+        return
+    profile = getattr(team.league, "inspection_profile", None)
+    if profile is None:
+        for row in rows:
+            _log_reconciliation(
+                "skipped_no_profile",
+                match,
+                side,
+                team=team,
+                robot=row.get("robot"),
+                new_mac=row.get("mac"),
+                connected=row.get("connected"),
+            )
+        return
+    for row in rows:
+        robot_number = row["robot"]
+        reported_mac = row["mac"]
+        connected = row["connected"]
+        if robot_number < 1 or robot_number > profile.robots_per_team:
+            _log_reconciliation(
+                "skipped_unfielded_robot",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        if not reported_mac:
+            _log_reconciliation(
+                "skipped_empty_mac",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        try:
+            reported_mac = normalize_mac(reported_mac)
+        except TypeError, ValueError, ValidationError:
+            _log_reconciliation(
+                "skipped_invalid_mac",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        robot = Robot.objects.filter(team=team, number=robot_number).first()
+        if robot is None:
+            _log_reconciliation(
+                "skipped_missing_robot",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        modules = list(Module.objects.filter(robot=robot, module_type="comm").order_by("pk"))
+        if len(modules) == 0:
+            _log_reconciliation(
+                "skipped_no_module",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        if len(modules) > 1:
+            _log_reconciliation(
+                "skipped_ambiguous_module",
+                match,
+                side,
+                team,
+                robot_number,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        module = modules[0]
+        old_mac = module.mac_address
+        if old_mac == reported_mac:
+            _log_reconciliation(
+                "skipped_unchanged",
+                match,
+                side,
+                team,
+                robot_number,
+                old_mac=old_mac,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        if _other_module_uses_mac(module, reported_mac):
+            _log_reconciliation(
+                "skipped_duplicate_mac",
+                match,
+                side,
+                team,
+                robot_number,
+                old_mac=old_mac,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        module.mac_address = reported_mac
+        try:
+            module.save(update_fields=["mac_address", "updated_at"])
+        except IntegrityError, ValidationError:
+            _log_reconciliation(
+                "skipped_save_error",
+                match,
+                side,
+                team,
+                robot_number,
+                old_mac=old_mac,
+                new_mac=reported_mac,
+                connected=connected,
+            )
+            continue
+        _log_reconciliation(
+            "applied",
+            match,
+            side,
+            team,
+            robot_number,
+            old_mac=old_mac,
+            new_mac=reported_mac,
+            connected=connected,
+        )
 
 
 def _team_inspection_status(team, date):
@@ -444,6 +638,8 @@ class MatchResultAPIView(View):
             out = self._success_body(match, propagation_failed)
             recorded = self._record(token, idem, req_hash, 200, out)
             if recorded is not None:
+                if actual_modules_present:
+                    _reconcile_actual_modules(match, recorded[2], actual_modules)
                 return JsonResponse(recorded[1], status=recorded[0])
             # Vanishingly rare: a concurrent finalize consumed the token first.
             # Fall through to the shared classification below.
@@ -497,6 +693,8 @@ class MatchResultAPIView(View):
                 out = self._success_body(current, propagation_failed)
                 recorded = self._record(token, idem, req_hash, 200, out)
                 if recorded is not None:
+                    if actual_modules_present:
+                        _reconcile_actual_modules(current, recorded[2], actual_modules)
                     return JsonResponse(recorded[1], status=recorded[0])
                 # Token consumed by a concurrent finalize -> single-use refusal.
                 # Fall through to the shared classification below.
@@ -560,10 +758,10 @@ class MatchResultAPIView(View):
     def _record(self, token, idem, req_hash, status, out):
         """Consume the token (at most once) and store the ResultSubmission,
         atomically under a token row lock so the single-use property holds under
-        concurrency. Returns the ``(status, body)`` to send, or ``None`` when the
-        token was already consumed by a DIFFERENT submission (a single-use
-        violation the caller turns into a terminal 409). A same-key replay
-        returns the stored response.
+        concurrency. Returns the stored ``(status, body, submission)`` to send,
+        or ``None`` when the token was already consumed by a DIFFERENT submission
+        (a single-use violation the caller turns into a terminal 409). A
+        same-key replay returns the stored response and submission.
 
         The row lock (``select_for_update``) is the authority on ``consumed_at``,
         not the in-memory token loaded at authentication time, which a concurrent
@@ -578,20 +776,20 @@ class MatchResultAPIView(View):
                     ).first()
                     if existing is not None:
                         # Our own same-key replay — return the canonical reply.
-                        return existing.response_status, existing.response_body
+                        return existing.response_status, existing.response_body, existing
                     # A different key on an already-consumed token: refuse.
                     return None
                 locked.consumed_at = timezone.now()
                 locked.save(update_fields=["consumed_at"])
                 token.consumed_at = locked.consumed_at
-                ResultSubmission.objects.create(
+                submission = ResultSubmission.objects.create(
                     token=token,
                     idempotency_key=idem,
                     request_hash=req_hash,
                     response_status=status,
                     response_body=out,
                 )
-            return status, out
+            return status, out, submission
         except IntegrityError:
             # Belt-and-suspenders for a same-key race the lock didn't serialize
             # (e.g. SQLite): return the winner's stored response. If there is no
@@ -600,5 +798,5 @@ class MatchResultAPIView(View):
             # than mask it behind a misleading success.
             winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
             if winner is not None:
-                return winner.response_status, winner.response_body
+                return winner.response_status, winner.response_body, winner
             raise
