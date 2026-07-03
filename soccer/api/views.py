@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import JsonResponse
@@ -28,6 +29,38 @@ from soccer.views import (
 )
 
 from .auth import authenticate_capability_token
+
+_STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
+
+
+def _scheduled_stale_retry_safe(match, submitted_version):
+    """Whether a stale scheduled-row result retry can safely bypass version.
+
+    Temporary CatiGoal hotfix gate (#147/#148): only tolerate drift when
+    intervening audited updates changed bookkeeping fields. If CatiGoal (or
+    any other save path) changed fixture identity such as home/away teams,
+    keep the optimistic-lock conflict.
+    """
+    entries = LogEntry.objects.filter(
+        content_type__app_label="soccer",
+        content_type__model="match",
+        object_pk=str(match.pk),
+        action=LogEntry.Action.UPDATE,
+    ).order_by("-timestamp", "-id")
+    for entry in entries:
+        changes = entry.changes_dict
+        version_change = changes.get("version")
+        if not version_change or len(version_change) != 2:
+            continue
+        try:
+            new_version = int(version_change[1])
+        except TypeError, ValueError:
+            continue
+        if new_version <= submitted_version:
+            break
+        if set(changes) - _STALE_RETRY_BOOKKEEPING_FIELDS:
+            return False
+    return True
 
 
 def _request_hash(home, away, comment, home_confirmed=False, away_confirmed=False):
@@ -353,10 +386,15 @@ class MatchResultAPIView(View):
                 return JsonResponse(prior.response_body, status=prior.response_status)
 
             # Temporary CatiGoal hotfix (#147): a refresh can bump Match.version
-            # while leaving the row scheduled. Accept that stale result for now;
-            # remove or replace this tolerance in #148.
+            # while leaving the row scheduled. Accept that stale result only
+            # when intervening audited changes are bookkeeping-only; remove or
+            # replace this tolerance in #148.
             current = Match.objects.get(pk=match.pk)
-            if current.status == Match.Status.SCHEDULED and current.version != version:
+            if (
+                current.status == Match.Status.SCHEDULED
+                and current.version != version
+                and _scheduled_stale_retry_safe(current, version)
+            ):
                 committed = commit_match_result_cas(
                     match=current,
                     payload=payload,

@@ -116,6 +116,26 @@ def test_temporary_hotfix_accepts_stale_version_while_scheduled(client):
     assert token.consumed_at is not None
 
 
+def test_temporary_hotfix_preserves_conflict_after_team_reassignment(client):
+    match, _token, raw, _editor = _setup()
+    original_version = match.version
+    replacement = TeamFactory(league=match.stage.league)
+    match.home_team = replacement
+    match.save(update_fields=["home_team"])
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "conflict"
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert match.home_goals is None
+    assert match.away_goals is None
+    assert match.home_team_id == replacement.pk
+
+
 def test_host_completed_first_is_terminal(client):
     match, _token, raw, _editor = _setup()
     Match.objects.filter(pk=match.pk).update(
