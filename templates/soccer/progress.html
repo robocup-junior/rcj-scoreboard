@@ -71,37 +71,39 @@
           <tbody>
             {% for r in rows %}
               <tr class="progress-status-{{ r.status }}">
-                <td class="progress-code mono">{{ r.code }}</td>
-                <td class="progress-teams">
-                  <span class="progress-team">{{ r.home_label|default:"—" }}</span>
-                  <span class="progress-vs">vs</span>
-                  <span class="progress-team">{{ r.away_label|default:"—" }}</span>
+                <td class="progress-code mono" data-label="Match">{{ r.code }}</td>
+                <td class="progress-teams" data-label="Teams">
+                  <span class="progress-team-pair">
+                    <span class="progress-team">{{ r.home_label|default:"—" }}</span>
+                    <span class="progress-vs">vs</span>
+                    <span class="progress-team">{{ r.away_label|default:"—" }}</span>
+                  </span>
                 </td>
-                <td>
+                <td data-label="Status">
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
                 </td>
-                <td class="progress-nowrap">
+                <td class="progress-nowrap" data-label="Kickoff">
                   {% if r.scheduled_start %}
                     {% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}
                   {% else %}
                     <span class="progress-missing">No kickoff</span>
                   {% endif %}
                 </td>
-                <td>
+                <td data-label="Venue">
                   {% if r.venue_name %}
                     <span class="mono">{{ r.venue_name }}</span>
                   {% else %}
                     <span class="progress-missing">No venue</span>
                   {% endif %}
                 </td>
-                <td>
+                <td data-label="Referees">
                   {% if r.referee_initials %}
                     <span class="mono">{{ r.referee_initials }}</span>
                   {% else %}
                     <span class="progress-missing">No refs</span>
                   {% endif %}
                 </td>
-                <td class="progress-action">
+                <td class="progress-action" data-label="Action">
                   <a class="btn btn-sm"
                      href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}">
                     Open

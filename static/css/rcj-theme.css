@@ -1187,6 +1187,9 @@ dl.kv .desc {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.progress-team-pair {
+  min-width: 0;
+}
 .progress-team {
   color: var(--ink);
   font-weight: 600;
@@ -1241,6 +1244,81 @@ dl.kv .desc {
   color: var(--danger);
   border-color: rgba(77, 11, 24, 0.28);
   background: var(--danger-soft);
+}
+
+@media (max-width: 760px) {
+  .progress-table-wrap {
+    overflow-x: visible;
+  }
+  .progress-table {
+    min-width: 0;
+  }
+  .progress-table,
+  .progress-table tbody,
+  .progress-table tr,
+  .progress-table td {
+    display: block;
+    width: 100% !important;
+  }
+  .progress-table thead {
+    border: 0;
+    clip: rect(0 0 0 0);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+  .progress-table tbody {
+    padding: 10px;
+    background: var(--surface-2);
+  }
+  .progress-table tbody tr {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .progress-table tbody tr + tr {
+    margin-top: 10px;
+  }
+  .progress-table tbody tr.progress-status-scheduled {
+    border-left: 3px solid var(--warn);
+  }
+  .progress-table tbody tr.progress-status-scheduled > td {
+    box-shadow: none;
+  }
+  .progress-table td {
+    display: grid;
+    grid-template-columns: 86px minmax(0, 1fr);
+    gap: 12px;
+    align-items: baseline;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+    text-align: left;
+  }
+  .progress-table td::before {
+    content: attr(data-label);
+    color: var(--mute);
+    font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .progress-table td:last-child {
+    border-bottom: 0;
+  }
+  .progress-table .progress-action {
+    text-align: left;
+  }
+  .progress-table .progress-action .btn {
+    justify-self: start;
+  }
+  .progress-section-head {
+    padding-top: 12px;
+  }
 }
 
 /* --- "Up next" fixture queue (league detail) --------------------- */

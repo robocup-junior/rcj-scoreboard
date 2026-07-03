@@ -463,6 +463,34 @@ class TestProgressTableReadability:
         assert _tag_contains_text(html, "td", "AS")
         assert _td_links_to(html, edit_url)
 
+    def test_table_cells_include_mobile_data_labels(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        MatchFactory(stage=stage, group=1, sequence=1, code="MOB-A")
+
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+
+        progress_rows = re.findall(r"<tr\b[^>]*>[\s\S]*?</tr>", html, flags=re.IGNORECASE)
+        row_html = next(row for row in progress_rows if "MOB-A" in row)
+        cell_labels = re.findall(
+            r"<td\b[^>]*\bdata-label=[\"']([^\"']+)[\"'][^>]*>",
+            row_html,
+            flags=re.IGNORECASE,
+        )
+
+        assert cell_labels == [
+            "Match",
+            "Teams",
+            "Status",
+            "Kickoff",
+            "Venue",
+            "Referees",
+            "Action",
+        ]
+
     def test_missing_schedule_metadata_renders_explicit_table_copy(self, client):
         t = TournamentFactory(is_public=False)
         league = LeagueFactory(tournament=t)
