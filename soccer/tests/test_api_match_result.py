@@ -1,5 +1,6 @@
 # soccer/tests/test_api_match_result.py
 import datetime as dt
+import logging
 
 import pytest
 from django.db.models import F
@@ -15,7 +16,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import (
+    LeagueInspectionProfileFactory,
+    MatchFactory,
+    ModuleFactory,
+    RobotFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -49,6 +55,10 @@ def _post(client, raw, body):
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {raw}",
     )
+
+
+def _api_log_reasons(caplog):
+    return [record.reason for record in caplog.records if record.name == "soccer.api.views"]
 
 
 def test_happy_path_completes_match(client):
@@ -527,6 +537,571 @@ def test_same_key_different_confirmation_is_409_reuse(client):
     assert resp.json()["reason"] == "idempotency_key_reused"
 
 
+def test_request_hash_unchanged_when_actual_modules_absent():
+    from soccer.api.views import _request_hash
+
+    current = _request_hash(2, 1, "", False, False)
+    explicit_absent = _request_hash(
+        2,
+        1,
+        "",
+        False,
+        False,
+        actual_modules_present=False,
+        actual_modules={"home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}]},
+    )
+    assert explicit_absent == current
+
+
+def test_same_key_different_actual_modules_is_409_reuse(client):
+    match, _token, raw, _ = _setup()
+    body = {
+        "home_goals": 2,
+        "away_goals": 1,
+        "version": match.version,
+        "idempotency_key": "k1",
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
+            "away": [],
+        },
+    }
+    first = _post(client, raw, body)
+    assert first.status_code == 200
+
+    changed = body | {
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:02", "connected": True}],
+            "away": [],
+        }
+    }
+    resp = _post(client, raw, changed)
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+
+
+def test_malformed_actual_modules_does_not_reject_score(client):
+    match, _token, raw, _ = _setup()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {"home": [{"robot": "one", "mac": [], "connected": "yes"}]},
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_retry_of_pre_deploy_actual_modules_submission_replays(client):
+    from soccer.api.views import _request_hash
+
+    match, token, raw, _ = _setup()
+    stored_hash = _request_hash(2, 1, "", False, False)
+    stored_body = {
+        "ok": True,
+        "code": match.code,
+        "home_goals": 2,
+        "away_goals": 1,
+        "home_points": 3,
+        "away_points": 0,
+        "home_confirmed": False,
+        "away_confirmed": False,
+        "version": match.version + 1,
+        "propagation_failed": False,
+    }
+    ResultSubmission.objects.create(
+        token=token,
+        idempotency_key="k1",
+        request_hash=stored_hash,
+        response_status=200,
+        response_body=stored_body,
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json() == stored_body
+    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
+
+
+def _inspection_match_with_modules():
+    tournament = TournamentFactory()
+    league = LeagueFactory(tournament=tournament)
+    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
+    stage = StageFactory(league=league)
+    home = TeamFactory(league=league)
+    away = TeamFactory(league=league)
+    match = MatchFactory(stage=stage, home_team=home, away_team=away, status=Match.Status.SCHEDULED)
+    home_robot = RobotFactory(team=home, number=1)
+    away_robot = RobotFactory(team=away, number=1)
+    home_module = ModuleFactory(
+        tournament=tournament,
+        robot=home_robot,
+        mac_address="AA:BB:CC:DD:EE:01",
+    )
+    away_module = ModuleFactory(
+        tournament=tournament,
+        robot=away_robot,
+        mac_address="AA:BB:CC:DD:EE:02",
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    _token, raw = MatchCapabilityToken.mint(
+        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    return match, raw, home_module, away_module
+
+
+def test_actual_modules_updates_existing_comm_module_after_score_commit(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+
+def test_actual_modules_reconciles_on_temporary_stale_version_acceptance(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    original_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": original_version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+
+def test_actual_modules_caps_rows_per_side_without_dropping_score(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    cap = 32
+    accepted_mac = "AA:BB:CC:DD:EF:01"
+    overflow_mac = "AA:BB:CC:DD:EF:02"
+    home_rows = [
+        {"robot": 1, "mac": accepted_mac, "connected": True},
+        *({"robot": 1, "mac": accepted_mac, "connected": True} for _ in range(cap - 1)),
+        {"robot": 1, "mac": overflow_mac, "connected": True},
+        {"robot": "one", "mac": [], "connected": "yes"},
+    ]
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": home_rows,
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == accepted_mac
+    reasons = _api_log_reasons(caplog)
+    assert reasons.count("skipped_too_many_rows") == 1
+    overflow_logs = [
+        record
+        for record in caplog.records
+        if getattr(record, "reason", None) == "skipped_too_many_rows"
+    ]
+    assert [getattr(record, "side", None) for record in overflow_logs] == ["home"]
+    assert "skipped_malformed_row" not in reasons
+
+
+def test_actual_modules_skips_stale_report_when_later_played_match_already_submitted(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    later_match = MatchFactory(
+        stage=match.stage,
+        home_team=match.home_team,
+        away_team=TeamFactory(league=match.stage.league),
+        sequence=match.sequence + 1,
+        scheduled_start=(match.scheduled_start + dt.timedelta(hours=1))
+        if match.scheduled_start
+        else None,
+        status=Match.Status.SCHEDULED,
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=match.stage.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    later_token, _later_raw = MatchCapabilityToken.mint(
+        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    ResultSubmission.objects.create(
+        token=later_token,
+        idempotency_key="later",
+        request_hash="later-hash",
+        response_status=200,
+        response_body={"ok": True},
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_skips_stale_report_for_later_scheduled_match(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    current_start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
+    match.sequence = 10
+    match.code = ""
+    match.scheduled_start = current_start
+    match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
+    later_match = MatchFactory(
+        stage=match.stage,
+        home_team=match.home_team,
+        away_team=TeamFactory(league=match.stage.league),
+        sequence=1,
+        scheduled_start=current_start + dt.timedelta(hours=1),
+        status=Match.Status.SCHEDULED,
+    )
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor,
+        tournament=match.stage.league.tournament,
+        role=TournamentMembership.Role.EDITOR,
+    )
+    later_token, _later_raw = MatchCapabilityToken.mint(
+        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
+    )
+    ResultSubmission.objects.create(
+        token=later_token,
+        idempotency_key="later-scheduled",
+        request_hash="later-scheduled-hash",
+        response_status=200,
+        response_body={"ok": True},
+    )
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_invalid_mac_logs_invalid_reason(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": [{"robot": 1, "mac": "not-a-mac", "connected": True}],
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    reasons = _api_log_reasons(caplog)
+    assert "skipped_invalid_mac" in reasons
+    assert "skipped_save_error" not in reasons
+
+
+def test_actual_modules_missing_robot_takes_precedence_over_bad_mac(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": [
+                        {"robot": 2, "mac": "", "connected": True},
+                        {"robot": 2, "mac": "not-a-mac", "connected": False},
+                    ],
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    reasons = _api_log_reasons(caplog)
+    assert reasons.count("skipped_missing_robot") == 2
+    assert "skipped_empty_mac" not in reasons
+    assert "skipped_invalid_mac" not in reasons
+
+
+def test_actual_modules_empty_mac_does_not_clear_existing_module(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "", "connected": False}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_duplicate_mac_is_nonfatal_skip(client):
+    match, raw, home_module, away_module = _inspection_match_with_modules()
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": away_module.mac_address, "connected": True}],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    away_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+    assert away_module.mac_address == "AA:BB:CC:DD:EE:02"
+
+
+def test_actual_modules_replay_does_not_reconcile_new_body(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    body = {
+        "home_goals": 2,
+        "away_goals": 1,
+        "version": match.version,
+        "idempotency_key": "k1",
+        "actual_modules": {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+            "away": [],
+        },
+    }
+    first = _post(client, raw, body)
+    assert first.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+    # Simulate an operator fixing the module after the first accepted write.
+    home_module.mac_address = "AA:BB:CC:DD:EF:02"
+    home_module.save(update_fields=["mac_address", "updated_at"])
+
+    replay = _post(client, raw, body)
+    assert replay.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:02"
+
+
+def test_actual_modules_record_race_rechecks_hash_before_reconcile(client, monkeypatch):
+    import soccer.api.views as api_views
+
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    def record_mismatched_modules(self, token, idem, req_hash, status, out):
+        other_modules = {
+            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True}],
+            "away": [],
+        }
+        other_hash = api_views._request_hash(
+            2,
+            1,
+            "",
+            False,
+            False,
+            actual_modules_present=True,
+            actual_modules=other_modules,
+        )
+        prior = ResultSubmission.objects.create(
+            token=token,
+            idempotency_key=idem,
+            request_hash=other_hash,
+            response_status=200,
+            response_body={"ok": True, "winner": "other"},
+        )
+        return prior.response_status, prior.response_body, prior
+
+    monkeypatch.setattr(api_views.MatchResultAPIView, "_record", record_mismatched_modules)
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    # Robot 2 exists because the profile fields two robots, but it has no module.
+    RobotFactory(team=match.home_team, number=2)
+    ModuleFactory(
+        tournament=match.stage.league.tournament,
+        robot=home_module.robot,
+        mac_address="AA:BB:CC:DD:EE:03",
+    )
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [
+                    {"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True},
+                    {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
+                    {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
+                ],
+                "away": [],
+            },
+        },
+    )
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
+def test_actual_modules_reconciliation_exception_still_returns_success(client, monkeypatch):
+    import soccer.api.views as api_views
+
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": match.version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
+
+
 def test_recovery_rejects_mismatched_confirmation(client):
     # Crash recovery, but the retry flips a confirmation flag (different payload,
     # same idempotency key). Because the flags are part of the request hash, the
@@ -670,8 +1245,8 @@ def test_legacy_hash_retry_with_confirmation_is_409(client):
 
 def test_record_lock_branches(client):
     # Direct unit test of _record's row-locked branches:
-    #   1st call  -> consumes token + stores the row, returns (200, body1)
-    #   same key  -> returns the STORED body1 (replay under the lock), no 2nd row
+    #   1st call  -> consumes token + stores the row, returns (200, body1, row)
+    #   same key  -> returns the STORED body1/row (replay under the lock), no 2nd row
     #   diff key  -> None (single-use refusal on a consumed token), no 2nd row
     from soccer.api.views import MatchResultAPIView, _request_hash
 
@@ -680,10 +1255,19 @@ def test_record_lock_branches(client):
     h = _request_hash(2, 1, "")
 
     first = view._record(token, "k1", h, 200, {"ok": True, "n": 1})
-    assert first == (200, {"ok": True, "n": 1})
+    assert first[:2] == (200, {"ok": True, "n": 1})
+    assert isinstance(first[2], ResultSubmission)
+    assert first[2].token == token
+    assert first[2].idempotency_key == "k1"
 
     replay = view._record(token, "k1", h, 200, {"ok": True, "n": 2})
-    assert replay == (200, {"ok": True, "n": 1})  # stored body, not the new one
+    assert replay[:2] == (200, {"ok": True, "n": 1})  # stored body, not the new one
+    assert isinstance(replay[2], ResultSubmission)
+    assert replay[2].token == token
+    assert replay[2].idempotency_key == "k1"
+    stored = ResultSubmission.objects.get(token=token, idempotency_key="k1")
+    assert first[2] == stored
+    assert replay[2] == stored
 
     refused = view._record(token, "k2", h, 200, {"ok": True, "n": 3})
     assert refused is None  # different key on a consumed token
