@@ -61,8 +61,7 @@
             <tr>
               <th scope="col">Match</th>
               <th scope="col">Teams</th>
-              <th scope="col">Status</th>
-              <th scope="col">Result</th>
+              <th scope="col">Status / result</th>
               <th scope="col">Kickoff</th>
               <th scope="col">Venue</th>
               <th scope="col">Referees</th>
@@ -80,15 +79,15 @@
                     <span class="progress-team">{{ r.away_label|default:"—" }}</span>
                   </span>
                 </td>
-                <td data-label="Status">
+                <td class="progress-status-result" data-label="Status / result">
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
-                </td>
-                <td class="progress-result mono" data-label="Result">
-                  {% if r.result_label %}
-                    {{ r.result_label }}
-                  {% else %}
-                    <span class="progress-missing">—</span>
-                  {% endif %}
+                  <span class="progress-result mono">
+                    {% if r.result_label %}
+                      {{ r.result_label }}
+                    {% else %}
+                      <span class="progress-missing">—</span>
+                    {% endif %}
+                  </span>
                 </td>
                 <td class="progress-nowrap" data-label="Kickoff">
                   {% if r.scheduled_start %}

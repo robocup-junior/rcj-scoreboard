@@ -398,6 +398,19 @@ def _td_with_data_label_contains(html, label, text):
     return re.search(pattern, html, flags=re.IGNORECASE) is not None
 
 
+def _td_with_data_label_contains_all(html, label, *texts):
+    label_pattern = re.escape(label)
+    cell_pattern = (
+        rf"<td\b[^>]*\bdata-label=[\"']{label_pattern}[\"'][^>]*>"
+        r"[\s\S]*?</td>"
+    )
+    for cell in re.findall(cell_pattern, html, flags=re.IGNORECASE):
+        normalized = " ".join(cell.split())
+        if all(text in normalized for text in texts):
+            return True
+    return False
+
+
 def _td_links_to(html, href):
     escaped_href = re.escape(href)
     pattern = (
@@ -460,8 +473,7 @@ class TestProgressTableReadability:
         for heading in (
             "Match",
             "Teams",
-            "Status",
-            "Result",
+            "Status / result",
             "Kickoff",
             "Venue",
             "Referees",
@@ -470,8 +482,7 @@ class TestProgressTableReadability:
             assert _tag_contains_text(html, "th", heading)
         assert _tag_contains_text(html, "td", "RR-A")
         assert _td_contains_all(html, "Red Giants", "Blue Sharks")
-        assert _tag_contains_text(html, "td", "Scheduled")
-        assert _td_with_data_label_contains(html, "Result", "—")
+        assert _td_with_data_label_contains_all(html, "Status / result", "Scheduled", "—")
         assert _td_contains_all(html, "Fri 1 May", "10:30")
         assert _tag_contains_text(html, "td", "Pitch A")
         assert _tag_contains_text(html, "td", "AS")
@@ -533,15 +544,14 @@ class TestProgressTableReadability:
         assert cell_labels == [
             "Match",
             "Teams",
-            "Status",
-            "Result",
+            "Status / result",
             "Kickoff",
             "Venue",
             "Referees",
             "Action",
         ]
 
-    def test_completed_match_renders_result_column_with_score(self, client):
+    def test_completed_match_renders_status_result_cell_with_score(self, client):
         t = TournamentFactory(is_public=False)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -559,8 +569,13 @@ class TestProgressTableReadability:
         resp = client.get(_progress_url(t, league, stage))
         html = resp.content.decode()
 
-        assert _tag_contains_text(html, "th", "Result")
-        assert _td_with_data_label_contains(html, "Result", f"3{SCORE_SEPARATOR}1")
+        assert _tag_contains_text(html, "th", "Status / result")
+        assert _td_with_data_label_contains_all(
+            html,
+            "Status / result",
+            "Completed",
+            f"3{SCORE_SEPARATOR}1",
+        )
 
     def test_missing_schedule_metadata_renders_explicit_table_copy(self, client):
         t = TournamentFactory(is_public=False)
