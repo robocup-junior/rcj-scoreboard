@@ -1144,7 +1144,7 @@ dl.kv .desc {
   border-top: 1px solid var(--line);
 }
 .progress-table {
-  min-width: 820px;
+  min-width: 840px;
   table-layout: fixed;
   border: 0;
   border-radius: 0;
@@ -1158,9 +1158,9 @@ dl.kv .desc {
 .progress-table th:nth-child(1),
 .progress-table td:nth-child(1) { width: 78px; }
 .progress-table th:nth-child(2),
-.progress-table td:nth-child(2) { width: 31%; }
+.progress-table td:nth-child(2) { width: 30%; }
 .progress-table th:nth-child(3),
-.progress-table td:nth-child(3) { width: 104px; }
+.progress-table td:nth-child(3) { width: 150px; }
 .progress-table th:nth-child(4),
 .progress-table td:nth-child(4) { width: 126px; }
 .progress-table th:nth-child(5),
@@ -1199,6 +1199,15 @@ dl.kv .desc {
   font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
   font-size: 11px;
   margin: 0 7px;
+}
+.progress-status-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.progress-result {
+  font-weight: 600;
+  white-space: nowrap;
 }
 .progress-nowrap {
   white-space: nowrap;
