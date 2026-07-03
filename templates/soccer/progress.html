@@ -105,7 +105,8 @@
                 </td>
                 <td class="progress-action" data-label="Action">
                   <a class="btn btn-sm"
-                     href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}">
+                     href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
+                     aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">
                     Open
                   </a>
                 </td>

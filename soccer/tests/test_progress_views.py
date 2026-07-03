@@ -463,6 +463,41 @@ class TestProgressTableReadability:
         assert _tag_contains_text(html, "td", "AS")
         assert _td_links_to(html, edit_url)
 
+    def test_match_edit_link_has_row_specific_accessible_name(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        home = TeamFactory(league=league, name="Red Giants")
+        away = TeamFactory(league=league, name="Blue Sharks")
+        match = MatchFactory(
+            stage=stage,
+            group=1,
+            sequence=1,
+            code="RR-A",
+            home_team=home,
+            away_team=away,
+        )
+
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        edit_url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": t.slug, "code": match.code},
+        )
+        html = resp.content.decode()
+
+        link = re.search(
+            rf"<a\b(?=[^>]*\bhref=[\"']{re.escape(edit_url)}[\"'])[^>]*>",
+            html,
+            flags=re.IGNORECASE,
+        )
+        assert link is not None
+        assert re.search(
+            r"\baria-label=[\"']Open RR-A: Red Giants vs Blue Sharks[\"']",
+            link.group(0),
+            flags=re.IGNORECASE,
+        )
+
     def test_table_cells_include_mobile_data_labels(self, client):
         t = TournamentFactory(is_public=False)
         league = LeagueFactory(tournament=t)
