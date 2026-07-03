@@ -1,6 +1,7 @@
 """Tests for the stage progress view (#49)."""
 
 import datetime as dt
+import re
 
 import pytest
 from django.urls import reverse
@@ -368,6 +369,120 @@ class TestProgressSEGrouping:
         html = resp.content.decode()
         assert "Third place" in html
         assert html.index("Semi-finals") < html.index("Third place")
+
+
+def _tag_contains_text(html, tag, text):
+    text_pattern = r"\s+".join(re.escape(part) for part in text.split())
+    pattern = rf"<{tag}\b[^>]*>[\s\S]*?{text_pattern}[\s\S]*?</{tag}>"
+    return re.search(pattern, html, flags=re.IGNORECASE) is not None
+
+
+def _td_contains_all(html, *texts):
+    cell_pattern = r"<td\b[^>]*>[\s\S]*?</td>"
+    for cell in re.findall(cell_pattern, html, flags=re.IGNORECASE):
+        normalized = " ".join(cell.split())
+        if all(text in normalized for text in texts):
+            return True
+    return False
+
+
+def _td_links_to(html, href):
+    escaped_href = re.escape(href)
+    pattern = (
+        r"<td\b[^>]*>[\s\S]*?"
+        rf"<a\b[^>]*href=[\"']{escaped_href}[\"'][^>]*>[\s\S]*?</a>"
+        r"[\s\S]*?</td>"
+    )
+    return re.search(pattern, html, flags=re.IGNORECASE) is not None
+
+
+class TestProgressTableReadability:
+    def test_scheduled_round_robin_match_renders_as_table_cells(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        home = TeamFactory(league=league, name="Red Giants")
+        away = TeamFactory(league=league, name="Blue Sharks")
+        venue = VenueFactory(tournament=t, name="Pitch A")
+        start = timezone.make_aware(dt.datetime(2026, 5, 1, 9, 30))
+        VenueAvailabilityFactory(
+            venue=venue,
+            date=start.date(),
+            starts_at=dt.time(9, 0),
+            ends_at=dt.time(17, 0),
+        )
+        match = MatchFactory(
+            stage=stage,
+            group=1,
+            sequence=1,
+            code="RR-A",
+            home_team=home,
+            away_team=away,
+            scheduled_start=start,
+            venue=venue,
+            duration=dt.timedelta(minutes=25),
+        )
+        referee = RefereeFactory(
+            tournament=t,
+            first_name="Alice",
+            last_name="Smith",
+        )
+        RefereeAvailabilityFactory(
+            referee=referee,
+            starts_at=timezone.make_aware(dt.datetime(2026, 5, 1, 8, 0)),
+            ends_at=timezone.make_aware(dt.datetime(2026, 5, 1, 18, 0)),
+        )
+        RefereeLeagueEligibilityFactory(referee=referee, league=league)
+        MatchRefereeFactory(match=match, referee=referee, role="main")
+
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        edit_url = reverse(
+            "soccer:match_edit",
+            kwargs={"slug": t.slug, "code": match.code},
+        )
+        html = resp.content.decode()
+
+        assert "<table" in html
+        assert 'class="progress-list"' not in html
+        for heading in (
+            "Match",
+            "Teams",
+            "Status",
+            "Kickoff",
+            "Venue",
+            "Referees",
+            "Action",
+        ):
+            assert _tag_contains_text(html, "th", heading)
+        assert _tag_contains_text(html, "td", "RR-A")
+        assert _td_contains_all(html, "Red Giants", "Blue Sharks")
+        assert _tag_contains_text(html, "td", "Scheduled")
+        assert _td_contains_all(html, "Fri 1 May", "10:30")
+        assert _tag_contains_text(html, "td", "Pitch A")
+        assert _tag_contains_text(html, "td", "AS")
+        assert _td_links_to(html, edit_url)
+
+    def test_missing_schedule_metadata_renders_explicit_table_copy(self, client):
+        t = TournamentFactory(is_public=False)
+        league = LeagueFactory(tournament=t)
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        MatchFactory(
+            stage=stage,
+            group=1,
+            sequence=1,
+            scheduled_start=None,
+            venue=None,
+        )
+
+        client, _ = _editor_client(client, t)
+        resp = client.get(_progress_url(t, league, stage))
+        html = resp.content.decode()
+
+        assert "<table" in html
+        assert _tag_contains_text(html, "td", "No kickoff")
+        assert _tag_contains_text(html, "td", "No venue")
+        assert _tag_contains_text(html, "td", "No refs")
 
 
 class TestProgressRowFields:

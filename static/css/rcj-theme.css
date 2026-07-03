@@ -1126,6 +1126,123 @@ dl.kv .desc {
   font-weight: 500;
 }
 
+/* --- Progress table (stage progress page) ------------------------- */
+.progress-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.progress-section-head .muted {
+  color: var(--mute);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.progress-table-wrap {
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+}
+.progress-table {
+  min-width: 820px;
+  table-layout: fixed;
+  border: 0;
+  border-radius: 0;
+}
+.progress-table > :not(caption) > * > * {
+  vertical-align: middle;
+}
+.progress-table thead th {
+  white-space: nowrap;
+}
+.progress-table th:nth-child(1),
+.progress-table td:nth-child(1) { width: 78px; }
+.progress-table th:nth-child(2),
+.progress-table td:nth-child(2) { width: 31%; }
+.progress-table th:nth-child(3),
+.progress-table td:nth-child(3) { width: 104px; }
+.progress-table th:nth-child(4),
+.progress-table td:nth-child(4) { width: 126px; }
+.progress-table th:nth-child(5),
+.progress-table td:nth-child(5) { width: 88px; }
+.progress-table th:nth-child(6),
+.progress-table td:nth-child(6) { width: 102px; }
+.progress-table th:nth-child(7),
+.progress-table td:nth-child(7) { width: 70px; }
+.progress-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+.progress-table tbody tr:hover > td {
+  background: #fffaf7;
+}
+.progress-table tbody tr.progress-status-scheduled > td {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.progress-code {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.progress-teams {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.progress-team {
+  color: var(--ink);
+  font-weight: 600;
+}
+.progress-vs {
+  color: var(--mute);
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  margin: 0 7px;
+}
+.progress-nowrap {
+  white-space: nowrap;
+}
+.progress-missing {
+  color: var(--mute);
+  font-style: italic;
+}
+.progress-action,
+.progress-action-head {
+  text-align: right;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink-2);
+  background: var(--surface-2);
+}
+.status-completed {
+  color: var(--ok);
+  border-color: rgba(21, 128, 61, 0.28);
+  background: var(--ok-soft);
+}
+.status-scheduled {
+  color: var(--warn);
+  border-color: rgba(138, 90, 0, 0.28);
+  background: var(--warn-soft);
+}
+.status-cancelled {
+  color: var(--mute);
+  border-color: var(--line-2);
+  background: var(--surface-2);
+}
+.status-withdrawn_forfeit {
+  color: var(--danger);
+  border-color: rgba(77, 11, 24, 0.28);
+  background: var(--danger-soft);
+}
+
 /* --- "Up next" fixture queue (league detail) --------------------- */
 /* Aligned fixture list: kickoff time anchors each row (mono, the data
    face shared with standings), team names carry the row, the field is
