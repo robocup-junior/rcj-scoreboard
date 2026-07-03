@@ -18,6 +18,8 @@ from core.swiss_round_views import build_next_round_plan
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 
+SCORE_SEPARATOR = "\N{EN DASH}"
+
 
 def _rr_sections(matches):
     """Group RR matches by ``Match.group``. Returns a list of
@@ -103,6 +105,13 @@ def _referee_initials(match):
     return ", ".join(parts)
 
 
+def _result_label(match):
+    """Compact score label for matches with entered goals."""
+    if match.home_goals is None or match.away_goals is None:
+        return ""
+    return f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}"
+
+
 def _row(match):
     """Display-ready row dict for a match. Keeps the template dumb."""
     return {
@@ -114,6 +123,7 @@ def _row(match):
         "venue_name": match.venue.name if match.venue_id else "",
         "scheduled_start": match.scheduled_start,
         "referee_initials": _referee_initials(match),
+        "result_label": _result_label(match),
     }
 
 
