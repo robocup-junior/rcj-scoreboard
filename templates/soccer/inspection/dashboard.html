@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -27,6 +28,15 @@
       <input type="date" name="date" value="{{ view_date|date:'Y-m-d' }}"
              class="form-control form-control-sm" aria-label="Inspection date">
       <button class="btn btn-sm" type="submit">Go</button>
+    </form>
+    <form method="get" class="mre-toolbar-group"
+          action="{% url 'soccer:inspection_scan_robot' slug=tournament.slug abbrev=league.abbrev %}"
+          aria-label="Find robot by module QR">
+      <span class="mre-toolbar-label">Find robot by module QR</span>
+      <input type="text" name="mac_address" maxlength="17"
+             class="form-control form-control-sm" data-mac-scan-submit
+             placeholder="Module MAC" aria-label="Module MAC address" required>
+      <button class="btn btn-sm btn-outline-primary" type="submit">Find</button>
     </form>
     {% if is_past %}
       <span class="pill mute">Read-only history</span>
@@ -99,4 +109,6 @@
       <div class="panel-empty">No teams in this league yet.</div>
     {% endif %}
   </div>
+  <script src="{% static 'js/jsqr.min.js' %}" defer></script>
+  <script src="{% static 'js/mac_scanner.js' %}" defer></script>
 {% endblock %}

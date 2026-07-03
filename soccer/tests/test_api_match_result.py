@@ -104,16 +104,46 @@ def test_same_key_different_payload_is_409_reuse(client):
     assert resp.json()["reason"] == "idempotency_key_reused"
 
 
-def test_stale_version_while_scheduled_is_conflict(client):
-    match, _token, raw, _ = _setup()
-    Match.objects.filter(pk=match.pk).update(version=match.version + 1)
+def test_temporary_hotfix_accepts_stale_version_while_scheduled(client):
+    match, token, raw, editor = _setup()
+    original_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
     resp = _post(
         client,
         raw,
-        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
+        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["version"] == original_version + 2
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+    assert match.home_goals == 1
+    assert match.away_goals == 0
+    assert match.reported_by_id == editor.pk
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+
+
+def test_temporary_hotfix_preserves_conflict_after_team_reassignment(client):
+    match, _token, raw, _editor = _setup()
+    original_version = match.version
+    replacement = TeamFactory(league=match.stage.league)
+    match.home_team = replacement
+    match.save(update_fields=["home_team"])
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
     )
     assert resp.status_code == 409
     assert resp.json()["reason"] == "conflict"
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert match.home_goals is None
+    assert match.away_goals is None
+    assert match.home_team_id == replacement.pk
 
 
 def test_host_completed_first_is_terminal(client):
@@ -662,6 +692,73 @@ def test_actual_modules_updates_existing_comm_module_after_score_commit(client):
     assert resp.json()["ok"] is True
     home_module.refresh_from_db()
     assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+
+def test_actual_modules_reconciles_on_temporary_stale_version_acceptance(client):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    original_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
+
+    resp = _post(
+        client,
+        raw,
+        {
+            "home_goals": 2,
+            "away_goals": 1,
+            "version": original_version,
+            "idempotency_key": "k1",
+            "actual_modules": {
+                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
+                "away": [],
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
+
+
+def test_actual_modules_caps_rows_per_side_without_dropping_score(client, caplog):
+    match, raw, home_module, _away_module = _inspection_match_with_modules()
+    cap = 32
+    accepted_mac = "AA:BB:CC:DD:EF:01"
+    overflow_mac = "AA:BB:CC:DD:EF:02"
+    home_rows = [
+        {"robot": 1, "mac": accepted_mac, "connected": True},
+        *({"robot": 1, "mac": accepted_mac, "connected": True} for _ in range(cap - 1)),
+        {"robot": 1, "mac": overflow_mac, "connected": True},
+        {"robot": "one", "mac": [], "connected": "yes"},
+    ]
+
+    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
+        resp = _post(
+            client,
+            raw,
+            {
+                "home_goals": 2,
+                "away_goals": 1,
+                "version": match.version,
+                "idempotency_key": "k1",
+                "actual_modules": {
+                    "home": home_rows,
+                    "away": [],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    home_module.refresh_from_db()
+    assert home_module.mac_address == accepted_mac
+    reasons = _api_log_reasons(caplog)
+    assert reasons.count("skipped_too_many_rows") == 1
+    overflow_logs = [
+        record
+        for record in caplog.records
+        if getattr(record, "reason", None) == "skipped_too_many_rows"
+    ]
+    assert [getattr(record, "side", None) for record in overflow_logs] == ["home"]
+    assert "skipped_malformed_row" not in reasons
 
 
 def test_actual_modules_skips_stale_report_when_later_played_match_already_submitted(client):

@@ -79,6 +79,11 @@ urlpatterns = [
         name="inspection_dashboard",
     ),
     path(
+        "leagues/<str:abbrev>/inspection/scan/",
+        inspection_views.InspectionScanRobotView.as_view(),
+        name="inspection_scan_robot",
+    ),
+    path(
         "leagues/<str:abbrev>/inspection/teams/<int:team_pk>/robots/<int:number>/",
         inspection_views.RobotInspectionView.as_view(),
         name="robot_inspection",

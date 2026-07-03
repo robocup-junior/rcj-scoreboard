@@ -1,6 +1,7 @@
 """Views for the soccer robot inspection feature."""
 
 import datetime
+import re
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -18,8 +19,10 @@ from core.mixins import (
 )
 from core.scopes import can_edit_tournament
 from soccer.inspection import (
+    MAC_PATTERN,
     day_bounds,
     ensure_robots,
+    normalize_mac,
     team_inspection_status,
     tournament_today,
     tournament_tz,
@@ -126,6 +129,66 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         ctx["has_profile"] = hasattr(league, "inspection_profile")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         return ctx
+
+
+class InspectionScanRobotView(EditorRequiredMixin, _LeagueScopedMixin, View):
+    """Resolve a scanned module MAC to the current league's robot page."""
+
+    def get(self, request, *args, **kwargs):
+        league = self.get_league()
+        dashboard = self._dashboard_redirect()
+        raw = request.GET.get("mac_address", "")
+        mac = normalize_mac(raw)
+        if not re.fullmatch(MAC_PATTERN, mac):
+            messages.error(request, "Scanned QR code is not a valid module MAC address.")
+            return dashboard
+
+        profile = getattr(league, "inspection_profile", None)
+        if profile is None:
+            messages.error(request, "League is not inspectable.")
+            return dashboard
+
+        module = (
+            Module.objects.select_related("robot", "robot__team", "robot__team__league")
+            .filter(tournament=self.tournament, mac_address__iexact=mac)
+            .first()
+        )
+        if module is None:
+            messages.error(request, f"No registered module with MAC {mac}.")
+            return dashboard
+        if module.robot is None:
+            messages.error(request, f"Module {mac} is registered but not assigned to a robot.")
+            return dashboard
+
+        robot = module.robot
+        if robot.team.league_id != league.id:
+            messages.error(
+                request,
+                f"Module {mac} belongs to {robot.team.league.abbrev}/{robot.team.name}, "
+                "not this league.",
+            )
+            return dashboard
+        if robot.number > profile.robots_per_team:
+            messages.error(
+                request,
+                f"Module {mac} belongs to a robot outside this league's inspection profile.",
+            )
+            return dashboard
+
+        return redirect(
+            "soccer:robot_inspection",
+            slug=self.tournament.slug,
+            abbrev=league.abbrev,
+            team_pk=robot.team.pk,
+            number=robot.number,
+        )
+
+    def _dashboard_redirect(self):
+        return redirect(
+            "soccer:inspection_dashboard",
+            slug=self.tournament.slug,
+            abbrev=self.get_league().abbrev,
+        )
 
 
 class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
