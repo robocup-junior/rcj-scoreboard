@@ -94,16 +94,26 @@ def test_same_key_different_payload_is_409_reuse(client):
     assert resp.json()["reason"] == "idempotency_key_reused"
 
 
-def test_stale_version_while_scheduled_is_conflict(client):
-    match, _token, raw, _ = _setup()
-    Match.objects.filter(pk=match.pk).update(version=match.version + 1)
+def test_temporary_hotfix_accepts_stale_version_while_scheduled(client):
+    match, token, raw, editor = _setup()
+    original_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
     resp = _post(
         client,
         raw,
-        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
+        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
     )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "conflict"
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["version"] == original_version + 2
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+    assert match.home_goals == 1
+    assert match.away_goals == 0
+    assert match.reported_by_id == editor.pk
+    token.refresh_from_db()
+    assert token.consumed_at is not None
 
 
 def test_host_completed_first_is_terminal(client):
