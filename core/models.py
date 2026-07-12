@@ -566,7 +566,9 @@ class StageEntry(models.Model):
     Stage membership is decoupled from ``League.teams`` so mid-tournament
     edits to the league roster never retroactively corrupt a
     previously-played stage's fixtures or standings. ``frozen_at`` is
-    set by fixture generation (#20); until then it is null.
+    null on creation; fixture generation stamps it (via
+    ``soccer.fixtures.common.freeze_active_entries``) and the stage
+    unfreeze view clears it again when it deletes the fixtures.
 
     Deleting a ``Team`` is blocked while a ``StageEntry`` references it
     (``PROTECT``); use ``status=withdrawn`` to remove a team from play
@@ -576,12 +578,15 @@ class StageEntry(models.Model):
     class Status(models.TextChoices):
         # ``active`` — eligible for pairing and counted in standings.
         # ``withdrawn`` — operator-set; already-played matches keep
-        #                 results, scheduled ones convert to forfeits
-        #                 (#16). Excluded from future pairings.
-        # ``advanced`` — set by fixture auto-seeding (#20) when the team
-        #                qualified into the next stage.
-        # ``eliminated`` — set by fixture auto-seeding (#20) when the
-        #                  team did not qualify.
+        #                 results. Scheduled matches are NOT converted
+        #                 to forfeits automatically (not yet
+        #                 implemented — see #16 discussion); hosts edit
+        #                 them by hand. Excluded from future pairings.
+        # ``advanced`` / ``eliminated`` — reserved for the fixtures/
+        #                 standings pipeline; no code path writes them
+        #                 yet (Django admin only). The entries UI
+        #                 refuses to overwrite them and auto-seed
+        #                 refuses to replace them.
         ACTIVE = "active", "Active"
         WITHDRAWN = "withdrawn", "Withdrawn"
         ADVANCED = "advanced", "Advanced"

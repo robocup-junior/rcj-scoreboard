@@ -13,9 +13,10 @@ via ``_populate_gate``; the POST handler itself lives in
 here is template chrome only — no mutation goes through this file
 for that flow.
 
-Match-conversion on withdraw (§5.1 forfeit/cancel policy) is
-deferred to #16 once match-editing tooling exists. Withdraw here is
-a pure status flip; already-played matches keep their results.
+Match-conversion on withdraw (§5.1 forfeit/cancel policy) is not
+yet implemented (see the #16 discussion). Withdraw here is a pure
+status flip; already-played matches keep their results and
+scheduled matches stay scheduled until a host edits them.
 """
 
 from django.contrib import messages
@@ -104,9 +105,9 @@ def _lock_stage_for_write(stage):
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
-# Statuses whose transitions are owned by the fixture/standings
-# pipeline (#20, #25). The UI refuses to overwrite these; a host who
-# really needs to must go through the Django admin.
+# Statuses reserved for the fixture/standings pipeline (#20, #25);
+# no code path writes them yet. The UI refuses to overwrite these; a
+# host who really needs to must go through the Django admin.
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
 
 
@@ -530,15 +531,16 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
 
 
 class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
-    """Clear ``frozen_at`` on every entry in the stage. Host-only.
+    """Delete the stage's fixtures (every ``Match`` and ``StageRound``
+    row) and clear ``frozen_at`` on every entry. Host-only.
 
-    **UX: GET first, POST to commit.** Once fixture generation (#20)
-    lands, unfreezing a live stage and regenerating fixtures is a
-    high-impact action. The previous single-click POST form (from
-    either the list page or the league detail page) made an
-    accidental misclick the most likely on-call incident for this
-    view. The GET now renders a confirmation page that explains the
-    consequences; the POST performs the work.
+    **UX: GET first, POST to commit.** Unfreezing a live stage wipes
+    its fixtures so they can be regenerated — a high-impact action.
+    The previous single-click POST form (from either the list page or
+    the league detail page) made an accidental misclick the most
+    likely on-call incident for this view. The GET now renders a
+    confirmation page that explains the consequences; the POST
+    performs the work.
 
     The per-row ``save()`` loop is intentional: ``QuerySet.update()``
     would be one SQL statement but bypass ``django-auditlog``. With
@@ -546,9 +548,10 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
     the audit trail ("who unfroze this stage, when") is required by
     the issue AC.
 
-    ``frozen_at`` is written by fixture generation (#20); until that
-    lands, this view is a benign no-op in practice — but the route
-    exists so #20 only needs to set the column, not add UI.
+    ``frozen_at`` is stamped by fixture generation
+    (``soccer.fixtures.common.freeze_active_entries``); this view is
+    its destructive inverse: results on the deleted matches are lost
+    and fixtures must be regenerated from the entries list.
     """
 
     http_method_names = ["get", "post", "head", "options"]

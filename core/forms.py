@@ -22,9 +22,10 @@ from core.scopes import can_create_tournament_in_region
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 
 # The stage-type choices live in the soccer app because stage types
-# are app-specific. Importing them here is the only place core depends
-# on soccer; keep it bounded to this module. If a second league app
-# ever ships, replace this import with a registry.
+# are app-specific. Core depends on soccer in several other modules
+# too (fixture generation, scheduling, league/referee views, ...); if
+# a second league app ever ships, replace these imports with a
+# registry.
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
