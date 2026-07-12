@@ -473,6 +473,17 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   max-width: 1280px;
 }
 
+/* ═══ Auth card (accounts login / sent / invalid pages) ═══
+ * Narrow centered column; the .page wrapper already pads the sides,
+ * so the inner main-head/panel gutters are zeroed out.
+ */
+.auth-card {
+  max-width: 420px;
+  margin: 48px auto 0;
+}
+.auth-card .main-head { padding-left: 0; padding-right: 0; }
+.auth-card .panel { margin-left: 0; margin-right: 0; }
+
 /* Messages wrap (top of main) */
 .messages-wrap {
   padding: 14px 28px 0;

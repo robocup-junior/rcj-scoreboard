@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "accounts/_base_card.html" %}
 
 {% block title %}Sign-in link invalid · RCJ Scoreboard{% endblock %}
 
@@ -6,29 +6,17 @@
   <span class="cur">Sign-in link invalid</span>
 {% endblock %}
 
-{% block content %}
-<div class="page">
-  <div style="max-width:420px;margin:48px auto 0">
-    <div class="main-head" style="padding-left:0;padding-right:0">
-      <div>
-        <div class="eyebrow">welcome</div>
-        <h1>Sign-in link invalid</h1>
-        <div class="sub">
-          This sign-in link is invalid or expired. Links work only in the
-          browser where you requested them, are single-use, and expire
-          after 1 hour. If you requested it in this same browser, make sure
-          the address shows <strong>https://</strong> and that cookies are
-          enabled — the link relies on a cookie set when you requested it.
-        </div>
-      </div>
-    </div>
+{% block card_heading %}Sign-in link invalid{% endblock %}
 
-    <div class="panel" style="margin-left:0;margin-right:0">
-      <div class="panel-body">
-        <a class="btn btn-primary w-100"
-           href="{% url 'accounts:login' %}">Request a new link</a>
-      </div>
-    </div>
-  </div>
-</div>
+{% block card_sub %}
+  This sign-in link is invalid or expired. Links work only in the
+  browser where you requested them, are single-use, and expire
+  after 1 hour. If you requested it in this same browser, make sure
+  the address shows <strong>https://</strong> and that cookies are
+  enabled — the link relies on a cookie set when you requested it.
+{% endblock %}
+
+{% block card_body %}
+  <a class="btn btn-primary w-100"
+     href="{% url 'accounts:login' %}">Request a new link</a>
 {% endblock %}

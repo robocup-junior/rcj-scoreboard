@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% comment %}
+  Narrow centered card shared by the accounts pages (login, sent,
+  invalid). Owns the .auth-card scaffold: main-head with the
+  "welcome" eyebrow, heading, sub text, and the panel below.
+
+  Sub-templates supply:
+  - {% block title %} / {% block topbar_crumbs %} — page name (base.html)
+  - {% block card_heading %} — page title inside main-head h1
+  - {% block card_sub %} — subtitle text under the heading
+  - {% block card_body %} — panel-body content (form / link / notice)
+{% endcomment %}
+
+{% block content %}
+<div class="page">
+  <div class="auth-card">
+    <div class="main-head">
+      <div>
+        <div class="eyebrow">welcome</div>
+        <h1>{% block card_heading %}{% endblock %}</h1>
+        <div class="sub">{% block card_sub %}{% endblock %}</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-body">
+        {% block card_body %}{% endblock %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

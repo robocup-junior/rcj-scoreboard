@@ -49,6 +49,20 @@ def test_login_form_renders(client):
     assert b"csrfmiddlewaretoken" in response.content
 
 
+@pytest.mark.django_db
+def test_login_pages_render_shared_card_scaffold(client):
+    """All three accounts pages extend accounts/_base_card.html; each
+    must render the .auth-card wrapper the shared template provides."""
+    login = client.get(LOGIN_URL)
+    sent = client.get(SENT_URL)
+    invalid = client.get(VERIFY_URL)  # no token/challenge → invalid page
+
+    assert login.status_code == sent.status_code == 200
+    assert invalid.status_code == 400
+    for response in (login, sent, invalid):
+        assert b'class="auth-card"' in response.content
+
+
 # ---------------------------------------------------------------------------
 # POST / happy path — email send + session-stored challenge
 # ---------------------------------------------------------------------------
