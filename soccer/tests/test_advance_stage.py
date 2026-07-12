@@ -29,13 +29,6 @@ from soccer.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
-def _host_client(client, tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    client.force_login(user)
-    return client, user
-
-
 def _preview_url(tournament, league, stage):
     return reverse(
         "soccer:advance_preview",
@@ -58,18 +51,18 @@ def _report_url(tournament, league, stage):
 
 
 class TestAdvanceUrlsResolve:
-    def test_preview_url_resolves_to_200_for_host(self, client):
+    def test_preview_url_resolves_to_200_for_host(self, host_client_for):
         t = TournamentFactory(is_public=False, has_third_place_match=False)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league)
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         assert client.get(_preview_url(t, league, stage)).status_code == 200
 
-    def test_report_url_resolves_to_200_for_host(self, client):
+    def test_report_url_resolves_to_200_for_host(self, host_client_for):
         t = TournamentFactory(is_public=False, has_third_place_match=False)
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league)
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         assert client.get(_report_url(t, league, stage)).status_code == 200
 
 
@@ -80,14 +73,14 @@ class TestAdvancePermissions:
         stage = StageFactory(league=league)
         return t, league, stage
 
-    def test_host_gets_200_preview(self, client):
+    def test_host_gets_200_preview(self, host_client_for):
         t, league, stage = self._private()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         assert client.get(_preview_url(t, league, stage)).status_code == 200
 
-    def test_host_gets_200_report(self, client):
+    def test_host_gets_200_report(self, host_client_for):
         t, league, stage = self._private()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         assert client.get(_report_url(t, league, stage)).status_code == 200
 
     def test_editor_gets_403_preview(self, client):
@@ -131,21 +124,21 @@ class TestAdvancePermissions:
         assert resp.status_code == 302
         assert "/accounts/login/" in resp.url
 
-    def test_stage_under_wrong_league_gives_404(self, client):
+    def test_stage_under_wrong_league_gives_404(self, host_client_for):
         t = TournamentFactory(is_public=False, has_third_place_match=False)
         league_a = LeagueFactory(tournament=t)
         league_b = LeagueFactory(tournament=t)
         stage_under_a = StageFactory(league=league_a)
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         url = reverse(
             "soccer:advance_preview",
             kwargs={"slug": t.slug, "abbrev": league_b.abbrev, "pk": stage_under_a.pk},
         )
         assert client.get(url).status_code == 404
 
-    def test_confirm_rejects_get(self, client):
+    def test_confirm_rejects_get(self, host_client_for):
         t, league, stage = self._private()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         assert client.get(_confirm_url(t, league, stage)).status_code == 405
 
 
@@ -225,21 +218,21 @@ def _make_advanceable_stage_pair(
 
 
 class TestAdvancePreviewStandings:
-    def test_preview_shows_team_names(self, client):
+    def test_preview_shows_team_names(self, host_client_for):
         t, league, _source, target, teams = _make_advanceable_stage_pair()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(_preview_url(t, league, target))
         assert resp.status_code == 200
         html = resp.content.decode()
         for team in teams:
             assert team.name in html
 
-    def test_preview_marks_cut_line(self, client):
+    def test_preview_marks_cut_line(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=6,
             se_bracket_size=4,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(_preview_url(t, league, target))
         html = resp.content.decode()
         assert 'data-qualifies="true"' in html
@@ -248,13 +241,13 @@ class TestAdvancePreviewStandings:
 
 
 class TestAdvancePreviewWarnings:
-    def test_under_supply_flag_renders(self, client):
+    def test_under_supply_flag_renders(self, host_client_for):
         # Bracket 8, only 4 teams available → under-supply.
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=8,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(_preview_url(t, league, target))
         html = resp.content.decode()
         assert "Under-supply" in html
@@ -264,7 +257,7 @@ class TestAdvancePreviewWarnings:
         assert 'name="confirmed_cut_token"' not in html
         assert 'name="confirm"' not in html
 
-    def test_tie_at_cut_renders_warning_and_token(self, client):
+    def test_tie_at_cut_renders_warning_and_token(self, host_client_for):
         # 4 teams, all 1-1 draws, bracket 2 → 4-way tie at sporting
         # keys, fallback resolves 2-of-4 → tie_at_cut=True.
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
@@ -278,15 +271,15 @@ class TestAdvancePreviewWarnings:
         state = _advance_state(target)
         assert state.tie_at_cut is True, "fixture must produce a tie at cut"
 
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(_preview_url(t, league, target))
         html = resp.content.decode()
         assert "start number" in html  # copy from _cut_warning.html
         assert 'name="confirmed_cut_token"' in html
 
-    def test_happy_path_no_token_in_form(self, client):
+    def test_happy_path_no_token_in_form(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(_preview_url(t, league, target))
         html = resp.content.decode()
         assert 'name="confirmed_cut_token"' not in html
@@ -295,13 +288,13 @@ class TestAdvancePreviewWarnings:
 
 
 class TestAdvanceConfirmHappyPath:
-    def test_confirm_seeds_generates_redirects_to_report(self, client):
+    def test_confirm_seeds_generates_redirects_to_report(self, host_client_for):
         # 4 teams, bracket 4, no bronze → 2 SFs + 1 final = 3 matches.
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=4,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         assert "advance/report/" in resp.url
@@ -317,7 +310,7 @@ class TestAdvanceConfirmHappyPath:
         assert "4" in report_html  # entries seeded
         assert "3" in report_html  # matches generated
 
-    def test_confirm_ignores_autoplace_failures_leaving_report(self, client):
+    def test_confirm_ignores_autoplace_failures_leaving_report(self, host_client_for):
         """Happy path does NOT require venues/referees. Without them,
         autoplace returns an AutoplaceReport with placed_count=0 and
         unplaced populated. Seed + fixture gen still stand."""
@@ -325,26 +318,26 @@ class TestAdvanceConfirmHappyPath:
             source_team_count=4,
             se_bracket_size=4,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         client.post(_confirm_url(t, league, target))
         assert target.entries.count() == 4
         assert Match.objects.filter(stage=target).count() == 3
 
 
 class TestAdvanceConfirmTieAtCut:
-    def test_no_token_on_tied_source_redirects_to_preview(self, client):
+    def test_no_token_on_tied_source_redirects_to_preview(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=2,
             source_all_draws=True,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         assert "advance/preview/" in resp.url
         assert target.entries.count() == 0
 
-    def test_matching_token_advances(self, client):
+    def test_matching_token_advances(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=2,
@@ -357,7 +350,7 @@ class TestAdvanceConfirmTieAtCut:
         assert state.tie_at_cut is True
         token = _serialize_cut_snapshot(state.cut_snapshot)
 
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(
             _confirm_url(t, league, target),
             data={"confirmed_cut_token": token},
@@ -366,13 +359,13 @@ class TestAdvanceConfirmTieAtCut:
         assert "advance/report/" in resp.url
         assert target.entries.count() == 2
 
-    def test_bad_token_redirects_to_preview(self, client):
+    def test_bad_token_redirects_to_preview(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=2,
             source_all_draws=True,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(
             _confirm_url(t, league, target),
             data={"confirmed_cut_token": "not-a-valid-signed-token"},
@@ -383,12 +376,12 @@ class TestAdvanceConfirmTieAtCut:
 
 
 class TestAdvanceConfirmRejections:
-    def test_under_supply_rejection_renders_report(self, client):
+    def test_under_supply_rejection_renders_report(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=8,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         assert "advance/report/" in resp.url
@@ -400,17 +393,17 @@ class TestAdvanceConfirmRejections:
         # signal a host reads in production.
         assert "N=8" in report_html and "A=4" in report_html
 
-    def test_target_with_existing_matches_rejects(self, client):
+    def test_target_with_existing_matches_rejects(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair()
         MatchFactory(stage=target, sequence=1, code="SOC#2:F")
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         report_html = client.get(resp.url).content.decode()
         assert "seed" in report_html.lower()
         assert target.entries.count() == 0
 
-    def test_non_adjacent_target_rejected_by_confirm_guard(self, client):
+    def test_non_adjacent_target_rejected_by_confirm_guard(self, host_client_for):
         """The preview refuses non-adjacent targets; AdvanceConfirmView
         must refuse them too. auto_seed_from_source itself would
         happily seed a non-adjacent config, so the view guard is the
@@ -426,7 +419,7 @@ class TestAdvanceConfirmRejections:
             stage_type=STAGE_TYPE_ROUND_ROBIN,
             order=2,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         # Zero entries committed — guard runs BEFORE auto_seed.
@@ -435,7 +428,7 @@ class TestAdvanceConfirmRejections:
         report_html = client.get(resp.url).content.decode()
         assert "direct-next" in report_html.lower() or "invariants" in report_html.lower()
 
-    def test_fixture_generation_failure_keeps_entries(self, client, monkeypatch):
+    def test_fixture_generation_failure_keeps_entries(self, host_client_for, monkeypatch):
         """Step 2 failure after step 1 succeeds: seed entries persist
         (committed by the service's own atomic block), no fixtures
         exist, report names the failed step."""
@@ -450,7 +443,7 @@ class TestAdvanceConfirmRejections:
             "soccer.advance_views.generate_single_elim",
             boom,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         # Step 1 WROTE: 4 entries seeded.
@@ -461,7 +454,7 @@ class TestAdvanceConfirmRejections:
         assert "generate" in report_html.lower()
         assert "synthetic generator failure" in report_html
 
-    def test_autoplace_value_error_routes_to_report(self, client, monkeypatch):
+    def test_autoplace_value_error_routes_to_report(self, host_client_for, monkeypatch):
         """Step 3 can raise ValueError for schedule-template config
         errors (auto-placement disabled, invalid timezone). The
         pipeline must catch and route to report, not 500."""
@@ -474,7 +467,7 @@ class TestAdvanceConfirmRejections:
             "soccer.advance_views.autoplace_stage",
             boom,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         # Step 1 + 2 both committed.
@@ -491,7 +484,7 @@ class TestAdvanceConfirmPlacementIntegration:
     step 3 actually places at least one match when the scheduling
     graph is solvable for at least one SF."""
 
-    def test_partial_placement_reports_placed_and_unplaced(self, client):
+    def test_partial_placement_reports_placed_and_unplaced(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=4,
@@ -515,7 +508,7 @@ class TestAdvanceConfirmPlacementIntegration:
             ends_at=day_start + dt.timedelta(hours=8),
         )
 
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.post(_confirm_url(t, league, target))
         assert resp.status_code == 302
         assert "advance/report/" in resp.url
@@ -556,59 +549,59 @@ class TestLeagueDetailAdvanceCta:
             kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
         )
 
-    def test_eligible_source_renders_primary_cta(self, client):
+    def test_eligible_source_renders_primary_cta(self, host_client_for):
         t, league, _source, _target, _teams = _make_advanceable_stage_pair()
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" in html
         assert "Advance" in html
 
-    def test_incomplete_source_shows_progress_hint(self, client):
+    def test_incomplete_source_shows_progress_hint(self, host_client_for):
         t, league, _source, _target, _teams = _make_advanceable_stage_pair(
             source_complete=False,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "outstanding" in html.lower()
         assert "progress/" in html
 
-    def test_target_with_matches_shows_disabled_cta(self, client):
+    def test_target_with_matches_shows_disabled_cta(self, host_client_for):
         t, league, _source, target, _teams = _make_advanceable_stage_pair()
         MatchFactory(stage=target, sequence=1, code="SOC#2:F")
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "disabled" in html.lower() or "already" in html.lower()
 
-    def test_stage_without_next_stage_shows_no_cta(self, client):
+    def test_stage_without_next_stage_shows_no_cta(self, host_client_for):
         t = TournamentFactory(is_public=False, has_third_place_match=False)
         league = LeagueFactory(tournament=t)
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" not in html
 
-    def test_target_without_config_shows_disabled_cta(self, client):
+    def test_target_without_config_shows_disabled_cta(self, host_client_for):
         # Target exists but has no SoccerStageConfig → TARGET_NO_CONFIG.
         t = TournamentFactory(is_public=False, has_third_place_match=False)
         league = LeagueFactory(tournament=t)
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" not in html
         assert "disabled" in html.lower() or "unavailable" in html.lower()
 
-    def test_under_supply_shows_disabled_cta(self, client):
+    def test_under_supply_shows_disabled_cta(self, host_client_for):
         t, league, _source, _target, _teams = _make_advanceable_stage_pair(
             source_team_count=4,
             se_bracket_size=8,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         resp = client.get(self._league_detail_url(t, league))
         html = resp.content.decode()
         assert "advance/preview/" not in html
@@ -645,12 +638,12 @@ class TestLeagueDetailAdvanceCta:
 
 
 class TestAdvancePreviewQueryBudget:
-    def test_preview_query_count_bounded(self, client, django_assert_max_num_queries):
+    def test_preview_query_count_bounded(self, host_client_for, django_assert_max_num_queries):
         t, league, _source, target, _teams = _make_advanceable_stage_pair(
             source_team_count=8,
             se_bracket_size=8,
         )
-        client, _ = _host_client(client, t)
+        client = host_client_for(t).client
         client.get(_preview_url(t, league, target))  # warm
         # Ceiling: auth + session + middleware + tournament/league/
         # stage fetches + target config + source fetch + standings

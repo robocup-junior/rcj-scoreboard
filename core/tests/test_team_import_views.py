@@ -36,14 +36,6 @@ def _list_url(tournament, league):
     )
 
 
-def _login_host(client, tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(
-        user=host, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    client.force_login(host)
-
-
 def _make_csv(rows: list[str]) -> SimpleUploadedFile:
     body = (HEADER + "\n" + "\n".join(rows) + "\n").encode("utf-8")
     return SimpleUploadedFile("teams.csv", body, content_type="text/csv")
@@ -71,10 +63,10 @@ def test_upload_view_editor_gets_403(client):
     assert response.status_code == 403
 
 
-def test_upload_view_host_get_shows_upload_form(client):
+def test_upload_view_host_get_shows_upload_form(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     response = client.get(_upload_url(t, league))
     assert response.status_code == 200
     assert b"CSV file" in response.content
@@ -85,10 +77,10 @@ def test_upload_view_host_get_shows_upload_form(client):
 # ---------------------------------------------------------------------------
 
 
-def test_upload_with_bad_header_rerenders_upload_form(client):
+def test_upload_with_bad_header_rerenders_upload_form(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     bad = SimpleUploadedFile(
         "teams.csv",
         b"name,country\nalice,SK\n",
@@ -101,10 +93,10 @@ def test_upload_with_bad_header_rerenders_upload_form(client):
     assert f"team_import:{league.pk}" not in client.session
 
 
-def test_upload_with_row_errors_renders_preview_without_stash(client):
+def test_upload_with_row_errors_renders_preview_without_stash(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     csv = _make_csv(
         [
             "Alice,SK,,,,,",  # ok
@@ -122,10 +114,10 @@ def test_upload_with_row_errors_renders_preview_without_stash(client):
     assert f"team_import:{league.pk}" not in client.session
 
 
-def test_upload_with_all_valid_rows_stashes_payload(client):
+def test_upload_with_all_valid_rows_stashes_payload(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     csv = _make_csv(
         [
             "Alice,SK,,,,,",
@@ -142,11 +134,11 @@ def test_upload_with_all_valid_rows_stashes_payload(client):
     assert len(stash["rows"]) == 2
 
 
-def test_upload_shows_summary_tally_in_preview(client):
+def test_upload_shows_summary_tally_in_preview(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     TeamFactory(league=league, name="Existing")
-    _login_host(client, t)
+    client = host_client_for(t).client
     csv = _make_csv(
         [
             "Existing,SK,,,,,",  # update
@@ -160,12 +152,12 @@ def test_upload_shows_summary_tally_in_preview(client):
     assert b"1 update" in body
 
 
-def test_upload_stash_is_keyed_by_league(client):
+def test_upload_stash_is_keyed_by_league(host_client_for):
     """Host working on two leagues does not clobber stashes."""
     t = TournamentFactory(is_public=True)
     league_a = LeagueFactory(tournament=t, abbrev="AA")
     league_b = LeagueFactory(tournament=t, abbrev="BB")
-    _login_host(client, t)
+    client = host_client_for(t).client
 
     csv_a = _make_csv(["Alice,SK,,,,,"])
     client.post(_upload_url(t, league_a), data={"csv_file": csv_a})
@@ -181,10 +173,10 @@ def test_upload_stash_is_keyed_by_league(client):
     assert client.session[key_b]["rows"][0]["data"]["name"] == "Bob"
 
 
-def test_upload_over_1mb_rejected_at_form_level(client):
+def test_upload_over_1mb_rejected_at_form_level(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     big = SimpleUploadedFile(
         "big.csv",
         b"x" * (1024 * 1024 + 1),
@@ -225,21 +217,21 @@ def test_confirm_view_editor_gets_403(client):
     assert response.status_code == 403
 
 
-def test_confirm_view_without_stash_redirects_to_upload(client):
+def test_confirm_view_without_stash_redirects_to_upload(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     response = client.post(_confirm_url(t, league))
     assert response.status_code == 302
     assert response.url == _upload_url(t, league)
 
 
-def test_confirm_view_happy_path_creates_rows(client):
+def test_confirm_view_happy_path_creates_rows(host_client_for):
     from core.models import Team
 
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     _stash_upload(
         client,
         t,
@@ -262,7 +254,7 @@ def test_confirm_view_happy_path_creates_rows(client):
     assert f"team_import:{league.pk}" not in client.session
 
 
-def test_confirm_view_happy_path_updates_existing(client):
+def test_confirm_view_happy_path_updates_existing(host_client_for):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     existing = TeamFactory(
@@ -272,7 +264,7 @@ def test_confirm_view_happy_path_updates_existing(client):
         mentor_name="Old Mentor",
         start_number=None,
     )
-    _login_host(client, t)
+    client = host_client_for(t).client
     _stash_upload(client, t, league, ["Alice,SK,,7,New Mentor,,"])
     client.post(_confirm_url(t, league))
     existing.refresh_from_db()
@@ -281,7 +273,7 @@ def test_confirm_view_happy_path_updates_existing(client):
     assert existing.mentor_name == "New Mentor"
 
 
-def test_confirm_view_update_with_blank_cells_leaves_existing_values(client):
+def test_confirm_view_update_with_blank_cells_leaves_existing_values(host_client_for):
     """Sparse update semantics: a blank cell on an update row must
     not overwrite an existing non-blank field value."""
     t = TournamentFactory(is_public=True)
@@ -293,7 +285,7 @@ def test_confirm_view_update_with_blank_cells_leaves_existing_values(client):
         mentor_name="Keep Me",
         start_number=42,
     )
-    _login_host(client, t)
+    client = host_client_for(t).client
     # country changes; every other field blank → leave alone.
     _stash_upload(client, t, league, ["Alice,SK,,,,,"])
     client.post(_confirm_url(t, league))
@@ -303,7 +295,7 @@ def test_confirm_view_update_with_blank_cells_leaves_existing_values(client):
     assert existing.start_number == 42
 
 
-def test_confirm_view_rollback_on_integrity_error(client):
+def test_confirm_view_rollback_on_integrity_error(host_client_for):
     """Simulate a concurrent insert causing IntegrityError at commit:
     the whole transaction rolls back, no partial commit, stash is
     cleared, host is redirected to upload with a flash."""
@@ -311,7 +303,7 @@ def test_confirm_view_rollback_on_integrity_error(client):
 
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     # Upload: two new creates. Stash has Alice + Bob.
     _stash_upload(
         client,
@@ -343,13 +335,13 @@ def test_confirm_view_rollback_on_integrity_error(client):
     assert not any("UNIQUE constraint failed" in m for m in messages), messages
 
 
-def test_confirm_view_update_row_pk_deleted_since_preview_rolls_back(client):
+def test_confirm_view_update_row_pk_deleted_since_preview_rolls_back(host_client_for):
     from core.models import Team
 
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     existing = TeamFactory(league=league, name="Alice")
-    _login_host(client, t)
+    client = host_client_for(t).client
     _stash_upload(client, t, league, ["Alice,SK,,,,,"])
     # Another host deletes Alice between preview and confirm.
     existing.delete()
@@ -361,14 +353,14 @@ def test_confirm_view_update_row_pk_deleted_since_preview_rolls_back(client):
     assert f"team_import:{league.pk}" not in client.session
 
 
-def test_confirm_view_produces_auditlog_entries(client):
+def test_confirm_view_produces_auditlog_entries(host_client_for):
     from auditlog.models import LogEntry
 
     from core.models import Team
 
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    _login_host(client, t)
+    client = host_client_for(t).client
     _stash_upload(client, t, league, ["Alice,SK,,,,,"])
     client.post(_confirm_url(t, league))
     alice = Team.objects.get(league=league, name="Alice")
@@ -377,13 +369,13 @@ def test_confirm_view_produces_auditlog_entries(client):
     assert any(e.action == LogEntry.Action.CREATE for e in entries)
 
 
-def test_confirm_view_update_row_produces_auditlog_update_entry(client):
+def test_confirm_view_update_row_produces_auditlog_update_entry(host_client_for):
     from auditlog.models import LogEntry
 
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     existing = TeamFactory(league=league, name="Alice", country="JP", mentor_name="Old")
-    _login_host(client, t)
+    client = host_client_for(t).client
     _stash_upload(client, t, league, ["Alice,SK,,,New Mentor,,"])
     client.post(_confirm_url(t, league))
 
