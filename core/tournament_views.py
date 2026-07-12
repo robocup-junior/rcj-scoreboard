@@ -26,9 +26,9 @@ from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.models import Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_edit_tournament, can_enter_results
+from core.scopes import can_create_tournaments, can_edit_tournament, can_enter_results
 
 
 class HomeView(TemplateView):
@@ -54,10 +54,7 @@ class HomeView(TemplateView):
             "-start_date"
         )[:20]
         user = self.request.user
-        ctx["can_create_tournament"] = bool(
-            user.is_authenticated
-            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
-        )
+        ctx["can_create_tournament"] = can_create_tournaments(user)
         my_upcoming = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))

@@ -375,3 +375,51 @@ class TestCanCreateTournamentInRegion:
         region = RegionFactory()
         admin = UserFactory(is_superuser=True, is_staff=True, is_active=False)
         assert scopes.can_create_tournament_in_region(admin, region) is False
+
+
+# ---------------------------------------------------------------------------
+# can_create_tournaments  (site / region admin of at least one region)
+# ---------------------------------------------------------------------------
+
+
+class TestCanCreateTournaments:
+    def test_site_admin_yes(self):
+        admin = UserFactory(is_superuser=True, is_staff=True)
+        assert scopes.can_create_tournaments(admin) is True
+
+    def test_region_admin_of_any_region_yes(self):
+        user = UserFactory()
+        RegionAdminFactory(user=user, region=RegionFactory())
+        assert scopes.can_create_tournaments(user) is True
+
+    def test_plain_user_no(self):
+        assert scopes.can_create_tournaments(UserFactory()) is False
+
+    def test_host_membership_does_not_grant_creation(self, private):
+        # Creation is a region-admin concern, orthogonal to any
+        # tournament-scoped role — mirrors can_create_tournament_in_region.
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=private, role="host")
+        assert scopes.can_create_tournaments(user) is False
+
+    def test_anon_no(self):
+        assert scopes.can_create_tournaments(AnonymousUser()) is False
+
+    def test_none_treated_as_anon(self):
+        assert scopes.can_create_tournaments(None) is False
+
+    def test_inactive_user_no(self):
+        user = UserFactory(is_active=False)
+        RegionAdminFactory(user=user, region=RegionFactory())
+        assert scopes.can_create_tournaments(user) is False
+
+    def test_inactive_superuser_no(self):
+        admin = UserFactory(is_superuser=True, is_staff=True, is_active=False)
+        assert scopes.can_create_tournaments(admin) is False
+
+    def test_unknown_caller_raises_not_implemented(self):
+        class FakeToken:
+            pass
+
+        with pytest.raises(NotImplementedError, match="#32"):
+            scopes.can_create_tournaments(FakeToken())

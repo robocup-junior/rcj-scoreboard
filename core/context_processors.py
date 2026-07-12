@@ -48,7 +48,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import PendingToast, RegionAdmin
-from core.scopes import tournaments_visible_to
+from core.scopes import can_create_tournaments, tournaments_visible_to
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +73,13 @@ def nav(request):
         nav_tournaments = list(
             tournaments_visible_to(user).order_by("-start_date", "name", "id")[:10]
         )
-        is_region_admin = RegionAdmin.objects.filter(user=user).exists()
-        can_create_tournament = user.is_superuser or is_region_admin
+        can_create_tournament = can_create_tournaments(user)
+        # Superusers short-circuit inside can_create_tournaments before
+        # the RegionAdmin query, and never reach the is_region_admin
+        # branches below (their is_superuser checks fire first) — so
+        # deriving the flag keeps this at one query for non-superusers
+        # and zero for superusers.
+        is_region_admin = not user.is_superuser and can_create_tournament
         display_name = user.get_full_name() or user.email
         # Top-level role precedence: site admin > region admin > None.
         # Tournament-scoped HOST/EDITOR override is added in Task 2.

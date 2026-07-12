@@ -146,3 +146,20 @@ def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
     if user.is_superuser:
         return True
     return RegionAdmin.objects.filter(user=user, region=region).exists()
+
+
+def can_create_tournaments(user_or_token) -> bool:
+    """True if the caller may create a tournament in *some* region.
+
+    Site admins may create anywhere. Region admins qualify by
+    administering at least one region. The region-agnostic variant of
+    :func:`can_create_tournament_in_region` — for gates that fire
+    before any region is chosen (create buttons, the create-view
+    guard); the form's region field still narrows per region.
+    """
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return False
+    if user.is_superuser:
+        return True
+    return RegionAdmin.objects.filter(user=user).exists()

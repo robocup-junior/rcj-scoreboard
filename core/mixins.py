@@ -19,8 +19,13 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from core.models import League, RegionAdmin, Stage, Tournament
-from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
+from core.models import League, Stage, Tournament
+from core.scopes import (
+    can_create_tournaments,
+    can_edit_tournament,
+    can_enter_results,
+    tournaments_visible_to,
+)
 
 
 class _TournamentScopedMixin:
@@ -166,7 +171,7 @@ class HostRequiredMixin(_RoleGuardedMixin):
 
 
 class RegionAdminRequiredMixin(LoginRequiredMixin):
-    """Login + the user administers at least one region (or is a superuser).
+    """Login + the caller may create tournaments (scopes.can_create_tournaments).
 
     For region-level actions that CREATE a tournament (tournament creation,
     CatiGoal import). There is no tournament/slug yet, so the visibility-leak
@@ -177,10 +182,6 @@ class RegionAdminRequiredMixin(LoginRequiredMixin):
     """
 
     def dispatch(self, request, *args, **kwargs):
-        if (
-            request.user.is_authenticated
-            and not request.user.is_superuser
-            and not RegionAdmin.objects.filter(user=request.user).exists()
-        ):
+        if request.user.is_authenticated and not can_create_tournaments(request.user):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
