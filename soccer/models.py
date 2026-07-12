@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from core.models import League, Stage, StageEntry, Team, Tournament, Venue
 from soccer.inspection import MAC_PATTERN, normalize_mac
+from soccer.points import points_for
 
 logger = logging.getLogger(__name__)
 
@@ -690,11 +691,7 @@ class Match(models.Model):
         instance-bound ``_auto_points`` because it operates on
         ``.filter().update()`` payloads, not a loaded ``Match`` row.
         """
-        if home_goals > away_goals:
-            return (scheme.points_win, scheme.points_loss)
-        if home_goals < away_goals:
-            return (scheme.points_loss, scheme.points_win)
-        return (scheme.points_draw, scheme.points_draw)
+        return points_for(home_goals, away_goals, scheme)
 
     def _auto_points(self):
         """Instance-method wrapper used by ``save()``'s auto-fill path."""

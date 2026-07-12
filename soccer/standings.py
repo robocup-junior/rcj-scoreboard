@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from core.models import Stage, StageEntry, Team
 from soccer.models import Match, SoccerStageConfig
+from soccer.points import points_for
 
 
 @dataclass(slots=True)
@@ -105,8 +106,8 @@ def _annotate_effective_points(matches: list[Match], scheme) -> None:
     - Non-byes with persisted points: use them as-is (explicit host
       overrides survive).
     - Non-byes with null points, ``COMPLETED`` status, persisted goals:
-      derive via goal comparison + ``scheme.points_{win,draw,loss}``
-      — same formula as ``Match._auto_points``.
+      derive via ``soccer.points.points_for`` — the same formula
+      ``Match._auto_points`` uses.
     - Non-byes with null points, FORFEITED or WITHDRAWN_FORFEIT status:
       malformed. Mark ``_eff_skip=True`` and skip in both fold and
       H2H — goals do not indicate who forfeited (the points column
@@ -124,8 +125,6 @@ def _annotate_effective_points(matches: list[Match], scheme) -> None:
     instances already headed for garbage collection.)
     """
     pw = scheme.points_win
-    pl = scheme.points_loss
-    pd = scheme.points_draw
     for m in matches:
         m._eff_skip = False
 
@@ -168,15 +167,8 @@ def _annotate_effective_points(matches: list[Match], scheme) -> None:
             m._eff_home_points = 0
             m._eff_away_points = 0
             m._eff_skip = True
-        elif m.home_goals > m.away_goals:
-            m._eff_home_points = pw
-            m._eff_away_points = pl
-        elif m.home_goals < m.away_goals:
-            m._eff_home_points = pl
-            m._eff_away_points = pw
         else:
-            m._eff_home_points = pd
-            m._eff_away_points = pd
+            m._eff_home_points, m._eff_away_points = points_for(m.home_goals, m.away_goals, scheme)
 
 
 def _fold_match_stats(rows: dict[int, Row], matches: list[Match]) -> None:

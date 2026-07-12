@@ -11,6 +11,8 @@ import contextlib
 import datetime
 from collections import defaultdict
 
+from soccer.points import points_for
+
 from .country import resolve_country
 from .plan import (
     Action,
@@ -139,19 +141,6 @@ def _group_int(group_name):
     return group_name_to_int(group_name)
 
 
-def _points_for(home_goals, away_goals, params):
-    """Recompute (home_points, away_points) from goals + the host points scheme.
-
-    Mirrors ``Match.auto_points_for`` but reads the scheme off ImportParams (the
-    planner is pure and has no Tournament). Design §3 is explicit: CatiGoal
-    standings stats are not imported — points are derived locally."""
-    if home_goals > away_goals:
-        return params.points_win, params.points_loss
-    if home_goals < away_goals:
-        return params.points_loss, params.points_win
-    return params.points_draw, params.points_draw
-
-
 def plan_teams(feed, params):
     """One PlannedTeam per distinct catigoal team id. Resolves country;
     unresolved -> host default + country_flagged=True."""
@@ -262,7 +251,9 @@ def plan_matches(feed, stages, params):
                     )
                 )
                 continue
-            hp, ap = _points_for(m.goals1, m.goals2, params)
+            # Design §3: CatiGoal standings stats are not imported — points
+            # are derived locally from the ImportParams scheme.
+            hp, ap = points_for(m.goals1, m.goals2, params)
             matches.append(
                 PlannedMatch(
                     home_team_cid=m.team1_id,
