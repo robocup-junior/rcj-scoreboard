@@ -146,6 +146,32 @@ def test_temporary_hotfix_preserves_conflict_after_team_reassignment(client):
     assert match.home_team_id == replacement.pk
 
 
+def test_temporary_hotfix_skips_audit_entry_with_unparseable_version(client):
+    # Regression for the TypeError/ValueError guard in
+    # _scheduled_stale_retry_safe: an audit entry whose recorded new
+    # version does not int()-parse must be skipped, not blow up the
+    # stale-retry classification with an unhandled ValueError (500).
+    from auditlog.models import LogEntry
+
+    match, _token, raw, _editor = _setup()
+    original_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
+    LogEntry.objects.log_create(
+        match,
+        action=LogEntry.Action.UPDATE,
+        changes={"version": [str(original_version), "not-a-number"]},
+    )
+    resp = _post(
+        client,
+        raw,
+        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
 def test_host_completed_first_is_terminal(client):
     match, _token, raw, _editor = _setup()
     Match.objects.filter(pk=match.pk).update(

@@ -61,7 +61,14 @@ def _scheduled_stale_retry_safe(match, submitted_version):
             continue
         try:
             new_version = int(version_change[1])
-        except TypeError, ValueError:
+        # Two separate except clauses, not ``except (TypeError,
+        # ValueError):`` — ruff 0.15 reformats the tuple form to the
+        # parenless Py2-looking ``except TypeError, ValueError:`` on
+        # Python 3.14, which is semantically equivalent but reads as
+        # a style bug. Split clauses survive the formatter.
+        except TypeError:
+            continue
+        except ValueError:
             continue
         if new_version <= submitted_version:
             break
