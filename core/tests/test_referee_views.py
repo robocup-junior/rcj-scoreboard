@@ -673,7 +673,7 @@ def test_create_with_next_carries_to_detail(client):
     assert response.status_code == 302
     referee = Referee.objects.get(tournament=t, last_name="Lovelace")
     assert response.url.startswith(_detail_url(t, referee))
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+    assert "next=/back/to/autoplace/" in response.url
 
 
 def test_create_with_unsafe_next_falls_back_to_detail(client):
@@ -804,7 +804,7 @@ def test_referee_update_with_next_carries_to_detail(client):
     assert response.url.startswith(
         reverse("tournament:referee_detail", kwargs={"slug": t.slug, "pk": referee.pk})
     )
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+    assert "next=/back/to/autoplace/" in response.url
 
 
 def test_availability_form_without_next_has_no_bogus_next_field(client):

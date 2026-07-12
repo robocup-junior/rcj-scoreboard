@@ -11,7 +11,7 @@ textbook open-redirect. :func:`safe_next_url` is that single gate; views
 and templates only ever consume its validated output.
 """
 
-from urllib.parse import urlencode
+from urllib.parse import quote
 
 from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -45,14 +45,20 @@ def safe_next_url(request) -> str | None:
 
 
 def append_next(url: str, next_url: str | None) -> str:
-    """Return ``url`` with ``?next=<next_url>`` appended (urlencoded).
+    """Return ``url`` with ``?next=<next_url>`` appended (percent-encoded).
+
+    This is the single implementation of the "carry ``next`` forward" rule;
+    the ``url_with_next`` template tag delegates here. Encodes with
+    :func:`urllib.parse.quote` keeping ``/`` literal — the same encoding as
+    Django's ``urlencode`` template filter, so links built in Python and
+    links rendered in templates are byte-identical.
 
     No-op when ``next_url`` is falsy, so callers can pass an unvalidated /
     absent value straight through without branching.
     """
     if not next_url:
         return url
-    return f"{url}?{urlencode({'next': next_url})}"
+    return f"{url}?next={quote(next_url, safe='/')}"
 
 
 class NextUrlMixin:

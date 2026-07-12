@@ -575,7 +575,7 @@ def test_venue_create_with_next_carries_to_detail(client):
     venue = t.venues.get(name="Field 01")
     detail = _detail_url(t, league, venue)
     assert response.url.startswith(detail)
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+    assert "next=/back/to/autoplace/" in response.url
 
 
 def test_venue_create_with_unsafe_next_falls_back_to_list(client):
@@ -708,7 +708,7 @@ def test_venue_update_with_next_carries_to_detail(client):
     )
     assert response.status_code == 302
     assert response.url.startswith(_detail_url(t, league, venue))
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+    assert "next=/back/to/autoplace/" in response.url
 
 
 def test_availability_form_without_next_has_no_bogus_next_field(client):

@@ -774,7 +774,7 @@ class TestAutoplacePreconditionFixLinks:
         plan = _build_plan(stage)
         by_label = {p.label: p for p in plan.preconditions}
         confirm = _confirm_url(tournament, league, stage)
-        encoded = quote(confirm, safe="")
+        encoded = quote(confirm, safe="/")
 
         for label in ("Venue availability present", "Referee availability present"):
             assert f"next={encoded}" in by_label[label].fix_url

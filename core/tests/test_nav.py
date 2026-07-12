@@ -45,7 +45,16 @@ def test_safe_next_returns_none_for_empty_value():
 
 
 def test_append_next_adds_querystring():
-    assert append_next("/target/", "/back/here/") == "/target/?next=%2Fback%2Fhere%2F"
+    assert append_next("/target/", "/back/here/") == "/target/?next=/back/here/"
+
+
+def test_append_next_encodes_reserved_and_non_ascii_chars():
+    """append_next uses the same encoding as the url_with_next template tag
+    (quote with ``/`` kept literal), so Python-built and template-built
+    links are byte-identical."""
+    assert append_next("/target/", "/back/?page=2&q=a=b&city=košice") == (
+        "/target/?next=/back/%3Fpage%3D2%26q%3Da%3Db%26city%3Dko%C5%A1ice"
+    )
 
 
 def test_append_next_noop_when_next_is_none():
@@ -63,3 +72,17 @@ def test_url_with_next_tag_appends_only_when_next_present():
     assert with_next == "/t/demo/referees/?next=/back/to/autoplace/"
     without = tpl.render(Context({"next_url": None}))
     assert without == "/t/demo/referees/"
+
+
+@pytest.mark.django_db
+def test_url_with_next_tag_encoding_locked_for_reserved_and_non_ascii_chars():
+    """Locks the exact byte encoding of the rendered href: querystring
+    delimiters (?, &, =) are percent-encoded, ``/`` stays literal, and
+    non-ASCII is UTF-8 percent-encoded — captured from the original
+    urlencode-filter implementation so the append_next delegation cannot
+    silently change rendered links."""
+    from django.template import Context, Template
+
+    tpl = Template("{% load nav_extras %}{% url_with_next 'tournament:referee_list' slug='demo' %}")
+    rendered = tpl.render(Context({"next_url": "/back/?page=2&q=a=b&city=košice"}))
+    assert rendered == ("/t/demo/referees/?next=/back/%3Fpage%3D2%26q%3Da%3Db%26city%3Dko%C5%A1ice")
