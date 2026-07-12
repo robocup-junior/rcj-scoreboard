@@ -38,29 +38,7 @@
     </dl>
   </div>
 
-  {% if plan.preconditions %}
-    <div class="panel">
-      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
-      <table class="table table-sm table-borderless">
-        <tbody>
-          {% for p in plan.preconditions %}
-            <tr>
-              <td style="width:28px">
-                {% if p.status == "ok" %}<span class="pill ok">✓</span>
-                {% elif p.status == "warn" %}<span class="pill warn">⚠</span>
-                {% else %}<span class="pill danger">✗</span>{% endif %}
-              </td>
-              <td>
-                <strong>{{ p.label }}</strong>
-                {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
-                {% if p.fix_url and p.fix_label %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
+  {% include "stage/_preconditions_panel.html" %}
 
   {% if plan.proposed_placed or plan.proposed_unplaced %}
     {% if plan.proposed_placed %}

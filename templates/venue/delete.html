@@ -1,9 +1,8 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "tournament/_base_confirm.html" %}
 
-{% block tournament_content %}
-<h2 class="h4 mb-3">Delete venue: {{ venue.name }}</h2>
+{% block confirm_heading %}Delete venue: {{ venue.name }}{% endblock %}
 
-<div class="alert alert-warning">
+{% block confirm_warning %}
   <strong>This action cannot be undone.</strong>
   {% if availability_count %}
     This venue has {{ availability_count }} availability window(s);
@@ -11,14 +10,8 @@
   {% else %}
     This venue has no availability windows.
   {% endif %}
-</div>
-
-<form method="post" novalidate>
-  {% csrf_token %}
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-danger">Delete venue</button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
-  </div>
-</form>
 {% endblock %}
+
+{% block confirm_submit_label %}Delete venue{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% comment %}
+  Shared skeleton for destructive confirm pages (delete X, remove
+  entry, unfreeze stage). Renders: optional breadcrumb, an h2
+  heading, an alert-warning box, an optional refusal error, and a
+  POST form with a danger submit + Cancel link.
+
+  Sub-templates supply:
+  - {% block confirm_breadcrumb %} — optional nav above the heading
+  - {% block confirm_heading %} — the "Delete foo" h2 text
+  - {% block confirm_lead %} — optional content between the heading
+    and the warning box (e.g. a page that shows its refusal error
+    above the warning instead of below)
+  - {% block confirm_warning %} — body of the alert-warning box
+  - {% block confirm_error %} — defaults to rendering the
+    ``delete_error`` context variable (deletion refused); override
+    on pages that use a different variable (e.g. ``confirm_error``
+    for typed-confirmation mismatches) or show the error elsewhere
+  - {% block confirm_form_extra %} — optional controls before the
+    buttons (e.g. a type-the-abbrev input)
+  - {% block confirm_submit %} — the whole submit button, or just
+    {% block confirm_submit_label %} to keep the btn-danger default
+  - {% block confirm_cancel_url %} — href for the Cancel link
+{% endcomment %}
+
+{% block tournament_content %}
+{% block confirm_breadcrumb %}{% endblock %}
+<h2 class="h4 mb-3">{% block confirm_heading %}{% endblock %}</h2>
+
+{% block confirm_lead %}{% endblock %}
+
+<div class="alert alert-warning">
+  {% block confirm_warning %}{% endblock %}
+</div>
+
+{% block confirm_error %}
+  {% if delete_error %}
+    <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
+  {% endif %}
+{% endblock %}
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% block confirm_form_extra %}{% endblock %}
+  <div class="d-flex gap-2">
+    {% block confirm_submit %}
+      <button type="submit" class="btn btn-danger">{% block confirm_submit_label %}{% endblock %}</button>
+    {% endblock %}
+    <a class="btn btn-outline-secondary"
+       href="{% block confirm_cancel_url %}{% endblock %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

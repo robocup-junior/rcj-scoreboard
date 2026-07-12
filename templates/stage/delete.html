@@ -1,9 +1,8 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "tournament/_base_confirm.html" %}
 
-{% block tournament_content %}
-<h2 class="h4 mb-3">Delete stage: {{ stage.name }}</h2>
+{% block confirm_heading %}Delete stage: {{ stage.name }}{% endblock %}
 
-<div class="alert alert-warning">
+{% block confirm_warning %}
   <strong>This action cannot be undone.</strong>
   Only draft stages with no entered teams can be deleted. If the
   stage has any entries or is already open/complete, the delete is
@@ -11,18 +10,8 @@
   {% if stage.soccer_config %}
     Deleting this stage also removes its soccer configuration.
   {% endif %}
-</div>
-
-{% if delete_error %}
-  <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
-{% endif %}
-
-<form method="post" novalidate>
-  {% csrf_token %}
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-danger">Delete stage</button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
-  </div>
-</form>
 {% endblock %}
+
+{% block confirm_submit_label %}Delete stage{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}{% endblock %}

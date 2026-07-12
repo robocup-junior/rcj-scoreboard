@@ -49,28 +49,7 @@
     also deletes the matches.
   </div>
 
-  {% if plan.preconditions %}
-    <div class="panel">
-      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
-      <table class="table table-sm table-borderless">
-        <tbody>
-          {% for p in plan.preconditions %}
-            <tr>
-              <td style="width:28px">
-                {% if p.status == "ok" %}<span class="pill ok">✓</span>
-                {% elif p.status == "warn" %}<span class="pill warn">⚠</span>
-                {% else %}<span class="pill danger">✗</span>{% endif %}
-              </td>
-              <td>
-                <strong>{{ p.label }}</strong>
-                {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
+  {% include "stage/_preconditions_panel.html" %}
 
   <form method="post"
         action="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
