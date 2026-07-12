@@ -1,6 +1,6 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "tournament/_base_confirm.html" %}
 
-{% block tournament_content %}
+{% block confirm_breadcrumb %}
 <nav aria-label="breadcrumb" class="mb-2">
   <ol class="breadcrumb mb-0 small">
     <li class="breadcrumb-item">
@@ -12,25 +12,16 @@
     <li class="breadcrumb-item active" aria-current="page">Remove entry</li>
   </ol>
 </nav>
+{% endblock %}
 
-<h2 class="h4 mb-3">Remove {{ entry.team.name }} from {{ stage.name }}?</h2>
+{% block confirm_heading %}Remove {{ entry.team.name }} from {{ stage.name }}?{% endblock %}
 
-<div class="alert alert-warning">
+{% block confirm_warning %}
   This hard-deletes the entry. If fixtures have already been generated,
   use <em>Withdraw</em> instead so already-played matches keep their
   results.
-</div>
-
-{% if delete_error %}
-  <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
-{% endif %}
-
-<form method="post" novalidate>
-  {% csrf_token %}
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-danger">Remove entry</button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
-  </div>
-</form>
 {% endblock %}
+
+{% block confirm_submit_label %}Remove entry{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}{% endblock %}
