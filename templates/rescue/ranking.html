@@ -13,6 +13,10 @@
 
 {% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
 
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print / Export PDF</a>
+{% endblock %}
+
 {% block tournament_content %}
 {% if can_edit %}
 <div class="panel">

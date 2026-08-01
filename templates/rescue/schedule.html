@@ -25,16 +25,18 @@
   {% if tab == "csv" %}
     <div class="panel-body">
       <h3 class="h5">Step 1: valid names</h3>
-      <p class="muted">Fill a CSV with columns <code>Round,Team,Map,Field,StartTime,NormalizationGroupId</code> (StartTime as ISO <code>YYYY-MM-DDTHH:MM</code>). Valid names for this stage:</p>
+      <p class="muted">Fill a CSV with columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as ISO <code>YYYY-MM-DDTHH:MM</code>). Valid names for this stage:</p>
       <div class="meta-row" style="flex-wrap:wrap;">
         <span class="pill mute">Rounds: {{ round_names|join:", " }}</span>
       </div>
       <div class="meta-row" style="flex-wrap:wrap;">
         <span class="pill mute">Fields: {{ field_names|join:", " }}</span>
       </div>
-      <div class="meta-row" style="flex-wrap:wrap;">
-        <span class="pill mute">Maps: {{ map_names|join:", " }}</span>
-      </div>
+      {% if has_maps %}
+        <div class="meta-row" style="flex-wrap:wrap;">
+          <span class="pill mute">Maps: {{ map_names|join:", " }}</span>
+        </div>
+      {% endif %}
       <h3 class="h5 mt-3">Step 2: upload</h3>
       <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
         {% csrf_token %}
@@ -52,6 +54,7 @@
         <strong>Fixed Map</strong> pins one map/normalization group to the
         whole round across every field. Rounds must equal the number of
         selected maps, and be divisible by the number of selected fields.
+        {% if not has_maps %}Simulation stages have no map concept -- runs are scored manually or via the judge stopwatch, so only rounds/fields/timing matter here.{% endif %}
       </div>
       <form method="post" novalidate>
         {% csrf_token %}
@@ -69,10 +72,12 @@
             <label class="form-label">Fields</label>
             {{ generator_form.fields_ }}
           </div>
-          <div class="col-md-2">
-            <label class="form-label">Maps</label>
-            {{ generator_form.maps }}
-          </div>
+          {% if has_maps %}
+            <div class="col-md-2">
+              <label class="form-label">Maps</label>
+              {{ generator_form.maps }}
+            </div>
+          {% endif %}
         </div>
         <div class="row g-3 mt-1">
           <div class="col-md-2">

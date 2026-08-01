@@ -29,6 +29,7 @@ from rescue.documents import (
     validate_blocks_shape,
 )
 from rescue.models import (
+    MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
     RescueField,
     RescueMap,
@@ -148,10 +149,19 @@ def _line_tile_type(payload):
         }
     if isinstance(payload, str) and payload in LEGACY_TILE_MAP:
         data = LEGACY_TILE_MAP[payload].copy()
-        data.update({"gaps": 0, "intersections": 0, "seesaw": 0, "paths": {"left": "right", "right": "left"}})
+        data.update(
+            {
+                "gaps": 0,
+                "intersections": 0,
+                "seesaw": 0,
+                "paths": {"left": "right", "right": "left"},
+            }
+        )
         return data
     data = LEGACY_TILE_MAP["straight"].copy()
-    data.update({"gaps": 0, "intersections": 0, "seesaw": 0, "paths": {"left": "right", "right": "left"}})
+    data.update(
+        {"gaps": 0, "intersections": 0, "seesaw": 0, "paths": {"left": "right", "right": "left"}}
+    )
     return data
 
 
@@ -179,8 +189,12 @@ def normalize_line_map_definition(data, *, instance=None):
         "height": max(height, 1),
         "duration": max(duration, 0),
         "finished": bool(data.get("finished") or data.get("is_finished")),
-        "startTile": data.get("startTile") if isinstance(data.get("startTile"), dict) else {"x": -1, "y": -1, "z": -1},
-        "startTile2": data.get("startTile2") if isinstance(data.get("startTile2"), dict) else {"x": -1, "y": -1, "z": -1},
+        "startTile": data.get("startTile")
+        if isinstance(data.get("startTile"), dict)
+        else {"x": -1, "y": -1, "z": -1},
+        "startTile2": data.get("startTile2")
+        if isinstance(data.get("startTile2"), dict)
+        else {"x": -1, "y": -1, "z": -1},
         "tiles": {},
         "victims": {
             "live": max(int(victims.get("live", getattr(instance, "live_victims", 2) or 0)), 0),
@@ -211,7 +225,9 @@ def normalize_line_map_definition(data, *, instance=None):
                 "checkPoint": bool(raw_tile.get("checkPoint")),
                 "index": raw_tile.get("index") if isinstance(raw_tile.get("index"), list) else [],
                 "next": raw_tile.get("next") if isinstance(raw_tile.get("next"), list) else [],
-                "next_dir": raw_tile.get("next_dir") if isinstance(raw_tile.get("next_dir"), list) else [],
+                "next_dir": raw_tile.get("next_dir")
+                if isinstance(raw_tile.get("next_dir"), list)
+                else [],
                 "levelUp": raw_tile.get("levelUp") or None,
                 "levelDown": raw_tile.get("levelDown") or None,
                 "evacEntrance": raw_tile.get("evacEntrance", -1),
@@ -335,7 +351,9 @@ def _maze_victim(value):
 def _maze_cognitive_rings(raw_rings):
     raw_rings = raw_rings if isinstance(raw_rings, dict) else {}
     return {
-        ring: raw_rings.get(ring) if raw_rings.get(ring) in RESCUE_MAZE_COGNITIVE_RING_COLORS else "Y"
+        ring: raw_rings.get(ring)
+        if raw_rings.get(ring) in RESCUE_MAZE_COGNITIVE_RING_COLORS
+        else "Y"
         for ring in RESCUE_MAZE_COGNITIVE_RING_KEYS
     }
 
@@ -344,7 +362,10 @@ def cognitive_ring_status(rings):
     """Map a set of 5 ring colors to a victim status per the 2026 rules:
     2=harmed, 1=stable, 0=unharmed, anything else=dummy (source:
     ``helper/mazeMapPDF.js`` ``getVictimStatus``)."""
-    total = sum(RESCUE_MAZE_COGNITIVE_COLOR_VALUES.get(rings.get(k), 0) for k in RESCUE_MAZE_COGNITIVE_RING_KEYS)
+    total = sum(
+        RESCUE_MAZE_COGNITIVE_COLOR_VALUES.get(rings.get(k), 0)
+        for k in RESCUE_MAZE_COGNITIVE_RING_KEYS
+    )
     return RESCUE_MAZE_COGNITIVE_STATUS_BY_TOTAL.get(total, RESCUE_MAZE_COGNITIVE_STATUS_DUMMY)
 
 
@@ -390,7 +411,7 @@ def normalize_maze_map_definition(data, *, instance=None):
             "y": int(raw_start.get("y", 0) or 0),
             "z": int(raw_start.get("z", 0) or 0),
         }
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         start_tile = {"x": 0, "y": 0, "z": 0}
     max_x, max_y = 2 * width, 2 * length
     start_valid = (
@@ -433,8 +454,12 @@ def normalize_maze_map_definition(data, *, instance=None):
             if not isinstance(raw_cell, dict):
                 continue
             try:
-                coords = (int(raw_cell.get("x")), int(raw_cell.get("y")), int(raw_cell.get("z", 0) or 0))
-            except (TypeError, ValueError):
+                coords = (
+                    int(raw_cell.get("x")),
+                    int(raw_cell.get("y")),
+                    int(raw_cell.get("z", 0) or 0),
+                )
+            except TypeError, ValueError:
                 continue
             entries.append((coords, raw_cell))
 
@@ -447,25 +472,36 @@ def normalize_maze_map_definition(data, *, instance=None):
         cell_key = f"{x},{y},{z}"
         if odd_x and odd_y:
             raw_tile = raw_cell.get("tile") if isinstance(raw_cell.get("tile"), dict) else raw_cell
-            raw_victims = raw_tile.get("victims") if isinstance(raw_tile.get("victims"), dict) else {}
+            raw_victims = (
+                raw_tile.get("victims") if isinstance(raw_tile.get("victims"), dict) else {}
+            )
             raw_cognitive = (
-                raw_tile.get("cognitiveTargets") if isinstance(raw_tile.get("cognitiveTargets"), dict) else {}
+                raw_tile.get("cognitiveTargets")
+                if isinstance(raw_tile.get("cognitiveTargets"), dict)
+                else {}
             )
             change_floor_to = raw_tile.get("changeFloorTo")
             try:
                 change_floor_to = int(change_floor_to) if change_floor_to is not None else None
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 change_floor_to = None
             if change_floor_to is not None and not (0 <= change_floor_to < height):
                 change_floor_to = None
-            victims = {edge: _maze_victim(raw_victims.get(edge, "None")) for edge in RESCUE_MAZE_VICTIM_EDGES}
+            victims = {
+                edge: _maze_victim(raw_victims.get(edge, "None"))
+                for edge in RESCUE_MAZE_VICTIM_EDGES
+            }
             cognitive_targets = {}
             for edge in RESCUE_MAZE_VICTIM_EDGES:
                 if victims[edge] != "Cognitive":
                     cognitive_targets[edge] = None
                     continue
-                raw_edge_target = raw_cognitive.get(edge) if isinstance(raw_cognitive.get(edge), dict) else {}
-                cognitive_targets[edge] = {"rings": _maze_cognitive_rings(raw_edge_target.get("rings"))}
+                raw_edge_target = (
+                    raw_cognitive.get(edge) if isinstance(raw_cognitive.get(edge), dict) else {}
+                )
+                cognitive_targets[edge] = {
+                    "rings": _maze_cognitive_rings(raw_edge_target.get("rings"))
+                }
             tile = {
                 "checkpoint": bool(raw_tile.get("checkpoint")),
                 "black": bool(raw_tile.get("black")),
@@ -557,7 +593,9 @@ class RescueMazeMapEditorForm(forms.ModelForm):
                     "checkpoint/black/steps/speedbump/ramp/blue/red/an active floor transition."
                 )
             if tile["black"] and tile["checkpoint"]:
-                raise forms.ValidationError(f"Tile {coord}: a tile can't be both black and a checkpoint.")
+                raise forms.ValidationError(
+                    f"Tile {coord}: a tile can't be both black and a checkpoint."
+                )
             if tile["black"] and tile["steps"]:
                 raise forms.ValidationError(f"Tile {coord}: a tile can't be both black and steps.")
         return definition
@@ -581,7 +619,9 @@ class RescueMazeMapEditorForm(forms.ModelForm):
                 "height": self.instance.height,
                 "duration": self.instance.duration_seconds,
                 "finished": self.instance.is_finished,
-                "leagueType": self.cleaned_data.get("league_type", RESCUE_MAZE_LEAGUE_TYPE_STANDARD),
+                "leagueType": self.cleaned_data.get(
+                    "league_type", RESCUE_MAZE_LEAGUE_TYPE_STANDARD
+                ),
             }
         )
         self.instance.definition = definition
@@ -645,7 +685,7 @@ class RescueRunForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.stage = stage
         if stage.stage_type not in RUN_STAGE_TYPES:
-            raise ValidationError("Runs are only available for Rescue Line/Maze stages.")
+            raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
         self.fields["round"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
@@ -656,7 +696,14 @@ class RescueRunForm(forms.ModelForm):
         self.fields["field"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
             "name"
         )
-        self.fields["map"].queryset = stage.rescue_maps.order_by("name")
+        if stage.stage_type in MAP_STAGE_TYPES:
+            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
+            self.fields["map"].required = True
+        else:
+            # Simulation has no map concept at all (source: models/simRun.js
+            # carries no ``map`` field) -- drop the field entirely rather
+            # than show an always-empty, always-irrelevant dropdown.
+            del self.fields["map"]
 
     def clean(self):
         cleaned = super().clean()
@@ -709,12 +756,8 @@ class RescueScheduleGeneratorForm(forms.Form):
 
     teams = forms.ModelMultipleChoiceField(queryset=Team.objects.none())
     rounds = forms.ModelMultipleChoiceField(queryset=RescueRound.objects.none())
-    fields_ = forms.ModelMultipleChoiceField(
-        queryset=RescueField.objects.none(), label="Fields"
-    )
-    maps = forms.ModelMultipleChoiceField(
-        queryset=RescueMap.objects.none(), required=False
-    )
+    fields_ = forms.ModelMultipleChoiceField(queryset=RescueField.objects.none(), label="Fields")
+    maps = forms.ModelMultipleChoiceField(queryset=RescueMap.objects.none(), required=False)
     days = forms.IntegerField(min_value=1, initial=1)
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
@@ -735,9 +778,9 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
-        self.fields["fields_"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
-            "name"
-        )
+        self.fields["fields_"].queryset = RescueField.objects.filter(
+            tournament=tournament
+        ).order_by("name")
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
 
     def clean(self):
@@ -745,7 +788,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         rounds = cleaned.get("rounds")
         maps = cleaned.get("maps")
         fields_qs = cleaned.get("fields_")
-        if rounds is not None and maps is not None:
+        if self.stage.stage_type in MAP_STAGE_TYPES and rounds is not None and maps is not None:
             if not maps:
                 self.add_error("maps", "Select at least one map.")
             elif len(rounds) != len(maps):
@@ -784,10 +827,12 @@ class RescueReviewAssignmentForm(forms.Form):
     nullable)."""
 
     review_block = forms.ModelChoiceField(
-        queryset=RescueReviewBlock.objects.none(), widget=forms.Select(attrs={"class": "form-select"})
+        queryset=RescueReviewBlock.objects.none(),
+        widget=forms.Select(attrs={"class": "form-select"}),
     )
     reviewer = forms.ModelChoiceField(
-        queryset=RescueDocumentReviewer.objects.none(), widget=forms.Select(attrs={"class": "form-select"})
+        queryset=RescueDocumentReviewer.objects.none(),
+        widget=forms.Select(attrs={"class": "form-select"}),
     )
     team = forms.ModelChoiceField(
         queryset=Team.objects.none(),
@@ -863,9 +908,9 @@ class RescueDocumentConfigForm(forms.ModelForm):
         widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
         label="Blocks (JSON)",
         help_text=(
-            "A JSON array of blocks: [{\"block_id\": \"...\", \"title\": \"...\", "
-            "\"questions\": [{\"question_id\": \"...\", \"type\": \"input|select|scale|"
-            "picture|movie|pdf|zip|explanationOnly\", \"title\": \"...\", \"required\": true, "
+            'A JSON array of blocks: [{"block_id": "...", "title": "...", '
+            '"questions": [{"question_id": "...", "type": "input|select|scale|'
+            'picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, '
             "...}]}]. Mint a unique string id for every block_id/question_id yourself "
             "(e.g. a UUID) -- these ids are how team answers and uploaded files are addressed. "
             "Only used directly when editing via the raw-JSON fallback; the visual builder "
@@ -917,7 +962,9 @@ class RescueTeamDocumentForm(forms.ModelForm):
         model = RescueTeamDocument
         fields = ["enabled", "public", "deadline", "penalty_percent"]
         widgets = {
-            "deadline": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            "deadline": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -949,12 +996,18 @@ class RescueDocumentFileUploadForm(forms.Form):
 
     #: (max_bytes attr name, allowed extensions, content-type predicate).
     _RULES = {
-        "picture": ("MAX_PICTURE_BYTES", {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"},
-                    lambda ct: ct.startswith("image/")),
+        "picture": (
+            "MAX_PICTURE_BYTES",
+            {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"},
+            lambda ct: ct.startswith("image/"),
+        ),
         "movie": ("MAX_MOVIE_BYTES", {".mp4"}, lambda ct: ct == "video/mp4"),
         "pdf": ("MAX_PDF_BYTES", {".pdf"}, lambda ct: ct == "application/pdf"),
-        "zip": ("MAX_ZIP_BYTES", {".zip"},
-                lambda ct: ct in ("application/zip", "application/x-zip-compressed")),
+        "zip": (
+            "MAX_ZIP_BYTES",
+            {".zip"},
+            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
+        ),
     }
 
     file = forms.FileField()
@@ -970,9 +1023,7 @@ class RescueDocumentFileUploadForm(forms.Form):
         max_bytes_attr, extensions, content_type_ok = self._RULES[self.question_type]
         max_bytes = getattr(self, max_bytes_attr)
         if upload.size > max_bytes:
-            raise forms.ValidationError(
-                f"File is too large (max {max_bytes // (1024 * 1024)} MB)."
-            )
+            raise forms.ValidationError(f"File is too large (max {max_bytes // (1024 * 1024)} MB).")
         name = (upload.name or "").lower()
         if not any(name.endswith(ext) for ext in extensions):
             raise forms.ValidationError(
@@ -1007,7 +1058,9 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
             )
         name = (upload.name or "").lower()
         if not any(name.endswith(ext) for ext in self._EXTENSIONS):
-            raise forms.ValidationError(f"Invalid image extension (expected one of {sorted(self._EXTENSIONS)}).")
+            raise forms.ValidationError(
+                f"Invalid image extension (expected one of {sorted(self._EXTENSIONS)})."
+            )
         return upload
 
 
@@ -1053,10 +1106,10 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
         label="Questions (JSON)",
         help_text=(
-            "A JSON array of questions: [{\"question_id\": \"...\", \"type\": \"input|select|"
-            "scale|file|teamVote|explanationOnly\", \"title\": \"...\", \"description\": \"...\", "
-            "\"scale\": {\"least\": 1, \"most\": 5}, \"options\": [{\"key\": \"...\", \"label\": "
-            "\"...\"}], \"teamvote_leagues\": [1, 2]}]. Mint a unique string id for every "
+            'A JSON array of questions: [{"question_id": "...", "type": "input|select|'
+            'scale|file|teamVote|explanationOnly", "title": "...", "description": "...", '
+            '"scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": '
+            '"..."}], "teamvote_leagues": [1, 2]}]. Mint a unique string id for every '
             "question_id yourself (e.g. a UUID) -- this id is how team answers and uploaded "
             "files are addressed. Every question except explanationOnly is required to answer."
         ),
@@ -1076,8 +1129,12 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         ]
         widgets = {
             "top_description": forms.Textarea(attrs={"rows": 3}),
-            "opens_at": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-            "deadline": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            "opens_at": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
+            ),
+            "deadline": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
+            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):

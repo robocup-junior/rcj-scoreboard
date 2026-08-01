@@ -107,6 +107,11 @@ urlpatterns = [
         name="stage_ranking",
     ),
     path(
+        "leagues/<str:abbrev>/stages/<int:pk>/rescue/ranking/print/",
+        views.RescueRankingPrintView.as_view(),
+        name="stage_ranking_print",
+    ),
+    path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/technical-challenge/",
         technical_challenge.RescueTechnicalChallengeScoreView.as_view(),
         name="stage_technical_challenge",

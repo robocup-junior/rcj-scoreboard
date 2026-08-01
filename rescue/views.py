@@ -51,6 +51,7 @@ from rescue.forms import (
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
+    MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
     RescueField,
     RescueMap,
@@ -91,6 +92,16 @@ def _is_run_stage(stage):
 
 def _require_run_stage(stage):
     if not _is_run_stage(stage):
+        raise Http404
+    return stage
+
+
+def _is_map_stage(stage):
+    return stage.stage_type in MAP_STAGE_TYPES
+
+
+def _require_map_stage(stage):
+    if not _is_map_stage(stage):
         raise Http404
     return stage
 
@@ -238,6 +249,7 @@ class RescueStageLandingView(PublicOrMemberMixin, _StageScopedMixin, TemplateVie
         stage = _require_rescue_stage(self.get_stage())
         league = _require_rescue_league(self.get_league())
         is_run_stage = _is_run_stage(stage)
+        has_maps = _is_map_stage(stage)
         is_technical_challenge_stage = _is_technical_challenge_stage(stage)
         ctx.update(
             {
@@ -248,15 +260,17 @@ class RescueStageLandingView(PublicOrMemberMixin, _StageScopedMixin, TemplateVie
                     stage.stage_type, stage.stage_type
                 ),
                 "is_run_stage": is_run_stage,
+                "has_maps": has_maps,
                 "is_technical_challenge_stage": is_technical_challenge_stage,
                 "can_edit": can_edit_tournament(self.request.user, self.tournament),
             }
         )
         if is_run_stage:
-            ctx["map_count"] = stage.rescue_maps.count()
             ctx["run_count"] = RescueRun.objects.filter(stage=stage).count()
             ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
+            if has_maps:
+                ctx["map_count"] = stage.rescue_maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         return ctx
@@ -366,7 +380,7 @@ class RescueMapListView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         league = _require_rescue_league(self.get_league())
         ctx.update(
             {
@@ -381,7 +395,7 @@ class RescueMapListView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         if not can_enter_results(request.user, self.tournament):
             raise PermissionDenied
         form = RescueMapCreateForm(request.POST, stage=stage)
@@ -403,7 +417,7 @@ class RescueMapListView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
 
 class RescueMapDeleteView(EditorRequiredMixin, _StageScopedMixin, View):
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be deleted after a run has started.")
@@ -439,13 +453,13 @@ class RescueMapEditorView(PublicOrMemberMixin, _StageScopedMixin, View):
         return "rescue/maze_map_editor.html" if _is_maze_stage(stage) else "rescue/map_editor.html"
 
     def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = self._get_map(stage)
         form = self._form_class(stage)(instance=map_)
         return render(request, self._template_name(stage), self._context(stage, map_, form))
 
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = self._get_map(stage)
         if not can_enter_results(request.user, self.tournament):
             raise PermissionDenied
@@ -512,7 +526,7 @@ class RescueMapExportView(PublicOrMemberMixin, _StageScopedMixin, View):
     editor's "Export JSON" toolbar button)."""
 
     def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         common = {
             "name": map_.name,
@@ -539,7 +553,7 @@ class RescueMapImportView(EditorRequiredMixin, _StageScopedMixin, View):
     (mirrors the CMS editor's "Import JSON" toolbar button)."""
 
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be imported after a run has started.")
@@ -609,7 +623,7 @@ class RescueMapSaveAsView(HostRequiredMixin, _StageScopedMixin, View):
     """
 
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         back_to_editor = redirect(
             "rescue:stage_map_editor",
@@ -690,7 +704,7 @@ class RescueStageMapsPdfView(PublicOrMemberMixin, _StageScopedMixin, View):
     """
 
     def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        stage = _require_map_stage(_require_rescue_stage(self.get_stage()))
         league = self.get_league()
         maps = list(RescueMap.objects.filter(stage=stage).order_by("name"))
         if not maps:
@@ -730,6 +744,7 @@ class RescueScheduleView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
                 "tournament": self.tournament,
                 "league": stage.league,
                 "stage": stage,
+                "has_maps": _is_map_stage(stage),
                 "tab": kwargs.get("tab") or self.request.GET.get("tab", "generator"),
                 "generator_form": kwargs.get("generator_form")
                 or RescueScheduleGeneratorForm(stage=stage),
@@ -786,6 +801,7 @@ class RescueScheduleView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
                 lunch_minutes=data["lunch_minutes"],
                 start_time=start_time,
                 schedule_mode=data["schedule_mode"],
+                require_maps=_is_map_stage(stage),
             )
         except ValueError as exc:
             form.add_error(None, str(exc))
@@ -819,7 +835,8 @@ class RescueScheduleView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
             return self.render_to_response(ctx)
         raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
         reader = csv.DictReader(io.StringIO(raw))
-        expected = {"Round", "Team", "Map", "Field", "StartTime", "NormalizationGroupId"}
+        base_columns = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
+        expected = base_columns | {"Map"} if _is_map_stage(stage) else base_columns
         if not expected.issubset(set(reader.fieldnames or [])):
             form.add_error(
                 "file",
@@ -885,13 +902,14 @@ class RescueScheduleView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
         }
         maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
         teams_by_name = {t.name: t for t in stage.league.teams.all()}
+        stage_needs_map = _is_map_stage(stage)
 
         to_create = []
         skipped = []
         for row in preview:
             field = fields_by_name.get(row["field"])
-            map_ = maps_by_name.get(row["map"])
-            if field is None or map_ is None:
+            map_ = maps_by_name.get(row["map"]) if row["map"] else None
+            if field is None or (stage_needs_map and map_ is None):
                 skipped.append(row)
                 continue
             to_create.append(
@@ -962,6 +980,7 @@ class RescueRunOverviewView(PublicOrMemberMixin, _StageScopedMixin, TemplateView
                 "tournament": self.tournament,
                 "league": stage.league,
                 "stage": stage,
+                "has_maps": _is_map_stage(stage),
                 "page": page,
                 "runs": page.object_list,
                 "can_edit": can_enter_results(self.request.user, self.tournament),
@@ -1102,4 +1121,41 @@ class RescueRankingView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
             slug=self.tournament.slug,
             abbrev=stage.league.abbrev,
             pk=stage.pk,
+        )
+
+
+class RescueRankingPrintView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
+    """Standalone, chrome-free standings page for Ctrl+P -> "Save as PDF"
+    (source: CMS ``admin/rankingPrint/<type>_<rule>.pug``, its own
+    dedicated print layout reached from the "Print ranking" button on
+    ``admin/games.pug`` -- the source never generates a PDF binary
+    server-side for rankings either, only for map scoresheets
+    (``helper/scoreSheetPDFLine2.js`` etc.); this mirrors that exactly
+    rather than inventing a new server-rendered-PDF code path).
+
+    Same visibility rule as :class:`RescueRankingView`: undisclosed
+    rankings stay members/host/editor-only even on a public tournament."""
+
+    template_name = "rescue/ranking_print.html"
+
+    def get(self, request, *args, **kwargs):
+        stage = _require_run_stage(_require_rescue_stage(self.get_stage()))
+        config = getattr(stage, "rescue_ranking_config", None)
+        disclose = config.disclose if config else False
+        if not _can_view_ranking(request.user, self.tournament, disclose):
+            raise Http404
+        rows, mode, best_n = compute_ranking(stage, config=config)
+        return render(
+            request,
+            self.template_name,
+            {
+                "tournament": self.tournament,
+                "league": stage.league,
+                "stage": stage,
+                "rows": rows,
+                "mode": mode,
+                "mode_label": RescueRankingConfig.Mode(mode).label,
+                "best_n": best_n,
+                "generated_at": timezone.now(),
+            },
         )

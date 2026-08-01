@@ -22,7 +22,7 @@
     <div class="row g-2">
       <div class="col-md-3"><strong>Round</strong><div>{{ run.round.name|default:"&mdash;" }}</div></div>
       <div class="col-md-3"><strong>Field</strong><div>{{ run.field.name }}</div></div>
-      <div class="col-md-3"><strong>Map</strong><div>{{ run.map.name }}</div></div>
+      {% if run.map %}<div class="col-md-3"><strong>Map</strong><div>{{ run.map.name }}</div></div>{% endif %}
       <div class="col-md-3"><strong>Status</strong><div>{{ run.get_status_display }}</div></div>
     </div>
   </div>

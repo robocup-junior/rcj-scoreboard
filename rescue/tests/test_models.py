@@ -63,6 +63,14 @@ class TestRescueMap:
         with pytest.raises(ValidationError):
             map_.full_clean()
 
+    def test_rejects_simulation_stage(self):
+        """Simulation is a run stage (RescueRun works there) but has no map
+        concept at all -- source: models/simRun.js carries no map field."""
+        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="simulation")
+        map_ = RescueMap(stage=stage, name="M1")
+        with pytest.raises(ValidationError):
+            map_.full_clean()
+
     def test_same_name_allowed_across_different_stages(self):
         stage_a = _run_stage()
         stage_b = _run_stage()

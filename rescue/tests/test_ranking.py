@@ -287,3 +287,52 @@ def test_ranking_view_non_host_cannot_save_settings(client):
     )
     assert resp.status_code == 403
     assert not RescueRankingConfig.objects.filter(stage=stage).exists()
+
+
+# ---------------------------------------------------------------------------
+# RescueRankingPrintView
+# ---------------------------------------------------------------------------
+
+
+def _stage_ranking_print_url(tournament, league, stage):
+    from django.urls import reverse
+
+    return reverse(
+        "rescue:stage_ranking_print",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+def test_ranking_print_view_shows_disclosed_ranking_to_anonymous(client):
+    tournament = TournamentFactory(is_public=True)
+    stage = _run_stage(tournament)
+    RescueRankingConfig.objects.create(stage=stage, disclose=True)
+    team = TeamFactory(league=stage.league, name="PublicTeam")
+    RescueRunFactory(stage=stage, team=team, score=10)
+
+    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
+    assert resp.status_code == 200
+    assert b"PublicTeam" in resp.content
+    # standalone document: no app shell/sidebar chrome leaking in.
+    assert b"app-sidebar" not in resp.content
+
+
+def test_ranking_print_view_hides_undisclosed_ranking_from_anonymous(client):
+    tournament = TournamentFactory(is_public=True)
+    stage = _run_stage(tournament)
+    RescueRankingConfig.objects.create(stage=stage, disclose=False)
+
+    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
+    assert resp.status_code == 404
+
+
+def test_ranking_print_view_undisclosed_still_visible_to_members(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    team = TeamFactory(league=stage.league, name="MemberTeam")
+    RescueRunFactory(stage=stage, team=team, score=10)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
+    assert resp.status_code == 200
+    assert b"MemberTeam" in resp.content

@@ -69,7 +69,7 @@
           <thead>
             <tr>
               {% if can_edit %}<th></th>{% endif %}
-              <th>Start</th><th>Round</th><th>Team</th><th>Field</th><th>Map</th>
+              <th>Start</th><th>Round</th><th>Team</th><th>Field</th>{% if has_maps %}<th>Map</th>{% endif %}
               <th>Score</th><th>Adj.</th><th>Time</th><th>Status</th>
               {% if can_edit %}<th></th>{% endif %}
             </tr>
@@ -82,7 +82,7 @@
                 <td>{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
                 <td>{% if run.team %}{{ run.team.name }}{% else %}<span class="muted">Unassigned</span>{% endif %}</td>
                 <td>{{ run.field.name }}</td>
-                <td>{{ run.map.name }}</td>
+                {% if has_maps %}<td>{{ run.map.name }}</td>{% endif %}
                 <td>{{ run.score }}</td>
                 <td>{{ run.adjustment }}%</td>
                 <td>{{ run.time_display }}</td>

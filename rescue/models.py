@@ -18,14 +18,35 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import (
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_MAZE,
+    RESCUE_STAGE_TYPE_SIMULATION,
+)
 
-RUN_STAGE_TYPES = frozenset({RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE})
+#: Stage types that own ``RescueMap`` rows -- Simulation runs have no map
+#: concept at all in the source (``models/simRun.js`` carries no ``map``
+#: field, unlike ``lineRun.js``/``mazeRun.js``), so it is deliberately
+#: excluded here even though it *is* a run stage (see ``RUN_STAGE_TYPES``).
+MAP_STAGE_TYPES = frozenset({RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE})
+
+#: Stage types that own ``RescueRun``/``RescueRankingConfig`` rows. Wider
+#: than ``MAP_STAGE_TYPES``: Simulation runs are scored (manually, or via
+#: the judge stopwatch UI) and ranked exactly like Line/Maze, just without
+#: a map to assign.
+RUN_STAGE_TYPES = frozenset(
+    {RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE, RESCUE_STAGE_TYPE_SIMULATION}
+)
+
+
+def _validate_map_stage(stage):
+    if stage.league_app != "rescue" or stage.stage_type not in MAP_STAGE_TYPES:
+        raise ValidationError("Rescue maps are only available for Line/Maze stages.")
 
 
 def _validate_run_stage(stage):
     if stage.league_app != "rescue" or stage.stage_type not in RUN_STAGE_TYPES:
-        raise ValidationError("Rescue maps and runs are only available for Line/Maze stages.")
+        raise ValidationError("Rescue runs are only available for Line/Maze/Simulation stages.")
 
 
 def _generate_access_token():
@@ -107,6 +128,8 @@ class RescueField(models.Model):
 
 class RescueMap(models.Model):
     """A map/course assigned to runs within a Rescue Line or Maze stage.
+    Simulation stages have no map concept (see ``MAP_STAGE_TYPES``) and
+    never own ``RescueMap`` rows.
 
     ``definition`` holds the CMS-compatible Rescue Line editor payload:
     ``{"height": int, "width": int, "length": int, "tiles": {"<x>,<y>,<z>": ...}}``.
@@ -140,11 +163,14 @@ class RescueMap(models.Model):
     def clean(self):
         super().clean()
         if self.stage_id:
-            _validate_run_stage(self.stage)
+            _validate_map_stage(self.stage)
 
 
 class RescueRun(models.Model):
-    """One scheduled/scored Rescue Line or Maze run."""
+    """One scheduled/scored Rescue Line, Maze, or Simulation run. ``map``
+    is required for Line/Maze and always null for Simulation (source:
+    ``models/simRun.js`` has no ``map`` field at all -- see
+    ``MAP_STAGE_TYPES``)."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -170,7 +196,9 @@ class RescueRun(models.Model):
         blank=True,
     )
     field = models.ForeignKey(RescueField, on_delete=models.PROTECT, related_name="runs")
-    map = models.ForeignKey(RescueMap, on_delete=models.PROTECT, related_name="runs")
+    map = models.ForeignKey(
+        RescueMap, on_delete=models.PROTECT, related_name="runs", null=True, blank=True
+    )
     start_time = models.DateTimeField(null=True, blank=True)
     normalization_group = models.CharField(max_length=80, blank=True)
     score = models.IntegerField(default=0)
@@ -227,6 +255,11 @@ class RescueRun(models.Model):
             raise ValidationError({"map": "Map must belong to the same stage as the run."})
         if self.round_id and tournament_id and self.round.tournament_id != tournament_id:
             raise ValidationError({"round": "Round must belong to the same tournament as the run."})
+        if self.stage_id:
+            if self.stage.stage_type in MAP_STAGE_TYPES and not self.map_id:
+                raise ValidationError({"map": "Map is required for Line/Maze runs."})
+            if self.stage.stage_type not in MAP_STAGE_TYPES and self.map_id:
+                raise ValidationError({"map": "Simulation runs have no map."})
 
 
 class RescueRankingConfig(models.Model):

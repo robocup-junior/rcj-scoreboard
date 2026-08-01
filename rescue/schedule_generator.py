@@ -58,6 +58,7 @@ def generate_schedule(
     lunch_minutes: int,
     start_time: datetime,
     schedule_mode: str = SCHEDULE_MODE_SCRAMBLED,
+    require_maps: bool = True,
     rng: random.Random | None = None,
 ) -> list[GeneratedRun]:
     """Return the generated run list. Callers must run
@@ -66,9 +67,19 @@ def generate_schedule(
     ``teams`` is shuffled (via ``rng``, defaulting to the module-level
     ``random``) before being dealt round-robin into ``len(fields)`` columns,
     exactly like the source generator.
+
+    ``require_maps=False`` (Rescue Simulation stages, which have no map
+    concept -- source: ``models/simRun.js`` carries no ``map`` field)
+    skips every map-related validation/pairing; every generated run's
+    ``map_name`` is simply ``""``.
     """
     validate_schedule_inputs(
-        teams=teams, rounds=rounds, fields=fields, maps=maps, days=days
+        teams=teams,
+        rounds=rounds,
+        fields=fields,
+        maps=maps,
+        days=days,
+        require_maps=require_maps,
     )
     rng = rng or random.Random()
 
@@ -150,16 +161,23 @@ def generate_schedule(
 
 
 def validate_schedule_inputs(
-    *, teams: list[str], rounds: list[str], fields: list[str], maps: list[str], days: int
+    *,
+    teams: list[str],
+    rounds: list[str],
+    fields: list[str],
+    maps: list[str],
+    days: int,
+    require_maps: bool = True,
 ) -> None:
     """Raise :class:`ValueError` with the same messages as the source CMS's
     client-side checks (``games_bulk.js:117-164``)."""
     if not teams or not rounds or not fields:
         raise ValueError("Please select at least one team, one round and one field.")
-    if not maps:
-        raise ValueError("Please select at least one map.")
-    if len(rounds) != len(maps):
-        raise ValueError("Number of selected rounds must match number of selected maps.")
+    if require_maps:
+        if not maps:
+            raise ValueError("Please select at least one map.")
+        if len(rounds) != len(maps):
+            raise ValueError("Number of selected rounds must match number of selected maps.")
     if len(rounds) % len(fields) != 0:
         raise ValueError(
             "For a valid schedule, the number of rounds must be divisible by the "
@@ -167,6 +185,4 @@ def validate_schedule_inputs(
         )
     expected_days = len(rounds) // len(fields)
     if days != expected_days:
-        raise ValueError(
-            f"Selected days ({days}) must equal rounds / fields ({expected_days})."
-        )
+        raise ValueError(f"Selected days ({days}) must equal rounds / fields ({expected_days}).")
