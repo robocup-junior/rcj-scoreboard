@@ -146,15 +146,19 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
                     add_error(field_name, "This field is required for soccer leagues.")
                 else:
                     cleaned_data[field_name] = _SOCCER_SCORING_DEFAULTS[field_name]
-        return cleaned_data
-
-    if league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
+    elif league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
         cleaned_data["points_win"] = None
         cleaned_data["points_draw"] = None
         cleaned_data["points_loss"] = None
         if cleaned_data.get("bye_home_goals") in (None, ""):
             current = getattr(instance, "bye_home_goals", None)
             cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
+
+    if league_type == League.Type.RESCUE and cleaned_data.get("rescue_subleague") in (None, ""):
+        if add_error is not None:
+            add_error("rescue_subleague", "Choose which Rescue league this competes in.")
+    elif league_type != League.Type.RESCUE:
+        cleaned_data["rescue_subleague"] = ""
     return cleaned_data
 
 
@@ -200,6 +204,15 @@ class LeagueForm(forms.ModelForm):
         min_value=0,
         help_text="Soccer only: goals credited to the team that gets a bye.",
     )
+    rescue_subleague = forms.ChoiceField(
+        choices=[("", "---------"), *League.RescueSubleague.choices],
+        required=False,
+        help_text=(
+            "Rescue only: which of the five source leagues this competes "
+            "in. A Main competition stage and a Technical Challenge stage "
+            "are created automatically."
+        ),
+    )
 
     class Meta:
         model = League
@@ -211,11 +224,16 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "rescue_subleague",
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if not self.is_bound and self.instance.pk and self.instance.league_type == League.Type.SOCCER:
+        if (
+            not self.is_bound
+            and self.instance.pk
+            and self.instance.league_type == League.Type.SOCCER
+        ):
             for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                 if getattr(self.instance, field_name) is None:
                     self.initial.setdefault(field_name, default)
@@ -1010,9 +1028,11 @@ class MailComposeForm(forms.Form):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["teams"].queryset = Team.objects.filter(
-            league__tournament=tournament
-        ).select_related("league").order_by("league__abbrev", "name")
+        self.fields["teams"].queryset = (
+            Team.objects.filter(league__tournament=tournament)
+            .select_related("league")
+            .order_by("league__abbrev", "name")
+        )
 
 
 class MailTemplateForm(forms.ModelForm):
@@ -1026,7 +1046,11 @@ class MailTemplateForm(forms.ModelForm):
         fields = ["name", "subject", "html_body"]
         widgets = {
             "html_body": forms.Textarea(
-                attrs={"rows": 12, "data-rich-text": "true", "data-placeholder": "Write the template…"}
+                attrs={
+                    "rows": 12,
+                    "data-rich-text": "true",
+                    "data-placeholder": "Write the template…",
+                }
             )
         }
 

@@ -22,6 +22,7 @@ from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
+from rescue.league_provisioning import provision_default_stages
 from soccer.advance_views import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
@@ -248,6 +249,13 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
                 current_max = self.tournament.leagues.aggregate(m=Max("order"))["m"] or 0
                 form.instance.order = current_max + 1
                 self.object = form.save()
+                if self.object.league_type == League.Type.RESCUE:
+                    # A Rescue league is deterministic: it competes in
+                    # exactly one source-CMS league (rescue_subleague),
+                    # so the two stages it always needs are provisioned
+                    # right here instead of left for the host to figure
+                    # out by hand. See rescue.league_provisioning.
+                    provision_default_stages(self.object)
         except IntegrityError:
             # With the tournament row locked, order-unique collisions
             # are no longer possible. This remains the catch-all for
@@ -573,7 +581,7 @@ class _ReorderPostMixin:
     def post(self, request, *args, **kwargs):
         try:
             body = json.loads(request.body.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except json.JSONDecodeError, UnicodeDecodeError:
             return JsonResponse({"error": "invalid_json"}, status=400)
 
         ordered_ids = body.get("ordered_ids")

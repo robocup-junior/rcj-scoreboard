@@ -20,6 +20,18 @@
     {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
   </div>
 
+  <div class="panel" data-league-type-rescue-config>
+    <div class="panel-head">
+      <div class="panel-title">Rescue league</div>
+    </div>
+    <p class="muted">
+      A Rescue league competes in exactly one of the five source leagues.
+      Choosing one creates a "Main competition" stage (matching type) and
+      a "Technical Challenge" stage automatically.
+    </p>
+    {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
+  </div>
+
   {% if form.non_field_errors %}
     <div class="alert alert-danger">{{ form.non_field_errors }}</div>
   {% endif %}

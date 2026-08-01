@@ -134,6 +134,7 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "rescue_subleague",
         )
 
     def clean(self):

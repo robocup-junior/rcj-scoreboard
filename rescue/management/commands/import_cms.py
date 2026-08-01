@@ -70,15 +70,29 @@ from rescue.models import RescueField, RescueMap, RescueRankingConfig, RescueRou
 
 # CMS league id -> (scoreboard stage_type, display name). Source of truth:
 # rcj-rescue-cms-1/leagues.json (2026 ruleset). "Erebus" (Rescue
-# Simulation) is deliberately absent -- scoreboard's rescue app has no
-# Simulation map/run model yet (rescue/constants.py RUN_STAGE_TYPES is
-# Line+Maze only), so Simulation leagues/teams/maps/runs are skipped and
-# reported, never imported.
+# Simulation) is deliberately absent: scoreboard's rescue app *does* have
+# a Simulation run/schedule/ranking path now (rescue.constants.
+# RUN_STAGE_TYPES includes it, closed 2026-08-01), but this command's
+# team/run import (simruns/teams collections) was never extended to it --
+# a Phase 2 import gap, not a Phase 3 model gap. Simulation leagues/
+# teams/maps/runs are still skipped and reported here, never imported.
 _CMS_LEAGUE_INFO = {
     "Line": (RESCUE_STAGE_TYPE_LINE, "Rescue Line"),
     "LineNL": (RESCUE_STAGE_TYPE_LINE, "Rescue Line Entry"),
     "Maze": (RESCUE_STAGE_TYPE_MAZE, "Rescue Maze"),
     "MazeNL": (RESCUE_STAGE_TYPE_MAZE, "Rescue Maze Entry"),
+}
+
+# CMS league id -> League.RescueSubleague value, so imported leagues carry
+# the same deterministic subleague a host would pick by hand on
+# LeagueCreateView (core.forms.LeagueForm) -- keeps the import and manual
+# creation paths from drifting into two different ideas of what a Rescue
+# league "is".
+_CMS_LEAGUE_SUBLEAGUE = {
+    "Line": League.RescueSubleague.LINE,
+    "LineNL": League.RescueSubleague.LINE_ENTRY,
+    "Maze": League.RescueSubleague.MAZE,
+    "MazeNL": League.RescueSubleague.MAZE_ENTRY,
 }
 
 # Every Rescue league gets exactly one Stage here -- mirrors the source
@@ -269,6 +283,7 @@ def _import_leagues(competition_doc, tournament, stats):
             )
             continue
         _stage_type, display_name = info
+        subleague = _CMS_LEAGUE_SUBLEAGUE[code]
         try:
             league_obj = League.objects.get(tournament=tournament, name=display_name)
             created = False
@@ -278,16 +293,19 @@ def _import_leagues(competition_doc, tournament, stats):
             if (
                 league_obj.abbrev != _league_abbrev(code)
                 or league_obj.league_type != League.Type.RESCUE
+                or league_obj.rescue_subleague != subleague
             ):
                 league_obj.abbrev = _league_abbrev(code)
                 league_obj.league_type = League.Type.RESCUE
-                league_obj.save(update_fields=["abbrev", "league_type"])
+                league_obj.rescue_subleague = subleague
+                league_obj.save(update_fields=["abbrev", "league_type", "rescue_subleague"])
         except League.DoesNotExist:
             league_obj = League.objects.create(
                 tournament=tournament,
                 name=display_name,
                 abbrev=_league_abbrev(code),
                 league_type=League.Type.RESCUE,
+                rescue_subleague=subleague,
                 order=next_order,
             )
             next_order += 1

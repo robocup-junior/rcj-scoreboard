@@ -338,6 +338,27 @@ class League(models.Model):
         default=Type.SOCCER,
         help_text="Competition family this league belongs to.",
     )
+
+    class RescueSubleague(models.TextChoices):
+        """A Rescue league is deterministic: it competes in exactly one of
+        the source CMS's five leagues (rcj-rescue-cms-1/leagues.json), not
+        an arbitrary mix of stage types. Choosing one here drives which
+        stages get auto-provisioned (rescue.league_provisioning) instead
+        of leaving stage creation to be figured out by hand each time."""
+
+        LINE = "line", "Rescue Line"
+        LINE_ENTRY = "line_entry", "Rescue Line Entry"
+        MAZE = "maze", "Rescue Maze"
+        MAZE_ENTRY = "maze_entry", "Rescue Maze Entry"
+        SIMULATION = "simulation", "Rescue Simulation"
+
+    rescue_subleague = models.CharField(
+        max_length=16,
+        choices=RescueSubleague.choices,
+        blank=True,
+        default="",
+        help_text="Rescue only: which of the five source leagues this competes in.",
+    )
     # Soccer-only scoring. NULL means "not configured"; Rescue/OnStage ignore
     # these fields. LeagueForm/Admin require them for soccer leagues and keep
     # them blank for non-soccer leagues.
@@ -384,7 +405,9 @@ class League(models.Model):
         fallback for legacy/direct-ORM rows that bypass forms.
         """
         if self.league_type != self.Type.SOCCER:
-            raise ValueError(f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable.")
+            raise ValueError(
+                f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable."
+            )
         return LeagueScoring(
             points_win=(
                 self.points_win if self.points_win is not None else SOCCER_POINTS_WIN_DEFAULT

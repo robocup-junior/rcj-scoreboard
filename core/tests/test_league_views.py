@@ -28,6 +28,17 @@ def _soccer_league_payload(name="Infrared", abbrev="IR", **overrides):
     return payload
 
 
+def _rescue_league_payload(name="Rescue Line", abbrev="RL", subleague="line", **overrides):
+    payload = {
+        "name": name,
+        "abbrev": abbrev,
+        "league_type": "rescue",
+        "rescue_subleague": subleague,
+    }
+    payload.update(overrides)
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # LeagueListView
 # ---------------------------------------------------------------------------
@@ -194,6 +205,64 @@ def test_create_view_duplicate_abbrev_rerenders_with_error(client):
     assert t.leagues.count() == 1
 
 
+def test_create_view_rescue_league_requires_subleague(client):
+    t = TournamentFactory(is_public=False)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+
+    response = client.post(url, _rescue_league_payload(subleague=""))
+    assert response.status_code == 200  # re-render, not redirect
+    assert t.leagues.count() == 0
+    assert "rescue_subleague" in response.context["form"].errors
+
+
+@pytest.mark.parametrize(
+    "subleague,expected_stage_type",
+    [
+        ("line", "line"),
+        ("line_entry", "line"),
+        ("maze", "maze"),
+        ("maze_entry", "maze"),
+        ("simulation", "simulation"),
+    ],
+)
+def test_create_view_rescue_league_provisions_main_and_tc_stages(
+    client, subleague, expected_stage_type
+):
+    t = TournamentFactory(is_public=False)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+
+    response = client.post(url, _rescue_league_payload(subleague=subleague))
+    assert response.status_code == 302, getattr(response, "context", {}).get("form")
+
+    league = t.leagues.get(abbrev="RL")
+    assert league.rescue_subleague == subleague
+    stages = list(league.stages.order_by("order"))
+    assert [s.name for s in stages] == ["Main competition", "Technical Challenge"]
+    assert stages[0].stage_type == expected_stage_type
+    assert stages[1].stage_type == "technical_challenge"
+    assert stages[0].league_app == "rescue"
+    assert stages[1].league_app == "rescue"
+
+
+def test_create_view_soccer_league_provisions_no_stages(client):
+    t = TournamentFactory(is_public=False)
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+    url = reverse("tournament:league_create", kwargs={"slug": t.slug})
+
+    response = client.post(url, _soccer_league_payload())
+    assert response.status_code == 302
+    league = t.leagues.get(abbrev="IR")
+    assert league.stages.count() == 0
+
+
 # ---------------------------------------------------------------------------
 # LeagueDetailView
 # ---------------------------------------------------------------------------
@@ -261,8 +330,6 @@ def test_detail_view_shows_stages_in_order(client):
     assert body.index("Groups") < body.index("Finals")
 
 
-
-
 def test_detail_view_host_stage_create_link_matches_league_type(client):
     t = TournamentFactory(is_public=False)
     soccer = LeagueFactory(tournament=t, abbrev="SOC", name="Soccer", order=1)
@@ -311,6 +378,8 @@ def test_detail_view_host_stage_create_link_matches_league_type(client):
     assert rescue_create_url in rescue_html
     assert "+ New soccer stage" not in rescue_html
     assert soccer_create_url not in rescue_html
+
+
 # ---------------------------------------------------------------------------
 # LeagueDetailView — "Up next" panel
 # ---------------------------------------------------------------------------

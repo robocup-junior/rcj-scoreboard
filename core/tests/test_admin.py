@@ -28,6 +28,7 @@ def _admin_fieldset_fields(model_admin):
                 fields.append(field)
     return fields
 
+
 # admin_user and admin_client fixtures are in root conftest.py
 
 
@@ -180,6 +181,7 @@ def test_league_admin_form_clears_points_for_rescue_league():
             "points_draw": "4",
             "points_loss": "2",
             "bye_home_goals": "7",
+            "rescue_subleague": League.RescueSubleague.LINE,
         }
     )
     assert form.is_valid(), form.errors

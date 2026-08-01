@@ -183,6 +183,8 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     maze_league = League.objects.get(tournament=tournament, name="Rescue Maze")
     assert line_league.league_type == League.Type.RESCUE
     assert line_league.abbrev == "LINE"
+    assert line_league.rescue_subleague == League.RescueSubleague.LINE
+    assert maze_league.rescue_subleague == League.RescueSubleague.MAZE
 
     line_stage = Stage.objects.get(league=line_league, name="Main competition")
     maze_stage = Stage.objects.get(league=maze_league, name="Main competition")

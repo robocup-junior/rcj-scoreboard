@@ -1,14 +1,24 @@
 (() => {
   const select = document.querySelector("select[name='league_type']");
-  const soccerConfig = document.querySelector("[data-league-type-soccer-config]");
-  if (!select || !soccerConfig) return;
+  if (!select) return;
 
-  const inputs = Array.from(soccerConfig.querySelectorAll("input, select, textarea"));
+  // Each [data-league-type-<type>-config] panel is shown+enabled only
+  // when league_type equals <type>; hidden+disabled otherwise. Panels
+  // for league types not present in the DOM are simply skipped.
+  const panels = ["soccer", "rescue"]
+    .map((type) => ({
+      type,
+      el: document.querySelector(`[data-league-type-${type}-config]`),
+    }))
+    .filter((panel) => panel.el);
+
   const sync = () => {
-    const isSoccer = select.value === "soccer";
-    soccerConfig.hidden = !isSoccer;
-    for (const input of inputs) {
-      input.disabled = !isSoccer;
+    for (const { type, el } of panels) {
+      const active = select.value === type;
+      el.hidden = !active;
+      for (const input of el.querySelectorAll("input, select, textarea")) {
+        input.disabled = !active;
+      }
     }
   };
 
