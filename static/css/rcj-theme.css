@@ -2441,9 +2441,11 @@ a.upnext-link:focus-visible {
   color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .map-editor-title-fields input[type="text"] { width: 190px; }
 .map-editor-title-fields input[type="number"] { width: 68px; }
+.map-editor-title-fields select { width: auto; min-width: 0; }
 .map-editor-check input { margin-right: 4px; }
 .map-editor-workbench {
   display: grid;

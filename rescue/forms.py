@@ -782,6 +782,11 @@ class RescueScheduleGeneratorForm(forms.Form):
             tournament=tournament
         ).order_by("name")
         self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
+        # Default ``label_from_instance`` renders ``RescueMap.__str__``
+        # ("<stage name> (<league name>): <map name>") -- redundant and
+        # too wide for this select's column here, since every option is
+        # already scoped to this one stage. Show just the map name.
+        self.fields["maps"].label_from_instance = lambda obj: obj.name
 
     def clean(self):
         cleaned = super().clean()
