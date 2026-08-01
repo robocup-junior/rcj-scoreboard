@@ -1,0 +1,24 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <span class="cur">New stage</span>
+{% endblock %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">{{ form_title }}</h2>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.stage_type %}
+
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

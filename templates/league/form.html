@@ -1,16 +1,34 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">{{ form_title }}</h2>
 <form method="post" novalidate>
   {% csrf_token %}
-  {% for field in form %}
-    {% include "tournament/_form_field.html" with field=field %}
-  {% endfor %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.abbrev %}
+  {% include "tournament/_form_field.html" with field=form.league_type %}
+
+  <div class="panel" data-league-type-soccer-config>
+    <div class="panel-head">
+      <div class="panel-title">Soccer scoring</div>
+    </div>
+    <p class="muted">Only Soccer leagues use win/draw/loss points. Rescue and OnStage ignore this section.</p>
+    {% include "tournament/_form_field.html" with field=form.points_win %}
+    {% include "tournament/_form_field.html" with field=form.points_draw %}
+    {% include "tournament/_form_field.html" with field=form.points_loss %}
+    {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
+  </div>
+
+  {% if form.non_field_errors %}
+    <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+  {% endif %}
+
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
   </div>
 </form>
+<script src="{% static 'js/league_type_toggle.js' %}" defer></script>
 {% endblock %}

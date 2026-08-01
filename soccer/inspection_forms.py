@@ -12,8 +12,44 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         model = LeagueInspectionProfile
         fields = ["category", "robots_per_team"]
 
+    def __init__(self, *args, league=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.league = league or (self.instance.league if self.instance.pk else None)
+        league_type = getattr(self.league, "league_type", None)
+        self.allowed_category_choices = (
+            LeagueInspectionProfile.category_choices_for_league_type(league_type)
+            or LeagueInspectionProfile.Category.choices
+        )
+        self.fields["category"].choices = self.allowed_category_choices
+
+        default_category = LeagueInspectionProfile.default_category_for_league_type(
+            league_type
+        )
+        default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
+            league_type
+        )
+        if default_category is not None:
+            self.initial.setdefault("category", default_category)
+            self.fields["category"].initial = default_category
+            self.fields["category"].required = False
+            self.fields["category"].widget = forms.HiddenInput()
+        if default_robots is not None:
+            self.initial.setdefault("robots_per_team", default_robots)
+            self.fields["robots_per_team"].initial = default_robots
+            self.fields["robots_per_team"].required = False
+            self.fields["robots_per_team"].widget = forms.HiddenInput()
+
     def clean_category(self):
-        category = self.cleaned_data["category"]
+        league_type = getattr(self.league, "league_type", None)
+        default_category = LeagueInspectionProfile.default_category_for_league_type(
+            league_type
+        )
+        category = default_category or self.cleaned_data["category"]
+        allowed_values = {value for value, _label in self.allowed_category_choices}
+        if category not in allowed_values:
+            raise forms.ValidationError(
+                "Inspection category is not available for this league type."
+            )
         # Recorded measurements are keyed by the category's criteria
         # template, and both the editable form and the read-only history
         # page resolve that template from the *current* category at
@@ -23,13 +59,22 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         # stop showing them. A fresh profile stays fully editable.
         if (
             self.instance.pk
-            and "category" in self.changed_data
+            and category != self.instance.category
             and Inspection.objects.filter(robot__team__league=self.instance.league).exists()
         ):
             raise forms.ValidationError(
                 "Category cannot be changed once inspections have been recorded for this league."
             )
         return category
+
+    def clean_robots_per_team(self):
+        league_type = getattr(self.league, "league_type", None)
+        default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
+            league_type
+        )
+        if default_robots is not None:
+            return default_robots
+        return self.cleaned_data["robots_per_team"]
 
 
 class RobotPhotoForm(forms.ModelForm):

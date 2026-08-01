@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "auditlog",
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
+    "rescue.apps.RescueConfig",
     "public.apps.PublicConfig",
 ]
 

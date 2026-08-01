@@ -1,6 +1,7 @@
 import pytest
 from django.urls import reverse
 
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -39,7 +40,70 @@ def test_host_can_create_profile(client):
         {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
     )
     assert resp.status_code in (302, 303)
-    assert LeagueInspectionProfile.objects.filter(league=league).exists()
+    profile = LeagueInspectionProfile.objects.get(league=league)
+    assert profile.category == LeagueInspectionProfile.Category.VISION
+    assert profile.robots_per_team == 2
+
+
+@pytest.mark.parametrize(
+    ("league_type", "expected_category"),
+    [
+        (League.Type.RESCUE, League.Type.RESCUE),
+        (League.Type.ONSTAGE, League.Type.ONSTAGE),
+    ],
+)
+def test_host_can_create_non_soccer_profile_without_posted_fields(
+    client, league_type, expected_category
+):
+    league = LeagueFactory(league_type=league_type)
+    client.force_login(_host(league.tournament))
+
+    resp = client.post(_url(league), {})
+
+    assert resp.status_code in (302, 303)
+    profile = LeagueInspectionProfile.objects.get(league=league)
+    assert profile.category == expected_category
+    assert profile.robots_per_team == 1
+
+
+def test_soccer_profile_post_requires_category(client):
+    league = LeagueFactory(league_type=League.Type.SOCCER)
+    client.force_login(_host(league.tournament))
+
+    resp = client.post(_url(league), {"robots_per_team": 2})
+
+    assert resp.status_code == 200
+    assert "category" in resp.context["form"].errors
+    assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+
+
+@pytest.mark.parametrize(
+    ("league_type", "expected_category"),
+    [
+        (League.Type.RESCUE, League.Type.RESCUE),
+        (League.Type.ONSTAGE, League.Type.ONSTAGE),
+    ],
+)
+def test_non_soccer_profile_post_cannot_override_derived_category(
+    client, league_type, expected_category
+):
+    league = LeagueFactory(league_type=league_type)
+    client.force_login(_host(league.tournament))
+
+    resp = client.post(
+        _url(league),
+        {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 4},
+    )
+
+    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    if resp.status_code in (302, 303):
+        assert profile is not None
+        assert profile.category == expected_category
+        assert profile.robots_per_team == 1
+    else:
+        assert resp.status_code == 200
+        assert profile is None
+        assert resp.context["form"].errors
 
 
 def test_editor_forbidden(client):
@@ -76,7 +140,29 @@ def test_category_change_blocked_once_inspections_exist(client):
         {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
     )
     assert resp.status_code == 200  # re-rendered with the error
-    assert b"cannot be changed" in resp.content
+    assert "category" in resp.context["form"].errors
+    profile.refresh_from_db()
+    assert profile.category == LeagueInspectionProfile.Category.INFRARED
+
+
+def test_derived_category_change_blocked_once_inspections_exist(client):
+    from core.tests.factories import TeamFactory
+    from soccer.tests.factories import InspectionFactory, RobotFactory
+
+    league = LeagueFactory(league_type=League.Type.SOCCER)
+    profile = LeagueInspectionProfile.objects.create(
+        league=league, category=LeagueInspectionProfile.Category.INFRARED
+    )
+    robot = RobotFactory(team=TeamFactory(league=league))
+    InspectionFactory(robot=robot)
+    league.league_type = League.Type.RESCUE
+    league.save(update_fields=["league_type"])
+
+    client.force_login(_host(league.tournament))
+    resp = client.post(_url(league), {})
+
+    assert resp.status_code == 200
+    assert "category" in resp.context["form"].errors
     profile.refresh_from_db()
     assert profile.category == LeagueInspectionProfile.Category.INFRARED
 

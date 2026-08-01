@@ -1,0 +1,108 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Maps</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ map.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ map.name }} &middot; Line Map Editor{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'rescue:stage_map_export' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Export JSON</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div
+  data-map-editor
+  data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"
+>
+  {{ map_definition|json_script:"map-definition-data" }}
+
+  <form method="post" data-map-form novalidate>
+    {% csrf_token %}
+    <div class="map-editor-shell">
+      <div class="map-editor-topbar">
+        <div class="map-editor-title-fields">
+          <label>Name {{ form.name }}</label>
+          <label>Width {{ form.width }}</label>
+          <label>Length {{ form.length }}</label>
+          <label>Floors {{ form.height }}</label>
+          <label>Duration {{ form.duration_seconds }}</label>
+          <label>Live victims {{ form.live_victims }}</label>
+          <label>Dead victims {{ form.dead_victims }}</label>
+          <label class="map-editor-check">{{ form.is_finished }} Finished</label>
+        </div>
+        <div class="map-editor-actions">
+          <button type="button" class="btn btn-sm" data-map-undo>Undo</button>
+          <button type="button" class="btn btn-sm" data-map-redo>Redo</button>
+          <button type="button" class="btn btn-sm" data-map-copy>Copy</button>
+          <button type="button" class="btn btn-sm" data-map-cut>Cut</button>
+          <button type="button" class="btn btn-sm" data-map-paste>Paste</button>
+          <button type="button" class="btn btn-sm" data-map-rotate>Rotate selection</button>
+          <button type="button" class="btn btn-sm btn-danger" data-map-delete>Delete selection</button>
+          <button type="button" class="btn btn-sm" data-map-maxscore>Max score</button>
+          <button type="button" class="btn btn-sm" data-map-png>PNG</button>
+          <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
+          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+        </div>
+      </div>
+
+      {% if form.non_field_errors or form.errors %}
+        <div class="alert alert-danger">
+          {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+          {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="map-editor-workbench">
+        <aside class="map-editor-side map-editor-floors-panel">
+          <div class="panel-title mb-2">Floors</div>
+          <div class="map-editor-floor-buttons" data-map-floors></div>
+          <p class="map-editor-hint">Use floors for Line maps with ramps / level transitions.</p>
+          <div class="map-editor-selection-summary">
+            Selected <strong data-map-selected-count>0</strong>
+          </div>
+          <div class="map-editor-status" data-map-status></div>
+        </aside>
+
+        <section class="map-editor-grid-wrap">
+          <div class="map-editor-grid" data-map-grid></div>
+        </section>
+
+        <aside class="map-editor-palette">
+          <div class="panel-title mb-2">Line tile set</div>
+          <input class="form-control form-control-sm mb-2" type="search" placeholder="Search tiles" data-map-tile-search>
+          <div class="map-editor-palette-grid" data-map-palette></div>
+          <p class="map-editor-hint">
+            Click a palette tile, then click a cell. Click the same tile again to rotate.
+            Ctrl/Cmd-click cells to select; right-click a placed tile for obstacles,
+            speed bumps, checkpoint, starts, and floor transitions.
+          </p>
+        </aside>
+      </div>
+    </div>
+
+    {{ form.definition_json }}
+  </form>
+</div>
+
+<div class="panel mt-3">
+  <div class="panel-head"><div class="panel-title">Import JSON</div></div>
+  <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    {{ import_form.file }}
+    <button type="submit" class="btn">Import &amp; overwrite</button>
+  </form>
+</div>
+
+{% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+<script src="{% static 'js/rescue_map_editor.js' %}"></script>
+{% endblock %}

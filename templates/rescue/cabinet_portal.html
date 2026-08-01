@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}{{ team.name }} · Cabinet{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Cabinet</div>
+    <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
+  </div>
+  <div class="panel-body">
+    <p class="muted">
+      Files your league shares with every team, plus files shared just with
+      your team.
+    </p>
+  </div>
+  {% if files %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Cabinet files">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Folder</th>
+            <th>Size</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for file in files %}
+            <tr>
+              <td class="stack-title">
+                <a href="{% url 'rescue:team_cabinet_file' slug=tournament.slug team_pk=team.pk token=profile.access_token file_pk=file.pk %}">{{ file.original_name }}</a>
+              </td>
+              <td>{% if file.team_id %}Team{% else %}League{% endif %}</td>
+              <td>{{ file.size|filesizeformat }}</td>
+              <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No files yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

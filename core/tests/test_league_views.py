@@ -14,6 +14,20 @@ from core.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
+def _soccer_league_payload(name="Infrared", abbrev="IR", **overrides):
+    payload = {
+        "name": name,
+        "abbrev": abbrev,
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+    }
+    payload.update(overrides)
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # LeagueListView
 # ---------------------------------------------------------------------------
@@ -133,7 +147,7 @@ def test_create_view_host_creates_and_redirects(client):
     )
     client.force_login(host)
     url = reverse("tournament:league_create", kwargs={"slug": t.slug})
-    response = client.post(url, {"name": "Infrared", "abbrev": "ir"})
+    response = client.post(url, _soccer_league_payload(abbrev="ir"))
     assert response.status_code == 302
     detail_url = reverse(
         "tournament:league_detail",
@@ -159,7 +173,7 @@ def test_create_view_auto_appends_order(client):
     LeagueFactory(tournament=t, order=2)
     client.force_login(host)
     url = reverse("tournament:league_create", kwargs={"slug": t.slug})
-    response = client.post(url, {"name": "Third", "abbrev": "THIRD"})
+    response = client.post(url, _soccer_league_payload(name="Third", abbrev="THIRD"))
     assert response.status_code == 302
     assert t.leagues.get(abbrev="THIRD").order == 3
 
@@ -175,7 +189,7 @@ def test_create_view_duplicate_abbrev_rerenders_with_error(client):
     )
     client.force_login(host)
     url = reverse("tournament:league_create", kwargs={"slug": t.slug})
-    response = client.post(url, {"name": "Infrared v2", "abbrev": "IR"})
+    response = client.post(url, _soccer_league_payload(name="Infrared v2", abbrev="IR"))
     assert response.status_code == 200  # re-render, not redirect
     assert t.leagues.count() == 1
 
@@ -247,6 +261,56 @@ def test_detail_view_shows_stages_in_order(client):
     assert body.index("Groups") < body.index("Finals")
 
 
+
+
+def test_detail_view_host_stage_create_link_matches_league_type(client):
+    t = TournamentFactory(is_public=False)
+    soccer = LeagueFactory(tournament=t, abbrev="SOC", name="Soccer", order=1)
+    rescue = LeagueFactory(
+        tournament=t,
+        abbrev="RSC",
+        name="Rescue",
+        league_type="rescue",
+        points_win=None,
+        points_draw=None,
+        points_loss=None,
+        order=2,
+    )
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
+    client.force_login(host)
+
+    soccer_response = client.get(
+        reverse("tournament:league_detail", kwargs={"slug": t.slug, "abbrev": soccer.abbrev})
+    )
+    soccer_html = soccer_response.content.decode()
+    soccer_create_url = reverse(
+        "tournament:stage_create", kwargs={"slug": t.slug, "abbrev": soccer.abbrev}
+    )
+    rescue_create_url = reverse(
+        "rescue:stage_create", kwargs={"slug": t.slug, "abbrev": soccer.abbrev}
+    )
+    assert soccer_response.status_code == 200
+    assert "+ New soccer stage" in soccer_html
+    assert soccer_create_url in soccer_html
+    assert "+ New Rescue stage" not in soccer_html
+    assert rescue_create_url not in soccer_html
+
+    rescue_response = client.get(
+        reverse("tournament:league_detail", kwargs={"slug": t.slug, "abbrev": rescue.abbrev})
+    )
+    rescue_html = rescue_response.content.decode()
+    soccer_create_url = reverse(
+        "tournament:stage_create", kwargs={"slug": t.slug, "abbrev": rescue.abbrev}
+    )
+    rescue_create_url = reverse(
+        "rescue:stage_create", kwargs={"slug": t.slug, "abbrev": rescue.abbrev}
+    )
+    assert rescue_response.status_code == 200
+    assert "+ New Rescue stage" in rescue_html
+    assert rescue_create_url in rescue_html
+    assert "+ New soccer stage" not in rescue_html
+    assert soccer_create_url not in rescue_html
 # ---------------------------------------------------------------------------
 # LeagueDetailView — "Up next" panel
 # ---------------------------------------------------------------------------
@@ -601,7 +665,7 @@ def test_update_view_host_renames_and_redirects(client):
         "tournament:league_edit",
         kwargs={"slug": t.slug, "abbrev": "IR"},
     )
-    response = client.post(url, {"name": "Infrared (renamed)", "abbrev": "IRR"})
+    response = client.post(url, _soccer_league_payload(name="Infrared (renamed)", abbrev="IRR"))
     assert response.status_code == 302
     league.refresh_from_db()
     assert league.name == "Infrared (renamed)"
@@ -623,7 +687,7 @@ def test_update_view_rejects_duplicate_abbrev(client):
         "tournament:league_edit",
         kwargs={"slug": t.slug, "abbrev": "IR"},
     )
-    response = client.post(url, {"name": "Renamed", "abbrev": "VIS"})
+    response = client.post(url, _soccer_league_payload(name="Renamed", abbrev="VIS"))
     assert response.status_code == 200  # re-render
 
 

@@ -1763,26 +1763,39 @@ def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
 
 
 class LeagueInspectionProfile(models.Model):
-    """Per-league inspection config. Marks a soccer league inspectable.
+    """Per-league inspection config.
 
-    Resolves the fact that ``core.League`` has no machine-readable type:
-    a Host picks the ``category`` (which selects the criteria template)
-    and declares how many robots each team fields.
+    The category is derived from ``core.League.league_type``:
+    Soccer keeps its rules-specific Vision/Infrared split, Rescue uses
+    one shared profile for Line and Maze, and OnStage gets one generic
+    profile. League types without a category are not inspectable.
     """
 
     class Category(models.TextChoices):
         VISION = "vision", "Soccer Vision"
         INFRARED = "infrared", "Soccer Infrared"
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+
+    CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
+        League.Type.SOCCER: (Category.VISION, Category.INFRARED),
+        League.Type.RESCUE: (Category.RESCUE,),
+        League.Type.ONSTAGE: (Category.ONSTAGE,),
+    }
+    ROBOTS_PER_TEAM_BY_LEAGUE_TYPE = {
+        League.Type.RESCUE: 1,
+        League.Type.ONSTAGE: 1,
+    }
+
 
     league = models.OneToOneField(
         League,
         on_delete=models.CASCADE,
         related_name="inspection_profile",
     )
-    #: Hard domain cap: RCJ soccer is 2v2, so even with spares no league
-    #: fields more robots than this. ensure_robots() inserts one row per
-    #: team per number from an editor-facing GET, so an uncapped typo
-    #: (e.g. 5000) would mass-insert rows mid-tournament.
+    #: Hard domain cap: robot rows are auto-created from editor-facing GETs.
+    #: Soccer may field multiple robots; Rescue and OnStage forms pin this
+    #: value to one robot per team.
     MAX_ROBOTS_PER_TEAM = 10
 
     category = models.CharField(max_length=16, choices=Category.choices)
@@ -1796,7 +1809,7 @@ class LeagueInspectionProfile(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(category__in=["vision", "infrared"]),
+                condition=models.Q(category__in=["vision", "infrared", "rescue", "onstage"]),
                 name="soccer_inspectionprofile_category_valid",
             ),
             models.CheckConstraint(
@@ -1807,6 +1820,25 @@ class LeagueInspectionProfile(models.Model):
 
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
+
+    @classmethod
+    def category_choices_for_league_type(cls, league_type):
+        """Return form choices valid for a league type."""
+        categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
+        return [(category.value, category.label) for category in categories]
+
+    @classmethod
+    def default_category_for_league_type(cls, league_type):
+        """Return the only category for single-choice league types."""
+        categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
+        if len(categories) == 1:
+            return categories[0].value
+        return None
+
+    @classmethod
+    def default_robots_per_team_for_league_type(cls, league_type):
+        """Return fixed robot count for single-robot league types."""
+        return cls.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE.get(league_type)
 
 
 class Robot(models.Model):

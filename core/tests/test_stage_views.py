@@ -89,6 +89,29 @@ def test_stage_create_host_creates_with_defaults(client):
     assert stage.order == 1
 
 
+
+def test_stage_create_host_404s_for_rescue_league(client):
+    t = TournamentFactory(is_public=False)
+    league = LeagueFactory(
+        tournament=t,
+        abbrev="RSC",
+        league_type="rescue",
+        points_win=None,
+        points_draw=None,
+        points_loss=None,
+    )
+    client.force_login(_host_on(t))
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": t.slug, "abbrev": "RSC"},
+    )
+    response = client.post(
+        url,
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1},
+    )
+    assert response.status_code == 404
+    assert league.stages.count() == 0
+
 def test_stage_create_writes_soccer_config(client):
     """Creating a stage also writes its one-to-one SoccerStageConfig so
     fixture generation has the value it needs — the host never has to

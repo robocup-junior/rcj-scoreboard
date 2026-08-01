@@ -2196,3 +2196,627 @@ a.upnext-link:focus-visible {
   margin: 0;
   text-align: center;
 }
+
+/* ═══ Rescue operations dashboard (card grid) ═══
+ * CMS migration plan Phase 3a-A: Common (Teams/Rounds/Fields) +
+ * Leagues (hero cards) grid on the tournament-level Rescue landing page.
+ */
+.rescue-section-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 22px 0 12px;
+}
+.rescue-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+  margin-bottom: 6px;
+}
+.rescue-common-card {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.rescue-common-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.rescue-common-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.rescue-common-card-title {
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.rescue-common-card-desc {
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.rescue-league-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.rescue-league-hero {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--emphasis) 0%, #1c0a10 100%);
+  color: #fff;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 16px;
+}
+.rescue-league-hero::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 5px;
+  background: var(--accent);
+}
+.rescue-league-hero-title {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+  margin-bottom: 12px;
+  line-height: 1.15;
+}
+.rescue-league-hero-title:hover {
+  text-decoration: underline;
+}
+.rescue-league-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rescue-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid rgba(255,255,255,.25);
+  background: rgba(0,0,0,.35);
+  color: #fff;
+}
+.rescue-pill-btn:hover { background: rgba(0,0,0,.5); color: #fff; }
+.rescue-pill-btn.accent {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.rescue-pill-btn.accent:hover { background: var(--accent-h); }
+.rescue-league-empty {
+  color: rgba(255,255,255,.7);
+  font-size: 12px;
+}
+
+/* ═══ Rescue document admin (card grid, one card per league —
+ * CMS migration plan follow-up: "very technical," cramped small
+ * buttons weren't taking advantage of the page's available width;
+ * mirrors the Common/Leagues card language already established on
+ * the Rescue landing page, ``.rescue-common-card``/``.rescue-league-
+ * hero`` above) ═══ */
+.rescue-doc-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.rescue-doc-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+.rescue-doc-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.rescue-doc-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.rescue-doc-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 26px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.rescue-doc-stat { min-width: 76px; }
+.rescue-doc-stat-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.rescue-doc-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  margin-top: 1px;
+}
+.rescue-doc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rescue-doc-action-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rescue-doc-action-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  min-width: 74px;
+}
+.rescue-doc-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.rescue-doc-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.rescue-doc-btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rescue-doc-btn.accent:hover { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+
+/* ═══ Rescue Line map editor ═══ */
+.map-editor-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.map-editor-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.map-editor-title-fields,
+.map-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.map-editor-title-fields label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.map-editor-title-fields input[type="text"] { width: 190px; }
+.map-editor-title-fields input[type="number"] { width: 68px; }
+.map-editor-check input { margin-right: 4px; }
+.map-editor-workbench {
+  display: grid;
+  grid-template-columns: 160px minmax(320px, 1fr) 340px;
+  gap: 12px;
+  align-items: stretch;
+  min-height: 680px;
+}
+.map-editor-side,
+.map-editor-palette,
+.map-editor-grid-wrap {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.map-editor-side,
+.map-editor-palette {
+  padding: 12px;
+  min-width: 0;
+}
+.map-editor-grid-wrap {
+  padding: 24px;
+  overflow: auto;
+  background: #e2e8f0;
+}
+.map-editor-grid {
+  display: grid;
+  gap: 1px;
+  width: max-content;
+  background: var(--line-2);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 18px 46px rgba(0,0,0,.10);
+}
+.map-editor-cell {
+  width: 60px;
+  height: 60px;
+  border: 0;
+  background: #fff;
+  cursor: crosshair;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  padding: 0;
+}
+.map-editor-cell:hover { outline: 2px solid rgba(242,98,35,.55); z-index: 2; }
+.map-editor-cell.is-empty { background: #fff; }
+.map-editor-cell.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--accent);
+  pointer-events: none;
+}
+.map-editor-cell.is-ghost { box-shadow: inset 0 0 0 999px rgba(242,98,35,.12); }
+.map-editor-cell img {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.map-editor-badge {
+  position: absolute;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(17,24,39,.82);
+  color: #fff;
+  font: 700 10px/16px 'Geist Mono', monospace;
+  pointer-events: none;
+}
+.map-editor-badge.checkpoint { top: 2px; right: 2px; background: var(--accent); }
+.map-editor-badge.start { top: 2px; left: 2px; background: var(--ok); }
+.map-editor-badge.restart { top: 20px; left: 2px; background: var(--danger); }
+.map-editor-badge.obstacle { right: 2px; bottom: 2px; background: #6e2c00; }
+.map-editor-badge.speedbump { left: 2px; bottom: 2px; background: #64748b; }
+.map-editor-badge.ramp { left: 22px; bottom: 2px; background: var(--warn); }
+.map-editor-badge.level-up { top: 22px; right: 2px; background: #10b981; }
+.map-editor-badge.level-down { top: 22px; right: 2px; background: #ef4444; }
+.map-editor-badge.index {
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(255,255,255,.88);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+}
+.map-editor-floor-buttons {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.map-editor-selection-summary,
+.map-editor-status,
+.map-editor-hint {
+  color: var(--mute);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.map-editor-selection-summary {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.map-editor-status { margin-top: 8px; color: var(--ink-2); }
+.map-editor-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.map-editor-tile-btn {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 4px 3px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 74px;
+}
+.map-editor-tile-btn:hover { background: var(--surface-2); }
+.map-editor-tile-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+.map-editor-tile-btn img { width: 36px; height: 36px; object-fit: contain; }
+.map-editor-tile-btn span,
+.map-editor-tile-btn small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+  color: var(--mute);
+}
+.map-editor-tile-btn small { font-family: 'Geist Mono', monospace; }
+.map-editor-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(17,24,39,.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.map-editor-modal {
+  width: min(520px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.25);
+}
+.map-editor-modal-head,
+.map-editor-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.map-editor-modal-foot { border-top: 1px solid var(--line); border-bottom: 0; justify-content: flex-end; }
+.map-editor-modal-head button {
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+}
+.map-editor-modal-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 14px;
+}
+.map-editor-modal-body label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.map-editor-modal-body input[type="number"] { width: 90px; }
+.map-editor-modal-body fieldset {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+.map-editor-modal-body legend {
+  float: none;
+  width: auto;
+  margin: 0 0 8px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.map-editor-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+@media (max-width: 1100px) {
+  .map-editor-workbench { grid-template-columns: 1fr; }
+  .map-editor-floor-buttons { flex-direction: row; flex-wrap: wrap; }
+  .map-editor-palette-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* ═══ Rescue Maze map editor ═══ */
+.maze-editor-workbench { grid-template-columns: 160px minmax(360px, 1fr) 300px; }
+.maze-editor-grid {
+  display: grid;
+  gap: 0;
+  width: max-content;
+  background: #1e293b;
+  padding: 2px;
+  border-radius: 4px;
+}
+.maze-editor-post { background: #1e293b; }
+.maze-editor-wall {
+  background: #cbd5e1;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.maze-editor-wall:hover { background: #94a3b8; }
+.maze-editor-wall.is-present { background: #0f172a; }
+.maze-editor-tile {
+  position: relative;
+  background: #fff;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: 'Geist Mono', monospace;
+}
+.maze-editor-tile:hover { outline: 2px solid rgba(242,98,35,.55); z-index: 2; }
+.maze-editor-tile.is-black { background: #0f172a; }
+.maze-editor-tile.is-blue { background: #bfdbfe; }
+.maze-editor-tile.is-red { background: #fecaca; }
+.maze-editor-tile.is-unreachable { opacity: .45; outline: 2px dashed var(--danger); outline-offset: -2px; }
+.maze-editor-tile .maze-badge {
+  position: absolute;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 2px;
+  color: #fff;
+  background: var(--ink-2);
+  pointer-events: none;
+}
+.maze-editor-tile .maze-badge.start { top: 1px; left: 1px; background: var(--ok); }
+.maze-editor-tile .maze-badge.checkpoint { top: 1px; right: 1px; background: var(--accent); }
+.maze-editor-tile .maze-badge.speedbump { bottom: 1px; left: 1px; background: #64748b; }
+.maze-editor-tile .maze-badge.ramp { bottom: 1px; right: 1px; background: var(--warn); }
+.maze-editor-tile .maze-badge.steps { bottom: 1px; right: 1px; background: #7c3aed; }
+.maze-editor-tile .maze-badge.elevator {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #0891b2;
+}
+.maze-editor-tile .maze-victim {
+  position: absolute;
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 1px;
+  color: #fff;
+  pointer-events: none;
+}
+.maze-editor-tile .maze-victim.top { top: 1px; left: 50%; transform: translateX(-50%); }
+.maze-editor-tile .maze-victim.bottom { bottom: 1px; left: 50%; transform: translateX(-50%); }
+.maze-editor-tile .maze-victim.left { left: 1px; top: 50%; transform: translateY(-50%); }
+.maze-editor-tile .maze-victim.right { right: 1px; top: 50%; transform: translateY(-50%); }
+.maze-victim-phi, .maze-victim-psi, .maze-victim-omega { background: #ec4899; }
+.maze-victim-cognitive { border: 1px solid rgba(0, 0, 0, 0.35); }
+/* Legacy (pre-2026) victim markers, kept only so an imported older CMS
+   export still renders something sensible on the grid. */
+.maze-victim-h, .maze-victim-s, .maze-victim-u { background: #ec4899; }
+.maze-victim-red { background: #ef4444; }
+.maze-victim-yellow { background: #f59e0b; color: #111827; }
+.maze-victim-green { background: #22c55e; }
+.maze-editor-legend-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.maze-legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.maze-legend-wall { background: #0f172a; }
+.maze-legend-tile { background: #fff; border: 1px solid var(--line); }
+.maze-legend-start { background: var(--ok); }
+.maze-legend-unreachable {
+  background: repeating-linear-gradient(45deg, var(--danger), var(--danger) 2px, #fff 2px, #fff 4px);
+}
+.map-editor-status.is-danger { color: var(--danger); font-weight: 600; }
+.maze-ring-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.maze-ring-label { color: var(--mute); font-size: 12px; min-width: 60px; }
+.maze-ring-swatches { display: flex; gap: 6px; }
+.maze-ring-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.maze-ring-swatch[data-active="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px #fff inset; }
+.maze-ring-k { background: #111827; }
+.maze-ring-r { background: #ef4444; }
+.maze-ring-y { background: #eab308; }
+.maze-ring-g { background: #22c55e; }
+.maze-ring-b { background: #3b82f6; }
+.maze-cognitive-preview { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.maze-ring-chips { display: flex; gap: 4px; }
+.maze-ring-chip { width: 18px; height: 18px; border-radius: 50%; display: inline-block; }
+.maze-status-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.maze-cognitive-quickset { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+@media (max-width: 1100px) {
+  .maze-editor-workbench { grid-template-columns: 1fr; }
+}
+.rich-text-wrapper {
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.rich-text-wrapper .ql-toolbar.ql-snow {
+  border: none;
+  border-bottom: 1px solid var(--border, #d1d5db);
+  background: var(--panel-alt-bg, #f8f9fa);
+}
+.rich-text-wrapper .ql-container.ql-snow {
+  border: none;
+  font-size: inherit;
+}
+.rich-text-wrapper .ql-editor {
+  min-height: 14rem;
+  resize: vertical;
+  overflow-y: auto;
+}
+.rich-text-wrapper .ql-editor.ql-blank::before {
+  color: #9ca3af;
+  font-style: normal;
+}

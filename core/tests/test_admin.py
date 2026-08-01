@@ -1,8 +1,10 @@
 """Admin smoke tests for User, Region, and RegionAdmin pages."""
 
 import pytest
+from django.contrib import admin
 from django.urls import reverse
 
+from core.models import League, Tournament
 from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
@@ -10,9 +12,21 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     TeamFactory,
+    TournamentFactory,
     UserFactory,
     VenueFactory,
 )
+
+
+def _admin_fieldset_fields(model_admin):
+    fields = []
+    for _title, options in model_admin.fieldsets:
+        for field in options["fields"]:
+            if isinstance(field, (list, tuple)):
+                fields.extend(field)
+            else:
+                fields.append(field)
+    return fields
 
 # admin_user and admin_client fixtures are in root conftest.py
 
@@ -115,6 +129,11 @@ def test_league_changelist_loads(admin_client):
 def test_league_add_form_loads(admin_client):
     response = admin_client.get(reverse("admin:core_league_add"))
     assert response.status_code == 200
+    content = response.content.decode()
+    assert 'name="league_type"' in content
+    assert 'name="points_win"' in content
+    assert 'name="points_draw"' in content
+    assert 'name="points_loss"' in content
 
 
 @pytest.mark.django_db
@@ -122,6 +141,68 @@ def test_league_change_form_loads(admin_client):
     league = LeagueFactory()
     response = admin_client.get(reverse("admin:core_league_change", args=[league.pk]))
     assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_league_admin_form_requires_scoring_for_soccer():
+    tournament = TournamentFactory()
+    form_cls = admin.site._registry[League].form
+    form = form_cls(
+        data={
+            "name": "Soccer",
+            "abbrev": "SOC",
+            "league_type": League.Type.SOCCER,
+            "tournament": tournament.pk,
+            "order": 1,
+            "points_win": "",
+            "points_draw": "",
+            "points_loss": "",
+            "bye_home_goals": "",
+        }
+    )
+    assert not form.is_valid()
+    for field_name in ("points_win", "points_draw", "points_loss", "bye_home_goals"):
+        assert field_name in form.errors
+
+
+@pytest.mark.django_db
+def test_league_admin_form_clears_points_for_rescue_league():
+    tournament = TournamentFactory()
+    form_cls = admin.site._registry[League].form
+    form = form_cls(
+        data={
+            "name": "Rescue",
+            "abbrev": "RSC",
+            "league_type": League.Type.RESCUE,
+            "tournament": tournament.pk,
+            "order": 1,
+            "points_win": "9",
+            "points_draw": "4",
+            "points_loss": "2",
+            "bye_home_goals": "7",
+        }
+    )
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["points_win"] is None
+    assert form.cleaned_data["points_draw"] is None
+    assert form.cleaned_data["points_loss"] is None
+
+
+@pytest.mark.django_db
+def test_tournament_admin_omits_legacy_soccer_scoring_fields():
+    fields = _admin_fieldset_fields(admin.site._registry[Tournament])
+    assert "points_win" not in fields
+    assert "points_draw" not in fields
+    assert "points_loss" not in fields
+
+
+@pytest.mark.django_db
+def test_league_admin_includes_type_before_soccer_scoring_fields():
+    fields = _admin_fieldset_fields(admin.site._registry[League])
+    assert "league_type" in fields
+    for field_name in ("points_win", "points_draw", "points_loss", "bye_home_goals"):
+        assert field_name in fields
+        assert fields.index("league_type") < fields.index(field_name)
 
 
 # ---------------------------------------------------------------------------

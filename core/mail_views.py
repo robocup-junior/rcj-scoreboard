@@ -1,0 +1,449 @@
+"""Mail: admin compose/send to teams, delivery/sent log, template manager,
+click/open tracking. Models live in ``core/mail_models.py`` — see that
+module's docstring for the app-boundary/synchronous-send rationale
+(migration plan Phase 4/5 §E).
+
+Permission tightening (plan Decision D-Mail-6): every mail-admin action
+below is gated by ``HostRequiredMixin``, scoped to *this* tournament via
+``can_edit_tournament`` — not the source's global CMS-admin flag.
+
+Click/open tracking (``MailClickTrackingView`` / ``MailOpenTrackingView``)
+is the one pair of views here that is deliberately public/unauthenticated
+— ``tracking_token`` is the entire security boundary, same shape as
+``rescue.portal``'s team self-service token. Neither view ever raises or
+differentiates its response on an unknown token (visibility-safe, same
+pattern as ``core.auth_views``'s enumeration-safe login flow).
+
+**Click tracking scope, deliberately narrower than the source**: the
+source CMS rewrites every ``<a href>`` in the composed HTML at send time.
+That is fragile HTML surgery this port does not attempt. Instead, the
+one variable substitution that is itself a link — ``${portal_url}`` — is
+wrapped in a per-recipient click-tracking redirect when (and only when)
+a template actually references it; the wrapped URL is what is
+substituted into the stored ``html_body``/``plain_body``, so clicking it
+(from the email or from the plain-text URL) is tracked by construction.
+``click_map`` keys are short per-link tokens (NOT the row's
+``tracking_token``), one per tracked link — currently at most one entry
+("the portal link"). The click-tracking route therefore always carries
+an explicit ``<link_key>`` path segment
+(``/mail/click/<token>/<link_key>/``) rather than a query param or a
+"first entry wins" fallback — simpler to implement correctly than
+resolving ambiguity, and it generalises cleanly if a second trackable
+link is ever added.
+"""
+
+import logging
+import re
+import secrets
+import smtplib
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.core.mail import EmailMultiAlternatives
+from django.db.models import Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import strip_tags
+from django.views.generic import DetailView, TemplateView, View
+
+from core.forms import MailComposeForm, MailTemplateForm
+from core.mixins import HostRequiredMixin, _TournamentScopedMixin
+from core.models import MailTemplate, OutboundEmail, Team
+from core.richtext import sanitize_host_html
+
+logger = logging.getLogger(__name__)
+
+# 1x1 transparent GIF — the standard minimal tracking-pixel byte literal
+# (GIF89a, global colour table, transparency extension). No file needed.
+_TRACKING_PIXEL_GIF = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04"
+    b"\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01L\x00;"
+)
+
+# Fallback destination for a click-tracking redirect on a garbage/expired
+# token or link key — never 404/500, never distinguishes "unknown token"
+# from "unknown link" in the response.
+_CLICK_FALLBACK_REDIRECT = "/"
+
+_VAR_RE = re.compile(r"\$\{(\w+)\}")
+
+
+def render_template(text: str, variables: dict) -> str:
+    """``${key}`` -> ``variables.get(key, "")``. Deliberately trivial
+    string substitution, no templating engine — matches the source's own
+    regex-based helper (migration plan §E)."""
+    if not text:
+        return ""
+    return _VAR_RE.sub(lambda m: str(variables.get(m.group(1), "")), text)
+
+
+def send_outbound_email(outbound_email: OutboundEmail) -> None:
+    """Synchronous send via ``EmailMultiAlternatives`` (HTML + plain-text
+    alternative — an improvement on ``core.auth_views``'s ``send_mail``,
+    which is plain-text only; fine for a one-line magic link, not for a
+    template-authored HTML email). Wrapped in try/except exactly like
+    ``core.auth_views.login_view``'s ``send_mail`` call: catch, log, never
+    crash the request — one recipient's SMTP failure must not abort the
+    rest of a bulk compose.
+
+    Caller creates the row (status QUEUED) and appends the "queued"
+    event before calling this; this function appends exactly one more
+    event ("sent" or "error") and advances status to match.
+    """
+    message = EmailMultiAlternatives(
+        subject=outbound_email.subject,
+        body=outbound_email.plain_body,
+        to=[outbound_email.to_email],
+    )
+    message.attach_alternative(outbound_email.html_body, "text/html")
+    try:
+        message.send(fail_silently=False)
+    except (ValueError, smtplib.SMTPException, OSError) as exc:
+        # ValueError: header-injection guard (see auth_views for the same
+        # belt-and-braces note). SMTPException/OSError: backend down, DNS
+        # failure, connection refused, etc.
+        logger.warning("send_outbound_email failed for %s: %s", outbound_email.to_email, exc)
+        outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
+    else:
+        outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+
+
+def _build_variables(team, tournament) -> dict:
+    """Standard variable bag available to every template, independent of
+    whether a click-tracked link is used."""
+    return {
+        "team_name": team.name,
+        "team_id": str(team.pk),
+        "tournament_name": tournament.name,
+        "league_name": team.league.name,
+    }
+
+
+def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, dict]:
+    """If any of ``texts`` (the raw, not-yet-substituted template pieces)
+    references ``${portal_url}``, mint a click-tracked redirect URL for
+    the team's portal link and return ``(value, click_map)``. Otherwise
+    return ``("", {})`` — no need to touch ``rescue`` (and no need to
+    lazily create a ``RescueTeamProfile``, see ``rescue.portal``) for a
+    template that never uses the variable.
+
+    Local import: ``core`` must not hard-depend on ``rescue`` being
+    installed (matches the deferred-import precedent already used for
+    cross-app edges elsewhere in this codebase, e.g. ``rescue/portal.py``
+    itself deferring its own ``reverse`` import).
+    """
+    if not any("${portal_url}" in (text or "") for text in texts):
+        return "", {}
+    try:
+        from rescue.portal import team_portal_url
+    except ImportError:
+        return "", {}
+    raw_url = team_portal_url(request, team)
+    link_key = secrets.token_urlsafe(8)
+    click_url = request.build_absolute_uri(
+        reverse("core:mail_click", kwargs={"token": tracking_token, "link_key": link_key})
+    )
+    return click_url, {link_key: raw_url}
+
+
+def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
+    pixel_url = request.build_absolute_uri(
+        reverse("core:mail_open", kwargs={"token": tracking_token})
+    )
+    return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
+
+
+def _report_compose_result(request, *, sent, errors, scheduled, skipped) -> None:
+    if sent:
+        messages.success(request, f"Sent {sent} email(s).")
+    if scheduled:
+        messages.info(
+            request,
+            f"{scheduled} email(s) queued for a future send time. Known limitation: no "
+            "background scheduler exists yet, so these will NOT send automatically — "
+            "nothing currently drains scheduled sends.",
+        )
+    if errors:
+        messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
+    if skipped:
+        messages.warning(request, f"Skipped {skipped} team(s) with no mentor email on file.")
+    if not (sent or errors or scheduled or skipped):
+        messages.warning(request, "No recipients selected.")
+
+
+# ---------------------------------------------------------------------------
+# Host: compose
+# ---------------------------------------------------------------------------
+
+
+class MailComposeView(HostRequiredMixin, _TournamentScopedMixin, View):
+    """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
+    UI has not landed in ``templates/team/list_all.html`` yet, so there is
+    no chip markup to reuse; this is the documented fallback) + template
+    picker (``?template=<pk>`` prefills subject/body) + subject/body
+    fields. POST: sends synchronously to every selected team's
+    ``mentor_email``, skipping and counting teams with none on file.
+    """
+
+    template_name = "mail/compose.html"
+
+    def _templates(self):
+        return MailTemplate.objects.filter(
+            Q(tournament=self.tournament) | Q(tournament__isnull=True)
+        ).order_by("-is_system", "name")
+
+    def _initial(self, request):
+        template_id = request.GET.get("template")
+        if not template_id:
+            return {}
+        template = self._templates().filter(pk=template_id).first()
+        if template is None:
+            return {}
+        return {"subject": template.subject, "html_body": template.html_body}
+
+    def _context(self, form):
+        return {"tournament": self.tournament, "form": form, "templates": self._templates()}
+
+    def get(self, request, *args, **kwargs):
+        form = MailComposeForm(tournament=self.tournament, initial=self._initial(request))
+        return render(request, self.template_name, self._context(form))
+
+    def post(self, request, *args, **kwargs):
+        form = MailComposeForm(request.POST, tournament=self.tournament)
+        if not form.is_valid():
+            return render(request, self.template_name, self._context(form))
+
+        teams = form.cleaned_data["teams"]
+        subject_raw = form.cleaned_data["subject"]
+        html_raw = sanitize_host_html(form.cleaned_data["html_body"])
+        plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
+        reserved_for = form.cleaned_data["reserved_for"]
+        now = timezone.now()
+
+        sent = errors = scheduled = skipped = 0
+
+        for team in teams:
+            if not team.mentor_email:
+                skipped += 1
+                continue
+
+            tracking_token = secrets.token_urlsafe(32)
+            variables = _build_variables(team, self.tournament)
+            portal_value, click_map = _prepare_portal_link(
+                request, team, tracking_token, subject_raw, html_raw, plain_raw
+            )
+            variables["portal_url"] = portal_value
+
+            subject = render_template(subject_raw, variables)
+            html_body = render_template(html_raw, variables)
+            plain_body = render_template(plain_raw, variables)
+            html_body = _append_open_pixel(html_body, request, tracking_token)
+
+            outbound = OutboundEmail.objects.create(
+                tournament=self.tournament,
+                team=team,
+                tracking_token=tracking_token,
+                to_email=team.mentor_email,
+                subject=subject,
+                html_body=html_body,
+                plain_body=plain_body,
+                status=OutboundEmail.Status.QUEUED,
+                reserved_for=reserved_for,
+                click_map=click_map,
+            )
+            outbound.record_event("queued")
+
+            if reserved_for and reserved_for > now:
+                # No scheduler drains this yet — leave it QUEUED and move on.
+                scheduled += 1
+                continue
+
+            send_outbound_email(outbound)
+            if outbound.status == OutboundEmail.Status.ERROR:
+                errors += 1
+            else:
+                sent += 1
+
+        _report_compose_result(request, sent=sent, errors=errors, scheduled=scheduled, skipped=skipped)
+        return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
+
+
+# ---------------------------------------------------------------------------
+# Host: sent log
+# ---------------------------------------------------------------------------
+
+
+class MailSentLogView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+    """Status-colored table of every ``OutboundEmail`` sent for this
+    tournament, filterable by team (``?team=<pk>``) and subject
+    (``?q=...``)."""
+
+    template_name = "mail/sent_log.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        qs = OutboundEmail.objects.filter(tournament=self.tournament).select_related("team")
+        team_id = self.request.GET.get("team") or ""
+        q = (self.request.GET.get("q") or "").strip()
+        if team_id:
+            qs = qs.filter(team_id=team_id)
+        if q:
+            qs = qs.filter(subject__icontains=q)
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "emails": qs[:500],
+                "teams": Team.objects.filter(league__tournament=self.tournament).order_by("name"),
+                "selected_team": team_id,
+                "q": q,
+            }
+        )
+        return ctx
+
+
+class MailDetailView(HostRequiredMixin, _TournamentScopedMixin, DetailView):
+    """One email's rendered ``html_body``/``plain_body`` + its event log."""
+
+    model = OutboundEmail
+    template_name = "mail/detail.html"
+    context_object_name = "email"
+
+    def get_queryset(self):
+        return OutboundEmail.objects.filter(tournament=self.tournament).select_related("team")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["tournament"] = self.tournament
+        return ctx
+
+
+# ---------------------------------------------------------------------------
+# Host: template manager
+# ---------------------------------------------------------------------------
+
+
+def _template_pool(tournament):
+    """Every template usable by ``tournament``: its own rows plus every
+    system (``tournament=None``) row."""
+    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
+class MailTemplateListView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+    template_name = "mail/template_list.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "templates": _template_pool(self.tournament).order_by("-is_system", "name"),
+            }
+        )
+        return ctx
+
+
+class MailTemplateCreateView(HostRequiredMixin, _TournamentScopedMixin, View):
+    template_name = "mail/template_form.html"
+
+    def _context(self, form):
+        return {"tournament": self.tournament, "form": form, "mail_template": None}
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, self._context(MailTemplateForm()))
+
+    def post(self, request, *args, **kwargs):
+        form = MailTemplateForm(request.POST)
+        if form.is_valid():
+            template = form.save(commit=False)
+            template.tournament = self.tournament
+            template.is_system = False
+            template.save()
+            messages.success(request, "Template created.")
+            return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+        return render(request, self.template_name, self._context(form))
+
+
+class MailTemplateEditView(HostRequiredMixin, _TournamentScopedMixin, View):
+    """Edit a tournament-scoped template. System templates
+    (``is_system=True``) are read-only by deliberate choice (see module
+    docstring / ``core.mail_models.MailTemplate``) — no in-place edit, no
+    per-tournament fork; reachable here (via the pooled queryset that also
+    contains system rows, same as the picker) purely so the 403 is
+    explicit and intentional rather than an incidental 404 from a
+    narrower queryset.
+    """
+
+    template_name = "mail/template_form.html"
+
+    def _template(self):
+        template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
+        if template.is_system:
+            raise PermissionDenied("System templates are read-only.")
+        return template
+
+    def _context(self, template, form):
+        return {"tournament": self.tournament, "form": form, "mail_template": template}
+
+    def get(self, request, *args, **kwargs):
+        template = self._template()
+        form = MailTemplateForm(instance=template)
+        return render(request, self.template_name, self._context(template, form))
+
+    def post(self, request, *args, **kwargs):
+        template = self._template()
+        form = MailTemplateForm(request.POST, instance=template)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Template saved.")
+            return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+        return render(request, self.template_name, self._context(template, form))
+
+
+class MailTemplateDeleteView(HostRequiredMixin, _TournamentScopedMixin, View):
+    """POST-only one-click delete (mirrors ``StageEntryWithdrawView``'s
+    action-button shape). System templates can never be deleted."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
+        if template.is_system:
+            raise PermissionDenied("System templates cannot be deleted.")
+        template.delete()
+        messages.success(request, "Template deleted.")
+        return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+
+
+# ---------------------------------------------------------------------------
+# Public: click / open tracking (unauthenticated — tracking_token IS the
+# security boundary; never 500s, never distinguishes a garbage token in
+# the response).
+# ---------------------------------------------------------------------------
+
+
+class MailClickTrackingView(View):
+    def get(self, request, token, link_key, *args, **kwargs):
+        outbound = OutboundEmail.objects.filter(tracking_token=token).first()
+        target = (outbound.click_map or {}).get(link_key) if outbound else None
+        if outbound is None or not target:
+            return redirect(_CLICK_FALLBACK_REDIRECT)
+        new_status = (
+            OutboundEmail.Status.CLICKED
+            if outbound.status not in (OutboundEmail.Status.CLICKED, OutboundEmail.Status.ERROR)
+            else None
+        )
+        outbound.record_event("clicked", status=new_status)
+        return redirect(target)
+
+
+class MailOpenTrackingView(View):
+    def get(self, request, token, *args, **kwargs):
+        outbound = OutboundEmail.objects.filter(tracking_token=token).first()
+        if outbound is not None:
+            new_status = (
+                OutboundEmail.Status.OPENED if outbound.status == OutboundEmail.Status.SENT else None
+            )
+            outbound.record_event("opened", status=new_status)
+        return HttpResponse(_TRACKING_PIXEL_GIF, content_type="image/gif")

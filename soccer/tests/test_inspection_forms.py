@@ -1,5 +1,7 @@
 import pytest
 
+from core.models import League
+from core.tests.factories import LeagueFactory
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
     ModuleForm,
@@ -24,6 +26,37 @@ def test_profile_form_rejects_zero_robots():
     )
     assert not form.is_valid()
     assert "robots_per_team" in form.errors
+
+
+def test_profile_form_soccer_requires_category_and_keeps_soccer_choices():
+    league = LeagueFactory(league_type=League.Type.SOCCER)
+    form = LeagueInspectionProfileForm(data={"robots_per_team": 2}, league=league)
+
+    assert not form.is_valid()
+    assert "category" in form.errors
+    assert {choice[0] for choice in form.fields["category"].choices if choice[0]} == {
+        LeagueInspectionProfile.Category.VISION,
+        LeagueInspectionProfile.Category.INFRARED,
+    }
+
+
+@pytest.mark.parametrize(
+    ("league_type", "expected_category"),
+    [
+        (League.Type.RESCUE, League.Type.RESCUE),
+        (League.Type.ONSTAGE, League.Type.ONSTAGE),
+    ],
+)
+def test_profile_form_non_soccer_without_category_uses_fixed_profile(
+    league_type, expected_category
+):
+    league = LeagueFactory(league_type=league_type)
+    form = LeagueInspectionProfileForm(data={}, league=league)
+
+    assert form.is_valid(), form.errors
+    profile = form.save(commit=False)
+    assert profile.category == expected_category
+    assert profile.robots_per_team == 1
 
 
 def test_photo_form_requires_image():

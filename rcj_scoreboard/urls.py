@@ -28,6 +28,7 @@ urlpatterns = [
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
+    path("t/<slug:slug>/", include("rescue.urls")),
     path("", include("core.urls")),
     # Deep-link plumbing for the referee app.
     # /r/<token>/ — fallback landing page when the app is not installed.

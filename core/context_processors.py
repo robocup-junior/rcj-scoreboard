@@ -33,6 +33,12 @@ Exposed keys
     current tournament (mirrors ``core.scopes.can_enter_results``).
     Gates the 'Enter result' sidebar row so users who would 403 on
     click never see it. False for anon / no-slug requests.
+``nav_can_edit_tournament``
+    True when the current principal may edit tournament config (mirrors
+    ``core.scopes.can_edit_tournament`` -- site admin / region admin /
+    HOST membership; narrower than ``nav_can_enter_results``, which also
+    allows EDITOR). Gates the 'Mail' sidebar row, matching Mail's own
+    ``HostRequiredMixin``. False for anon / no-slug requests.
 """
 
 import logging
@@ -56,7 +62,7 @@ logger = logging.getLogger(__name__)
 # tournament. When a future league app ships (e.g. rescue-line,
 # onstage), add its namespace here so the sidebar populates on its
 # pages too. Defined at import time because the mapping is static.
-_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer"})
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue"})
 
 
 def nav(request):
@@ -108,6 +114,7 @@ def nav(request):
     nav_tournament_leagues = []
     nav_tournament_team_count = 0
     nav_can_enter_results = False
+    nav_can_edit_tournament = False
     nav_my_matches_url = None
     if authed and current_slug is not None:
         from core.models import League, Stage, Team, TournamentMembership
@@ -131,22 +138,34 @@ def nav(request):
         nav_tournament_team_count = Team.objects.filter(
             league__tournament__slug=current_slug
         ).count()
-        # Gate the 'Enter result' sidebar row on can_enter_results so
-        # viewers / anon users on a public tournament don't see a link
-        # that 403s on click. Rebuild the predicate from already-
-        # fetched facts (user.is_superuser, membership_role from
-        # above) to avoid the Tournament+scope-helper queries — only
-        # the region-admin branch costs an extra query, and only when
-        # the user is a region admin at all.
-        if user.is_superuser or membership_role in {
-            TournamentMembership.Role.HOST,
-            TournamentMembership.Role.EDITOR,
-        }:
-            nav_can_enter_results = True
-        elif is_region_admin:
-            nav_can_enter_results = RegionAdmin.objects.filter(
+        # Gate the 'Enter result' / 'Mail' sidebar rows on can_enter_results
+        # / can_edit_tournament so viewers / anon users on a public
+        # tournament don't see a link that 403s on click. Rebuild both
+        # predicates from already-fetched facts (user.is_superuser,
+        # membership_role from above) to avoid the Tournament+scope-helper
+        # queries -- the region-admin branch costs one extra query, shared
+        # by both flags, and only runs when the user is a region admin at
+        # all. can_edit_tournament (site/region/HOST) is strictly narrower
+        # than can_enter_results (site/region/HOST/EDITOR) -- see
+        # core.scopes.
+        is_tournament_region_admin = False
+        if is_region_admin:
+            is_tournament_region_admin = RegionAdmin.objects.filter(
                 user=user, region__tournaments__slug=current_slug
             ).exists()
+        if (
+            user.is_superuser
+            or membership_role
+            in {TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR}
+            or is_tournament_region_admin
+        ):
+            nav_can_enter_results = True
+        if (
+            user.is_superuser
+            or membership_role == TournamentMembership.Role.HOST
+            or is_tournament_region_admin
+        ):
+            nav_can_edit_tournament = True
 
         from soccer.models import Referee
 
@@ -163,6 +182,7 @@ def nav(request):
         "nav_tournament_leagues": nav_tournament_leagues,
         "nav_tournament_team_count": nav_tournament_team_count,
         "nav_can_enter_results": nav_can_enter_results,
+        "nav_can_edit_tournament": nav_can_edit_tournament,
         "nav_my_matches_url": nav_my_matches_url,
     }
 

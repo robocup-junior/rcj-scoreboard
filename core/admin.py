@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 
+from core.forms import clean_league_type_scoring
 from core.models import (
     League,
     Region,
@@ -101,8 +102,8 @@ class TournamentModelAdmin(admin.ModelAdmin):
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
         (
-            "Scoring",
-            {"fields": ("points_win", "points_draw", "points_loss", "has_third_place_match")},
+            "Soccer fixtures",
+            {"fields": ("has_third_place_match",)},
         ),
         ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
@@ -120,14 +121,47 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class _LeagueAdminForm(forms.ModelForm):
+    class Meta:
+        model = League
+        fields = (
+            "tournament",
+            "name",
+            "abbrev",
+            "order",
+            "league_type",
+            "points_win",
+            "points_draw",
+            "points_loss",
+            "bye_home_goals",
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        return clean_league_type_scoring(
+            cleaned,
+            instance=self.instance,
+            add_error=self.add_error,
+        )
+
+
 @admin.register(League)
 class LeagueModelAdmin(admin.ModelAdmin):
-    list_display = ("name", "abbrev", "tournament", "order")
-    list_filter = ("tournament",)
+    form = _LeagueAdminForm
+    list_display = ("name", "abbrev", "league_type", "tournament", "order")
+    list_filter = ("league_type", "tournament")
     list_select_related = ("tournament",)
     search_fields = ("name", "abbrev", "tournament__name")
     autocomplete_fields = ("tournament",)
     readonly_fields = ("created_at",)
+    fieldsets = (
+        (None, {"fields": ("name", "abbrev", "league_type", "tournament", "order")}),
+        (
+            "Soccer scoring",
+            {"fields": ("points_win", "points_draw", "points_loss", "bye_home_goals")},
+        ),
+        ("Timestamps", {"fields": ("created_at",)}),
+    )
 
 
 @admin.register(Stage)

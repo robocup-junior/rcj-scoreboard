@@ -1,0 +1,61 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Mail</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ email.subject }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ email.subject }}{% endblock %}
+
+{% block tournament_content %}
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Details</div>
+    <span class="pill {{ email.pill_class }}">{{ email.get_status_display }}</span>
+  </div>
+  <div class="panel-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-2">To</dt>
+      <dd class="col-sm-10">{{ email.to_email }}</dd>
+      <dt class="col-sm-2">Team</dt>
+      <dd class="col-sm-10">{{ email.team.name|default:"—" }}</dd>
+      <dt class="col-sm-2">Created</dt>
+      <dd class="col-sm-10">{{ email.created_at|date:"Y-m-d H:i" }}</dd>
+      <dt class="col-sm-2">Reserved for</dt>
+      <dd class="col-sm-10">{{ email.reserved_for|date:"Y-m-d H:i"|default:"—" }}</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Events</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Delivery events">
+      <thead><tr><th>Time</th><th>Event</th></tr></thead>
+      <tbody>
+        {% for event in email.events %}
+          <tr><td class="stack-title">{{ event.time }}</td><td>{{ event.event }}</td></tr>
+        {% empty %}
+          <tr><td colspan="2" class="muted">No events recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">HTML body</div></div>
+  <div class="panel-body">
+    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.html_body }}</pre>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Plain-text body</div></div>
+  <div class="panel-body">
+    <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
+  </div>
+</div>
+{% endblock %}

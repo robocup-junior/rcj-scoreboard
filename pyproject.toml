@@ -15,6 +15,9 @@ dependencies = [
     "pillow>=12.2.0",
     "gunicorn>=26.0.0",
     "python-json-logger>=4.1.0",
+    "pymongo>=4.17.0",
+    "bleach>=6.4.0",
+    "tinycss2>=1.5.1",
 ]
 
 [dependency-groups]
@@ -27,6 +30,7 @@ dev = [
     "pytest-cov",
     "pytest-env",
     "pytest-xdist",
+    "mongomock>=4.3.0",
 ]
 
 [tool.uv]
@@ -43,6 +47,7 @@ testpaths = [
     "tests",
     "core/tests",
     "soccer/tests",
+    "rescue/tests",
     "public/tests",
 ]
 filterwarnings = [
@@ -71,7 +76,7 @@ ALLOWED_HOSTS = "testserver"
 USE_MANIFEST_STATIC = "0"
 
 [tool.coverage.run]
-source = ["core", "soccer", "public", "rcj_scoreboard"]
+source = ["core", "soccer", "rescue", "public", "rcj_scoreboard"]
 omit = [
     # Parent spec §14: "No coverage on migrations, admin config."
     "*/migrations/*",

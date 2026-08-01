@@ -310,9 +310,6 @@ class TestTournamentUpdateView:
             "start_date": tournament.start_date.isoformat(),
             "end_date": tournament.end_date.isoformat(),
             "timezone": tournament.timezone,
-            "points_win": tournament.points_win,
-            "points_draw": tournament.points_draw,
-            "points_loss": tournament.points_loss,
             "has_third_place_match": tournament.has_third_place_match,
             "is_public": tournament.is_public,
             "description": tournament.description,
@@ -350,6 +347,9 @@ class TestTournamentUpdateView:
         response = client.get(f"/t/{t.slug}/edit/")
         assert response.status_code == 200
         assert b"Pre-rename" in response.content
+        assert b'name="points_win"' not in response.content
+        assert b'name="points_draw"' not in response.content
+        assert b'name="points_loss"' not in response.content
 
     def test_host_can_save_changes(self):
         t = TournamentFactory(is_public=False, name="Pre-rename")

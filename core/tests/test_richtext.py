@@ -1,0 +1,245 @@
+"""Regression tests for the rich-text sanitizer (core/richtext.py) used
+by Mail compose/templates (``sanitize_host_html``) and Rescue Document
+Submission answers (``sanitize_answer_html``). Every test exercises a
+real payload -- allowed markup that must survive, or a concrete attack
+vector that must not -- never a bare "it ran without raising" check.
+
+Pure functions, no DB: plain pytest functions, no ``pytestmark``.
+"""
+
+from core.richtext import sanitize_answer_html, sanitize_host_html
+
+# ---------------------------------------------------------------------------
+# 1. Tag allowlist
+# ---------------------------------------------------------------------------
+
+_SEMANTIC_TAGS_HTML = (
+    "<h1>H1</h1><h2>H2</h2><h3>H3</h3><h4>H4</h4><h5>H5</h5><h6>H6</h6>"
+    "<strong>bold</strong><em>italic</em><u>under</u><s>strike</s>"
+    "<sub>sub</sub><sup>sup</sup>"
+    "<blockquote>quote</blockquote>"
+    "<ol><li>item</li></ol>"
+    "<p>para</p>Line1<br>Line2"
+    '<a href="https://example.com">link</a>'
+)
+
+
+def test_semantic_tags_survive_sanitize_answer_html():
+    out = sanitize_answer_html(_SEMANTIC_TAGS_HTML)
+    for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
+        assert f"<{tag}>" in out and f"</{tag}>" in out
+    assert "<blockquote>" in out
+    assert "<ol>" in out and "<li>" in out
+    assert "<p>" in out
+    assert "<br>" in out
+    assert '<a href="https://example.com"' in out
+
+
+def test_semantic_tags_survive_sanitize_host_html():
+    out = sanitize_host_html(_SEMANTIC_TAGS_HTML)
+    for tag in ("h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "u", "s", "sub", "sup"):
+        assert f"<{tag}>" in out and f"</{tag}>" in out
+    assert "<blockquote>" in out
+    assert "<ol>" in out and "<li>" in out
+    assert "<p>" in out
+    assert "<br>" in out
+    assert '<a href="https://example.com"' in out
+
+
+def test_img_survives_for_answer_html_only():
+    payload = '<img src="https://x.com/a.png">'
+    assert sanitize_answer_html(payload) == payload
+    # Mail has no image support at all: the whole element disappears.
+    assert sanitize_host_html(payload) == ""
+    assert "<img" not in sanitize_host_html(payload)
+
+
+# ---------------------------------------------------------------------------
+# 2. Class allowlist -- validated by value, not merely by attribute name
+# ---------------------------------------------------------------------------
+
+
+def test_allowed_ql_classes_survive_by_value():
+    for cls in (
+        "ql-indent-3",
+        "ql-align-center",
+        "ql-size-huge",
+        "ql-font-serif",
+        "ql-code-block-container",
+    ):
+        out = sanitize_answer_html(f'<div class="{cls}">x</div>')
+        assert f'class="{cls}"' in out, f"{cls} should have survived: {out!r}"
+
+
+def test_disallowed_class_values_are_dropped_tag_survives():
+    out = sanitize_answer_html('<div class="evil-xyz">x</div>')
+    assert "class=" not in out
+    assert out == "<div>x</div>"
+
+    # ql-indent-N is only valid for N in 1-8.
+    out_oob = sanitize_answer_html('<div class="ql-indent-99">x</div>')
+    assert "class=" not in out_oob
+    assert out_oob == "<div>x</div>"
+
+
+# ---------------------------------------------------------------------------
+# 3. data-list allowlist -- validated by value
+# ---------------------------------------------------------------------------
+
+
+def test_allowed_data_list_values_survive():
+    for value in ("ordered", "bullet", "checked", "unchecked"):
+        out = sanitize_answer_html(f'<li data-list="{value}">x</li>')
+        assert f'data-list="{value}"' in out
+
+
+def test_data_list_attribute_injection_attempt_is_dropped():
+    out = sanitize_answer_html("""<li data-list="'; alert(1)">x</li>""")
+    assert "data-list=" not in out
+    assert "alert(1)" not in out
+    assert out == "<li>x</li>"
+
+
+# ---------------------------------------------------------------------------
+# 4. Inline style value restriction (color / background-color only, and
+#    only a plain hex/rgb() value -- run through a real CSS parser plus a
+#    second value-level regex pass).
+# ---------------------------------------------------------------------------
+
+
+def test_safe_color_style_values_survive():
+    for style in ("color: rgb(230, 0, 0)", "color:#ff0000"):
+        out = sanitize_answer_html(f'<span style="{style}">x</span>')
+        assert style in out or style.replace(" ", "") in out.replace(" ", "")
+        assert "style=" in out
+
+
+def test_unsafe_style_values_are_stripped():
+    for style in (
+        "color: expression(alert(1))",
+        "background:url(javascript:alert(1))",
+        "background-image: url(evil.com/x.png)",
+    ):
+        out = sanitize_answer_html(f'<span style="{style}">x</span>')
+        assert "expression(" not in out
+        assert "url(" not in out
+        assert "javascript:" not in out
+
+
+# ---------------------------------------------------------------------------
+# 5. Core XSS vectors -- must be neutralized by BOTH sanitizers.
+# ---------------------------------------------------------------------------
+
+
+def test_script_tag_is_stripped():
+    payload = "<script>alert(1)</script>"
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "<script" not in out
+        assert "</script>" not in out
+
+
+def test_onerror_attribute_does_not_survive():
+    payload = '<img src=x onerror="alert(1)">'
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "onerror" not in out
+
+
+def test_javascript_protocol_link_is_neutralized():
+    payload = '<a href="javascript:alert(1)">x</a>'
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "javascript:" not in out
+
+
+def test_svg_onload_is_fully_stripped():
+    payload = "<svg onload=alert(1)>"
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "<svg" not in out
+        assert "onload" not in out
+
+
+def test_iframe_is_fully_stripped():
+    payload = '<iframe src="evil.com"></iframe>'
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "<iframe" not in out
+        assert "evil.com" not in out
+
+
+# ---------------------------------------------------------------------------
+# 6. Link safety forcing -- every surviving <a> gets rel/target added.
+# ---------------------------------------------------------------------------
+
+
+def test_surviving_links_get_rel_and_target_forced():
+    payload = '<a href="https://example.com">text</a>'
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert 'rel="noopener noreferrer nofollow"' in out
+        assert 'target="_blank"' in out
+
+
+# ---------------------------------------------------------------------------
+# 7. Protocol allowlist -- only http/https/mailto hrefs survive.
+# ---------------------------------------------------------------------------
+
+
+def test_disallowed_protocol_href_is_stripped():
+    payload = '<a href="ftp://evil.com">x</a>'
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert "ftp://evil.com" not in out
+        assert "href=" not in out
+
+
+# ---------------------------------------------------------------------------
+# 8. Round-trip fidelity -- sanitizing already-sanitized content is a
+#    no-op, never lossy on repeated saves.
+# ---------------------------------------------------------------------------
+
+
+def test_sanitize_answer_html_is_idempotent():
+    combo = (
+        '<p class="ql-align-center"><strong>Bold</strong> and '
+        '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
+        '<ol><li data-list="bullet">One</li><li data-list="bullet">Two</li></ol>'
+        '<a href="https://example.com">link</a>'
+    )
+    first_pass = sanitize_answer_html(combo)
+    second_pass = sanitize_answer_html(first_pass)
+    assert first_pass == second_pass
+    # Sanity: the first pass actually kept the interesting content, so the
+    # idempotency check isn't trivially true over an empty string.
+    assert "Bold" in first_pass and "red" in first_pass and "One" in first_pass
+
+
+def test_sanitize_host_html_is_idempotent():
+    combo = (
+        '<p class="ql-align-center"><strong>Bold</strong> and '
+        '<span style="color: rgb(230, 0, 0)">red</span> text</p>'
+        '<a href="https://example.com">link</a>'
+    )
+    first_pass = sanitize_host_html(combo)
+    second_pass = sanitize_host_html(first_pass)
+    assert first_pass == second_pass
+    assert "Bold" in first_pass and "red" in first_pass
+
+
+# ---------------------------------------------------------------------------
+# 9. Empty / None / whitespace-only input.
+# ---------------------------------------------------------------------------
+
+
+def test_empty_and_none_input_returns_empty_string():
+    assert sanitize_answer_html("") == ""
+    assert sanitize_answer_html(None) == ""
+    assert sanitize_host_html("") == ""
+    assert sanitize_host_html(None) == ""
+
+
+def test_whitespace_only_input_carries_no_markup_or_executable_content():
+    # Whitespace-only text has nothing for bleach to strip, so it is
+    # passed through unchanged -- but it must never grow tags/scripts,
+    # and stripping it yields nothing of substance.
+    for raw in ("   ", "\t\n  \n"):
+        answer_out = sanitize_answer_html(raw)
+        host_out = sanitize_host_html(raw)
+        assert answer_out.strip() == ""
+        assert host_out.strip() == ""
+        assert "<" not in answer_out and "<" not in host_out

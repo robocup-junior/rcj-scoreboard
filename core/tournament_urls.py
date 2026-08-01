@@ -12,6 +12,7 @@ from core import (
     catigoal_import_views,
     fixture_generation_views,
     league_views,
+    mail_views,
     referee_views,
     stage_entry_views,
     swiss_round_views,
@@ -293,5 +294,41 @@ urlpatterns = [
         "referees/<int:pk>/availability/<int:aid>/delete/",
         referee_views.RefereeAvailabilityDeleteView.as_view(),
         name="referee_availability_delete",
+    ),
+    # --- Mail (tournament-scoped host admin) -----------------------------
+    path(
+        "mail/",
+        mail_views.MailComposeView.as_view(),
+        name="mail_compose",
+    ),
+    path(
+        "mail/sent/",
+        mail_views.MailSentLogView.as_view(),
+        name="mail_sent_log",
+    ),
+    path(
+        "mail/sent/<int:pk>/",
+        mail_views.MailDetailView.as_view(),
+        name="mail_detail",
+    ),
+    path(
+        "mail/templates/",
+        mail_views.MailTemplateListView.as_view(),
+        name="mail_template_list",
+    ),
+    path(
+        "mail/templates/new/",
+        mail_views.MailTemplateCreateView.as_view(),
+        name="mail_template_create",
+    ),
+    path(
+        "mail/templates/<int:pk>/edit/",
+        mail_views.MailTemplateEditView.as_view(),
+        name="mail_template_edit",
+    ),
+    path(
+        "mail/templates/<int:pk>/delete/",
+        mail_views.MailTemplateDeleteView.as_view(),
+        name="mail_template_delete",
     ),
 ]

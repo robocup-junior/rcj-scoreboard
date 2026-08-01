@@ -1,0 +1,69 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Review queue</span>
+{% endblock %}
+
+{% block tournament_actions %}
+  {% if is_host %}
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=league.abbrev %}">Reviewers</a>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=league.abbrev %}">Review status</a>
+  {% endif %}
+{% endblock %}
+
+{% block tournament_heading %}Document review queue &middot; {{ league.abbrev }}{% endblock %}
+
+{% block tournament_content %}
+{% if assigned_block_titles is not None %}
+  <div class="alert alert-info">
+    {% if assigned_block_titles %}
+      You are assigned to review: <strong>{{ assigned_block_titles|join:", " }}</strong>.
+    {% else %}
+      You have not been assigned any blocks to review yet in this league -- ask a host to
+      assign you on the <a href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a> screen.
+    {% endif %}
+  </div>
+{% endif %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Teams <span class="muted">&middot; {{ rows|length }}</span></div>
+  </div>
+  {% if rows %}
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Document review queue">
+        <thead>
+          <tr><th>Team</th><th>Submitted</th><th>Your review</th><th style="text-align:right">Action</th></tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.team.name }}</td>
+              <td>
+                {% if row.document.answers %}<span class="pill accent">Has answers</span>
+                {% else %}<span class="pill mute">No submission</span>{% endif %}
+              </td>
+              <td>
+                {% if row.review.submitted_at %}<span class="pill ok">Submitted</span>
+                {% elif row.review %}<span class="pill mute">Draft</span>
+                {% else %}<span class="pill mute">Not started</span>{% endif %}
+              </td>
+              <td style="text-align:right">
+                <a class="btn btn-sm" href="{% url 'rescue:document_review_team' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk %}">Review</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No document submissions in this league yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

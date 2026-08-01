@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, F, Max, OuterRef, ProtectedError, RestrictedError
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
@@ -314,6 +314,8 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         if can_edit:
             for idx, stage in enumerate(stages[:-1]):
                 nxt = stages[idx + 1]
+                if stage.league_app != "soccer" or nxt.league_app != "soccer":
+                    continue
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
@@ -571,7 +573,7 @@ class _ReorderPostMixin:
     def post(self, request, *args, **kwargs):
         try:
             body = json.loads(request.body.decode("utf-8"))
-        except json.JSONDecodeError, UnicodeDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             return JsonResponse({"error": "invalid_json"}, status=400)
 
         ordered_ids = body.get("ordered_ids")
@@ -626,6 +628,12 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     form_class = StageForm
     template_name = "stage/form.html"
 
+    def get_league(self):
+        league = super().get_league()
+        if league.league_type != League.Type.SOCCER:
+            raise Http404
+        return league
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
@@ -671,7 +679,7 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return self.get_league().stages.all()
+        return self.get_league().stages.filter(league_app="soccer")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -737,7 +745,7 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return self.get_league().stages.all()
+        return self.get_league().stages.filter(league_app="soccer")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

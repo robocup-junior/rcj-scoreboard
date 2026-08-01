@@ -53,8 +53,13 @@
       Stages <span class="muted">· {{ stages|length }}{% if can_edit %} · drag the grips to reorder{% endif %}</span>
     </div>
     {% if can_edit %}
-      <a class="btn btn-sm btn-primary"
-         href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New stage</a>
+      {% if league.league_type == "soccer" %}
+        <a class="btn btn-sm btn-primary"
+           href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New soccer stage</a>
+      {% elif league.league_type == "rescue" %}
+        <a class="btn btn-sm btn-primary"
+           href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New Rescue stage</a>
+      {% endif %}
     {% endif %}
   </div>
 
@@ -108,16 +113,21 @@
             <td class="stack-actions" data-label="" style="text-align:right">
               {# Primary, day-of-event actions — surfaced first on every screen. #}
               <span class="row-actions">
-                <a class="btn btn-sm"
-                   href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
-                <a class="btn btn-sm"
-                   href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
-                {% if can_edit and stage.advance_state %}{% with state=stage.advance_state %}{% if state.is_eligible %}
-                  <a class="btn btn-sm btn-primary"
-                     href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">
-                    Advance to {{ stage.advance_target_name }}
-                  </a>
-                {% endif %}{% endwith %}{% endif %}
+                {% if stage.league_app == "rescue" %}
+                  <a class="btn btn-sm"
+                     href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Rescue</a>
+                {% else %}
+                  <a class="btn btn-sm"
+                     href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+                  <a class="btn btn-sm"
+                     href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
+                  {% if can_edit and stage.advance_state %}{% with state=stage.advance_state %}{% if state.is_eligible %}
+                    <a class="btn btn-sm btn-primary"
+                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">
+                      Advance to {{ stage.advance_target_name }}
+                    </a>
+                  {% endif %}{% endwith %}{% endif %}
+                {% endif %}
               </span>
               {# Secondary / admin actions tucked behind a no-JS disclosure so #}
               {# the row stays readable on phones (and uncluttered on desktop). #}
@@ -140,7 +150,7 @@
                       </span>
                     {% endif %}
                   {% endwith %}{% endif %}
-                  {% if can_edit %}
+                  {% if can_edit and stage.league_app != "rescue" %}
                     {% if stage.has_frozen_entries %}
                       <a class="btn btn-sm btn-outline-warning"
                          href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
@@ -162,7 +172,11 @@
     <div class="panel-empty">
       No stages yet.
       {% if can_edit %}
-        <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+        {% if league.league_type == "soccer" %}
+          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+        {% elif league.league_type == "rescue" %}
+          <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+        {% endif %}
       {% endif %}
     </div>
   {% endif %}

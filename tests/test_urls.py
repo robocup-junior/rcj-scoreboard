@@ -1,8 +1,8 @@
-"""Verify the five reserved URL mount points resolve."""
+"""Verify root URL mount points and namespaces resolve."""
 
 import pytest
 from django.test import Client
-from django.urls import get_resolver
+from django.urls import get_resolver, reverse
 
 
 @pytest.mark.django_db
@@ -32,5 +32,13 @@ def test_all_reserved_namespaces_registered():
     # re-register `public` under a fresh mounting strategy for the
     # public read pages.
     namespaces = set(get_resolver().namespace_dict)
-    for expected in ("soccer_api", "accounts", "core", "tournament"):
+    for expected in ("soccer_api", "accounts", "core", "tournament", "rescue"):
         assert expected in namespaces, f"namespace {expected!r} not registered; got {namespaces}"
+
+
+def test_root_mount_still_resolves_to_core_home():
+    assert reverse("core:home") == "/"
+
+
+def test_rescue_namespace_reverses_tournament_scoped_landing():
+    assert reverse("rescue:landing", kwargs={"slug": "demo"}) == "/t/demo/rescue/"

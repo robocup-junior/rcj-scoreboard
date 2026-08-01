@@ -18,7 +18,7 @@ from django.views.generic import FormView
 
 from core.forms import CatigoalImportForm
 from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
-from core.models import Region
+from core.models import League, Region
 from core.scopes import can_create_tournament_in_region
 
 SESSION_KEY = "catigoal_import"
@@ -224,6 +224,11 @@ class CatigoalRefreshView(HostRequiredMixin, View):
         from soccer.catigoal.planner import build_plan
         from soccer.catigoal.snapshot import load_snapshot
 
+        soccer_league = (
+            tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name").first()
+        )
+        scoring = soccer_league.scoring() if soccer_league is not None else None
+
         params = ImportParams(
             region_slug=tournament.region.slug,
             slug=slug,
@@ -231,9 +236,9 @@ class CatigoalRefreshView(HostRequiredMixin, View):
             # re-trigger the missing-timezone path on refresh.
             timezone=tournament.timezone,
             default_country=cat.get("default_country", ""),
-            points_win=tournament.points_win,
-            points_draw=tournament.points_draw,
-            points_loss=tournament.points_loss,
+            points_win=scoring.points_win if scoring is not None else tournament.points_win,
+            points_draw=scoring.points_draw if scoring is not None else tournament.points_draw,
+            points_loss=scoring.points_loss if scoring is not None else tournament.points_loss,
             is_public=tournament.is_public,
             import_scores=cat.get("import_scores", False),
             # A refresh only ever touches CatiGoal-keyed rows; any hand-added

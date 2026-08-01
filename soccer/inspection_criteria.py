@@ -1,4 +1,4 @@
-"""Built-in, rules-derived inspection criteria templates (soccer)."""
+"""Built-in inspection criteria templates."""
 
 from dataclasses import dataclass
 
@@ -37,9 +37,9 @@ class Criterion:
         return None
 
 
-# Shared across both categories (rules 6.1.x safety, 3.5 marker, 3.4 handle,
-# 6.2.3 kicker, 3.1 colours/lights).
-_SHARED = (
+# Shared across Soccer categories (rules 6.1.x safety, 3.5 marker,
+# 3.4 handle, 6.2.3 kicker, 3.1 colours/lights).
+_SOCCER_SHARED = (
     Criterion("voltage_v", "Voltage (max)", NUMBER, "V", limit=48.0),
     Criterion("top_marker", "Top marker present", BOOL),
     Criterion("handle", "Handle present", BOOL),
@@ -47,24 +47,30 @@ _SHARED = (
     Criterion("colors_ok", "No interfering colours/lights", BOOL),
 )
 
-# Rule 6.2.1 dimensions differ by category. Diameter and height collapse
-# into one pass/fail (#63) and the ball-capturing zone is a pass/fail
-# (#65): scrutineers record a verdict against a gauge rather than typing a
-# measurement, so these are BOOL with the rule limit embedded in the label
-# (the app no longer enforces the numeric threshold itself).
+# Rule 6.2.1 dimensions differ by Soccer category. Diameter and height
+# collapse into one pass/fail (#63), and the ball-capturing zone is a
+# pass/fail (#65): scrutineers record a verdict against a gauge rather
+# than typing a measurement, so these are BOOL with the rule limit
+# embedded in the label.
+#
+# Rescue and OnStage currently need the shared inspection/photo workflow
+# without rules-specific measurements: their templates are deliberately
+# empty, leaving the inspector's result/notes plus robot photos.
 TEMPLATES = {
     "vision": (
         Criterion("dimensions_ok", "Diameter & height ≤ 18 cm", BOOL),
         Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
-        *_SHARED,
+        *_SOCCER_SHARED,
     ),
     "infrared": (
         Criterion("dimensions_ok", "Diameter & height ≤ 22 cm", BOOL),
         Criterion("weight_g", "Weight (max)", NUMBER, "g", limit=1500.0),
         Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
         Criterion("no_ir_emission", "No IR-emitting components", BOOL),
-        *_SHARED,
+        *_SOCCER_SHARED,
     ),
+    "rescue": (),
+    "onstage": (),
 }
 
 

@@ -9,7 +9,20 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 from django_countries import countries
 
-from core.models import League, Region, Stage, StageEntry, Team, Tournament, Venue
+from core.models import (
+    SOCCER_POINTS_DRAW_DEFAULT,
+    SOCCER_POINTS_LOSS_DEFAULT,
+    SOCCER_POINTS_WIN_DEFAULT,
+    League,
+    MailTemplate,
+    Region,
+    Stage,
+    StageEntry,
+    Team,
+    Tournament,
+    Venue,
+)
+from core.richtext import sanitize_host_html
 from core.scopes import can_create_tournament_in_region
 
 # Which SoccerStageConfig field each soccer stage type drives. Reused from
@@ -93,9 +106,6 @@ class TournamentUpdateForm(forms.ModelForm):
             "start_date",
             "end_date",
             "timezone",
-            "points_win",
-            "points_draw",
-            "points_loss",
             "has_third_place_match",
             "is_public",
             "description",
@@ -116,6 +126,38 @@ class TournamentUpdateForm(forms.ModelForm):
     timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
 
+_SOCCER_SCORING_FIELDS = ("points_win", "points_draw", "points_loss", "bye_home_goals")
+_SOCCER_SCORING_DEFAULTS = {
+    "points_win": SOCCER_POINTS_WIN_DEFAULT,
+    "points_draw": SOCCER_POINTS_DRAW_DEFAULT,
+    "points_loss": SOCCER_POINTS_LOSS_DEFAULT,
+    "bye_home_goals": 10,
+}
+
+
+def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
+    """Apply the league-type/scoring contract shared by UI and admin forms."""
+    league_type = cleaned_data.get("league_type")
+    if league_type == League.Type.SOCCER:
+        for field_name in _SOCCER_SCORING_FIELDS:
+            value = cleaned_data.get(field_name)
+            if value in (None, ""):
+                if add_error is not None:
+                    add_error(field_name, "This field is required for soccer leagues.")
+                else:
+                    cleaned_data[field_name] = _SOCCER_SCORING_DEFAULTS[field_name]
+        return cleaned_data
+
+    if league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
+        cleaned_data["points_win"] = None
+        cleaned_data["points_draw"] = None
+        cleaned_data["points_loss"] = None
+        if cleaned_data.get("bye_home_goals") in (None, ""):
+            current = getattr(instance, "bye_home_goals", None)
+            cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
+    return cleaned_data
+
+
 class LeagueForm(forms.ModelForm):
     """Create or edit a league (same shape for both).
 
@@ -123,58 +165,68 @@ class LeagueForm(forms.ModelForm):
     hidden fields would be tamperable via devtools; view-level
     assignment is the authoritative boundary.
 
-    ``abbrev`` is redeclared as a plain CharField (no inherited regex
-    validator) so ``clean_abbrev`` can uppercase the input first,
-    then validate. Django runs field-level validators before
-    ``clean_<field>``, so keeping the model's ``RegexValidator`` on
-    the form field would reject lowercase input before we had a
-    chance to coerce it.
-
-    ``clean_abbrev`` must uppercase: ``ModelForm.validate_unique()``
-    runs before ``save()`` and queries against the ``Upper(abbrev)``
-    functional unique index (``core_league_tournament_abbrev_ci_uniq``).
-    If ``validate_unique`` saw ``"ir"`` while the DB already held
-    ``"IR"`` for another row, the duplicate check would miss and
-    ``IntegrityError`` would only surface at save-time. Coercing in
-    ``clean_abbrev`` keeps the duplicate check precise.
-
-    ``League.save()`` also uppercases, for direct-ORM callers that
-    bypass this form (admin, shell, bulk imports). Both layers are
-    deliberate.
+    League type is selected before app-specific configuration. Soccer leagues
+    require win/draw/loss points and bye-goal config; Rescue and OnStage ignore
+    those fields and keep them blank at the data boundary.
     """
 
     abbrev = forms.CharField(max_length=10)
-
-    # Per-league scoring (#102). Points overrides are optional — blank inherits
-    # the tournament's scheme. All are declared explicitly (required=False) so a
-    # caller that omits them (e.g. a minimal POST) stays valid; bye_home_goals
-    # then falls back to the league's current value / model default.
+    league_type = forms.ChoiceField(
+        choices=League.Type.choices,
+        initial=League.Type.SOCCER,
+        help_text="Choose Soccer, Rescue, or OnStage before setting app-specific options.",
+    )
     points_win = forms.IntegerField(
-        required=False, min_value=0, help_text="Win points. Blank inherits the tournament's value."
-    )
-    points_draw = forms.IntegerField(
-        required=False, min_value=0, help_text="Draw points. Blank inherits the tournament's value."
-    )
-    points_loss = forms.IntegerField(
-        required=False, min_value=0, help_text="Loss points. Blank inherits the tournament's value."
-    )
-    bye_home_goals = forms.IntegerField(
+        initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Goals credited to the team that gets a bye (the other side gets 0).",
+        help_text="Soccer only: points awarded for a win.",
+    )
+    points_draw = forms.IntegerField(
+        initial=SOCCER_POINTS_DRAW_DEFAULT,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: points awarded for a draw.",
+    )
+    points_loss = forms.IntegerField(
+        initial=SOCCER_POINTS_LOSS_DEFAULT,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: points awarded for a loss.",
+    )
+    bye_home_goals = forms.IntegerField(
+        initial=10,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: goals credited to the team that gets a bye.",
     )
 
     class Meta:
         model = League
-        fields = ["name", "abbrev", "points_win", "points_draw", "points_loss", "bye_home_goals"]
+        fields = [
+            "name",
+            "abbrev",
+            "league_type",
+            "points_win",
+            "points_draw",
+            "points_loss",
+            "bye_home_goals",
+        ]
 
-    def clean_bye_home_goals(self):
-        # Non-null column: an omitted/blank value keeps the current value on
-        # edit, or the model default (10) on create, rather than writing NULL.
-        value = self.cleaned_data.get("bye_home_goals")
-        if value is None:
-            return self.instance.bye_home_goals
-        return value
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound and self.instance.pk and self.instance.league_type == League.Type.SOCCER:
+            for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+                if getattr(self.instance, field_name) is None:
+                    self.initial.setdefault(field_name, default)
+
+    def clean(self):
+        cleaned = super().clean()
+        return clean_league_type_scoring(
+            cleaned,
+            instance=self.instance,
+            add_error=self.add_error,
+        )
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
@@ -905,3 +957,78 @@ class RefereeAvailabilityForm(forms.ModelForm):
             self.instance.starts_at = start_dt
             self.instance.ends_at = end_dt
         return cleaned
+
+
+# ---------------------------------------------------------------------------
+# Mail (core.mail_views): compose form (dynamic team queryset, not a
+# ModelForm -- the recipient list is teams, not a field on OutboundEmail
+# itself) + a plain ModelForm for the tournament-scoped template CRUD.
+# ---------------------------------------------------------------------------
+
+
+class MailComposeForm(forms.Form):
+    """Team picker + subject/body + optional schedule time. ``teams`` is a
+    plain multi-select fallback (Teams' filter-chip UI, per
+    templates/team/list_all.html, has not landed yet -- no chip markup to
+    reuse) scoped to the current tournament's teams in ``__init__``.
+    """
+
+    teams = forms.ModelMultipleChoiceField(
+        queryset=Team.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        label="Recipients",
+        help_text="Teams with no mentor email on file are skipped automatically.",
+    )
+    subject = forms.CharField(max_length=255)
+    html_body = forms.CharField(
+        widget=forms.Textarea(
+            attrs={
+                "rows": 10,
+                "data-rich-text": "true",
+                "data-placeholder": "Write the email…",
+            }
+        ),
+        label="HTML body",
+        help_text="Use ${team_name}, ${team_id}, ${tournament_name}, ${league_name}, "
+        "${portal_url} — substituted per recipient. Formatted with the toolbar above "
+        "the box; sanitized to a safe HTML subset on save.",
+    )
+    plain_body = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 6}),
+        required=False,
+        label="Plain-text body",
+        help_text="Leave blank to auto-derive from the HTML body.",
+    )
+    reserved_for = forms.DateTimeField(
+        required=False,
+        label="Send at (optional)",
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        help_text="Leave blank to send immediately. KNOWN LIMITATION: no background "
+        "scheduler exists yet, so a future time only marks the rows Queued and does "
+        "NOT send them — nothing currently drains scheduled sends.",
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["teams"].queryset = Team.objects.filter(
+            league__tournament=tournament
+        ).select_related("league").order_by("league__abbrev", "name")
+
+
+class MailTemplateForm(forms.ModelForm):
+    """Create/edit a tournament-scoped (non-system) MailTemplate.
+    ``tournament``/``is_system`` are set by the view, not exposed here —
+    system templates are never editable through this form (see
+    core.mail_views.MailTemplateEditView)."""
+
+    class Meta:
+        model = MailTemplate
+        fields = ["name", "subject", "html_body"]
+        widgets = {
+            "html_body": forms.Textarea(
+                attrs={"rows": 12, "data-rich-text": "true", "data-placeholder": "Write the template…"}
+            )
+        }
+
+    def clean_html_body(self):
+        return sanitize_host_html(self.cleaned_data.get("html_body", ""))

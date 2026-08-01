@@ -270,9 +270,29 @@ def commit_plan(plan, params, *, actor):
     league_by_abbrev = {}
     for pl in plan.leagues:
         abbrev_upper = pl.abbrev.upper()
-        lg, _ = League.objects.get_or_create(
-            tournament=tournament, abbrev=abbrev_upper, defaults=dict(name=pl.name, order=pl.order)
+        lg, created = League.objects.get_or_create(
+            tournament=tournament,
+            abbrev=abbrev_upper,
+            defaults=dict(
+                name=pl.name,
+                order=pl.order,
+                league_type=League.Type.SOCCER,
+                points_win=params.points_win,
+                points_draw=params.points_draw,
+                points_loss=params.points_loss,
+            ),
         )
+        if not created and (
+            lg.league_type != League.Type.SOCCER
+            or lg.points_win is None
+            or lg.points_draw is None
+            or lg.points_loss is None
+        ):
+            lg.league_type = League.Type.SOCCER
+            lg.points_win = params.points_win
+            lg.points_draw = params.points_draw
+            lg.points_loss = params.points_loss
+            lg.save(update_fields=["league_type", "points_win", "points_draw", "points_loss"])
         league_by_abbrev[pl.abbrev] = lg
 
     # ---- stages + (swiss-only) stage rounds ----

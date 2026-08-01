@@ -305,6 +305,11 @@ class LeagueScoring:
     bye_home_goals: int
 
 
+SOCCER_POINTS_WIN_DEFAULT = 3
+SOCCER_POINTS_DRAW_DEFAULT = 1
+SOCCER_POINTS_LOSS_DEFAULT = 0
+
+
 class League(models.Model):
     """A competition category within a tournament (e.g. 'Infrared')."""
 
@@ -321,11 +326,21 @@ class League(models.Model):
         help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
     )
     order = models.PositiveIntegerField()
-    # Per-league scoring overrides (issue #102). NULL means "inherit the
-    # tournament's value", so existing leagues keep the tournament-wide scheme
-    # until a host sets a league-specific one. ``bye_home_goals`` has no
-    # tournament-level counterpart, so it carries its own default — the
-    # historical canonical bye score of 10:0.
+
+    class Type(models.TextChoices):
+        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+
+    league_type = models.CharField(
+        max_length=16,
+        choices=Type.choices,
+        default=Type.SOCCER,
+        help_text="Competition family this league belongs to.",
+    )
+    # Soccer-only scoring. NULL means "not configured"; Rescue/OnStage ignore
+    # these fields. LeagueForm/Admin require them for soccer leagues and keep
+    # them blank for non-soccer leagues.
     points_win = models.PositiveSmallIntegerField(null=True, blank=True)
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -362,15 +377,24 @@ class League(models.Model):
         super().save(*args, **kwargs)
 
     def scoring(self) -> LeagueScoring:
-        """Effective scoring scheme for this league: per-league overrides where
-        set, falling back to the tournament's scheme. The returned object
-        duck-types as the points scheme consumed by ``Match.auto_points_for``
-        and the standings/validation paths."""
-        t = self.tournament
+        """Soccer scoring scheme for this league.
+
+        Rescue and OnStage do not use win/draw/loss points. Soccer leagues
+        should carry explicit values; the defaults below are a defensive
+        fallback for legacy/direct-ORM rows that bypass forms.
+        """
+        if self.league_type != self.Type.SOCCER:
+            raise ValueError(f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable.")
         return LeagueScoring(
-            points_win=self.points_win if self.points_win is not None else t.points_win,
-            points_draw=self.points_draw if self.points_draw is not None else t.points_draw,
-            points_loss=self.points_loss if self.points_loss is not None else t.points_loss,
+            points_win=(
+                self.points_win if self.points_win is not None else SOCCER_POINTS_WIN_DEFAULT
+            ),
+            points_draw=(
+                self.points_draw if self.points_draw is not None else SOCCER_POINTS_DRAW_DEFAULT
+            ),
+            points_loss=(
+                self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
+            ),
             bye_home_goals=self.bye_home_goals,
         )
 
@@ -798,3 +822,14 @@ auditlog.register(StageRound)
 
 # soccer.Match registration lives next to the model in soccer/models.py
 # so that the auditlog import happens after its declaration.
+
+# Mail feature — models physically live in core/mail_models.py (alongside
+# core/mail_views.py, per the migration plan's file layout). Bare import
+# for migration-autodetection, same reason as rescue/models.py's bottom
+# imports of rescue/{cabinet,documents,surveys}.py.
+from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+
+# Short URL feature — model + views live in core/shorturl.py (small,
+# self-contained feature file, same file-layout convention as Mail's
+# core/mail_models.py split). Bare import for migration-autodetection.
+from core.shorturl import ShortLink  # noqa: E402, F401

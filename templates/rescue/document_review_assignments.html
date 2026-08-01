@@ -1,0 +1,136 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:document_admin' slug=tournament.slug %}">Documents</a>
+  <span class="sep">/</span>
+  <span class="cur">Assignments &middot; {{ league.abbrev }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Review assignments &middot; {{ league.abbrev }}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=league.abbrev %}">Reviewers</a>
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a>
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=league.abbrev %}">Review status</a>
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% if not blocks %}
+  <div class="alert alert-warning">
+    No review blocks configured yet -- create some on the
+    <a href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a> screen first.
+  </div>
+{% elif not reviewers %}
+  <div class="alert alert-warning">
+    No reviewers granted yet -- add some on the
+    <a href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=league.abbrev %}">Reviewers</a> screen first.
+  </div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Assignments <span class="muted">&middot; {{ assignments|length }}</span></div>
+  </div>
+  <div class="panel-body">
+    <form method="post" class="row g-2 align-items-end mb-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add">
+      <div class="col-md-4">
+        <label class="form-label">Block</label>
+        {{ add_form.review_block }}
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Reviewer</label>
+        {{ add_form.reviewer }}
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Team</label>
+        {{ add_form.team }}
+      </div>
+      <div class="col-md-2">
+        <button type="submit" class="btn btn-primary" {% if not blocks or not reviewers %}disabled{% endif %}>Assign</button>
+      </div>
+    </form>
+
+    {% if assignments %}
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="Existing review block assignments">
+          <thead>
+            <tr><th>Block</th><th>Reviewer</th><th>Team</th><th style="text-align:right">Action</th></tr>
+          </thead>
+          <tbody>
+            {% for assignment in assignments %}
+              <tr>
+                <td>{{ assignment.review_block.title }}</td>
+                <td>{{ assignment.reviewer.user.email }}</td>
+                <td>{% if assignment.team %}{{ assignment.team.name }}{% else %}<span class="muted">All teams</span>{% endif %}</td>
+                <td style="text-align:right">
+                  <form method="post" class="d-inline">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove">
+                    <input type="hidden" name="assignment_pk" value="{{ assignment.pk }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="panel-empty">No assignments yet.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">CSV bulk import</div>
+  </div>
+  <div class="panel-body">
+    <p class="muted">
+      Columns: <code>ReviewerEmail</code>, <code>BlockTitle</code>, <code>TeamName</code>
+      (<code>TeamName</code> optional -- blank applies to every team).
+    </p>
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end mb-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="csv_preview">
+      <div class="col-md-6">
+        {{ csv_form.file }}
+      </div>
+      <div class="col-md-3">
+        <button type="submit" class="btn btn-outline-primary">Preview</button>
+      </div>
+    </form>
+
+    {% if csv_preview %}
+      <div class="alert alert-info">Previewing {{ csv_preview|length }} assignment(s) below.</div>
+      <div class="table-wrap mb-2">
+        <table class="table table-sm" aria-label="CSV import preview">
+          <thead>
+            <tr><th>Reviewer</th><th>Block</th><th>Team</th></tr>
+          </thead>
+          <tbody>
+            {% for row in csv_preview %}
+              <tr>
+                <td>{{ row.reviewer_email }}</td>
+                <td>{{ row.block_title }}</td>
+                <td>{{ row.team_name }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="csv_execute">
+        <button type="submit" class="btn btn-primary">Confirm import</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

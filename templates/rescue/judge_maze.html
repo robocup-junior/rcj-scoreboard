@@ -1,0 +1,85 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Judge</span>
+{% endblock %}
+
+{% block tournament_heading %}Judge &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Manual edit instead</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel mb-3">
+  <div class="panel-body">
+    <div class="row g-2">
+      <div class="col-md-3"><strong>Round</strong><div>{{ run.round.name|default:"&mdash;" }}</div></div>
+      <div class="col-md-3"><strong>Field</strong><div>{{ run.field.name }}</div></div>
+      <div class="col-md-3"><strong>Map</strong><div>{{ run.map.name }}</div></div>
+      <div class="col-md-3"><strong>Status</strong><div>{{ run.get_status_display }}</div></div>
+    </div>
+  </div>
+</div>
+
+{% if locked %}
+  <div class="alert alert-warning">
+    This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
+    judge UI. Use "Manual edit instead" above for corrections.
+  </div>
+{% else %}
+{{ map_definition|json_script:"map-definition-data" }}
+{{ judge_log|json_script:"judge-log-data" }}
+<div class="panel" data-maze-judge>
+  <div class="panel-body">
+
+    <div class="row g-3 mb-3">
+      <div class="col-md-3">
+        <label class="form-label">Lack-of-Progress (LoP) count</label>
+        <input type="number" min="0" class="form-control" data-lops-input>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Misidentification count</label>
+        <input type="number" min="0" class="form-control" data-misidentification-input>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
+          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the maze)</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap mb-3">
+      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+        <thead>
+          <tr>
+            <th>Tile</th>
+            <th>Terrain</th>
+            <th>Victims</th>
+          </tr>
+        </thead>
+        <tbody data-tiles-body></tbody>
+      </table>
+    </div>
+
+    <form method="post" novalidate data-maze-judge-form>
+      {% csrf_token %}
+      <input type="hidden" name="judge_log_json" data-judge-log-input>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
+        <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script src="{% static 'js/rescue_judge_maze.js' %}"></script>
+{% endblock %}
