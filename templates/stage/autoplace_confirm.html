@@ -17,7 +17,7 @@
 
 {% block tournament_content %}
   {% if error_message %}
-    <div class="alert alert-danger" role="alert" style="margin:0 28px 14px">
+    <div class="alert alert-danger" role="alert" style="margin:0 0 14px">
       <strong>Auto-place failed.</strong> {{ error_message }}
     </div>
   {% endif %}
@@ -115,7 +115,7 @@
 
   <form method="post"
         action="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-        style="margin:0 28px 14px">
+        style="margin:0 0 14px">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"
             {% if not plan.can_run %}disabled{% endif %}>Auto-place</button>

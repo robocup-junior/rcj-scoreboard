@@ -940,6 +940,22 @@ dl.row dt:last-of-type, dl.row dd:last-of-type { border-bottom: none; }
 }
 .panel-body { padding: 14px 16px; }
 .panel-body.padless { padding: 0; }
+/* .panel/.meta-row's own horizontal margin/padding (above) exists for
+ * the handful of pages that render outside `.page` entirely (match
+ * results entry, login, the CSRF-failure page, the referee-app
+ * handoff page) and need their own gutter with nothing else to
+ * provide one. Every panel/meta-row nested in `.page` already gets
+ * its horizontal inset from `.page`'s own padding (below) -- without
+ * this override that inset stacks with the panel's/meta-row's own,
+ * indenting panels, tables, and pill rows ~28px further right than
+ * the page heading and card grids next to them. */
+.page > .panel { margin-left: 0; margin-right: 0; }
+.page > .meta-row { padding-left: 0; padding-right: 0; }
+/* A meta-row placed directly inside a panel (not wrapped in
+ * .panel-body) still needs *some* inset from the panel's border --
+ * match .panel-body's own 16px so it lines up with the panel-head
+ * title above it instead of touching the border or double-padding. */
+.panel > .meta-row { padding-left: 16px; padding-right: 16px; }
 .panel-empty {
   padding: 22px 16px;
   color: var(--mute);

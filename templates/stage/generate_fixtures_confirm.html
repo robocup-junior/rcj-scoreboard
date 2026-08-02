@@ -17,7 +17,7 @@
 
 {% block tournament_content %}
   {% if error_message %}
-    <div class="alert alert-danger" role="alert" style="margin:0 28px 14px">
+    <div class="alert alert-danger" role="alert" style="margin:0 0 14px">
       <strong>Generation failed.</strong> {{ error_message }}
     </div>
   {% endif %}
@@ -43,7 +43,7 @@
     </dl>
   </div>
 
-  <div class="alert alert-warning" role="alert" style="margin:0 28px 14px">
+  <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
     <strong>This will freeze the participant list.</strong>
     To change teams or seeds afterwards you'll need to unfreeze, which
     also deletes the matches.
@@ -74,7 +74,7 @@
 
   <form method="post"
         action="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-        style="margin:0 28px 14px">
+        style="margin:0 0 14px">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"
             {% if not plan.can_generate %}disabled{% endif %}>Generate</button>
