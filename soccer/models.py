@@ -562,20 +562,13 @@ class Match(models.Model):
 
         Order of operations:
 
-        1. Apply auto-fills (bye canonical shape, points from goals).
-        2. Normalize ``code`` so validation sees the persisted value.
-        3. Validate state machine + per-status invariants + FK invariants.
-        4. Bump ``version`` on update. Expand ``update_fields`` so that
+        1. Normalize and validate via ``_normalize_and_validate()``.
+        2. Bump ``version`` on update. Expand ``update_fields`` so that
            auto-filled columns are actually written — Django's default
            ``update_fields`` honours only the listed names.
-        5. Delegate to ``super().save()``.
+        3. Delegate to ``super().save()``.
         """
-        self._apply_auto_fills()
-        self._normalize_code()
-
-        errors = self._validation_errors()
-        if errors:
-            raise ValidationError(errors)
+        self._normalize_and_validate()
 
         if self.pk is not None:
             self.version = (self.version or 0) + 1
@@ -585,14 +578,22 @@ class Match(models.Model):
 
     def clean(self):
         """Run the same auto-fill + code normalization + validation
-        chain as save().
+        chain as save()."""
+        super().clean()
+        self._normalize_and_validate()
 
-        save() and clean() must validate the same canonical object
-        shape: otherwise a bye row supplied with ``code="LW#1:03"``
+    def _normalize_and_validate(self):
+        """Canonicalize the row and raise on invariant violations.
+
+        1. Apply auto-fills (bye canonical shape, points from goals).
+        2. Normalize ``code`` so validation sees the persisted value.
+        3. Validate state machine + per-status invariants + FK invariants.
+
+        Shared by save() and clean() so both validate the same canonical
+        object shape: otherwise a bye row supplied with ``code="LW#1:03"``
         would fail clean() against that base string while save()
         appends ``:BYE`` and succeeds (or vice versa).
         """
-        super().clean()
         self._apply_auto_fills()
         self._normalize_code()
         errors = self._validation_errors()
@@ -1274,15 +1275,13 @@ class RefereeAvailability(models.Model):
         # aware window boundaries, leaking an opaque stdlib exception. Under
         # USE_TZ=True admin forms always hand us aware datetimes, but imports,
         # fixtures, or a future API endpoint might not. Use
-        # `django.utils.timezone.is_naive` which is the canonical check —
-        # handles `tzinfo is None` AND the edge case of a custom `tzinfo`
-        # whose `utcoffset()` returns None.
-        from django.utils import timezone as dj_timezone
-
+        # `timezone.is_naive` which is the canonical check — handles
+        # `tzinfo is None` AND the edge case of a custom `tzinfo` whose
+        # `utcoffset()` returns None.
         naive_fields = {}
-        if dj_timezone.is_naive(self.starts_at):
+        if timezone.is_naive(self.starts_at):
             naive_fields["starts_at"] = "starts_at must be a timezone-aware datetime."
-        if dj_timezone.is_naive(self.ends_at):
+        if timezone.is_naive(self.ends_at):
             naive_fields["ends_at"] = "ends_at must be a timezone-aware datetime."
         if naive_fields:
             raise ValidationError(naive_fields)
@@ -1537,9 +1536,7 @@ class MatchReferee(models.Model):
         # imports/fixtures/future API paths. Django's USE_TZ=True keeps
         # the admin-form path aware, but mirror the explicit guard we
         # added to RefereeAvailability.clean (commit 0c75914).
-        from django.utils import timezone as dj_timezone
-
-        if dj_timezone.is_naive(match.scheduled_start):
+        if timezone.is_naive(match.scheduled_start):
             raise ValidationError(
                 {
                     "match": (
