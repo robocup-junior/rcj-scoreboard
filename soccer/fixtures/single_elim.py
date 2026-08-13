@@ -17,10 +17,14 @@ import logging
 from typing import NamedTuple
 
 from django.db import transaction
-from django.db.models import Case, IntegerField, Value, When
+from django.db.models import F
 
 from core.models import Stage, StageEntry
-from soccer.fixtures.common import actor_context, freeze_active_entries
+from soccer.fixtures.common import (
+    actor_context,
+    assert_no_existing_matches,
+    freeze_active_entries,
+)
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
 
@@ -43,7 +47,7 @@ def generate_single_elim(stage, *, actor=None):
         )
         _assert_stage_type_is_se(locked_stage)
         config = _assert_se_config(locked_stage)
-        _assert_no_existing_matches(locked_stage)
+        assert_no_existing_matches(locked_stage)
 
         entries = _active_entries_ordered(locked_stage)
         bracket_size = config.se_bracket_size
@@ -135,14 +139,6 @@ def _assert_se_config(stage):
     return config
 
 
-def _assert_no_existing_matches(stage):
-    count = Match.objects.filter(stage=stage).count()
-    if count:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
-        )
-
-
 def _assert_team_count_in_range(t, bracket_size):
     if t == 0:
         raise FixtureGenerationError("Stage has no active StageEntry rows; add participants first.")
@@ -197,14 +193,7 @@ def _active_entries_ordered(stage):
         stage.entries.select_for_update()
         .select_related("team")
         .filter(status=StageEntry.Status.ACTIVE)
-        .annotate(
-            _seed_null=Case(
-                When(seed__isnull=True, then=Value(1)),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("_seed_null", "seed", "id")
+        .order_by(F("seed").asc(nulls_last=True), "id")
     )
 
 

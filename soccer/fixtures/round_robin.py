@@ -6,11 +6,12 @@ import logging
 from typing import NamedTuple
 
 from django.db import transaction
-from django.db.models import Case, IntegerField, Value, When
+from django.db.models import F
 
 from core.models import Stage, StageEntry
 from soccer.fixtures.common import (
     actor_context,
+    assert_no_existing_matches,
     freeze_active_entries,
     group_sort_key,
 )
@@ -101,16 +102,8 @@ def _active_entries_by_group(stage):
     declared_groups = list(
         stage.entries.values_list("group", flat=True).distinct().order_by("group")
     )
-    qs = (
-        stage.entries.filter(status=StageEntry.Status.ACTIVE)
-        .annotate(
-            _seed_null=Case(
-                When(seed__isnull=True, then=Value(1)),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("group", "_seed_null", "seed", "id")
+    qs = stage.entries.filter(status=StageEntry.Status.ACTIVE).order_by(
+        "group", F("seed").asc(nulls_last=True), "id"
     )
     buckets: dict = {g: [] for g in declared_groups}
     for entry in qs:
@@ -155,7 +148,7 @@ def generate_round_robin(stage, *, actor=None):
         )
         _assert_stage_type_is_rr(locked_stage)
         config = _assert_rr_config(locked_stage)
-        _assert_no_existing_matches(locked_stage)
+        assert_no_existing_matches(locked_stage)
 
         groups = _active_entries_by_group(locked_stage)
         if not groups:
@@ -197,14 +190,6 @@ def _assert_rr_config(stage):
             f"only; larger leg counts would silently collapse to 2 legs."
         )
     return config
-
-
-def _assert_no_existing_matches(stage):
-    count = Match.objects.filter(stage=stage).count()
-    if count:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
-        )
 
 
 def _assert_all_groups_non_empty(stage, groups):
