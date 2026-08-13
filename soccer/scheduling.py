@@ -795,16 +795,19 @@ def _run(
         return _do_work()
 
 
-def autoplace_stage(
+def _validate_autoplace_inputs(
     stage: Stage,
     *,
-    n_referees_per_match: int = 1,
-    mode: Literal["fill", "reset"] = "fill",
-    actor: User | None = None,
-) -> AutoplaceReport:
-    """Greedy auto-placer for a stage's unscheduled matches.
+    n_referees_per_match: int,
+    missing_template_hint: str = "",
+) -> None:
+    """Shared input validation for :func:`autoplace_stage` and
+    :func:`predict_autoplace`.
 
-    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    Raises ``ValueError`` on the first failed check. Callers may pass
+    ``missing_template_hint`` to append extra guidance to the
+    missing-ScheduleTemplate message (the real run points at the
+    ``post_save`` signal; the dry-run keeps the message terse).
     """
     from soccer.models import ScheduleTemplate
 
@@ -819,8 +822,7 @@ def autoplace_stage(
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
             f"tournament {stage.league.tournament_id} has no ScheduleTemplate; "
-            "cannot auto-place. Check the post_save signal fired when the "
-            "tournament was created (spec §5.2)."
+            f"cannot auto-place.{missing_template_hint}"
         ) from exc
     if not template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
@@ -831,6 +833,26 @@ def autoplace_stage(
             f"tournament {stage.league.tournament_id} has invalid timezone "
             f"{stage.league.tournament.timezone!r}; cannot auto-place."
         ) from exc
+
+
+def autoplace_stage(
+    stage: Stage,
+    *,
+    n_referees_per_match: int = 1,
+    mode: Literal["fill", "reset"] = "fill",
+    actor: User | None = None,
+) -> AutoplaceReport:
+    """Greedy auto-placer for a stage's unscheduled matches.
+
+    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    """
+    _validate_autoplace_inputs(
+        stage,
+        n_referees_per_match=n_referees_per_match,
+        missing_template_hint=(
+            " Check the post_save signal fired when the tournament was created (spec §5.2)."
+        ),
+    )
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
 
@@ -864,29 +886,7 @@ def predict_autoplace(
     Validation mirrors :func:`autoplace_stage` so the host is told
     about misconfigured inputs at preview time, not just on POST.
     """
-    from soccer.models import ScheduleTemplate
-
-    if n_referees_per_match < 1:
-        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
-    if stage.league_app != SOCCER_LEAGUE_APP:
-        raise ValueError(
-            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
-        )
-    try:
-        template = stage.league.tournament.schedule_template
-    except ScheduleTemplate.DoesNotExist as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; cannot auto-place."
-        ) from exc
-    if not template.autoplace_enabled:
-        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
-    try:
-        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has invalid timezone "
-            f"{stage.league.tournament.timezone!r}; cannot auto-place."
-        ) from exc
+    _validate_autoplace_inputs(stage, n_referees_per_match=n_referees_per_match)
 
     return _run(
         stage,
