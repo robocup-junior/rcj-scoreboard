@@ -20,11 +20,23 @@ House style matches `rcj-slot-manager`.
    values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
    `rcj_scoreboard/settings.py`.
-3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
+3. **Create the cache table and declare the proxy.** Rate-limit
+   counters (login, referee API) live in Django's cache, so it must be
+   shared across gunicorn workers -- the settings module refuses to boot
+   with `DEBUG=False` on a process-local backend. Set
+   `CACHE_URL=dbcache://rcj_cache_table` and run
+   `manage.py createcachetable rcj_cache_table` once against the stack's
+   database. Also set `TRUSTED_PROXY_HOPS` to the number of proxies in
+   front of gunicorn (1 for a single reverse proxy); at the default 0
+   the app ignores `X-Forwarded-For`, so every client behind the proxy
+   shares one rate-limit bucket. Raise it only if the proxy always
+   overwrites that header -- otherwise callers can choose their own
+   bucket and bypass the limits entirely.
+4. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
    The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
    every green build of `main`; Portainer then pulls and redeploys.
-4. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
+5. **Front with a TLS-terminating reverse proxy** (nginx/traefik/Caddy):
    - Forward to the stack's `APP_PORT` (default 8000).
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
      stack sets `USE_X_FORWARDED_PROTO=1` so Django trusts it for

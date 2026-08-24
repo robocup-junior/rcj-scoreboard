@@ -34,6 +34,7 @@ from soccer.views import (
 )
 
 from .auth import authenticate_capability_token
+from .ratelimit import capability_token_key
 
 logger = logging.getLogger(__name__)
 
@@ -630,7 +631,7 @@ def _match_payload(match):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class MatchDetailAPIView(View):
-    @method_decorator(ratelimit(key="ip", rate="120/h", method="GET", block=False))
+    @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="GET", block=False))
     def get(self, request):
         if getattr(request, "limited", False):
             return JsonResponse({"ok": False, "reason": "rate_limited"}, status=429)
@@ -642,7 +643,7 @@ class MatchDetailAPIView(View):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class MatchResultAPIView(View):
-    @method_decorator(ratelimit(key="ip", rate="120/h", method="POST", block=False))
+    @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
         if getattr(request, "limited", False):
             return JsonResponse({"ok": False, "reason": "rate_limited"}, status=429)
