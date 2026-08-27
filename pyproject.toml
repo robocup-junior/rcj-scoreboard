@@ -50,6 +50,9 @@ DJANGO_SECRET_KEY = "pytest-not-a-real-secret-key"
 ALLOWED_HOSTS = "testserver"
 # CI runs with DEBUG unset, which would otherwise select the manifest backend.
 USE_MANIFEST_STATIC = "0"
+# The shared-cache tripwire fires under DEBUG=False, but xdist workers need their own LocMem
+# counters or the rate-limit tests race. Never set this in production.
+ALLOW_PER_PROCESS_CACHE = "1"
 
 [tool.coverage.run]
 source = ["core", "soccer", "rcj_scoreboard"]

@@ -13,6 +13,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.ratelimit import client_ip
 from soccer.inspection import (
     team_inspection_notes,
     team_inspection_robots,
@@ -35,6 +36,7 @@ from soccer.services.match_writes import (
 )
 
 from .auth import authenticate_capability_token
+from .ratelimit import ADDRESS_RATE, capability_token_key
 from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 
 _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
@@ -205,7 +207,8 @@ def _match_payload(match):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class MatchDetailAPIView(View):
-    @method_decorator(ratelimit(key="ip", rate="120/h", method="GET", block=False))
+    @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="GET", block=False))
+    @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="GET", block=False))
     def get(self, request):
         if getattr(request, "limited", False):
             return _json(429, ok=False, reason="rate_limited")
@@ -245,7 +248,8 @@ def _scheduled_stale_retry_safe(match, submitted_version):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class MatchResultAPIView(View):
-    @method_decorator(ratelimit(key="ip", rate="120/h", method="POST", block=False))
+    @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
+    @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
         if getattr(request, "limited", False):
             return _json(429, ok=False, reason="rate_limited")
