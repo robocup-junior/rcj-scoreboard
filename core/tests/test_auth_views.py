@@ -6,6 +6,7 @@ import pytest
 from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.core import mail
+from django.test import override_settings
 from sesame.utils import get_query_string
 
 from core.auth_views import SESSION_CHALLENGE_KEY
@@ -358,6 +359,55 @@ def test_rate_limit_per_ip_returns_429(client):
         r = client.post(LOGIN_URL, {"email": f"user{i}@example.test"})
         assert r.status_code == 302
     blocked = client.post(LOGIN_URL, {"email": "user20@example.test"})
+    assert blocked.status_code == 429
+
+
+# Hashing dominates each POST (the view hashes a dummy for timing
+# parity), and these two tests need ~20 of them to exhaust a bucket.
+_FAST_HASHER = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+def _exhaust_ip_bucket(client, forwarded_for, prefix):
+    """Spend the full 20/h IP allowance, asserting each POST is accepted."""
+    for i in range(20):
+        response = client.post(
+            LOGIN_URL,
+            {"email": f"{prefix}{i}@example.test"},
+            HTTP_X_FORWARDED_FOR=forwarded_for,
+        )
+        assert response.status_code == 302
+
+
+@pytest.mark.django_db
+@override_settings(TRUSTED_PROXY_HOPS=1, PASSWORD_HASHERS=_FAST_HASHER)
+def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
+    """Behind the TLS-terminating proxy docs/deploy.md requires, every
+    request arrives with the proxy's REMOTE_ADDR. Keying the limit on
+    that gives an entire competition one shared 20/h allowance, so the
+    first twenty logins lock out everyone else at the venue."""
+    _exhaust_ip_bucket(client, "203.0.113.1", "a")
+
+    exhausted = client.post(
+        LOGIN_URL, {"email": "a20@example.test"}, HTTP_X_FORWARDED_FOR="203.0.113.1"
+    )
+    assert exhausted.status_code == 429
+
+    # A different real client behind the same proxy must still get in.
+    other = client.post(LOGIN_URL, {"email": "b0@example.test"}, HTTP_X_FORWARDED_FOR="203.0.113.2")
+    assert other.status_code == 302
+
+
+@pytest.mark.django_db
+@override_settings(TRUSTED_PROXY_HOPS=0, PASSWORD_HASHERS=_FAST_HASHER)
+def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
+    """With no proxy declared, X-Forwarded-For is caller-controlled. If
+    it fed the bucket key, an attacker would mint a fresh allowance per
+    request and the limit would be decorative."""
+    _exhaust_ip_bucket(client, "198.51.100.1", "c")
+
+    blocked = client.post(
+        LOGIN_URL, {"email": "c20@example.test"}, HTTP_X_FORWARDED_FOR="198.51.100.99"
+    )
     assert blocked.status_code == 429
 
 

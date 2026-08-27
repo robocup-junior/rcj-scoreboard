@@ -29,6 +29,11 @@ House style matches `rcj-slot-manager`.
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
      stack sets `USE_X_FORWARDED_PROTO=1` so Django trusts it for
      `request.is_secure()` and the CSRF origin check.
+   - Set `X-Forwarded-For` (append the client address; nginx
+     `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
+     traefik and Caddy do it by default). Rate limits identify clients
+     by it — the stack defaults `TRUSTED_PROXY_HOPS=1` for exactly this
+     one proxy; raise it only if you chain more proxies in front.
    - **Cap the request body size**, e.g. nginx `client_max_body_size
      12m`. Robot photo uploads are limited to 10 MB at the form layer,
      but Django enforces that only after parsing the body to temp

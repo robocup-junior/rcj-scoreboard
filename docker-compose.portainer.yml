@@ -66,6 +66,15 @@ services:
       # The TLS-terminating proxy in front of this stack must set (and
       # strip inbound) X-Forwarded-Proto for this to be safe.
       USE_X_FORWARDED_PROTO: "1"
+      # Rate-limit counters must be shared across gunicorn workers, so
+      # they live in the stack's Postgres by default (start-web.sh
+      # creates the table on first boot). Settings refuse to start with
+      # a process-local cache when DEBUG is off.
+      CACHE_URL: "${CACHE_URL:-dbcache://rcj_cache_table}"
+      # That same required proxy writes exactly one X-Forwarded-For hop,
+      # which is how rate limits identify the real client. Raise it only
+      # if you chain additional proxies in front.
+      TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       # Robot inspection photos — must live on the mounted volume so
       # uploads survive image redeploys (settings.MEDIA_ROOT).
       MEDIA_ROOT: /data/media

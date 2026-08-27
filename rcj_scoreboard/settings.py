@@ -10,6 +10,7 @@ from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from rcj_scoreboard.caches import is_per_process_cache
 from rcj_scoreboard.hosts import is_loopback_host
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -123,6 +124,33 @@ WSGI_APPLICATION = "rcj_scoreboard.wsgi.application"
 DATABASES = {
     "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
 }
+
+# Every rate limit in the app (login, referee API) is a counter in this
+# cache, so it must be shared across gunicorn workers and survive a
+# redeploy — otherwise the advertised rate is silently multiplied by the
+# worker count. The dev default is process-local, which is fine for
+# `runserver`; the tripwire at the bottom of this file refuses to boot
+# with it when DEBUG=False.
+#
+# `dbcache://<table>` needs no extra service beyond the Postgres the
+# stack already runs — the table comes from `manage.py createcachetable`
+# (scripts/start-web.sh runs it on every boot; it is idempotent).
+# `rediscache://host:6379` works too if an operator already has Redis,
+# but the `redis` client package is not a dependency of this project —
+# add it before pointing CACHE_URL at Redis.
+CACHES = {
+    "default": env.cache("CACHE_URL", default="locmemcache://"),
+}
+
+# Number of reverse proxies between the client and this app. 0 (the
+# default) means requests arrive directly, so `X-Forwarded-For` is
+# caller-supplied and must be ignored when identifying a client — see
+# core/ratelimit.py. Set it to the real hop count (1 for a single nginx
+# /traefik /Caddy in front) so rate limits bucket per client instead of
+# per proxy. Opt-in for the same reason as USE_X_FORWARDED_PROTO above:
+# trusting the header without a proxy that overwrites it lets any caller
+# choose its own bucket.
+TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
 
 AUTH_USER_MODEL = "core.User"  # reserved via Task 7; see design spec §5a.
 
@@ -308,6 +336,26 @@ if not DEBUG:
         raise ImproperlyConfigured(
             f"ALLOWED_HOSTS still contains loopback/localhost host(s) "
             f"{_loopback_hosts!r}. Remove them for DEBUG=False."
+        )
+    # A process-local cache makes every rate limit per-worker and resets
+    # it on redeploy, so the login and referee-API limits stop being
+    # security controls. Fail at import rather than ship a limit that
+    # only looks enforced.
+    # ALLOW_PER_PROCESS_CACHE exists for the test suite, which runs with
+    # DEBUG unset (-> False) but *needs* LocMem: pytest-xdist workers
+    # must not share rate-limit counters or the limit tests race each
+    # other. Same escape-hatch shape as USE_MANIFEST_STATIC below.
+    # Never set it on a real deployment.
+    _cache_backend = CACHES["default"].get("BACKEND", "")
+    if is_per_process_cache(_cache_backend) and not env.bool(
+        "ALLOW_PER_PROCESS_CACHE", default=False
+    ):
+        raise ImproperlyConfigured(
+            f"CACHES['default'] uses {_cache_backend!r}, which is not shared "
+            "across worker processes, so rate limits would be per-worker and "
+            "reset on every deploy. Set CACHE_URL (e.g. "
+            "'dbcache://rcj_cache_table' plus `manage.py createcachetable`, "
+            "or 'rediscache://host:6379') for DEBUG=False."
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)

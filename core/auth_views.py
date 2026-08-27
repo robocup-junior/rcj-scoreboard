@@ -34,6 +34,8 @@ from django.views.decorators.http import require_http_methods
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
+from core.ratelimit import client_ip
+
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
@@ -65,7 +67,7 @@ def _rate_limit_email_key(_group, request):
 
 
 @require_http_methods(["GET", "POST"])
-@ratelimit(key="ip", rate="20/h", method="POST", block=False)
+@ratelimit(key=client_ip, rate="20/h", method="POST", block=False)
 @ratelimit(key=_rate_limit_email_key, rate="5/h", method="POST", block=False)
 def login_view(request):
     """GET: render the email form. POST: send the magic link + store nonce."""

@@ -41,6 +41,10 @@ if [ "$db_ready" -eq 0 ]; then
 fi
 
 python manage.py migrate --noinput
+# Rate-limit counters live in the CACHE_URL backend; with the default
+# dbcache:// this creates its table. Idempotent: no-ops when the table
+# exists or when no database cache is configured.
+python manage.py createcachetable
 # --no-control-socket: gunicorn 26 otherwise opens a control socket at
 # $PWD/.gunicorn/gunicorn.ctl, but /app is root-owned and the container
 # runs as the non-root `app` user, so the bind fails with EACCES on

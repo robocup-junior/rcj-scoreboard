@@ -69,6 +69,12 @@ ALLOWED_HOSTS = "testserver"
 # left to the not-DEBUG default) because CI runs the suite with DEBUG
 # unset -> False.
 USE_MANIFEST_STATIC = "0"
+# Same reason: the shared-cache tripwire fires under DEBUG=False, but
+# the suite must keep the process-local LocMem cache. Under `-n auto`
+# each xdist worker gets its own counters, so the rate-limit tests stay
+# independent; a shared backend would make them race. Production must
+# never set this — see the tripwire in rcj_scoreboard/settings.py.
+ALLOW_PER_PROCESS_CACHE = "1"
 
 [tool.coverage.run]
 source = ["core", "soccer", "public", "rcj_scoreboard"]

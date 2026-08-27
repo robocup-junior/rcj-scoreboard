@@ -43,9 +43,14 @@ COPY --chown=app:app . .
 # manifest backend; the placeholder SECRET_KEY/ALLOWED_HOSTS exist only
 # to satisfy the production-safety tripwires in settings.py —
 # collectstatic hashes file contents, no secret or host ever matters.
+# ALLOW_PER_PROCESS_CACHE is the same kind of placeholder: it waives the
+# shared-cache tripwire for this one command, which never touches the
+# cache. The runtime containers do NOT set it — they get CACHE_URL from
+# the compose file instead.
 # WARNING: runs against a throwaway SQLite default (no DATABASE_URL);
 # if any AppConfig.ready() ever hits the database this step will break.
 RUN DEBUG=0 DJANGO_SECRET_KEY=build-placeholder ALLOWED_HOSTS=build.invalid \
+    ALLOW_PER_PROCESS_CACHE=1 \
     python manage.py collectstatic --noinput \
     && chown -R app:app /app/staticfiles
 
