@@ -28,7 +28,9 @@ from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission,
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.views import (
+    SCHEDULED_RESULT_CAS_FILTERS,
     _coerce_nonneg_int,
+    _parse_body,
     commit_match_result_cas,
     shadow_validate_match_payload,
 )
@@ -118,7 +120,7 @@ def _normalize_reported_mac(reported_mac):
     return normalized
 
 
-def _parse_actual_modules(value, logger_context=None):
+def _parse_actual_modules(value):
     """Tolerantly parse PR #91 actual_modules.
 
     Returns (present, rows). Malformed module data is skipped rather than
@@ -129,7 +131,7 @@ def _parse_actual_modules(value, logger_context=None):
     if not isinstance(value, dict):
         logger.info(
             "actual_modules reconciliation skipped",
-            extra={**(logger_context or {}), "reason": "skipped_malformed_report"},
+            extra={"reason": "skipped_malformed_report"},
         )
         return True, {"home": [], "away": []}
 
@@ -141,14 +143,13 @@ def _parse_actual_modules(value, logger_context=None):
         if not isinstance(rows, list):
             logger.info(
                 "actual_modules reconciliation skipped",
-                extra={**(logger_context or {}), "reason": "skipped_malformed_side", "side": side},
+                extra={"reason": "skipped_malformed_side", "side": side},
             )
             continue
         if len(rows) > _MAX_ACTUAL_MODULE_ROWS_PER_SIDE:
             logger.info(
                 "actual_modules reconciliation skipped",
                 extra={
-                    **(logger_context or {}),
                     "reason": "skipped_too_many_rows",
                     "side": side,
                     "row_count": len(rows),
@@ -160,11 +161,7 @@ def _parse_actual_modules(value, logger_context=None):
             if not isinstance(row, dict):
                 logger.info(
                     "actual_modules reconciliation skipped",
-                    extra={
-                        **(logger_context or {}),
-                        "reason": "skipped_malformed_row",
-                        "side": side,
-                    },
+                    extra={"reason": "skipped_malformed_row", "side": side},
                 )
                 continue
             robot = row.get("robot")
@@ -173,18 +170,13 @@ def _parse_actual_modules(value, logger_context=None):
             if not isinstance(robot, int) or isinstance(robot, bool):
                 logger.info(
                     "actual_modules reconciliation skipped",
-                    extra={
-                        **(logger_context or {}),
-                        "reason": "skipped_malformed_row",
-                        "side": side,
-                    },
+                    extra={"reason": "skipped_malformed_row", "side": side},
                 )
                 continue
             if not isinstance(mac, str) or not isinstance(connected, bool):
                 logger.info(
                     "actual_modules reconciliation skipped",
                     extra={
-                        **(logger_context or {}),
                         "reason": "skipped_malformed_row",
                         "side": side,
                         "robot": robot,
@@ -342,9 +334,11 @@ def _has_later_team_submission(team, current_match):
 
 
 def _reconcile_actual_modules(match, submission, actual_modules):
+    # home_team/away_team are nullable FKs, so an unresolved placeholder side
+    # is already None.
     sides = (
-        ("home", match.home_team if match.home_team_id else None, actual_modules.get("home", [])),
-        ("away", match.away_team if match.away_team_id else None, actual_modules.get("away", [])),
+        ("home", match.home_team, actual_modules.get("home", [])),
+        ("away", match.away_team, actual_modules.get("away", [])),
     )
     for side, team, rows in sides:
         _reconcile_side_modules(match, submission, side, team, rows)
@@ -369,20 +363,17 @@ def _reconcile_side_modules(match, submission, side, team, rows):
     if not rows:
         return
     if team is None:
+        side_skip_reason = "skipped_missing_team"
+    elif _has_later_team_submission(team, match):
+        side_skip_reason = "skipped_stale_report"
+    elif (profile := getattr(team.league, "inspection_profile", None)) is None:
+        side_skip_reason = "skipped_no_profile"
+    else:
+        side_skip_reason = None
+    if side_skip_reason is not None:
         for row in rows:
             _log_reconciliation(
-                "skipped_missing_team",
-                match,
-                side,
-                robot=row.get("robot"),
-                new_mac=row.get("mac"),
-                connected=row.get("connected"),
-            )
-        return
-    if _has_later_team_submission(team, match):
-        for row in rows:
-            _log_reconciliation(
-                "skipped_stale_report",
+                side_skip_reason,
                 match,
                 side,
                 team=team,
@@ -391,145 +382,61 @@ def _reconcile_side_modules(match, submission, side, team, rows):
                 connected=row.get("connected"),
             )
         return
-    profile = getattr(team.league, "inspection_profile", None)
-    if profile is None:
-        for row in rows:
-            _log_reconciliation(
-                "skipped_no_profile",
-                match,
-                side,
-                team=team,
-                robot=row.get("robot"),
-                new_mac=row.get("mac"),
-                connected=row.get("connected"),
-            )
-        return
+
+    # Late-bound closure over the current row's loop variables: each call logs
+    # the values as of the call site (e.g. the raw MAC before normalization,
+    # the normalized one after).
+    def skip(reason, **extra):
+        _log_reconciliation(
+            reason,
+            match,
+            side,
+            team,
+            robot_number,
+            new_mac=reported_mac,
+            connected=connected,
+            **extra,
+        )
+
     for row in rows:
         robot_number = row["robot"]
         reported_mac = row["mac"]
         connected = row["connected"]
         if robot_number < 1 or robot_number > profile.robots_per_team:
-            _log_reconciliation(
-                "skipped_unfielded_robot",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_unfielded_robot")
             continue
         robot = Robot.objects.filter(team=team, number=robot_number).first()
         if robot is None:
-            _log_reconciliation(
-                "skipped_missing_robot",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_missing_robot")
             continue
         if not reported_mac:
-            _log_reconciliation(
-                "skipped_empty_mac",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_empty_mac")
             continue
         try:
             reported_mac = _normalize_reported_mac(reported_mac)
         except ValidationError:
-            _log_reconciliation(
-                "skipped_invalid_mac",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_invalid_mac")
             continue
         modules = list(Module.objects.filter(robot=robot, module_type="comm").order_by("pk"))
         if len(modules) == 0:
-            _log_reconciliation(
-                "skipped_no_module",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_no_module")
             continue
         if len(modules) > 1:
-            _log_reconciliation(
-                "skipped_ambiguous_module",
-                match,
-                side,
-                team,
-                robot_number,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_ambiguous_module")
             continue
         module = modules[0]
         old_mac = module.mac_address
         if old_mac == reported_mac:
-            _log_reconciliation(
-                "skipped_unchanged",
-                match,
-                side,
-                team,
-                robot_number,
-                old_mac=old_mac,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_unchanged", old_mac=old_mac)
             continue
         if _other_module_uses_mac(module, reported_mac):
-            _log_reconciliation(
-                "skipped_duplicate_mac",
-                match,
-                side,
-                team,
-                robot_number,
-                old_mac=old_mac,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+            skip("skipped_duplicate_mac", old_mac=old_mac)
             continue
         module.mac_address = reported_mac
         try:
             module.save(update_fields=["mac_address", "updated_at"])
-        except IntegrityError:
-            _log_reconciliation(
-                "skipped_save_error",
-                match,
-                side,
-                team,
-                robot_number,
-                old_mac=old_mac,
-                new_mac=reported_mac,
-                connected=connected,
-            )
-            continue
-        except ValidationError:
-            _log_reconciliation(
-                "skipped_save_error",
-                match,
-                side,
-                team,
-                robot_number,
-                old_mac=old_mac,
-                new_mac=reported_mac,
-                connected=connected,
-            )
+        except IntegrityError, ValidationError:
+            skip("skipped_save_error", old_mac=old_mac)
             continue
         _log_reconciliation(
             "applied",
@@ -543,83 +450,37 @@ def _reconcile_side_modules(match, submission, side, team, rows):
         )
 
 
-def _team_inspection_status(team, date):
-    """Soft inspection status for ``team``'s fielded robots on ``date`` (#112).
-
-    Passes through :func:`soccer.inspection.team_inspection_status`, one of:
-
-      ``"ok"``      — every fielded robot has a PASS/CONDITIONAL record today
-      ``"failed"``  — all fielded robots inspected today, at least one FAIL
-      ``"missing"`` — no profile/robots, or a fielded robot lacks a record
-
-    An unresolved placeholder side (``team is None``) has no robots to inspect,
-    so it reports ``"missing"`` like any uninspected team — the key is always a
-    string, so the referee app parses it unconditionally (``home_team`` is the
-    field to test for an unfilled side).
-    """
-    if team is None:
-        return "missing"
-    return team_inspection_status(team, date)
-
-
-def _team_inspection_notes(team, date):
-    """Inspection note text for ``team``'s fielded robots on ``date`` (#112).
-
-    Passes through :func:`soccer.inspection.team_inspection_notes`; each entry is
-    ``{"robot": <number>, "note": <text>}`` for a fielded robot with a non-empty
-    note today. An unresolved placeholder side (``team is None``) has no robots,
-    so it reports ``[]`` — the key is always a list, so the referee app parses it
-    unconditionally.
-    """
-    if team is None:
-        return []
-    return team_inspection_notes(team, date)
-
-
-def _team_inspection_robots(team, date):
-    """Per-robot inspection status + note for ``team``'s fielded robots (#112).
-
-    Passes through :func:`soccer.inspection.team_inspection_robots`; each entry is
-    ``{"robot": <number>, "status": "ok"|"failed"|"missing", "note": <text>}`` for
-    a fielded robot, ordered by number. An unresolved placeholder side
-    (``team is None``) has no robots, so it reports ``[]`` — the key is always a
-    list, so the referee app parses it unconditionally.
-    """
-    if team is None:
-        return []
-    return team_inspection_robots(team, date)
-
-
 def _match_payload(match):
     tournament = match.stage.league.tournament
     # "Current competition day" = today in the tournament's timezone, matching
     # the inspection dashboard (soccer.inspection_views), so the status tracks
     # the day the referee is actually running the match.
     today = tournament_today(tournament)
+    # home_team/away_team are nullable FKs, so an unresolved placeholder side
+    # is already None. Such a side has no robots to inspect, so the inspection
+    # keys fall back to the "uninspected" placeholders ("missing"/[]) while
+    # keeping their types stable (#112) — status is always a string and
+    # notes/robots always lists, so the referee app parses them
+    # unconditionally (home_team/away_team are the fields to test for an
+    # unfilled side).
+    home = match.home_team
+    away = match.away_team
     return {
         "match_code": match.code,
-        "home_team": match.home_team.name if match.home_team_id else None,
-        "away_team": match.away_team.name if match.away_team_id else None,
-        "home_module_macs": _team_module_macs(match.home_team if match.home_team_id else None),
-        "away_module_macs": _team_module_macs(match.away_team if match.away_team_id else None),
-        "home_inspection_status": _team_inspection_status(
-            match.home_team if match.home_team_id else None, today
+        "home_team": home.name if home is not None else None,
+        "away_team": away.name if away is not None else None,
+        "home_module_macs": _team_module_macs(home),
+        "away_module_macs": _team_module_macs(away),
+        "home_inspection_status": (
+            team_inspection_status(home, today) if home is not None else "missing"
         ),
-        "away_inspection_status": _team_inspection_status(
-            match.away_team if match.away_team_id else None, today
+        "away_inspection_status": (
+            team_inspection_status(away, today) if away is not None else "missing"
         ),
-        "home_inspection_notes": _team_inspection_notes(
-            match.home_team if match.home_team_id else None, today
-        ),
-        "away_inspection_notes": _team_inspection_notes(
-            match.away_team if match.away_team_id else None, today
-        ),
-        "home_inspection_robots": _team_inspection_robots(
-            match.home_team if match.home_team_id else None, today
-        ),
-        "away_inspection_robots": _team_inspection_robots(
-            match.away_team if match.away_team_id else None, today
-        ),
+        "home_inspection_notes": team_inspection_notes(home, today) if home is not None else [],
+        "away_inspection_notes": team_inspection_notes(away, today) if away is not None else [],
+        "home_inspection_robots": team_inspection_robots(home, today) if home is not None else [],
+        "away_inspection_robots": team_inspection_robots(away, today) if away is not None else [],
         "venue": match.venue.short_name if match.venue_id else None,
         "scheduled_start": match.scheduled_start.isoformat() if match.scheduled_start else None,
         "duration_seconds": int(effective_match_duration(match).total_seconds()),
@@ -651,7 +512,7 @@ class MatchResultAPIView(View):
         if token is None:
             return JsonResponse({"ok": False, "reason": "unauthorized"}, status=401)
 
-        body = self._parse_body(request)
+        body = _parse_body(request)
         if body is None:
             return JsonResponse(
                 {"ok": False, "reason": "invalid", "errors": {"__all__": ["malformed body"]}},
@@ -702,27 +563,34 @@ class MatchResultAPIView(View):
             actual_modules_present=actual_modules_present,
             actual_modules=actual_modules,
         )
-        req_hash_without_actual_modules = _request_hash(
-            home,
-            away,
-            comment,
-            home_confirmed,
-            away_confirmed,
+        # When actual_modules is absent, _request_hash hashes the identical
+        # payload (the key is only added when actual_modules_present), so the
+        # modules-free hash is just req_hash.
+        req_hash_without_actual_modules = (
+            _request_hash(home, away, comment, home_confirmed, away_confirmed)
+            if actual_modules_present
+            else req_hash
         )
         legacy_hash = _legacy_request_hash(home, away, comment)
         confirmations_absent = not (home_confirmed or away_confirmed)
-        prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
-        if prior is not None:
-            if not _is_compatible_replay(
+
+        # The ONE replay-compatibility check for this request. Every stored
+        # submission this handler consults — the lookup below, the CAS-miss
+        # re-lookup, and the row _record returns — must pass through the same
+        # predicate, so the accepted replay shapes can never drift apart.
+        def is_compatible(prior):
+            return _is_compatible_replay(
                 prior,
                 req_hash,
                 legacy_hash,
                 confirmations_absent,
                 actual_modules_present,
                 req_hash_without_actual_modules,
-            ):
-                return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
-            return JsonResponse(prior.response_body, status=prior.response_status)
+            )
+
+        replayed = self._replay_response(token, idem, is_compatible)
+        if replayed is not None:
+            return replayed
 
         # Same-key replays were returned above; anything past here is NEW work, so
         # a spent (consumed) token must be refused BEFORE the CAS. Otherwise, if a
@@ -781,55 +649,25 @@ class MatchResultAPIView(View):
             payload=payload,
             submitted_version=version,
             actor=token.created_by,
-            extra_filters={
-                "status": Match.Status.SCHEDULED,
-                "home_team__isnull": False,
-                "away_team__isnull": False,
-            },
+            extra_filters=SCHEDULED_RESULT_CAS_FILTERS,
         )
         if committed:
-            propagation_failed = not resolve_downstream_placeholders_best_effort(
-                match, actor=token.created_by, expected_feeder_version=match.version
+            response = self._finalize_committed(
+                token, idem, req_hash, match, is_compatible, actual_modules_present, actual_modules
             )
-            out = self._success_body(match, propagation_failed)
-            recorded = self._record(token, idem, req_hash, 200, out)
-            if recorded is not None:
-                if not _is_compatible_replay(
-                    recorded[2],
-                    req_hash,
-                    legacy_hash,
-                    confirmations_absent,
-                    actual_modules_present,
-                    req_hash_without_actual_modules,
-                ):
-                    return JsonResponse(
-                        {"ok": False, "reason": "idempotency_key_reused"}, status=409
-                    )
-                if actual_modules_present:
-                    _try_reconcile_actual_modules(match, recorded[2], actual_modules)
-                return JsonResponse(recorded[1], status=recorded[0])
+            if response is not None:
+                return response
             # Vanishingly rare: a concurrent finalize consumed the token first.
             # Fall through to the shared classification below.
 
         else:
             # CAS miss. Re-check the idempotency table: a concurrent same-key
             # request may have won the CAS and recorded between our top-of-handler
-            # lookup and here. Repeat the SAME replay check as that lookup so a
+            # lookup and here. Same lookup + replay check as at the top, so a
             # same-key/different-payload request still gets 409 reuse, not a 200.
-            prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
-            if prior is not None:
-                if not _is_compatible_replay(
-                    prior,
-                    req_hash,
-                    legacy_hash,
-                    confirmations_absent,
-                    actual_modules_present,
-                    req_hash_without_actual_modules,
-                ):
-                    return JsonResponse(
-                        {"ok": False, "reason": "idempotency_key_reused"}, status=409
-                    )
-                return JsonResponse(prior.response_body, status=prior.response_status)
+            replayed = self._replay_response(token, idem, is_compatible)
+            if replayed is not None:
+                return replayed
 
             # Temporary CatiGoal hotfix (#147): a refresh can bump Match.version
             # while leaving the row scheduled. Accept that stale result only
@@ -846,33 +684,20 @@ class MatchResultAPIView(View):
                     payload=payload,
                     submitted_version=current.version,
                     actor=token.created_by,
-                    extra_filters={
-                        "status": Match.Status.SCHEDULED,
-                        "home_team__isnull": False,
-                        "away_team__isnull": False,
-                    },
+                    extra_filters=SCHEDULED_RESULT_CAS_FILTERS,
                 )
                 if committed:
-                    propagation_failed = not resolve_downstream_placeholders_best_effort(
-                        current, actor=token.created_by, expected_feeder_version=current.version
+                    response = self._finalize_committed(
+                        token,
+                        idem,
+                        req_hash,
+                        current,
+                        is_compatible,
+                        actual_modules_present,
+                        actual_modules,
                     )
-                    out = self._success_body(current, propagation_failed)
-                    recorded = self._record(token, idem, req_hash, 200, out)
-                    if recorded is not None:
-                        if not _is_compatible_replay(
-                            recorded[2],
-                            req_hash,
-                            legacy_hash,
-                            confirmations_absent,
-                            actual_modules_present,
-                            req_hash_without_actual_modules,
-                        ):
-                            return JsonResponse(
-                                {"ok": False, "reason": "idempotency_key_reused"}, status=409
-                            )
-                        if actual_modules_present:
-                            _try_reconcile_actual_modules(current, recorded[2], actual_modules)
-                        return JsonResponse(recorded[1], status=recorded[0])
+                    if response is not None:
+                        return response
                     # Token consumed by a concurrent finalize -> shared
                     # classification below.
 
@@ -903,26 +728,17 @@ class MatchResultAPIView(View):
                     pk=token.pk, consumed_at__isnull=True
                 ).exists()
             ):
-                propagation_failed = not resolve_downstream_placeholders_best_effort(
-                    current, actor=token.created_by, expected_feeder_version=current.version
+                response = self._finalize_committed(
+                    token,
+                    idem,
+                    req_hash,
+                    current,
+                    is_compatible,
+                    actual_modules_present,
+                    actual_modules,
                 )
-                out = self._success_body(current, propagation_failed)
-                recorded = self._record(token, idem, req_hash, 200, out)
-                if recorded is not None:
-                    if not _is_compatible_replay(
-                        recorded[2],
-                        req_hash,
-                        legacy_hash,
-                        confirmations_absent,
-                        actual_modules_present,
-                        req_hash_without_actual_modules,
-                    ):
-                        return JsonResponse(
-                            {"ok": False, "reason": "idempotency_key_reused"}, status=409
-                        )
-                    if actual_modules_present:
-                        _try_reconcile_actual_modules(current, recorded[2], actual_modules)
-                    return JsonResponse(recorded[1], status=recorded[0])
+                if response is not None:
+                    return response
                 # Token consumed by a concurrent finalize -> single-use refusal.
                 # Fall through to the shared classification below.
 
@@ -948,6 +764,49 @@ class MatchResultAPIView(View):
             {"ok": False, "reason": "conflict", "current": current_state}, status=409
         )
 
+    def _replay_response(self, token, idem, is_compatible):
+        """Answer a request whose (token, idempotency_key) was seen before.
+
+        Returns ``None`` when no prior ResultSubmission exists; a 409
+        ``idempotency_key_reused`` when the stored row is not a compatible
+        replay of the current request (per ``is_compatible``); otherwise the
+        stored response. Used both at the top of the handler and after a CAS
+        miss (when a concurrent same-key request may have recorded since).
+        """
+        prior = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
+        if prior is None:
+            return None
+        if not is_compatible(prior):
+            return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
+        return JsonResponse(prior.response_body, status=prior.response_status)
+
+    def _finalize_committed(
+        self, token, idem, req_hash, match, is_compatible, actual_modules_present, actual_modules
+    ):
+        """Finish a successful CAS commit on ``match``: propagate, record, reply.
+
+        Runs downstream-placeholder propagation, then consumes the token and
+        stores the submission via ``_record``. The row _record hands back is
+        re-checked with ``is_compatible`` — the SAME predicate as the
+        top-of-handler lookup — so a concurrent same-key/different-payload
+        winner still yields 409 reuse, and actual_modules reconciliation runs
+        only for a genuine (compatible) submission. Returns ``None`` when the
+        token was consumed by a DIFFERENT concurrent submission; callers fall
+        through to the shared 409 classification.
+        """
+        propagation_failed = not resolve_downstream_placeholders_best_effort(
+            match, actor=token.created_by, expected_feeder_version=match.version
+        )
+        out = self._success_body(match, propagation_failed)
+        recorded = self._record(token, idem, req_hash, 200, out)
+        if recorded is None:
+            return None
+        if not is_compatible(recorded[2]):
+            return JsonResponse({"ok": False, "reason": "idempotency_key_reused"}, status=409)
+        if actual_modules_present:
+            _try_reconcile_actual_modules(match, recorded[2], actual_modules)
+        return JsonResponse(recorded[1], status=recorded[0])
+
     def _parse_confirmation(self, value, field, errors):
         """Coerce an optional per-team confirmation flag. Absent/None -> False;
         a non-bool records a 422 error and returns False (the value is unused
@@ -958,15 +817,6 @@ class MatchResultAPIView(View):
             errors[field] = ["must be a boolean"]
             return False
         return value
-
-    def _parse_body(self, request):
-        if request.content_type == "application/json":
-            try:
-                raw = json.loads(request.body.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                return None
-            return raw if isinstance(raw, dict) else None
-        return request.POST
 
     def _success_body(self, match, propagation_failed):
         return {

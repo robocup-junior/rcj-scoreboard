@@ -22,7 +22,7 @@ from soccer.models import (
     Match,
 )
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, link_seed_source
 
 
 def test_public_surface_exported():
@@ -349,12 +349,6 @@ class TestStandings:
         assert rs.standings_by_group == {}
 
 
-def _seed_source_link(target, source):
-    """Wire ``target.soccer_config.seed_source_stage`` to ``source``."""
-    target.soccer_config.seed_source_stage = source
-    target.soccer_config.save(update_fields=["seed_source_stage"])
-
-
 def _complete_rr_source(source, *, n_teams=4):
     """Build an RR source stage with ``n_teams`` all-completed matches.
 
@@ -381,7 +375,7 @@ class TestNextStageEligibility:
         source = StageFactory(league=league, order=0, stage_type=source_type)
         target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=bracket_size)
-        _seed_source_link(target, source)
+        link_seed_source(target, source)
         return source, target
 
     def test_no_next_stage_returns_reason(self):
@@ -428,7 +422,7 @@ class TestNextStageEligibility:
         source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        _seed_source_link(target, other_source)  # target seeds from other_source, NOT source
+        link_seed_source(target, other_source)  # target seeds from other_source, NOT source
         rs = run_state.get_stage_run_state(source)
         assert rs.next_stage == target
         assert (
@@ -501,7 +495,7 @@ class TestCutInfo:
         source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=bracket_size)
-        _seed_source_link(target, source)
+        link_seed_source(target, source)
         teams = _complete_rr_source(source, n_teams=n_teams)
         return source, target, teams
 
@@ -567,7 +561,7 @@ class TestCutInfo:
         source = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        _seed_source_link(target, other_source)  # target seeds from other_source, NOT source
+        link_seed_source(target, other_source)  # target seeds from other_source, NOT source
         rs = run_state.get_stage_run_state(source)
         assert rs.next_stage == target  # target IS next_stage (smallest order > source.order)
         assert rs.cut is None
@@ -616,7 +610,7 @@ class TestAutoSeedParity:
         source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
         target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        _seed_source_link(target, source)
+        link_seed_source(target, source)
         _complete_rr_source(source, n_teams=4)
         rs = run_state.get_stage_run_state(source)
         assert rs.next_stage_eligible is True
@@ -670,20 +664,20 @@ class TestAutoSeedParity:
         elif gate == "target_has_matches":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
             t1, t2 = [TeamFactory(league=source.league) for _ in range(2)]
             MatchFactory(stage=target, home_team=t1, away_team=t2)
         elif gate == "source_incomplete":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
             MatchFactory(stage=source, status=Match.Status.SCHEDULED)
         elif gate == "under_supply":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=8)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
         elif gate == "target_seed_source_other_stage":
             # Fully-configured SE target whose seed_source_stage points at
@@ -698,11 +692,11 @@ class TestAutoSeedParity:
             other_source = StageFactory(league=league, order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
             target = StageFactory(league=league, order=2, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, other_source)
+            link_seed_source(target, other_source)
         elif gate == "target_has_pipeline_entries":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
             StageEntryFactory(
                 stage=target,
@@ -712,7 +706,7 @@ class TestAutoSeedParity:
         elif gate == "target_frozen":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
             entry = StageEntryFactory(stage=target, team=TeamFactory(league=source.league))
             entry.frozen_at = timezone.now() + datetime.timedelta(seconds=1)
@@ -720,7 +714,7 @@ class TestAutoSeedParity:
         elif gate == "source_standings_unordered":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)
             # Monkeypatch standings.compute to return rows with bad ranks.
             from soccer import standings as _standings_mod
@@ -739,7 +733,7 @@ class TestAutoSeedParity:
         elif gate == "unordered_and_undersupplied":
             target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
             SoccerStageConfigFactory(stage=target, se_bracket_size=8)  # 8-team bracket
-            _seed_source_link(target, source)
+            link_seed_source(target, source)
             _complete_rr_source(source, n_teams=4)  # under-supply
             from soccer import standings as _standings_mod
 
@@ -783,7 +777,7 @@ class TestAutoSeedParity:
         # valid from the perspective of the run_state <-> auto_seed contract).
         target = StageFactory(league=league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        _seed_source_link(target, source)
+        link_seed_source(target, source)
         rs = run_state.get_stage_run_state(source)
         # Whatever reason run_state reports, auto_seed must agree.
         if rs.next_stage_eligible:

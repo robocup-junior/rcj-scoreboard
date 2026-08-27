@@ -91,8 +91,7 @@
   Scanner.prototype.tick = function () {
     if (this.closed) return;
     var v = this.video;
-    var now =
-      window.performance && performance.now ? performance.now() : Date.now();
+    var now = performance.now();
     if (
       v &&
       v.readyState === v.HAVE_ENOUGH_DATA &&
@@ -262,9 +261,5 @@
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  document.addEventListener("DOMContentLoaded", init);
 })();

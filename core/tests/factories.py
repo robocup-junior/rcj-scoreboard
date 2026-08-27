@@ -117,3 +117,32 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
 
     stage = factory.SubFactory(StageFactory)
     index = factory.Sequence(lambda n: n + 1)
+
+
+# Role strings match TournamentMembership.Role values; literals keep this
+# module importable before Django's app registry is ready (see UserFactory).
+
+
+def make_editor(tournament):
+    """Create and return a user with an editor membership on ``tournament``."""
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    return user
+
+
+def make_host(tournament):
+    """Create and return a user with a host membership on ``tournament``."""
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    return user
+
+
+def make_scheduled_match(tournament, scheduled_start):
+    """Build a scheduled Match (with its own League and Stage) inside ``tournament``."""
+    # Lazy import: soccer.tests.factories imports this module at import
+    # time, so importing it at module level here would be circular.
+    from soccer.tests.factories import MatchFactory
+
+    league = LeagueFactory(tournament=tournament)
+    stage = StageFactory(league=league)
+    return MatchFactory(stage=stage, scheduled_start=scheduled_start)

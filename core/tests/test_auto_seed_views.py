@@ -7,18 +7,24 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    make_scored_rr_source,
+    make_se_target_with_source,
+    make_source_with_cut_tie,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -42,40 +48,13 @@ def _populate_url(stage):
     )
 
 
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
-
-
-def _se_target_with_source(*, tournament, league, source_stage, se_bracket_size=4):
-    target = StageFactory(
-        stage_type=STAGE_TYPE_SINGLE_ELIM,
-        league=league,
-        order=source_stage.order + 1,
-    )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source_stage)
-    return target
-
-
 class TestRouteAndMethod:
     def test_get_method_not_allowed(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source)
+        client.force_login(make_host(t))
         resp = client.get(_populate_url(target))
         assert resp.status_code == 405
 
@@ -83,7 +62,7 @@ class TestRouteAndMethod:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        target = make_se_target_with_source(source=source)
         resp = client.post(_populate_url(target))
         assert resp.status_code in (302, 403)  # redirect or forbidden
 
@@ -91,7 +70,7 @@ class TestRouteAndMethod:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        target = make_se_target_with_source(source=source)
         user = UserFactory()
         client.force_login(user)
         resp = client.post(_populate_url(target))
@@ -101,8 +80,8 @@ class TestRouteAndMethod:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_editor(t))
+        target = make_se_target_with_source(source=source)
+        client.force_login(make_editor(t))
         resp = client.post(_populate_url(target))
         assert resp.status_code == 403
 
@@ -111,8 +90,8 @@ class TestRouteAndMethod:
         league_a = LeagueFactory(tournament=t, abbrev="IR")
         league_b = LeagueFactory(tournament=t, abbrev="VIS")
         source = StageFactory(league=league_a, order=1)
-        target = _se_target_with_source(tournament=t, league=league_a, source_stage=source)
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source)
+        client.force_login(make_host(t))
         # URL pins league_b but stage is in league_a.
         url = reverse(
             "tournament:entry_populate_from_source",
@@ -121,40 +100,13 @@ class TestRouteAndMethod:
         assert client.post(url).status_code == 404
 
 
-def _scored_rr_source(*, league, n_teams=4):
-    """Minimal RR source with deterministic standings (T1 > T2 > ...)."""
-    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
-    SoccerStageConfigFactory(stage=source, rr_legs=1)
-    teams = [
-        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
-    ]
-    for t in teams:
-        StageEntryFactory(stage=source, team=t)
-    reporter = UserFactory()
-    for i, home in enumerate(teams):
-        for away in teams[i + 1 :]:
-            m = MatchFactory(stage=source, home_team=home, away_team=away)
-            m.status = Match.Status.COMPLETED
-            m.home_goals = 1
-            m.away_goals = 0
-            m.reported_by = reporter
-            m.reported_at = timezone.now()
-            m.save()
-    return source, teams
-
-
 class TestHappyPathView:
     def test_post_populates_entries_and_redirects(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=6)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=4,
-        )
-        client.force_login(_make_host(t))
+        source, _ = make_scored_rr_source(league=league, n_teams=6)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target))
 
@@ -174,9 +126,9 @@ class TestHappyPathView:
     def test_success_flash_mentions_count_and_source(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=4)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_host(t))
+        source, _ = make_scored_rr_source(league=league, n_teams=4)
+        target = make_se_target_with_source(source=source)
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target), follow=True)
 
@@ -188,14 +140,9 @@ class TestErrorFlashes:
     def test_supply_short_flashes_error(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=2)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=4,
-        )
-        client.force_login(_make_host(t))
+        source, _ = make_scored_rr_source(league=league, n_teams=2)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target), follow=True)
 
@@ -206,10 +153,10 @@ class TestErrorFlashes:
     def test_target_has_matches_flashes_error(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=4)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
+        source, _ = make_scored_rr_source(league=league, n_teams=4)
+        target = make_se_target_with_source(source=source)
         MatchFactory(stage=target)  # scheduled match
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target), follow=True)
 
@@ -222,7 +169,7 @@ class TestErrorFlashes:
         target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
         SoccerStageConfigFactory(stage=target, se_bracket_size=4)
         # No seed_source_stage set.
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target), follow=True)
 
@@ -231,27 +178,10 @@ class TestErrorFlashes:
 
 
 def _source_with_cut_tie(league):
-    """Same shape as soccer.tests — duplicated here to keep the view
-    test file self-contained."""
-    from soccer.models import STAGE_TYPE_ROUND_ROBIN
-
-    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
-    SoccerStageConfigFactory(stage=source, rr_legs=1)
-    a = TeamFactory(league=league, name="Alpha", start_number=1)
-    b = TeamFactory(league=league, name="Bravo", start_number=2)
-    c = TeamFactory(league=league, name="Charlie", start_number=3)
-    for x in (a, b, c):
-        StageEntryFactory(stage=source, team=x)
-    reporter = UserFactory()
-    for home, away in ((a, b), (b, c), (c, a)):
-        m = MatchFactory(stage=source, home_team=home, away_team=away)
-        m.status = Match.Status.COMPLETED
-        m.home_goals = 1
-        m.away_goals = 0
-        m.reported_by = reporter
-        m.reported_at = timezone.now()
-        m.save()
-    return source, (a, b, c)
+    """The shared cut-tie fixture, with this file's Alpha/Bravo/Charlie
+    team names (the confirm-template tests assert on the rendered
+    names)."""
+    return make_source_with_cut_tie(league, names=("Alpha", "Bravo", "Charlie"))
 
 
 class TestTieAtCutConfirmTemplate:
@@ -259,13 +189,8 @@ class TestTieAtCutConfirmTemplate:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, _ = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target))
 
@@ -280,13 +205,8 @@ class TestTieAtCutConfirmTemplate:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, (a, _b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         # First POST — tie-at-cut modal shown, no writes.
         resp1 = client.post(_populate_url(target))
@@ -325,13 +245,8 @@ class TestTieAtCutConfirmTemplate:
         # wrong field the counts won't match.
         source.soccer_config.num_qualifiers = 1
         source.soccer_config.save()
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         resp = client.post(_populate_url(target))
 
@@ -355,13 +270,8 @@ class TestConfirmRerun:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, (a, b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         # First POST — modal shows A/B/C tied; host captures token.
         resp1 = client.post(_populate_url(target))
@@ -397,13 +307,8 @@ class TestConfirmRerun:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, _abc = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200
@@ -424,13 +329,8 @@ class TestConfirmRerun:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, _abc = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         resp = client.post(
             _populate_url(target),
@@ -445,13 +345,8 @@ class TestConfirmRerun:
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
         source, (a, _b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
+        client.force_login(make_host(t))
 
         resp1 = client.post(_populate_url(target))
         assert resp1.status_code == 200

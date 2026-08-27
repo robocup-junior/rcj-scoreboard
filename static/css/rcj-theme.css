@@ -82,10 +82,6 @@ h3, .h3 { font-size: 16px; }
 h4, .h4 { font-size: 15px; font-weight: 600; }
 h5, .h5 { font-size: 14px; font-weight: 600; }
 h6, .h6 { font-size: 13px; font-weight: 600; }
-.display-1, .display-2, .display-3, .display-4, .display-5, .display-6 {
-  font-weight: 600; letter-spacing: -0.02em; color: var(--ink);
-}
-.display-5 { font-size: 32px; }
 
 code, kbd, samp, pre, .mono {
   font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
@@ -502,24 +498,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .pill.danger  { color: var(--danger);   border-color: rgba(77,11,24,.3);   background: var(--danger-soft); }
 .pill.big     { font-size: 12px; padding: 3px 10px; }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px dashed var(--line-2);
-  padding: 3px 9px;
-  border-radius: 999px;
-  color: var(--mute);
-  font-size: 12px;
-  cursor: pointer;
-}
-.chip.on {
-  border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .lg-code {
   font-family: 'Geist Mono', monospace;
   font-weight: 700;
@@ -594,10 +572,10 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .btn-outline-warning:hover, .btn-warning:hover, .btn.warn:hover {
   background: var(--warn-soft); border-color: var(--warn); color: var(--warn);
 }
-.btn-success, .btn-outline-success {
+.btn-outline-success {
   color: var(--ok); background: var(--surface); border-color: rgba(21,128,61,.4);
 }
-.btn-outline-success:hover, .btn-success:hover {
+.btn-outline-success:hover {
   background: var(--ok-soft); border-color: var(--ok); color: var(--ok);
 }
 
@@ -658,8 +636,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 
 /* Wrap loose .table elements in a framed look */
-main .table:not(.table-borderless),
-main .table-responsive {
+main .table:not(.table-borderless) {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -698,7 +675,6 @@ main .table-responsive {
   border: 1px solid transparent;
   text-transform: none;
 }
-.badge.bg-primary, .bg-primary    { background: var(--accent-soft) !important;  color: var(--accent) !important;  border-color: rgba(242,98,35,.3); }
 .badge.bg-secondary, .bg-secondary{ background: var(--surface-2) !important;     color: var(--ink-2) !important;   border-color: var(--line-2); }
 .badge.bg-success, .bg-success    { background: var(--ok-soft) !important;       color: var(--ok) !important;      border-color: rgba(21,128,61,.3); }
 .badge.bg-warning, .bg-warning    { background: var(--warn-soft) !important;     color: var(--warn) !important;    border-color: rgba(138,90,0,.3); }
@@ -869,7 +845,7 @@ button.btn:disabled:hover {
 .form-text { color: var(--mute); font-size: 11.5px; }
 textarea.form-control { line-height: 1.5; }
 .invalid-feedback { color: var(--danger); font-size: 11.5px; }
-.form-control.is-invalid, .was-validated .form-control:invalid { border-color: var(--danger); }
+.form-control.is-invalid { border-color: var(--danger); }
 
 /* ═══ Breadcrumbs (Bootstrap, when still used) ═══ */
 .breadcrumb {
@@ -1095,7 +1071,6 @@ dl.kv .desc {
 /* Utility cleanup so pages that still use bootstrap spacing utilities behave */
 .mt-4 { margin-top: 24px !important; }
 .mb-3 { margin-bottom: 16px !important; }
-.mb-4 { margin-bottom: 20px !important; }
 
 /* --- Host standings view (#47) ----------------------------------- */
 
@@ -1474,45 +1449,6 @@ a.upnext-link:focus-visible {
 .mre-toolbar-spacer { flex: 1; }
 .mre-toolbar input[type="date"] { width: auto; max-width: 160px; }
 .mre-toolbar select.form-select { width: auto; max-width: 220px; }
-
-.mre-seg {
-  display: inline-flex;
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.mre-seg button,
-.mre-seg .mre-seg-link {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  border-right: 1px solid var(--line);
-  padding: 5px 11px;
-  font-size: 12px;
-  font-family: 'Inter', sans-serif;
-  color: var(--ink-2);
-  cursor: pointer;
-  line-height: 1.3;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-}
-.mre-seg button:last-child,
-.mre-seg .mre-seg-link:last-child { border-right: 0; }
-.mre-seg button:hover,
-.mre-seg .mre-seg-link:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-  text-decoration: none;
-}
-.mre-seg .on,
-.mre-seg button.on,
-.mre-seg .mre-seg-link.on {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 500;
-}
 
 .mre-jump {
   display: inline-flex;

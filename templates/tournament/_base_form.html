@@ -1,0 +1,48 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% comment %}
+  Shared skeleton for object form pages (create/edit X). Renders:
+  optional breadcrumb/back-link, an h2 heading from ``form_title``,
+  a POST form with CSRF, an optional hidden ``next`` field, a
+  non-field-errors alert, the field loop, and a primary submit
+  (labelled by ``submit_label``) + Cancel link.
+
+  Sub-templates supply:
+  - {% block form_breadcrumb %} — optional nav above the heading
+    (e.g. {% include "_back_link.html" %} or a breadcrumb trail)
+  - {% block form_next_field %} — optional hidden redirect field,
+    typically {% include "_next_field.html" %}
+  - {% block form_errors %} — defaults to rendering
+    ``form.non_field_errors`` in an alert; override to move or
+    suppress it
+  - {% block form_pre_buttons %} — optional content between the
+    fields and the buttons (e.g. a form-text hint)
+  - {% block form_cancel_url %} — href for the Cancel link
+    (pages using ``url_with_next`` must {% load nav_extras %}
+    themselves)
+{% endcomment %}
+
+{% block tournament_content %}
+{% block form_breadcrumb %}{% endblock %}
+<h2 class="h4 mb-3">{{ form_title }}</h2>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% block form_next_field %}{% endblock %}
+  {% block form_errors %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">
+        {{ form.non_field_errors }}
+      </div>
+    {% endif %}
+  {% endblock %}
+  {% for field in form %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+  {% block form_pre_buttons %}{% endblock %}
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary"
+       href="{% block form_cancel_url %}{% endblock %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

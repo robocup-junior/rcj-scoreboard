@@ -8,8 +8,6 @@ GET — no HTMX polling (explicit deferral per #49 spec).
 Consumes :mod:`soccer.run_state` for count headers.
 """
 
-from collections import OrderedDict
-
 from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
@@ -21,18 +19,25 @@ from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_
 SCORE_SEPARATOR = "\N{EN DASH}"
 
 
-def _rr_sections(matches):
-    """Group RR matches by ``Match.group``. Returns a list of
-    ``(section_title, matches)`` tuples, ordered by group number.
+def _numbered_sections(matches, key, prefix, none_title):
+    """Group ``matches`` by the int-or-None ``key(match)``, ordered by
+    number with the ``None`` section last. Returns a list of
+    ``(section_title, matches)`` tuples titled ``"{prefix} {n}"``
+    (or ``none_title`` for the ``None`` section).
     """
-    sections: OrderedDict[int | None, list[Match]] = OrderedDict()
+    sections: dict[int | None, list[Match]] = {}
     for m in matches:
-        sections.setdefault(m.group, []).append(m)
+        sections.setdefault(key(m), []).append(m)
     ordered = sorted(
         sections.items(),
         key=lambda item: (item[0] is None, item[0] or 0),
     )
-    return [(f"Group {group}" if group is not None else "Ungrouped", ms) for group, ms in ordered]
+    return [(f"{prefix} {n}" if n is not None else none_title, ms) for n, ms in ordered]
+
+
+def _rr_sections(matches):
+    """Group RR matches by ``Match.group``, ordered by group number."""
+    return _numbered_sections(matches, lambda m: m.group, "Group", "Ungrouped")
 
 
 def _swiss_sections(matches):
@@ -44,15 +49,12 @@ def _swiss_sections(matches):
     those rows into an ``"Unscheduled round"`` section so the view
     renders instead of 500-ing.
     """
-    sections: OrderedDict[int | None, list[Match]] = OrderedDict()
-    for m in matches:
-        index = m.stage_round.index if m.stage_round_id else None
-        sections.setdefault(index, []).append(m)
-    ordered = sorted(
-        sections.items(),
-        key=lambda item: (item[0] is None, item[0] or 0),
+    return _numbered_sections(
+        matches,
+        lambda m: m.stage_round.index if m.stage_round_id else None,
+        "Round",
+        "Unscheduled round",
     )
-    return [(f"Round {idx}" if idx is not None else "Unscheduled round", ms) for idx, ms in ordered]
 
 
 def _se_round_label(code: str) -> str:
@@ -86,7 +88,7 @@ def _se_sections(matches):
     order follows first-appearance in ``matches`` (which is already
     ``sequence``-ordered), so the bracket flows naturally.
     """
-    sections: OrderedDict[str, list[Match]] = OrderedDict()
+    sections: dict[str, list[Match]] = {}
     for m in matches:
         label = _se_round_label(m.code)
         sections.setdefault(label, []).append(m)

@@ -7,7 +7,7 @@ from pathlib import Path
 from django.core.exceptions import SuspiciousFileOperation
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.utils.text import get_valid_filename
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 ROBOT_PHOTO_MAX_EDGE = 1920
 ROBOT_PHOTO_JPEG_QUALITY = 80
@@ -63,13 +63,6 @@ def normalize_robot_photo_upload(image: UploadedFile) -> SimpleUploadedFile:
                 quality=ROBOT_PHOTO_JPEG_QUALITY,
                 optimize=True,
             )
-    except (
-        OSError,
-        UnidentifiedImageError,
-        ValueError,
-    ):
-        # No seek here: the finally block already rewinds under suppress.
-        raise
     finally:
         with suppress(AttributeError, OSError):
             image.seek(0)

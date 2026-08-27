@@ -73,6 +73,20 @@ def tournament_today(tournament) -> datetime.date:
     return timezone.now().astimezone(tournament_tz(tournament)).date()
 
 
+def parse_view_date(raw, today: datetime.date) -> datetime.date:
+    """Tolerant ``?date=<ISO>`` parsing for the inspection views.
+
+    Absent or junk input falls back to ``today`` (no error) — mirrors
+    MatchResultsEntryView's tolerant parsing.
+    """
+    if not raw:
+        return today
+    try:
+        return datetime.date.fromisoformat(raw)
+    except ValueError:
+        return today
+
+
 def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
     """Aware [start, end) datetimes spanning ``date`` in ``tz``."""
     start = datetime.datetime.combine(date, datetime.time.min, tzinfo=tz)
@@ -165,25 +179,15 @@ def team_inspection_notes(team, date) -> list:
     :func:`team_inspection_status`. A team whose league has no
     LeagueInspectionProfile returns ``[]`` — there is nothing to inspect.
 
-    Only the current-day records are read: ``(robot, inspection_date)`` is
-    unique, so a robot contributes at most one entry.
+    Derived from :func:`team_inspection_robots`: robots without a record for
+    ``date`` carry an empty note there, so filtering on non-empty notes keeps
+    exactly the recorded, noted robots.
     """
-    from soccer.models import Inspection
-
-    profile = getattr(team.league, "inspection_profile", None)
-    if profile is None:
-        return []
-    rows = (
-        Inspection.objects.filter(
-            robot__team=team,
-            robot__number__lte=profile.robots_per_team,
-            inspection_date=date,
-        )
-        .exclude(notes="")
-        .order_by("robot__number")
-        .values_list("robot__number", "notes")
-    )
-    return [{"robot": number, "note": notes} for number, notes in rows]
+    return [
+        {"robot": r["robot"], "note": r["note"]}
+        for r in team_inspection_robots(team, date)
+        if r["note"]
+    ]
 
 
 def team_inspection_robots(team, date) -> list:

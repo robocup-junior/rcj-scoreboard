@@ -43,23 +43,14 @@ from soccer.models import (
 _TIMEZONE_CHOICES = sorted((tz, tz) for tz in zoneinfo.available_timezones())
 
 
-class TournamentCreateForm(forms.ModelForm):
-    """Create-time form. `user` kwarg scopes the region picker.
+class RegionScopedFormMixin:
+    """Scope a form's ``region`` picker via the ``user`` kwarg.
 
-    On submit, clean_region re-verifies the region against the scope
-    helper so a tampered <select> value cannot slip past.
+    The queryset is narrowed to the regions the user administers (all
+    regions for site admins, none for anonymous callers). On submit,
+    ``clean_region`` re-verifies the region against the scope helper so
+    a tampered <select> value cannot slip past.
     """
-
-    class Meta:
-        model = Tournament
-        fields = ["name", "slug", "region", "start_date", "end_date", "timezone", "description"]
-        widgets = {
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
-            "description": forms.Textarea(attrs={"rows": 3}),
-        }
-
-    timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -80,6 +71,22 @@ class TournamentCreateForm(forms.ModelForm):
         if not can_create_tournament_in_region(self._user, region):
             raise forms.ValidationError("You are not a region admin of the selected region.")
         return region
+
+
+class TournamentCreateForm(RegionScopedFormMixin, forms.ModelForm):
+    """Create-time form. `user` kwarg scopes the region picker
+    (see :class:`RegionScopedFormMixin`)."""
+
+    class Meta:
+        model = Tournament
+        fields = ["name", "slug", "region", "start_date", "end_date", "timezone", "description"]
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    timezone = forms.ChoiceField(choices=_TIMEZONE_CHOICES)
 
 
 class TournamentUpdateForm(forms.ModelForm):
@@ -369,7 +376,38 @@ class StageForm(forms.ModelForm):
         return config
 
 
-class TeamForm(forms.ModelForm):
+class PinnedFieldUniqueValidationMixin:
+    """Re-run unique validation with a view-pinned FK back in scope.
+
+    Subclasses pin an FK (named by ``unexclude_field``) on
+    ``self.instance`` at ``__init__`` without exposing it as a form
+    field. Django's default exclusion logic
+    (``BaseModelForm._get_validation_exclusions``) excludes any field
+    not present in ``self.fields`` — which would drop the pinned FK
+    from the exclusion-aware unique checks and disable its uniqueness
+    constraints at form time. Discard the pinned field from the
+    exclusions so collisions surface as form errors instead of
+    IntegrityError at save-time; Django's machinery routes each error
+    to its field (multi-field ``UniqueConstraint``s land on
+    NON_FIELD_ERRORS / ``__all__``).
+    """
+
+    unexclude_field: str
+
+    def validate_unique(self):
+        exclude = self._get_validation_exclusions()
+        exclude.discard(self.unexclude_field)
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+        try:
+            self.instance.validate_constraints(exclude=exclude)
+        except forms.ValidationError as e:
+            self._update_errors(e)
+
+
+class TeamForm(PinnedFieldUniqueValidationMixin, forms.ModelForm):
     """Create or edit a team (same shape for both).
 
     ``league`` is passed by the view as a constructor kwarg, not as
@@ -401,32 +439,12 @@ class TeamForm(forms.ModelForm):
             "members": forms.Textarea(attrs={"rows": 4}),
         }
 
+    unexclude_field = "league"
+
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
         if league is not None:
             self.instance.league = league
-
-    def validate_unique(self):
-        # ``league`` is pinned on ``self.instance`` by ``__init__``,
-        # but Django's default exclusion logic
-        # (``BaseModelForm._get_validation_exclusions``) excludes any
-        # field not present in ``self.fields`` — which would drop
-        # ``league`` from the exclusion-aware unique checks and
-        # disable the ``(league, name)`` /
-        # ``(league, start_number)`` uniqueness constraints at form
-        # time. Re-run validation with ``league`` back in scope so
-        # those constraints surface as form errors instead of
-        # IntegrityError at save-time.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("league")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
 
 
 class TeamImportUploadForm(forms.Form):
@@ -453,7 +471,7 @@ class TeamImportUploadForm(forms.Form):
         return f
 
 
-class VenueForm(forms.ModelForm):
+class VenueForm(PinnedFieldUniqueValidationMixin, forms.ModelForm):
     """Create or edit a venue.
 
     ``leagues`` is not a form field; the view pins it on create and
@@ -462,6 +480,8 @@ class VenueForm(forms.ModelForm):
     check the ``(tournament, name)`` constraint and surface collisions
     as form errors rather than IntegrityError at save-time.
     """
+
+    unexclude_field = "tournament"
 
     class Meta:
         model = Venue
@@ -474,25 +494,6 @@ class VenueForm(forms.ModelForm):
         # a cross-tournament venue into the wrong tournament.
         if league is not None and self.instance.pk is None:
             self.instance.tournament = league.tournament
-
-    def validate_unique(self):
-        # The ``(tournament, name)`` UniqueConstraint is a multi-field
-        # constraint that Django routes to NON_FIELD_ERRORS (``__all__``)
-        # rather than to a named field. Surface it as a non-field error
-        # via the standard ``validate_constraints`` path. Mirrors
-        # ``TeamForm.validate_unique``: discard the FK-pinned exclusion
-        # so the constraint is checked, then let Django's machinery
-        # route the error.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("tournament")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
 
 
 class VenueAvailabilityForm(forms.ModelForm):
@@ -541,7 +542,7 @@ class VenueAvailabilityForm(forms.ModelForm):
         return cleaned
 
 
-class StageEntryForm(forms.ModelForm):
+class StageEntryForm(PinnedFieldUniqueValidationMixin, forms.ModelForm):
     """Create or edit a single StageEntry.
 
     The ``stage`` FK is pinned by the view via the required ``stage=``
@@ -555,6 +556,8 @@ class StageEntryForm(forms.ModelForm):
     identity is immutable for a given entry; the caller deletes +
     re-creates if they need to swap teams.
     """
+
+    unexclude_field = "stage"
 
     class Meta:
         model = StageEntry
@@ -580,29 +583,11 @@ class StageEntryForm(forms.ModelForm):
         if self.instance.pk is not None:
             self.fields.pop("team", None)
 
-    def validate_unique(self):
-        # Same rationale as ``TeamForm.validate_unique``: ``stage`` is
-        # pinned on ``self.instance`` but Django excludes fields not
-        # in ``self.fields`` from the exclusion-aware unique checks,
-        # which would drop ``(stage, team)`` uniqueness at form time.
-        # Re-run validation with ``stage`` back in scope so collisions
-        # surface as form errors instead of IntegrityError at save.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("stage")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
 
-
-class CatigoalImportForm(forms.Form):
-    """Region-level form to import a CatiGoal tournament. The region picker
-    is scoped to the regions the user administers (mirrors
-    TournamentCreateForm); clean_region re-verifies the choice."""
+class CatigoalImportForm(RegionScopedFormMixin, forms.Form):
+    """Region-level form to import a CatiGoal tournament. The region
+    picker scoping and clean_region re-verification come from
+    :class:`RegionScopedFormMixin` (shared with TournamentCreateForm)."""
 
     slug = forms.CharField(
         label="CatiGoal tournament code",
@@ -644,24 +629,6 @@ class CatigoalImportForm(forms.Form):
         initial=False,
         label="Allow merging into a tournament that has non-CatiGoal matches",
     )
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._user = user
-        if user is None or not user.is_authenticated:
-            self.fields["region"].queryset = Region.objects.none()
-        elif user.is_superuser:
-            self.fields["region"].queryset = Region.objects.all().order_by("name")
-        else:
-            self.fields["region"].queryset = (
-                Region.objects.filter(admins__user=user).order_by("name").distinct()
-            )
-
-    def clean_region(self):
-        region = self.cleaned_data["region"]
-        if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
-        return region
 
 
 class RefereeForm(forms.ModelForm):

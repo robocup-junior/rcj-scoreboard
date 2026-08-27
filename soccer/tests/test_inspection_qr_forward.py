@@ -4,19 +4,12 @@ from django.urls import reverse
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
 )
 from soccer.models import Module
 from soccer.tests.factories import LeagueInspectionProfileFactory, RobotFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 def _scan_url(league):
@@ -60,7 +53,7 @@ def _assigned_module_setup(*, robots_per_team=2, robot_number=1):
 
 def test_scan_redirects_assigned_module_to_robot_inspection(client):
     league, robot, module = _assigned_module_setup()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": module.mac_address})
 
@@ -70,7 +63,7 @@ def test_scan_redirects_assigned_module_to_robot_inspection(client):
 
 def test_scan_normalizes_lowercase_unseparated_mac(client):
     league, robot, _module = _assigned_module_setup()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": "a1b2c3d4e5f6"})
 
@@ -80,7 +73,7 @@ def test_scan_normalizes_lowercase_unseparated_mac(client):
 
 def test_scan_invalid_mac_returns_dashboard_message(client):
     league, _robot, _module = _assigned_module_setup()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": "not a mac"}, follow=True)
 
@@ -90,7 +83,7 @@ def test_scan_invalid_mac_returns_dashboard_message(client):
 
 def test_scan_unknown_mac_returns_dashboard_message(client):
     league, _robot, _module = _assigned_module_setup()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": "AA:BB:CC:DD:EE:FF"}, follow=True)
 
@@ -102,7 +95,7 @@ def test_scan_unassigned_module_returns_dashboard_message(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
     module = Module.objects.create(tournament=league.tournament, mac_address="A1:B2:C3:D4:E5:F6")
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": module.mac_address}, follow=True)
 
@@ -122,7 +115,7 @@ def test_scan_module_from_other_league_returns_dashboard_message(client):
         mac_address="A1:B2:C3:D4:E5:F6",
         robot=other_robot,
     )
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": module.mac_address}, follow=True)
 
@@ -132,7 +125,7 @@ def test_scan_module_from_other_league_returns_dashboard_message(client):
 
 def test_scan_surplus_robot_returns_dashboard_message(client):
     league, _robot, module = _assigned_module_setup(robots_per_team=1, robot_number=2)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": module.mac_address}, follow=True)
 
@@ -145,7 +138,7 @@ def test_scan_surplus_robot_returns_dashboard_message(client):
 
 def test_scan_without_profile_returns_dashboard_message(client):
     league = LeagueFactory()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     resp = client.get(_scan_url(league), {"mac_address": "A1:B2:C3:D4:E5:F6"}, follow=True)
 

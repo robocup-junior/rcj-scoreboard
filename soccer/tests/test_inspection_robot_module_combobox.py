@@ -5,46 +5,16 @@ it needs: the marked form, the script, and per-option [data-search] data
 that includes the module type (which the visible option label omits)."""
 
 import pytest
-from django.urls import reverse
 
-from core.tests.factories import (
-    TeamFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
+from core.tests.factories import make_editor
 from soccer.models import Module
-from soccer.tests.factories import LeagueInspectionProfileFactory, RobotFactory
+from soccer.tests.factories import make_robot_setup, robot_inspection_url
 
 pytestmark = pytest.mark.django_db
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
-def _setup():
-    profile = LeagueInspectionProfileFactory(robots_per_team=1)
-    team = TeamFactory(league=profile.league)
-    robot = RobotFactory(team=team, number=1)
-    return profile.league, robot
-
-
-def _url(league, robot):
-    return reverse(
-        "soccer:robot_inspection",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "team_pk": robot.team.pk,
-            "number": robot.number,
-        },
-    )
-
-
 def test_attach_picker_is_a_searchable_combobox(client):
-    league, robot = _setup()
+    league, robot = make_robot_setup()
     # An unassigned module in this tournament: it feeds the attach picker.
     Module.objects.create(
         tournament=league.tournament,
@@ -52,8 +22,8 @@ def test_attach_picker_is_a_searchable_combobox(client):
         label="spare-comm",
         module_type="sensor",
     )
-    client.force_login(_editor(league.tournament))
-    html = client.get(_url(league, robot)).content.decode()
+    client.force_login(make_editor(league.tournament))
+    html = client.get(robot_inspection_url(league, robot.team, robot.number)).content.decode()
 
     assert "js/module_combobox.js" in html
     assert "data-module-combobox" in html
@@ -67,7 +37,7 @@ def test_attach_picker_is_a_searchable_combobox(client):
 def test_no_attach_picker_when_no_unassigned_modules(client):
     # Scope guard: with nothing to attach, the picker (and its combobox hook)
     # is not rendered at all.
-    league, robot = _setup()
-    client.force_login(_editor(league.tournament))
-    html = client.get(_url(league, robot)).content.decode()
+    league, robot = make_robot_setup()
+    client.force_login(make_editor(league.tournament))
+    html = client.get(robot_inspection_url(league, robot.team, robot.number)).content.decode()
     assert "data-module-combobox" not in html

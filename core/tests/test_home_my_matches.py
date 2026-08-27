@@ -6,7 +6,13 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, UserFactory, VenueFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    UserFactory,
+    VenueFactory,
+    make_scheduled_match,
+)
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -16,13 +22,6 @@ TZ = zoneinfo.ZoneInfo("UTC")
 
 def _home():
     return reverse("core:home")
-
-
-def _match_in(tournament, scheduled_start):
-    """Build a scheduled Match inside the given tournament."""
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    return MatchFactory(stage=stage, scheduled_start=scheduled_start)
 
 
 def test_section_hidden_for_user_without_referee_records(client):
@@ -37,11 +36,11 @@ def test_section_shows_upcoming_across_tournaments(client):
     ref_b = RefereeFactory(user=user)  # different tournament
     MatchRefereeFactory(
         referee=ref_a,
-        match=_match_in(ref_a.tournament, datetime.datetime(2027, 2, 1, 9, tzinfo=TZ)),
+        match=make_scheduled_match(ref_a.tournament, datetime.datetime(2027, 2, 1, 9, tzinfo=TZ)),
     )
     MatchRefereeFactory(
         referee=ref_b,
-        match=_match_in(ref_b.tournament, datetime.datetime(2027, 1, 1, 9, tzinfo=TZ)),
+        match=make_scheduled_match(ref_b.tournament, datetime.datetime(2027, 1, 1, 9, tzinfo=TZ)),
     )
     client.force_login(user)
     resp = client.get(_home())

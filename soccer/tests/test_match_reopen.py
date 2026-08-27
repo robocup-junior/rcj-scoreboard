@@ -17,6 +17,8 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 from soccer.models import Match
 from soccer.services.match_reopen import ReopenOutcome, reopen_match
@@ -210,18 +212,6 @@ class TestReopenServiceAuditLog:
         assert changes["version"][1] == str(pre_version + 1)
 
 
-def _host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    return user
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
 class TestReopenConfirmGet:
     def _url(self, tournament, match):
         return reverse(
@@ -231,7 +221,7 @@ class TestReopenConfirmGet:
 
     def test_host_sees_confirm_page(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 200
@@ -241,7 +231,7 @@ class TestReopenConfirmGet:
 
     def test_editor_gets_403(self, client):
         tournament, match = _completed_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 403
@@ -255,7 +245,7 @@ class TestReopenConfirmGet:
     def test_notify_line_shows_when_reporter_is_not_host(self, client):
         reporter = UserFactory(email="alice@example.test")
         tournament, match = _completed_match(reporter=reporter)
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.get(self._url(tournament, match))
         assert b"alice@example.test" in response.content
@@ -263,7 +253,7 @@ class TestReopenConfirmGet:
 
     def test_notify_line_omitted_on_host_self_reopen(self, client):
         tournament = TournamentFactory(is_public=True)
-        host = _host(tournament)
+        host = make_host(tournament)
         _, match = _completed_match(tournament=tournament, reporter=host)
         client.force_login(host)
         response = client.get(self._url(tournament, match))
@@ -275,7 +265,7 @@ class TestReopenConfirmGet:
         league = LeagueFactory(tournament=tournament)
         stage = StageFactory(league=league)
         match = MatchFactory(stage=stage, status=Match.Status.SCHEDULED)
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.get(self._url(tournament, match), follow=False)
         assert response.status_code == 302
@@ -290,7 +280,7 @@ class TestReopenPost:
 
     def test_host_post_succeeds_and_redirects(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.post(
             self._url(tournament, match),
@@ -317,7 +307,7 @@ class TestReopenPost:
 
     def test_editor_post_returns_403(self, client):
         tournament, match = _completed_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.post(
             self._url(tournament, match),
@@ -337,7 +327,7 @@ class TestReopenPost:
 
     def test_stale_version_renders_409(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.post(
             self._url(tournament, match),
@@ -350,7 +340,7 @@ class TestReopenPost:
 
     def test_missing_version_renders_409(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.post(self._url(tournament, match), {})
         assert response.status_code == 409
@@ -360,7 +350,7 @@ class TestReopenPost:
         # PostgreSQL; the view must treat out-of-range as a conflict,
         # same as garbage input.
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.post(
             self._url(tournament, match),
@@ -375,7 +365,7 @@ class TestReopenPost:
         league = LeagueFactory(tournament=tournament)
         stage = StageFactory(league=league)
         match = MatchFactory(stage=stage, status=Match.Status.SCHEDULED)
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.post(
             self._url(tournament, match),
@@ -393,7 +383,7 @@ class TestReopenButtonOnEditPage:
 
     def test_host_sees_reopen_button_on_completed(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 200
@@ -406,7 +396,7 @@ class TestReopenButtonOnEditPage:
 
     def test_editor_does_not_see_reopen_button(self, client):
         tournament, match = _completed_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 200
@@ -415,7 +405,7 @@ class TestReopenButtonOnEditPage:
     def test_cancelled_match_hides_reopen_button(self, client):
         tournament, match = _completed_match()
         Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         response = client.get(self._url(tournament, match))
         assert response.status_code == 200
@@ -433,7 +423,7 @@ class TestReopenUnderAtomicRequests:
         settings.DATABASES["default"]["ATOMIC_REQUESTS"] = True
         try:
             tournament, match = _completed_match()
-            host = _host(tournament)
+            host = make_host(tournament)
             client.force_login(host)
             response = client.post(
                 reverse(
@@ -457,7 +447,7 @@ class TestReopenToastEndToEnd:
         reporter = UserFactory(email="alice@example.test")
         tournament, match = _completed_match(reporter=reporter)
         TournamentMembershipFactory(user=reporter, tournament=tournament, role="editor")
-        host = _host(tournament)
+        host = make_host(tournament)
 
         client.force_login(host)
         client.post(
@@ -498,7 +488,7 @@ class TestReopenToastEndToEnd:
         reporter = UserFactory()
         tournament, match = _completed_match(reporter=reporter)
         TournamentMembershipFactory(user=reporter, tournament=tournament, role="editor")
-        host = _host(tournament)
+        host = make_host(tournament)
 
         client.force_login(host)
         client.post(
@@ -547,7 +537,7 @@ class TestReopenDownstreamPropagation:
 
     def test_propagation_failure_does_not_fail_reopen(self, client):
         tournament, match = _completed_match()
-        host = _host(tournament)
+        host = make_host(tournament)
         client.force_login(host)
         url = reverse(
             "soccer:match_reopen",

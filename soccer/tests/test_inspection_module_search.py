@@ -9,19 +9,12 @@ from django.urls import reverse
 from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
 )
 from soccer.models import Module
 from soccer.tests.factories import LeagueInspectionProfileFactory, RobotFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 def _url(tournament):
@@ -31,7 +24,7 @@ def _url(tournament):
 def test_registry_page_loads_search(client):
     tournament = TournamentFactory()
     Module.objects.create(tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6")
-    client.force_login(_editor(tournament))
+    client.force_login(make_editor(tournament))
     html = client.get(_url(tournament)).content.decode()
     assert "js/module_search.js" in html
     assert 'id="module-search-input"' in html
@@ -48,7 +41,7 @@ def test_row_search_haystack_includes_robot_and_team(client):
     Module.objects.create(
         tournament=tournament, mac_address="A1:B2:C3:D4:E5:F6", label="comm-1", robot=robot
     )
-    client.force_login(_editor(tournament))
+    client.force_login(make_editor(tournament))
     html = client.get(_url(tournament)).content.decode()
     assert "data-search=" in html
     # MAC, label, and the assigned team name all land in the same haystack.

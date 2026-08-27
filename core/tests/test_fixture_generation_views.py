@@ -6,15 +6,15 @@ See docs/superpowers/specs/2026-04-24-fixture-generation-ui-design.md.
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     StageRoundFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -48,22 +48,6 @@ def _post_url(stage):
     )
 
 
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
-
-
 def _rr_stage_with_entries(n=4):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t)
@@ -77,7 +61,7 @@ def _rr_stage_with_entries(n=4):
 class TestGetConfirmPage:
     def test_host_gets_200(self, client):
         t, stage = _rr_stage_with_entries()
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         assert resp.status_code == 200
 
@@ -85,12 +69,12 @@ class TestGetConfirmPage:
 class TestPermissionMatrix:
     def test_editor_get_403(self, client):
         t, stage = _rr_stage_with_entries()
-        client.force_login(_make_editor(t))
+        client.force_login(make_editor(t))
         assert client.get(_confirm_url(stage)).status_code == 403
 
     def test_editor_post_403(self, client):
         t, stage = _rr_stage_with_entries()
-        client.force_login(_make_editor(t))
+        client.force_login(make_editor(t))
         assert client.post(_post_url(stage)).status_code == 403
 
     def test_viewer_get_404(self, client):
@@ -124,14 +108,14 @@ class TestPermissionMatrix:
 
     def test_put_not_allowed(self, client):
         t, stage = _rr_stage_with_entries()
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         assert client.put(_post_url(stage)).status_code == 405
 
 
 class TestBuildPlanRoundRobin:
     def test_happy_path_rr_single_leg(self, client):
         t, stage = _rr_stage_with_entries(n=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.stage_type_display.lower().startswith("round")
@@ -152,7 +136,7 @@ class TestBuildPlanRoundRobin:
         SoccerStageConfigFactory(stage=stage, rr_legs=2)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.predicted_match_count == 12  # 6 * 2
         assert plan.predicted_round_count == 6  # (n-1) * rr_legs
@@ -164,7 +148,7 @@ class TestBuildPlanRoundRobin:
         # Intentionally NO SoccerStageConfig.
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -191,7 +175,7 @@ class TestBuildPlanRoundRobin:
         for _ in range(4):
             StageEntryFactory(stage=stage)
 
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         # Patch the rr_legs property on the model class to return 3,
         # simulating a corrupted in-memory config object.
         with patch.object(
@@ -211,7 +195,7 @@ class TestBuildPlanRoundRobin:
         StageEntryFactory(stage=stage, group=1)
         StageEntryFactory(stage=stage, group=1)
         StageEntryFactory(stage=stage, group=2)  # solo
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         # Warn row, but still OK overall — single-entry group contributes 0.
         assert plan.can_generate is True
@@ -224,7 +208,7 @@ class TestBuildPlanRoundRobin:
 
         t, stage = _rr_stage_with_entries()
         MatchFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -264,7 +248,7 @@ class TestBuildPlanRoundRobin:
         SoccerStageConfigFactory(stage=stage, rr_legs=rr_legs)
         for _ in range(n):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         # Predicted plan (before generation).
         plan = client.get(_confirm_url(stage)).context["plan"]
@@ -295,7 +279,7 @@ class TestBuildPlanRoundRobin:
         for _ in range(2):
             StageEntryFactory(stage=stage, group=2, status=_SE.Status.WITHDRAWN)
 
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
 
         # Group 2 should surface as a fail precondition even though
@@ -317,7 +301,7 @@ class TestBuildPlanSingleElim:
 
     def test_happy_path_se_4_teams(self, client):
         t, stage = self._se_stage(bracket=4, n_teams=4, has_bronze=False)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.generator_name == "generate_single_elim"
         assert plan.active_entry_count == 4
@@ -328,7 +312,7 @@ class TestBuildPlanSingleElim:
 
     def test_bronze_adds_one_match_one_round(self, client):
         t, stage = self._se_stage(bracket=4, n_teams=4, has_bronze=True)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         # 2 SF + 1 F + 1 3RD = 4 matches; rounds includes the 3rd-place.
         assert plan.predicted_match_count == 4
@@ -336,7 +320,7 @@ class TestBuildPlanSingleElim:
 
     def test_too_few_teams_is_fail(self, client):
         t, stage = self._se_stage(bracket=4, n_teams=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -344,7 +328,7 @@ class TestBuildPlanSingleElim:
 
     def test_too_many_teams_is_fail(self, client):
         t, stage = self._se_stage(bracket=4, n_teams=8)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
 
@@ -355,7 +339,7 @@ class TestBuildPlanSingleElim:
         # Intentionally no SoccerStageConfig.
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -376,7 +360,7 @@ class TestBuildPlanSingleElim:
         SoccerStageConfigFactory(stage=stage, se_bracket_size=8)
         for _ in range(5):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is True
@@ -429,7 +413,7 @@ class TestBuildPlanSingleElim:
         for _ in range(n_teams):
             StageEntryFactory(stage=stage)
 
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.predicted_match_count == expected_matches
         assert plan.predicted_round_count == expected_rounds
@@ -452,7 +436,7 @@ class TestBuildPlanSwiss:
 
     def test_happy_path_even_n(self, client):
         t, stage = self._swiss_stage(n=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.generator_name == "generate_swiss_round"
         assert plan.active_entry_count == 4
@@ -464,7 +448,7 @@ class TestBuildPlanSwiss:
 
     def test_odd_n_warns_about_bye(self, client):
         t, stage = self._swiss_stage(n=5)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         # Bye counted in the predicted count.
         assert plan.predicted_match_count == 3  # (5+1)//2
@@ -474,7 +458,7 @@ class TestBuildPlanSwiss:
 
     def test_too_few_entries_fail(self, client):
         t, stage = self._swiss_stage(n=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
 
@@ -484,7 +468,7 @@ class TestBuildPlanSwiss:
         t, stage = self._swiss_stage(n=4)
         round1 = StageRoundFactory(stage=stage, index=1)
         MatchFactory(stage=stage, stage_round=round1)  # any pre-existing match blocks R1.
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -502,7 +486,7 @@ class TestBuildPlanSwiss:
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         plan = client.get(_confirm_url(stage)).context["plan"]
         assert plan.can_generate is False
         labels = {p.label: p.status for p in plan.preconditions}
@@ -515,7 +499,7 @@ class TestPostHappyPath:
         from soccer.models import Match
 
         t, stage = _rr_stage_with_entries(n=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
         assert resp["Location"].endswith("/entries/")
@@ -539,7 +523,7 @@ class TestPostHappyPath:
         SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
         assert StageRound.objects.filter(stage=stage, index=1).exists()
@@ -554,7 +538,7 @@ class TestPostHappyPath:
         SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
         assert Match.objects.filter(stage=stage).count() == 3
@@ -563,7 +547,7 @@ class TestPostHappyPath:
         from django.urls import reverse
 
         t, stage = _rr_stage_with_entries(n=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage), follow=True)
         autoplace_url = reverse(
             "tournament:stage_autoplace_confirm",
@@ -598,7 +582,7 @@ class TestPostErrorRerender:
             raise FixtureGenerationError("boom: simulated failure")
 
         monkeypatch.setattr(fixture_generation_views, "generate_fixtures", _boom)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         # _first_message extracts the first message from ValidationError.messages.

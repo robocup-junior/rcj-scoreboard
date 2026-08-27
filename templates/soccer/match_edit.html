@@ -5,10 +5,7 @@
 
 {% block content %}
 <div class="container py-3">
-  <h1 class="h3 mb-3">
-    <span class="lg-code">{{ match.code }}</span>
-    {{ match.stage.league.name }} · {{ match.stage.name }}
-  </h1>
+  {% include "soccer/_match_heading.html" %}
 
   {% include "soccer/_match_edit_meta.html" %}
 

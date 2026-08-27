@@ -4,24 +4,12 @@ from django.urls import reverse
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
+    make_host,
 )
 from soccer.models import LeagueInspectionProfile
 
 pytestmark = pytest.mark.django_db
-
-
-def _host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    return user
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 def _url(league):
@@ -33,7 +21,7 @@ def _url(league):
 
 def test_host_can_create_profile(client):
     league = LeagueFactory()
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     resp = client.post(
         _url(league),
         {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
@@ -44,7 +32,7 @@ def test_host_can_create_profile(client):
 
 def test_editor_forbidden(client):
     league = LeagueFactory()
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     resp = client.get(_url(league))
     assert resp.status_code == 403
 
@@ -70,7 +58,7 @@ def test_category_change_blocked_once_inspections_exist(client):
     robot = RobotFactory(team=TeamFactory(league=league))
     InspectionFactory(robot=robot)
 
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     resp = client.post(
         _url(league),
         {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
@@ -86,7 +74,7 @@ def test_category_change_allowed_without_inspections(client):
     profile = LeagueInspectionProfile.objects.create(
         league=league, category=LeagueInspectionProfile.Category.INFRARED
     )
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     resp = client.post(
         _url(league),
         {"category": LeagueInspectionProfile.Category.VISION, "robots_per_team": 2},
@@ -107,7 +95,7 @@ def test_robots_per_team_still_editable_with_inspections(client):
     robot = RobotFactory(team=TeamFactory(league=league))
     InspectionFactory(robot=robot)
 
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     resp = client.post(
         _url(league),
         {"category": LeagueInspectionProfile.Category.INFRARED, "robots_per_team": 3},

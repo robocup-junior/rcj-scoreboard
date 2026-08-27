@@ -12,8 +12,6 @@ The bulk CSV import flow (upload + confirm) lives in
 lines of session / transaction plumbing and its own test module.
 """
 
-from collections import OrderedDict
-
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.shortcuts import redirect
@@ -83,7 +81,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         # Preserve league ordering from the queryset; grouping by
         # league keeps the page legible when a tournament has several
         # leagues with overlapping team-name vocabularies.
-        groups: OrderedDict[object, list[Team]] = OrderedDict()
+        groups: dict[object, list[Team]] = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
         ctx["tournament"] = self.tournament
@@ -231,7 +229,6 @@ class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         # Match-count cannot be computed until #16 adds the Match model
         # with a FK to Team. Until then, zero is the accurate placeholder.
         ctx["match_count"] = 0
-        ctx.setdefault("delete_error", None)
         return ctx
 
     def get_success_url(self):

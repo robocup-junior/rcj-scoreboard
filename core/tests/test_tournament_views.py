@@ -15,8 +15,9 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 
 pytestmark = pytest.mark.django_db
@@ -34,9 +35,8 @@ class TestHomeView:
         assert b"Sign in" in response.content
 
     def test_authenticated_sees_their_visible_tournaments(self):
-        user = UserFactory()
         mine = TournamentFactory(is_public=False, name="Private One")
-        TournamentMembershipFactory(user=user, tournament=mine, role="host")
+        user = make_host(mine)
         public_other = TournamentFactory(is_public=True, name="Public One")
         TournamentFactory(is_public=False, name="Hidden")  # not visible
         client = Client()
@@ -93,8 +93,7 @@ class TestTournamentDashboardView:
 
     def test_private_host_sees_dashboard_with_admin_actions(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/")
@@ -334,8 +333,7 @@ class TestTournamentUpdateView:
 
     def test_editor_gets_403(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="editor")
+        user = make_editor(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/edit/")
@@ -343,8 +341,7 @@ class TestTournamentUpdateView:
 
     def test_host_can_load_the_form(self):
         t = TournamentFactory(is_public=False, name="Pre-rename")
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/edit/")
@@ -353,8 +350,7 @@ class TestTournamentUpdateView:
 
     def test_host_can_save_changes(self):
         t = TournamentFactory(is_public=False, name="Pre-rename")
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -377,8 +373,7 @@ class TestTournamentUpdateView:
         original_region = RegionFactory()
         foreign_region = RegionFactory()
         t = TournamentFactory(is_public=False, region=original_region)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -394,8 +389,7 @@ class TestTournamentUpdateView:
 
     def test_invalid_dates_re_render_form(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -419,8 +413,7 @@ class TestTournamentUpdateView:
         actor-attribution matrix.
         """
         t = TournamentFactory(is_public=False, name="Before")
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -446,8 +439,7 @@ class TestTournamentUpdateView:
         from core.forms import TournamentUpdateForm
 
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -480,8 +472,7 @@ class TestTournamentDeleteView:
 
     def test_editor_gets_403(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="editor")
+        user = make_editor(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/delete/")
@@ -489,8 +480,7 @@ class TestTournamentDeleteView:
 
     def test_host_sees_confirmation_page_on_get(self):
         t = TournamentFactory(is_public=False, name="Doomed")
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/delete/")
@@ -499,8 +489,7 @@ class TestTournamentDeleteView:
 
     def test_host_can_delete_on_post(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -512,8 +501,7 @@ class TestTournamentDeleteView:
     def test_delete_is_audit_logged(self):
         t = TournamentFactory(is_public=False)
         pk = t.pk
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -558,8 +546,7 @@ class TestTournamentDeleteView:
         team = TeamFactory(league=league)
         StageEntryFactory(stage=stage, team=team)
 
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -587,8 +574,7 @@ class TestTournamentDeleteView:
         when focus returns to the field.
         """
         t = TournamentFactory(is_public=False, slug="cup-2026")
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -601,8 +587,7 @@ class TestTournamentDeleteView:
 
     def test_delete_with_empty_confirm_re_renders_form(self):
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -619,8 +604,7 @@ class TestTournamentDeleteView:
         `DELETE /t/<slug>/delete/` returns 405 and leaves the row intact.
         """
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -636,8 +620,7 @@ class TestTournamentDeleteView:
         team = TeamFactory(league=league)
         StageEntryFactory(stage=stage, team=team)
 
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
 
@@ -651,8 +634,7 @@ class TestTournamentDeleteView:
         asserted independently of the actions' HTTP behavior.
         """
         t = TournamentFactory(is_public=False)
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=t, role="host")
+        user = make_host(t)
         client = Client()
         client.force_login(user)
         response = client.get(f"/t/{t.slug}/")
@@ -673,8 +655,6 @@ class TestDashboardJumpToMatch:
             StageFactory,
             TeamFactory,
             TournamentFactory,
-            TournamentMembershipFactory,
-            UserFactory,
         )
         from soccer.tests.factories import MatchFactory
 
@@ -686,8 +666,7 @@ class TestDashboardJumpToMatch:
             home_team=TeamFactory(league=league),
             away_team=TeamFactory(league=league),
         )
-        editor = UserFactory()
-        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.post(
             reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
@@ -700,15 +679,10 @@ class TestDashboardJumpToMatch:
         )
 
     def test_jump_to_unknown_code_flashes_and_returns(self, client):
-        from core.tests.factories import (
-            TournamentFactory,
-            TournamentMembershipFactory,
-            UserFactory,
-        )
+        from core.tests.factories import TournamentFactory
 
         tournament = TournamentFactory(is_public=True)
-        editor = UserFactory()
-        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.post(
             reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug}),
@@ -730,15 +704,10 @@ class TestDashboardJumpToMatch:
 
 class TestDashboardResultsEntryCTA:
     def test_editor_sees_cta(self, client):
-        from core.tests.factories import (
-            TournamentFactory,
-            TournamentMembershipFactory,
-            UserFactory,
-        )
+        from core.tests.factories import TournamentFactory
 
         tournament = TournamentFactory(is_public=True)
-        editor = UserFactory()
-        TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         response = client.get(url)

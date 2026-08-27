@@ -24,11 +24,10 @@ from soccer.models import STAGE_TYPE_SWISS, Match
 logger = logging.getLogger(__name__)
 
 
-#: Name of the Python instance attribute ``generate_swiss_round`` and
-#: ``generate_round_robin`` / ``generate_single_elim`` stash on their
-#: returned `StageRound` / `list[Match]` to carry the
-#: created-match count out of the transaction without a re-query that
-#: would race with a concurrent unfreeze. View-side success flashes
+#: Name of the Python instance attribute ``generate_swiss_round``
+#: stashes on its returned ``StageRound`` to carry the created-match
+#: count out of the transaction without a re-query that would race
+#: with a concurrent unfreeze. View-side success flashes
 #: read it via ``getattr(result, GENERATED_MATCH_COUNT_ATTR, None)``.
 #: Defining the string in one place keeps the producer
 #: (``generate_swiss_round``) and the consumers (``core.swiss_round_
@@ -73,12 +72,20 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
         config = _assert_swiss_config(locked_stage)
         next_index = _assert_under_max_rounds(locked_stage, config)
         _assert_previous_round_complete(locked_stage, next_index)
-        _assert_enough_active_entries(locked_stage)
 
+        # ``_active_ranked``'s fail-closed guard ensures its output is
+        # exactly the active-entry set, so its length doubles as the
+        # minimum-entries check without a separate COUNT query.
         active_ranked = _active_ranked(locked_stage)
-        prior_bye_ids = prior_bye_team_ids(locked_stage)
+        n = len(active_ranked)
+        if n < 2:
+            raise FixtureGenerationError(
+                f"Stage {locked_stage.name!r}: Swiss needs at least 2 active entries, has {n}."
+            )
+
         bye_team = None
-        if len(active_ranked) % 2 == 1:
+        if n % 2 == 1:
+            prior_bye_ids = prior_bye_team_ids(locked_stage)
             bye_team = select_bye(active_ranked, prior_bye_team_ids=prior_bye_ids)
             if bye_team is None:
                 raise FixtureGenerationError(
@@ -384,14 +391,6 @@ def _assert_previous_round_complete(stage, next_index):
         f"round {status.previous_index} has {status.outstanding} unplayed match(es). "
         f"Finish (or cancel) them first."
     )
-
-
-def _assert_enough_active_entries(stage):
-    n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
-    if n < 2:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {n}."
-        )
 
 
 # Hard ceiling on _dfs_pair recursive calls before we abort.

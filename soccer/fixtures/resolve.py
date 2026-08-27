@@ -191,24 +191,30 @@ def _winner_loser(match):
     inputs at entry.
     """
     if match.status == Match.Status.COMPLETED:
-        if match.home_goals is None or match.away_goals is None:
-            return None, None
-        if match.home_goals > match.away_goals:
-            return match.home_team, match.away_team
-        if match.home_goals < match.away_goals:
-            return match.away_team, match.home_team
-        return None, None
+        return _compare_sides(match, match.home_goals, match.away_goals)
 
     if match.status in (
         Match.Status.FORFEITED,
         Match.Status.WITHDRAWN_FORFEIT,
     ):
-        if match.home_points is None or match.away_points is None:
-            return None, None
-        if match.home_points > match.away_points:
-            return match.home_team, match.away_team
-        if match.home_points < match.away_points:
-            return match.away_team, match.home_team
-        return None, None  # tied forfeit points unreachable via validation
+        # Tied forfeit points are unreachable via validation; the
+        # comparator's tie branch is the bulk-update defense.
+        return _compare_sides(match, match.home_points, match.away_points)
 
+    return None, None
+
+
+def _compare_sides(match, home_value, away_value):
+    """None-guard/greater/less/tie ladder shared by the goals branch
+    (completed) and the points branch (forfeit shapes) of
+    ``_winner_loser``. Returns ``(winner, loser)``, or ``(None, None)``
+    when either value is missing or the values tie — the documented
+    bulk-update defense.
+    """
+    if home_value is None or away_value is None:
+        return None, None
+    if home_value > away_value:
+        return match.home_team, match.away_team
+    if home_value < away_value:
+        return match.away_team, match.home_team
     return None, None

@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
+from django.contrib.auth.forms import AdminUserCreationForm
 
 from core.models import (
     League,
@@ -28,16 +28,13 @@ class EmailUserCreationForm(AdminUserCreationForm):
         fields = ("email",)
 
 
-class EmailUserChangeForm(UserChangeForm):
-    class Meta(UserChangeForm.Meta):
-        model = User
-
-
 @admin.register(User)
 class UserModelAdmin(BaseUserAdmin):
     """User admin adapted for email-as-username model."""
 
-    form = EmailUserChangeForm
+    # BaseUserAdmin's default UserChangeForm suffices for the change
+    # form — ModelAdmin.get_form injects our User model via
+    # modelform_factory, so a Meta.model-only subclass adds nothing.
     add_form = EmailUserCreationForm
     ordering = ("email",)
     list_display = ("email", "first_name", "last_name", "is_staff")

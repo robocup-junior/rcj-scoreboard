@@ -9,7 +9,6 @@ This file is built up across several tasks:
 
 import contextlib
 import datetime
-from collections import defaultdict
 
 from .country import resolve_country
 from .plan import (
@@ -31,14 +30,8 @@ from .stages import (
     SWISS,
     UNKNOWN,
     classify_stage,
+    group_name_to_int,
 )
-
-
-def _matches_by_pair(feed):
-    by_pair = defaultdict(list)
-    for m in feed.matches:
-        by_pair[(m.league_name, m.league_stage)].append(m)
-    return by_pair
 
 
 def plan_stages(feed):
@@ -46,7 +39,6 @@ def plan_stages(feed):
     gap-free order per league. Collapses Swiss runs and numbered-groupphase
     runs. UNKNOWN stages are dropped here; build_plan() re-derives them as
     warnings (Task 11)."""
-    by_pair = _matches_by_pair(feed)
     out = []
 
     for lg in feed.leagues:
@@ -101,14 +93,12 @@ def plan_stages(feed):
                         stage_type=ROUND_ROBIN,
                         order=first_pos,
                         rr_legs=1,
-                        n_groups=1,
                         stage_round_indexes=rounds,
                         source_stages=raws,
                     )
                 )
             elif kind in (ROUND_ROBIN, SINGLE_ELIM):
                 raw = raws[0]
-                ms = by_pair.get((lg.name, raw), [])
                 ps = PlannedStage(
                     action=Action.CREATE,
                     league_abbrev=lg.abbrev,
@@ -119,8 +109,6 @@ def plan_stages(feed):
                 )
                 if kind == ROUND_ROBIN:
                     ps.rr_legs = 1
-                    groups = {gi for gi in (_group_int(m.group_name) for m in ms) if gi is not None}
-                    ps.n_groups = len(groups) or 1
                 else:
                     ps.se_bracket_size = 2
                 plan.append(ps)
@@ -131,12 +119,6 @@ def plan_stages(feed):
             s.order = i
         out.extend(plan)
     return out
-
-
-def _group_int(group_name):
-    from .stages import group_name_to_int
-
-    return group_name_to_int(group_name)
 
 
 def _points_for(home_goals, away_goals, params):
@@ -214,7 +196,7 @@ def plan_matches(feed, stages, params):
             venue_name=m.pitch,
             last_published=m.last_published,
             stage_round_index=rnd if stage.stage_type == SWISS else None,
-            group=_group_int(m.group_name),
+            group=group_name_to_int(m.group_name),
             referees=m.referees,
         )
 

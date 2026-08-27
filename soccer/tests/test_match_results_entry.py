@@ -13,8 +13,8 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
 )
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -38,12 +38,6 @@ def _tournament_with_match(public=True):
         status=Match.Status.SCHEDULED,
     )
     return tournament, match
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 def _today_in(tournament):
@@ -76,7 +70,7 @@ class TestGridGet:
         Match.objects.filter(pk=match.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
@@ -105,7 +99,7 @@ class TestGridGet:
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(11, 0))),
         )
         Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
@@ -119,7 +113,7 @@ class TestGridJumpForm:
         # rehoming). It posts to soccer:dashboard_jump_to_match (the URL
         # name is a backwards-compat artefact; the form's home is the grid).
         tournament, _ = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
@@ -162,7 +156,7 @@ class TestGridFilters:
             away_team=TeamFactory(league=other_league),
             status=Match.Status.SCHEDULED,
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"league": a.stage.league.abbrev, "date": "all"})
@@ -181,7 +175,7 @@ class TestGridFilters:
             away_team=TeamFactory(league=a.stage.league),
             status=Match.Status.SCHEDULED,
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"venue": venue.id, "date": "all"})
@@ -202,7 +196,7 @@ class TestGridFilters:
             status=Match.Status.SCHEDULED,
             scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"date": today.isoformat()})
@@ -215,7 +209,7 @@ class TestGridFilters:
         Match.objects.filter(pk=a.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"date": "bogus"})
@@ -242,7 +236,7 @@ class TestGridFilters:
             status=Match.Status.SCHEDULED,
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url)
@@ -268,7 +262,7 @@ class TestGridFilters:
         )
         tokyo = zoneinfo.ZoneInfo("Asia/Tokyo")
         tokyo_date = late_evening_utc.astimezone(tokyo).date()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         # Filter by the Tokyo-local date (2026-04-23) — must match.
@@ -285,7 +279,7 @@ class TestGridFilters:
         Match.objects.filter(pk=a.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         response = client.get(url, {"date": "all"})
@@ -321,7 +315,7 @@ class TestGridFilters:
             status=Match.Status.SCHEDULED,
             scheduled_start=_dt.datetime.combine(utc_tomorrow, _dt.time(12, 0), tzinfo=_dt.UTC),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         # No date= param → no filter; both matches appear regardless of tz.
@@ -347,7 +341,7 @@ def _post_json(client, url, body):
 class TestJSONHappyPath:
     def test_completes_match_and_returns_json(self, client):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -380,7 +374,7 @@ class TestJSONHappyPath:
         # resets both flags to False. (Normally a SCHEDULED row already carries
         # False; seeding True pins the reset site directly.)
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
         match.refresh_from_db()
@@ -410,7 +404,7 @@ class TestJSONHappyPath:
         from django.contrib.contenttypes.models import ContentType
 
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         ct = ContentType.objects.get_for_model(Match)
         before = LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).count()
@@ -438,7 +432,7 @@ class TestJSONShadowValidation:
         tournament, match = _tournament_with_match()
         Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
         match.refresh_from_db()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -469,7 +463,7 @@ class TestJSONShadowValidation:
             away_team=TeamFactory(league=league),
             status=Match.Status.SCHEDULED,
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -492,7 +486,7 @@ class TestJSONInputHardening:
     )
     def test_rejects_non_integer_goals(self, client, value):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -510,7 +504,7 @@ class TestJSONInputHardening:
 
     def test_rejects_oversized_goals(self, client):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -526,7 +520,7 @@ class TestJSONInputHardening:
 
     def test_rejects_nul_byte_in_comment(self, client):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -553,7 +547,7 @@ class TestJSONInputHardening:
         # (the truthy-or idiom hides falsy non-strings); ensure those land
         # as 422 like other type errors instead of saving as empty.
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -582,7 +576,7 @@ class TestJSONConflict:
         tournament, match = _tournament_with_match()
         original_version = match.version
         Match.objects.filter(pk=match.pk).update(version=original_version + 1)
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -610,7 +604,7 @@ class TestJSONTerminal:
     def test_cancelled_match_returns_409_terminal(self, client):
         tournament, match = _tournament_with_match()
         Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -634,7 +628,7 @@ class TestJSONTerminal:
         # reachable directly. Anything past the SCHEDULED state must be
         # refused — corrections go through /edit/'s richer UX.
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         Match.objects.filter(pk=match.pk).update(
             status=completed_status,
             home_goals=1,
@@ -672,7 +666,7 @@ class TestJSONInvalid:
         # the test isolates the specific field we care about.
         if body.get("version") == 0 and "version" in body:
             body["version"] = match.version
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -687,7 +681,7 @@ class TestJSONInvalid:
 
     def test_malformed_json_returns_422(self, client):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_result_json",
@@ -701,7 +695,7 @@ class TestJSONInvalid:
 class TestJSONPropagation:
     def test_propagation_failure_still_commits(self, client, monkeypatch):
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
 
         def _boom(*args, **kwargs):
@@ -768,7 +762,7 @@ class TestJSONPermissions:
         from django.test import Client
 
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         enforce_client = Client(enforce_csrf_checks=True)
         enforce_client.force_login(editor)
         url = reverse(
@@ -802,7 +796,7 @@ class TestEndpointBulkSubmit:
             )
             for _ in range(9)
         ]
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         for m in matches:
             url = reverse(
@@ -826,7 +820,7 @@ class TestEndpointBulkSubmit:
         Match.objects.filter(pk=match.pk).update(
             scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
         )
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         pre = client.get(grid_url)
@@ -862,7 +856,7 @@ class TestCommitMatchResultCasStageLock:
         from soccer.views import commit_match_result_cas
 
         tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
 
         calls = []
         original_sfu = Stage.objects.select_for_update

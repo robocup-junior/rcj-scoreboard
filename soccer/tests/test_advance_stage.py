@@ -15,6 +15,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
     VenueFactory,
+    make_host,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import (
@@ -30,8 +31,7 @@ pytestmark = pytest.mark.django_db
 
 
 def _host_client(client, tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    user = make_host(tournament)
     client.force_login(user)
     return client, user
 

@@ -9,15 +9,15 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 from core.tests.factories import (
     VenueFactory as CoreVenueFactory,
@@ -49,22 +49,6 @@ def _report_url(tournament, league, stage):
         "tournament:stage_autoplace_report",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
-
-
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
 
 
 def _frozen_stage_with_matches(tournament, league):
@@ -117,7 +101,7 @@ class TestStageAutoplaceConfirmGet:
             ends_at=day_start + datetime.timedelta(hours=5),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         assert response.status_code == 200
@@ -185,7 +169,7 @@ class TestStageAutoplaceConfirmPreconditions:
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -205,7 +189,7 @@ class TestStageAutoplaceConfirmPreconditions:
             frozen_at=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -221,7 +205,7 @@ class TestStageAutoplaceConfirmPreconditions:
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -245,7 +229,7 @@ class TestStageAutoplaceConfirmPreconditions:
             ends_at=day_start + datetime.timedelta(hours=5),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -268,7 +252,7 @@ class TestStageAutoplaceConfirmPreconditions:
         )
         # No refs; precondition should fail.
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -283,7 +267,7 @@ class TestStageAutoplaceConfirmPreconditions:
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -321,7 +305,7 @@ class TestStageAutoplaceConfirmPreview:
     def test_preview_populated_for_happy_path(self, client):
         tournament, league, stage, _venue, ref = self._setup_happy()
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -358,7 +342,7 @@ class TestStageAutoplaceConfirmPreview:
             duration=datetime.timedelta(minutes=25),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -384,7 +368,7 @@ class TestStageAutoplaceConfirmPreview:
         stage = _frozen_stage_with_matches(tournament, league)
         # No venue availability → precondition fails.
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_confirm_url(tournament, league, stage))
 
         plan = response.context["plan"]
@@ -470,7 +454,7 @@ class TestStageAutoplacePost:
     def test_post_happy_path_redirects_to_report(self, client):
         tournament, league, stage = self._setup_happy()
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.post(_confirm_url(tournament, league, stage))
 
         assert response.status_code == 302
@@ -504,7 +488,7 @@ class TestStageAutoplacePost:
             duration=datetime.timedelta(minutes=25),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.post(_confirm_url(tournament, league, stage), follow=False)
         # Inspect messages on the redirect.
         from django.contrib.messages import get_messages
@@ -523,7 +507,7 @@ class TestStageAutoplacePost:
 
         monkeypatch.setattr(autoplace_views, "autoplace_stage", _boom)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.post(_confirm_url(tournament, league, stage))
 
         assert response.status_code == 200
@@ -543,7 +527,7 @@ class TestStageAutoplaceReportGet:
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(_report_url(tournament, league, stage))
 
         assert response.status_code == 200
@@ -555,7 +539,7 @@ class TestStageAutoplaceReportGet:
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         # Stash a synthetic payload (resolved labels — matches Tasks 8/9 shape).
         session = client.session
         session[f"autoplace_report_{stage.pk}"] = {
@@ -612,14 +596,14 @@ class TestStageAutoplacePermissions:
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_editor(tournament))
+        client.force_login(make_editor(tournament))
         assert client.get(_confirm_url(tournament, league, stage)).status_code == 403
 
     def test_editor_gets_403_on_post(self, client):
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_editor(tournament))
+        client.force_login(make_editor(tournament))
         assert client.post(_confirm_url(tournament, league, stage)).status_code == 403
 
     def test_viewer_gets_404(self, client):
@@ -643,7 +627,7 @@ class TestStageAutoplacePermissions:
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_editor(tournament))
+        client.force_login(make_editor(tournament))
         assert client.get(_report_url(tournament, league, stage)).status_code == 403
 
 
@@ -683,7 +667,7 @@ class TestEntryListAutoplaceCTA:
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(self._entry_list_url(tournament, league, stage))
 
         assert response.status_code == 200
@@ -702,7 +686,7 @@ class TestEntryListAutoplaceCTA:
             frozen_at=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5),
         )
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(self._entry_list_url(tournament, league, stage))
 
         assert response.context["has_matches"] is False
@@ -714,7 +698,7 @@ class TestEntryListAutoplaceCTA:
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
 
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         response = client.get(self._entry_list_url(tournament, league, stage))
 
         assert b"Auto-place schedule" not in response.content
@@ -742,7 +726,7 @@ class TestAutoplacePreconditionFixLinks:
         league = LeagueFactory(tournament=tournament, abbrev="IR")
         stage = _frozen_stage_with_matches(tournament, league)
         # No venues, no referees -> both availability preconditions fail.
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
         by_label = {p.label: p for p in plan.preconditions}
 
@@ -798,7 +782,7 @@ class TestAutoplacePreconditionFixLinks:
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament, abbrev="IR")
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         html = client.get(_confirm_url(tournament, league, stage)).content.decode()
         assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in html
         assert "Add referees" in html
@@ -808,7 +792,7 @@ class TestAutoplacePreconditionFixLinks:
         tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
         tz = next(p for p in plan.preconditions if p.label == "Timezone valid")
         assert tz.status == "fail"
@@ -819,7 +803,7 @@ class TestAutoplacePreconditionFixLinks:
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament)
         stage = _frozen_stage_with_matches(tournament, league)
-        client.force_login(_make_host(tournament))
+        client.force_login(make_host(tournament))
         plan = client.get(_confirm_url(tournament, league, stage)).context["plan"]
         passing = [p for p in plan.preconditions if p.status == "ok"]
         assert passing  # sanity: at least one passes (e.g. Stage frozen)

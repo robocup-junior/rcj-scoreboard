@@ -5,24 +5,11 @@ import pytest
 
 from core.models import League, Stage, Team, Tournament
 from core.tests.factories import RegionFactory, UserFactory
-from soccer.catigoal.client import RawFeed
 from soccer.catigoal.committer import commit_plan
-from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ExistingSnapshot, ImportParams
 from soccer.catigoal.planner import build_plan
 from soccer.models import Match
-from soccer.tests.catigoal_fixtures import load_payload
-
-
-def _feed(slug):
-    return parse_feed(
-        RawFeed(
-            slug=slug,
-            base_url="https://catigoal.com",
-            matches_payload=load_payload(slug, "matches"),
-            leagues_payload=load_payload(slug, "leagues"),
-        )
-    )
+from soccer.tests.catigoal_fixtures import parsed_feed
 
 
 @pytest.mark.django_db
@@ -37,7 +24,7 @@ def _feed(slug):
 def test_e2e_graph_counts(slug, leagues, stages, teams, matches):
     RegionFactory(slug="europe")
     actor = UserFactory()
-    feed = _feed(slug)
+    feed = parsed_feed(slug)
     params = ImportParams(region_slug="europe", slug=slug, default_country="BR")
     plan = build_plan(feed, params, ExistingSnapshot.empty())
     commit_plan(plan, params, actor=actor)

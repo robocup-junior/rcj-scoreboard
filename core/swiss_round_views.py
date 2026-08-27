@@ -24,21 +24,18 @@ import logging
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
-from django.urls import reverse
-from django.utils.html import escape
-from django.utils.safestring import mark_safe
 from django.views import View
 
+from core.fixture_generation_views import _FAIL, _OK, _flash_generated, _Precondition, _summarise
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
+from core.stage_entry_views import _ConfirmPageMixin
 from soccer import standings
 from soccer.fixtures import (
-    GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
@@ -54,18 +51,6 @@ __all__ = [
     "StageNextRoundView",
     "build_next_round_plan",
 ]
-
-
-class _Precondition(NamedTuple):
-    label: str
-    #: Always one of {"ok", "fail"} today. ``can_generate`` blocks on
-    #: "fail" only; a future non-blocking "warn" status would need a
-    #: matching CSS rule (``.precond-list .precond-warn::before``)
-    #: and a test pinning that warn does not disable the submit
-    #: button. Today no code path emits any other value -- adding one
-    #: should land alongside the test that pins the new contract.
-    status: str
-    detail: str
 
 
 class _StandingsLine(NamedTuple):
@@ -87,7 +72,7 @@ class _NextRoundPlan:
 
     @property
     def can_generate(self) -> bool:
-        return all(p.status != "fail" for p in self.preconditions)
+        return all(p.status != _FAIL for p in self.preconditions)
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -152,12 +137,12 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
 
     # 1. Stage is Swiss
     if stage.stage_type == STAGE_TYPE_SWISS:
-        preconditions.append(_Precondition("Stage is Swiss", "ok", ""))
+        preconditions.append(_Precondition("Stage is Swiss", _OK, ""))
     else:
         preconditions.append(
             _Precondition(
                 "Stage is Swiss",
-                "fail",
+                _FAIL,
                 "This action only applies to Swiss stages.",
             )
         )
@@ -167,7 +152,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Number of Swiss rounds",
-                "fail",
+                _FAIL,
                 "Set how many Swiss rounds the stage should run — edit the "
                 "stage to choose a number.",
             )
@@ -176,7 +161,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Number of Swiss rounds",
-                "ok",
+                _OK,
                 f"{swiss_rounds_max} rounds planned.",
             )
         )
@@ -186,7 +171,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "At least 2 active entries",
-                "ok",
+                _OK,
                 f"{active_entry_count} active",
             )
         )
@@ -194,7 +179,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "At least 2 active entries",
-                "fail",
+                _FAIL,
                 "Swiss needs 2+ active teams.",
             )
         )
@@ -204,7 +189,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Round 1 has been generated",
-                "ok",
+                _OK,
                 "",
             )
         )
@@ -212,7 +197,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Round 1 has been generated",
-                "fail",
+                _FAIL,
                 "Generate round 1 from Entries first.",
             )
         )
@@ -229,7 +214,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Previous round complete",
-                "fail",
+                _FAIL,
                 f"Round {prev_status.previous_index} has no matches; the round "
                 f"row appears to be hand-created. Ask an operator to inspect "
                 f"or delete it.",
@@ -239,7 +224,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Previous round complete",
-                "fail",
+                _FAIL,
                 f"Round {prev_status.previous_index} has {prev_status.outstanding} "
                 f"scheduled match{pluralize(prev_status.outstanding, 'es')} outstanding.",
             )
@@ -248,7 +233,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
         preconditions.append(
             _Precondition(
                 "Previous round complete",
-                "ok",
+                _OK,
                 "",
             )
         )
@@ -261,7 +246,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
             preconditions.append(
                 _Precondition(
                     "Within max rounds",
-                    "ok",
+                    _OK,
                     f"Generating round {target_round_index} of {swiss_rounds_max}.",
                 )
             )
@@ -269,7 +254,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
             preconditions.append(
                 _Precondition(
                     "Within max rounds",
-                    "fail",
+                    _FAIL,
                     f"Round {target_round_index} exceeds configured max of {swiss_rounds_max}.",
                 )
             )
@@ -286,7 +271,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
             preconditions.append(
                 _Precondition(
                     "Bye candidate available",
-                    "ok",
+                    _OK,
                     "An eligible bye recipient is available.",
                 )
             )
@@ -294,7 +279,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
             preconditions.append(
                 _Precondition(
                     "Bye candidate available",
-                    "fail",
+                    _FAIL,
                     "Every active team has already received a bye; finish the "
                     "stage early or drop a team.",
                 )
@@ -312,7 +297,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
     )
 
 
-class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
+class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, _ConfirmPageMixin, View):
     """GET renders the confirm plan; POST runs generate_swiss_round.
 
     Host-only via ``HostRequiredMixin``. Editors get 403; viewers on
@@ -324,22 +309,13 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage/swiss_next_round_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def _context(self, plan=None):
-        """Build the template context. ``plan`` is optional: callers
-        that have already built the plan (e.g. POST short-circuit)
-        pass it in to avoid the extra DB round-trips that a second
-        ``build_next_round_plan`` call would incur.
+    def _extra_context(self, stage, plan=None):
+        """``plan`` is optional: callers that have already built the
+        plan (e.g. POST short-circuit) pass it in to avoid the extra
+        DB round-trips that a second ``build_next_round_plan`` call
+        would incur.
         """
-        stage = self.get_stage()
-        return {
-            "tournament": self.tournament,
-            "league": self.get_league(),
-            "stage": stage,
-            "plan": plan if plan is not None else build_next_round_plan(stage),
-        }
-
-    def get(self, request, *args, **kwargs):
-        return render(request, self.template_name, self._context())
+        return {"plan": plan if plan is not None else build_next_round_plan(stage)}
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
@@ -414,31 +390,19 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
             )
             return render(request, self.template_name, ctx)
         league = self.get_league()
-        # Use ``is None`` rather than ``or`` so a legitimate zero-match
-        # round (theoretically reachable if the generator's invariants
-        # ever change to allow it) does not fall through to a
-        # post-commit DB read that races with a concurrent unfreeze.
-        # Today the generator guarantees count >= 1 (n >= 2 active),
-        # but the explicit None-check survives that invariant changing.
-        # The attribute name lives in soccer.fixtures (single source of
-        # truth shared with the producer in swiss.py).
-        stashed_count = getattr(round_, GENERATED_MATCH_COUNT_ATTR, None)
-        match_count = stashed_count if stashed_count is not None else round_.matches.count()
-        autoplace_url = reverse(
-            "tournament:stage_autoplace_confirm",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": league.abbrev,
-                "pk": stage.pk,
-            },
-        )
-        messages.success(
+        # Shared helper: prefers the race-free count the generator
+        # stashed on the StageRound inside its transaction, falling
+        # back to a live query only for hand-crafted rounds (see the
+        # ``_summarise`` docstring).
+        match_count = _summarise(round_)
+        _flash_generated(
             request,
-            mark_safe(
+            stage,
+            summary=(
                 f"Generated round {round_.index} with {match_count} "
-                f"match{pluralize(match_count, 'es')}. "
-                f'<a href="{escape(autoplace_url)}">Auto-place the new matches.</a>'
+                f"match{pluralize(match_count, 'es')}."
             ),
+            link_label="Auto-place the new matches.",
         )
         return redirect(
             "soccer:stage_progress",

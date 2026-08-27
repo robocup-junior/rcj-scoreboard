@@ -4,10 +4,7 @@
 
 {% block content %}
 <div class="container py-3">
-  <h1 class="h3 mb-3">
-    <span class="lg-code">{{ match.code }}</span>
-    {{ match.stage.league.name }} · {{ match.stage.name }}
-  </h1>
+  {% include "soccer/_match_heading.html" %}
 
   {% include "soccer/_match_edit_meta.html" %}
 
@@ -28,15 +25,7 @@
     </p>
   </div>
 
-  <table class="table table-sm w-auto">
-    <tbody>
-      <tr><th>Home goals</th><td>{{ match.home_goals|default_if_none:"—" }}</td></tr>
-      <tr><th>Away goals</th><td>{{ match.away_goals|default_if_none:"—" }}</td></tr>
-      <tr><th>Home points</th><td>{{ match.home_points|default_if_none:"—" }}</td></tr>
-      <tr><th>Away points</th><td>{{ match.away_points|default_if_none:"—" }}</td></tr>
-      <tr><th>Comment</th><td>{{ match.comment|default:"—" }}</td></tr>
-    </tbody>
-  </table>
+  {% include "soccer/_match_values_table.html" with match=match only %}
 
   <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Back to dashboard</a>
 </div>

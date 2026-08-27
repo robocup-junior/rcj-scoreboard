@@ -1,23 +1,10 @@
-from soccer.catigoal.client import RawFeed
-from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import plan_matches, plan_stages
-from soccer.tests.catigoal_fixtures import load_payload
-
-
-def _feed(slug):
-    return parse_feed(
-        RawFeed(
-            slug=slug,
-            base_url="https://catigoal.com",
-            matches_payload=load_payload(slug, "matches"),
-            leagues_payload=load_payload(slug, "leagues"),
-        )
-    )
+from soccer.tests.catigoal_fixtures import parsed_feed
 
 
 def test_two_team_match_is_scheduled_with_no_result():
-    feed = _feed("RCJI25")
+    feed = parsed_feed("RCJI25")
     stages = plan_stages(feed)
     matches, _dropped, _warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
     by_seq = {(m.league_abbrev, m.sequence): m for m in matches}
@@ -29,7 +16,7 @@ def test_two_team_match_is_scheduled_with_no_result():
 
 
 def test_bye_is_completed_canonical():
-    feed = _feed("RCJI25")
+    feed = parsed_feed("RCJI25")
     stages = plan_stages(feed)
     matches, _dropped, _warnings = plan_matches(
         feed, stages, ImportParams(region_slug="x", points_win=3)
@@ -44,7 +31,7 @@ def test_bye_is_completed_canonical():
 
 
 def test_both_null_placeholder_is_dropped():
-    feed = _feed("RCJI25")
+    feed = parsed_feed("RCJI25")
     stages = plan_stages(feed)
     matches, dropped, _warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
     assert 154 in dropped and 166 in dropped and 178 in dropped
@@ -52,7 +39,7 @@ def test_both_null_placeholder_is_dropped():
 
 
 def test_noncompetitive_stage_matches_excluded():
-    feed = _feed("RCJI25")
+    feed = parsed_feed("RCJI25")
     stages = plan_stages(feed)
     matches, _dropped, _warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
     assert all(m.stage_key in {s.key for s in stages} for m in matches)
@@ -62,7 +49,7 @@ def test_import_scores_marks_two_team_match_completed_with_points():
     # RCJE26's feed is fully scored. With import_scores on, both-team matches
     # become completed results; points are recomputed from the scheme (not the
     # feed's points fields).
-    feed = _feed("RCJE26")
+    feed = parsed_feed("RCJE26")
     stages = plan_stages(feed)
     matches, _dropped, warnings = plan_matches(
         feed, stages, ImportParams(region_slug="x", import_scores=True, points_win=3, points_draw=1)
@@ -84,7 +71,7 @@ def test_import_scores_marks_two_team_match_completed_with_points():
 
 
 def test_import_scores_off_keeps_two_team_match_scheduled():
-    feed = _feed("RCJE26")
+    feed = parsed_feed("RCJE26")
     stages = plan_stages(feed)
     matches, _dropped, warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
     assert all(m.status == "scheduled" or m.is_bye for m in matches)
@@ -94,7 +81,7 @@ def test_import_scores_off_keeps_two_team_match_scheduled():
 def test_planned_match_carries_feed_referees_in_order():
     # The per-match referee list from the feed rides onto each PlannedMatch so
     # the committer can bind officials; order is preserved (first = head ref).
-    feed = _feed("RCJI25")
+    feed = parsed_feed("RCJI25")
     stages = plan_stages(feed)
     matches, _dropped, _warnings = plan_matches(feed, stages, ImportParams(region_slug="x"))
     by_seq = {(m.league_abbrev, m.sequence): m for m in matches}
@@ -113,7 +100,7 @@ def test_import_scores_skips_tied_single_elim():
 
     from soccer.catigoal.stages import SINGLE_ELIM
 
-    feed = _feed("RCJE26")
+    feed = parsed_feed("RCJE26")
     stages = plan_stages(feed)
     se = next(s for s in stages if s.stage_type == SINGLE_ELIM)
     raw = se.source_stages[0]

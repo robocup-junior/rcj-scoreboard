@@ -12,6 +12,8 @@ from auditlog.context import set_actor
 from django.utils import timezone
 
 from core.models import StageEntry
+from soccer.fixtures.errors import FixtureGenerationError
+from soccer.models import Match
 
 
 def actor_context(actor):
@@ -39,6 +41,19 @@ def freeze_active_entries(stage):
         status=StageEntry.Status.ACTIVE,
         frozen_at__isnull=True,
     ).update(frozen_at=timezone.now())
+
+
+def assert_no_existing_matches(stage):
+    """Refuse to generate fixtures into a stage that already has matches.
+
+    Every generator is create-only: re-running one over existing rows
+    would duplicate fixtures rather than reconcile them.
+    """
+    count = Match.objects.filter(stage=stage).count()
+    if count:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
+        )
 
 
 def group_sort_key(group):

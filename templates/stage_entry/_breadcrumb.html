@@ -1,0 +1,28 @@
+{% comment %}
+  Shared "<league> / <stage> / <label>" breadcrumb for stage-entry pages:
+  a link to the league detail page, a link to the stage's entry list, and
+  a trailing non-link crumb. Include with ``only``:
+
+    tournament   — required; the current tournament
+    league       — required; the current league
+    stage        — required; the current stage
+    active_label — required; label for the trailing active crumb
+    show_leagues — optional; prepend a "Leagues" crumb linking to the
+                   league list
+{% endcomment %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    {% if show_leagues %}
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+    </li>
+    {% endif %}
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+    </li>
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">{{ active_label }}</li>
+  </ol>
+</nav>

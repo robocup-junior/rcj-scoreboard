@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 # Public API (spec §6b primitives + §3 orchestrator + §10 report types).
 # Underscore-prefixed helpers (_earliest_valid_start, _build_preload,
-# _iter_candidates_for_match, _pick_referees, _place_match,
+# _best_candidate_for_match, _pick_referees, _place_match,
 # _ref_eligible_for_slot, _record_unplaced, _round_up_to_minute,
 # _window_to_aware) are internal and not part of the contract.
 __all__ = [
@@ -480,16 +480,18 @@ def _build_preload(stage):
     )
 
 
-def _iter_candidates_for_match(match, state: SchedulingState):
-    """Yield (start, venue) candidate tuples across all eligible venues,
-    sorted by (start, venue.pk). Uses _earliest_valid_start per window."""
+def _best_candidate_for_match(match, state: SchedulingState):
+    """Return the best (start, venue) candidate across all eligible
+    venues — earliest start, ties broken by venue.pk — or ``None`` if
+    no venue window can host the match. Uses _earliest_valid_start per
+    window."""
     duration = effective_match_duration(match)
     break_ = state.template.break_between_matches
     home_occ = state.team_occupancy.get(match.home_team_id, [])
     away_occ = state.team_occupancy.get(match.away_team_id, [])
     team_combined = home_occ + away_occ
 
-    candidates = []
+    best = None
     for venue, _league_ids, windows in state.eligible_venues:
         for ws, we in windows:
             in_window_venue = [
@@ -506,10 +508,9 @@ def _iter_candidates_for_match(match, state: SchedulingState):
                 team_occupancy_combined=in_window_team,
                 break_between_matches=break_,
             )
-            if start is not None:
-                candidates.append((start, venue))
-    candidates.sort(key=lambda c: (c[0], c[1].pk))
-    return candidates
+            if start is not None and (best is None or (start, venue.pk) < (best[0], best[1].pk)):
+                best = (start, venue)
+    return best
 
 
 def _ref_eligible_for_slot(
@@ -591,11 +592,15 @@ def _pick_referees(
 
 
 def _place_match(match, start, venue, assignments, state: SchedulingState):
-    """Persist a single placement decision + update in-memory state."""
-    from soccer.models import MatchReferee
+    """Persist a single placement decision (DB writes only).
 
-    duration = effective_match_duration(match)
-    end = start + duration
+    ``state`` is unused but kept in the signature for stability — the
+    atomicity regression test monkeypatches this function by name and
+    forwards all arguments. The in-memory state update happens in
+    :func:`_run` via :meth:`SchedulingState.add_placement` after this
+    returns, so a raise here leaves the state untouched.
+    """
+    from soccer.models import MatchReferee
 
     match.scheduled_start = start
     match.venue = venue
@@ -605,24 +610,14 @@ def _place_match(match, start, venue, assignments, state: SchedulingState):
         [MatchReferee(match=match, referee=ref, role=role) for ref, role in assignments]
     )
 
-    state.add_placement(
-        match=match,
-        start=start,
-        end=end,
-        venue=venue,
-        referee_ids=[ref.id for ref, _role in assignments],
-    )
-
 
 def _record_unplaced(
-    match: Match,
-    reason: UnplacedReason,
-    detail: dict,
+    outcome: Unplaced,
     unplaced: list[Unplaced],
     *,
     dry_run: bool = False,
 ) -> None:
-    """Append an :class:`Unplaced` entry AND emit a log line.
+    """Append ``outcome`` to ``unplaced`` AND emit a log line.
 
     The real run logs at WARNING (operator-actionable: a persisted
     decision left a match unplaced). The dry-run path logs at DEBUG —
@@ -632,12 +627,12 @@ def _record_unplaced(
     log = logger.debug if dry_run else logger.warning
     log(
         "autoplace.unplaced match=%s reason=%s detail=%s dry_run=%s",
-        match.pk,
-        reason.value,
-        detail,
+        outcome.match.pk,
+        outcome.reason.value,
+        outcome.detail,
         dry_run,
     )
-    unplaced.append(Unplaced(match=match, reason=reason, detail=detail))
+    unplaced.append(outcome)
 
 
 def _attempt_match(
@@ -652,13 +647,13 @@ def _attempt_match(
     callers are responsible for both.
     """
     if match.home_team_id is None or match.away_team_id is None:
-        return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED, detail={})
+        return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
 
-    candidates = _iter_candidates_for_match(match, state)
-    if not candidates:
-        return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT, detail={})
+    candidate = _best_candidate_for_match(match, state)
+    if candidate is None:
+        return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
 
-    start, venue = candidates[0]
+    start, venue = candidate
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     if len(assignments) < n_referees_per_match:
         detail: InsufficientRefereesDetail = {
@@ -689,10 +684,11 @@ def _run(
     successful placement via :func:`_place_match`.
 
     When ``persist=False``: skips locks, transaction, actor context,
-    and the reset step (always 'fill'). Each successful placement is
-    recorded in-memory via :meth:`SchedulingState.add_placement` so
-    later iterations see the proposed occupancy, but no DB writes
-    happen.
+    and the reset step (always 'fill'); no DB writes happen.
+
+    In both modes each successful placement is recorded in-memory via
+    :meth:`SchedulingState.add_placement` so later iterations see the
+    new occupancy.
     """
     from core.models import Stage
     from soccer.models import (
@@ -725,7 +721,6 @@ def _run(
         state = _build_preload(stage)
         unplaced: list[Unplaced] = []
         placed: list[PlannedPlacement] = []
-        placed_count = 0
 
         pending = list(
             Match.objects.filter(
@@ -740,37 +735,28 @@ def _run(
         for match in pending:
             outcome = _attempt_match(match, state, n_referees_per_match)
             if isinstance(outcome, Unplaced):
-                _record_unplaced(
-                    match,
-                    outcome.reason,
-                    outcome.detail,
-                    unplaced,
-                    dry_run=not persist,
-                )
+                _record_unplaced(outcome, unplaced, dry_run=not persist)
                 continue
             if persist:
                 _place_match(match, outcome.start, outcome.venue, outcome.assignments, state)
-            else:
-                duration = effective_match_duration(match)
-                state.add_placement(
-                    match=match,
-                    start=outcome.start,
-                    end=outcome.start + duration,
-                    venue=outcome.venue,
-                    referee_ids=[ref.id for ref, _role in outcome.assignments],
-                )
+            state.add_placement(
+                match=match,
+                start=outcome.start,
+                end=outcome.start + effective_match_duration(match),
+                venue=outcome.venue,
+                referee_ids=[ref.id for ref, _role in outcome.assignments],
+            )
             placed.append(outcome)
-            placed_count += 1
 
         log(
             "autoplace.end stage=%s placed=%d unplaced=%d persist=%s",
             stage.pk,
-            placed_count,
+            len(placed),
             len(unplaced),
             persist,
         )
         return AutoplaceReport(
-            placed_count=placed_count,
+            placed_count=len(placed),
             unplaced=unplaced,
             placed=placed,
         )
@@ -795,16 +781,19 @@ def _run(
         return _do_work()
 
 
-def autoplace_stage(
+def _validate_autoplace_inputs(
     stage: Stage,
     *,
-    n_referees_per_match: int = 1,
-    mode: Literal["fill", "reset"] = "fill",
-    actor: User | None = None,
-) -> AutoplaceReport:
-    """Greedy auto-placer for a stage's unscheduled matches.
+    n_referees_per_match: int,
+    missing_template_hint: str = "",
+) -> None:
+    """Shared input validation for :func:`autoplace_stage` and
+    :func:`predict_autoplace`.
 
-    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    Raises ``ValueError`` on the first failed check. Callers may pass
+    ``missing_template_hint`` to append extra guidance to the
+    missing-ScheduleTemplate message (the real run points at the
+    ``post_save`` signal; the dry-run keeps the message terse).
     """
     from soccer.models import ScheduleTemplate
 
@@ -819,8 +808,7 @@ def autoplace_stage(
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
             f"tournament {stage.league.tournament_id} has no ScheduleTemplate; "
-            "cannot auto-place. Check the post_save signal fired when the "
-            "tournament was created (spec §5.2)."
+            f"cannot auto-place.{missing_template_hint}"
         ) from exc
     if not template.autoplace_enabled:
         raise ValueError("autoplace_enabled is False for this tournament's schedule template")
@@ -831,6 +819,26 @@ def autoplace_stage(
             f"tournament {stage.league.tournament_id} has invalid timezone "
             f"{stage.league.tournament.timezone!r}; cannot auto-place."
         ) from exc
+
+
+def autoplace_stage(
+    stage: Stage,
+    *,
+    n_referees_per_match: int = 1,
+    mode: Literal["fill", "reset"] = "fill",
+    actor: User | None = None,
+) -> AutoplaceReport:
+    """Greedy auto-placer for a stage's unscheduled matches.
+
+    See spec §5 (algorithm), §7 (locking), §10 (report shape).
+    """
+    _validate_autoplace_inputs(
+        stage,
+        n_referees_per_match=n_referees_per_match,
+        missing_template_hint=(
+            " Check the post_save signal fired when the tournament was created (spec §5.2)."
+        ),
+    )
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
 
@@ -864,29 +872,7 @@ def predict_autoplace(
     Validation mirrors :func:`autoplace_stage` so the host is told
     about misconfigured inputs at preview time, not just on POST.
     """
-    from soccer.models import ScheduleTemplate
-
-    if n_referees_per_match < 1:
-        raise ValueError(f"n_referees_per_match must be >= 1, got {n_referees_per_match}")
-    if stage.league_app != SOCCER_LEAGUE_APP:
-        raise ValueError(
-            f"stage.league_app must be {SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}"
-        )
-    try:
-        template = stage.league.tournament.schedule_template
-    except ScheduleTemplate.DoesNotExist as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has no ScheduleTemplate; cannot auto-place."
-        ) from exc
-    if not template.autoplace_enabled:
-        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
-    try:
-        zoneinfo.ZoneInfo(stage.league.tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError as exc:
-        raise ValueError(
-            f"tournament {stage.league.tournament_id} has invalid timezone "
-            f"{stage.league.tournament.timezone!r}; cannot auto-place."
-        ) from exc
+    _validate_autoplace_inputs(stage, n_referees_per_match=n_referees_per_match)
 
     return _run(
         stage,

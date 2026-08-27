@@ -6,10 +6,10 @@ See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
 from django.contrib import messages
 from django.core import signing
 from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.stage_entry_views import _list_url, _stage_context
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -96,7 +96,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             )
         except AutoSeedError as exc:
             messages.error(request, str(exc))
-            return redirect(self._list_url())
+            return redirect(_list_url(self))
         source_stage = stage.soccer_config.seed_source_stage
         messages.success(
             request,
@@ -104,7 +104,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             f"entr{'y' if len(result.entries) == 1 else 'ies'} "
             f"from {source_stage.name}.",
         )
-        return redirect(self._list_url())
+        return redirect(_list_url(self))
 
     def _confirm_context(self, stage, exc):
         from core.models import StageEntry as _SE
@@ -136,22 +136,13 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             tied_ids=tied_ids,
             qualifying_ids=qualifying_ids,
         )
-        return {
-            "tournament": self.tournament,
-            "league": self.get_league(),
-            "stage": stage,
-            "source_stage": source_stage,
-            "cut_position": exc.cut_position,
-            "tied_rows": rows,
-            "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
-        }
-
-    def _list_url(self):
-        return reverse(
-            "tournament:entry_list",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": self.get_stage().pk,
-            },
+        ctx = _stage_context(self, stage)
+        ctx.update(
+            {
+                "source_stage": source_stage,
+                "cut_position": exc.cut_position,
+                "tied_rows": rows,
+                "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
+            }
         )
+        return ctx

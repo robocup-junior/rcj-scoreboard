@@ -20,7 +20,7 @@ a pure status flip; already-played matches keep their results.
 
 from django.contrib import messages
 from django.db import IntegrityError, connection, transaction
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
@@ -152,6 +152,60 @@ def _freeze_redirect_or_none(view):
     return None
 
 
+def _stage_context(view, stage) -> dict:
+    """Base template context for a stage-scoped page: the
+    ``{tournament, league, stage}`` triple every stage template
+    expects. Shared by ``_ConfirmPageMixin`` and the auto-seed
+    confirm page (``core.auto_seed_views._confirm_context``).
+    """
+    return {
+        "tournament": view.tournament,
+        "league": view.get_league(),
+        "stage": stage,
+    }
+
+
+class _ConfirmPageMixin:
+    """Shared GET scaffolding for stage-scoped confirm pages.
+
+    ``_context()`` returns the ``_stage_context`` triple merged with
+    the view's ``_extra_context(stage)``; ``get`` renders
+    ``template_name`` with it. Keyword arguments to ``_context``
+    pass through to ``_extra_context`` (e.g. the Swiss next-round
+    view's optional ``plan=``). Compose with ``_StageScopedMixin``,
+    which supplies ``self.tournament`` / ``get_league()`` /
+    ``get_stage()``.
+    """
+
+    def _extra_context(self, stage, **kwargs) -> dict:
+        return {}
+
+    def _context(self, **kwargs) -> dict:
+        stage = self.get_stage()
+        ctx = _stage_context(self, stage)
+        ctx.update(self._extra_context(stage, **kwargs))
+        return ctx
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, self._context())
+
+
+class _FreezePreflightMixin:
+    """GET/POST preflight shared by the pre-freeze-only form views
+    (create / update): short-circuit frozen stages with the
+    user-friendly redirect from ``_freeze_redirect_or_none`` before
+    any form processing. This is only the UX layer — the
+    authoritative freeze check still runs inside each view's write
+    transaction (see the ``form_valid`` implementations).
+    """
+
+    def get(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
+
+
 class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
     """Entries for one stage.
 
@@ -185,7 +239,7 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         return ctx
 
 
-class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
+class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, _FreezePreflightMixin, CreateView):
     """Add a team to a stage. Host-only. Pre-freeze only."""
 
     # Strip PUT/PATCH/DELETE/TRACE. Django's ``ProcessFormView.put``
@@ -195,12 +249,6 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
     http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
-
-    def get(self, request, *args, **kwargs):
-        return _freeze_redirect_or_none(self) or super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -251,7 +299,7 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
         return _list_redirect(self)
 
 
-class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
+class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, _FreezePreflightMixin, UpdateView):
     """Edit ``group`` / ``seed`` on an entry. Host-only. Pre-freeze only.
 
     ``team`` is NOT editable here — the form drops the field on update
@@ -266,12 +314,6 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
     form_class = StageEntryForm
     template_name = "stage_entry/form.html"
     pk_url_kwarg = "eid"
-
-    def get(self, request, *args, **kwargs):
-        return _freeze_redirect_or_none(self) or super().get(request, *args, **kwargs)
-
-    def post(self, request, *args, **kwargs):
-        return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
 
     def get_queryset(self):
         return self.get_stage().entries.all()
@@ -353,7 +395,6 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.get_stage()
-        ctx.setdefault("delete_error", None)
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -384,12 +425,6 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
             # intermediate self.object swap.
             self.object.delete()
         return _list_redirect(self)
-
-    def get_success_url(self):
-        # Not actually reached from ``post``, which builds its own
-        # redirect, but DeleteView's parent class wires this up and
-        # some harness paths could still land here.
-        return _list_url(self)
 
 
 def _flip_entry_status(view, target_status):
@@ -529,7 +564,7 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
         return _list_redirect(self)
 
 
-class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
+class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, _ConfirmPageMixin, View):
     """Clear ``frozen_at`` on every entry in the stage. Host-only.
 
     **UX: GET first, POST to commit.** Once fixture generation (#20)
@@ -554,30 +589,19 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["get", "post", "head", "options"]
     template_name = "stage_entry/unfreeze_confirm.html"
 
-    def _context(self):
-        stage = self.get_stage()
+    def _extra_context(self, stage):
         from soccer.models import Match
 
         return {
-            "tournament": self.tournament,
-            "league": self.get_league(),
-            "stage": stage,
             "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
             "match_count": Match.objects.filter(stage=stage).count(),
         }
-
-    def get(self, request, *args, **kwargs):
-        from django.shortcuts import render
-
-        return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
         from core.models import StageRound
         from soccer.models import Match
 
         stage = self.get_stage()
-        count = 0
-        match_count = 0
         with transaction.atomic():
             _lock_stage_for_write(stage)
             match_count = Match.objects.filter(stage=stage).count()
@@ -587,10 +611,10 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
             Match.objects.filter(stage=stage).delete()
             StageRound.objects.filter(stage=stage).delete()
             entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))
+            count = len(entries)
             for entry in entries:
                 entry.frozen_at = None
                 entry.save(update_fields=["frozen_at"])
-                count += 1
 
         if count == 0 and match_count == 0:
             messages.info(request, "Nothing to unfreeze on this stage.")

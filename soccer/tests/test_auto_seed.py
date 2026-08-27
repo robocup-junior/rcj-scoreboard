@@ -33,7 +33,13 @@ from soccer.services import (
 )
 from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source
 from soccer.standings import Row
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    SoccerStageConfigFactory,
+    make_scored_rr_source,
+    make_se_target_with_source,
+    make_source_with_cut_tie,
+)
 
 
 def _row(team, *, points, gd, h2h_p=0, h2h_gd=0, resolved=False):
@@ -120,26 +126,6 @@ def test_error_types_are_importable():
 
 def test_service_function_is_importable():
     assert callable(auto_seed_from_source)
-
-
-def _se_target_with_source(*, source, se_bracket_size=4):
-    """Build an SE target Stage with soccer_config pointing at ``source``.
-
-    Uses SoccerStageConfigFactory then .update() so we don't have to
-    pre-create the source before the target's order. Callers that
-    care about order should pass ``source.order`` explicitly when
-    building the target stage.
-    """
-    from soccer.models import SoccerStageConfig
-
-    target = StageFactory(
-        stage_type=STAGE_TYPE_SINGLE_ELIM,
-        league=source.league,
-        order=source.order + 1,
-    )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
-    return target
 
 
 def _make_source_with_two_teams(order=1, league=None):
@@ -231,7 +217,7 @@ class TestSourceInvariantsPreflight:
 class TestTargetStatePreflight:
     def test_refuses_when_target_has_completed_match(self):
         source = _make_source_with_two_teams()
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
         home_team = TeamFactory(league=target.league)
         away_team = TeamFactory(league=target.league)
         m = MatchFactory(stage=target, home_team=home_team, away_team=away_team)
@@ -247,7 +233,7 @@ class TestTargetStatePreflight:
 
     def test_refuses_when_target_has_scheduled_match(self):
         source = _make_source_with_two_teams()
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
         MatchFactory(stage=target)
 
         with pytest.raises(AutoSeedError, match="reset fixtures"):
@@ -255,7 +241,7 @@ class TestTargetStatePreflight:
 
     def test_refuses_when_target_has_advanced_entry(self):
         source = _make_source_with_two_teams()
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
         StageEntryFactory(stage=target, status=StageEntry.Status.ADVANCED)
 
         with pytest.raises(AutoSeedError, match="advanced"):
@@ -263,7 +249,7 @@ class TestTargetStatePreflight:
 
     def test_refuses_when_target_has_eliminated_entry(self):
         source = _make_source_with_two_teams()
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
         StageEntryFactory(stage=target, status=StageEntry.Status.ELIMINATED)
 
         with pytest.raises(AutoSeedError, match="eliminated"):
@@ -273,7 +259,7 @@ class TestTargetStatePreflight:
         """Frozen entries must be released via the explicit unfreeze
         view (audit-logged). Auto-seed refuses to wipe them silently."""
         source = _make_source_with_two_teams()
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
         entry = StageEntryFactory(stage=target)
         target.entries.filter(pk=entry.pk).update(frozen_at=timezone.now())
 
@@ -286,7 +272,7 @@ class TestSourceIncompletePreflight:
     def test_refuses_when_source_has_scheduled_match(self):
         source = _make_source_with_two_teams()
         MatchFactory(stage=source)  # scheduled, not completed
-        target = _se_target_with_source(source=source)
+        target = make_se_target_with_source(source=source)
 
         with pytest.raises(AutoSeedError, match="scheduled"):
             auto_seed_from_source(target)
@@ -303,7 +289,7 @@ class TestSourceIncompletePreflight:
         m.reported_by = UserFactory()
         m.reported_at = timezone.now()
         m.save()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         result = auto_seed_from_source(target)
         assert result.entries
@@ -314,49 +300,17 @@ class TestSourceIncompletePreflight:
         m = MatchFactory(stage=source, home_team=entries[0].team, away_team=entries[1].team)
         m.status = Match.Status.CANCELLED
         m.save()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         result = auto_seed_from_source(target)
         assert result.entries
 
 
-def _scored_source(*, n_teams, n_qualifying_matches=None, league=None):
-    """Build a source SE stage with ``n_teams`` active entries and a
-    fully-played single-leg round-robin between them.
-
-    Returns (source_stage, team_list). Teams play in name order: team
-    i beats team j iff i < j, score 1:0 — this yields a clean,
-    deterministic standings order for assertions.
-    """
-    from soccer.models import STAGE_TYPE_ROUND_ROBIN
-
-    if league is None:
-        league = LeagueFactory()
-    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
-    SoccerStageConfigFactory(stage=source, rr_legs=1)
-    teams = [
-        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
-    ]
-    for t in teams:
-        StageEntryFactory(stage=source, team=t)
-    reporter = UserFactory()
-    for i, home in enumerate(teams):
-        for away in teams[i + 1 :]:
-            m = MatchFactory(stage=source, home_team=home, away_team=away)
-            m.status = Match.Status.COMPLETED
-            m.home_goals = 1
-            m.away_goals = 0
-            m.reported_by = reporter
-            m.reported_at = timezone.now()
-            m.save()
-    return source, teams
-
-
 @pytest.mark.django_db
 class TestSupplyCheck:
     def test_refuses_when_supply_short(self):
-        source, _ = _scored_source(n_teams=3)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=3)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         with pytest.raises(AutoSeedError) as exc:
             auto_seed_from_source(target)
@@ -366,15 +320,15 @@ class TestSupplyCheck:
         assert "shrink" in msg.lower() or "reactivate" in msg.lower()
 
     def test_supply_exactly_equal_passes_supply_check(self):
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         result = auto_seed_from_source(target)
         assert len(result.entries) == 4
 
     def test_supply_excess_passes_supply_check(self):
-        source, _ = _scored_source(n_teams=6)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=6)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         result = auto_seed_from_source(target)
         assert len(result.entries) == 4
@@ -383,8 +337,8 @@ class TestSupplyCheck:
 @pytest.mark.django_db(transaction=True)
 class TestHappyPath:
     def test_seeds_top_n_from_source_standings(self):
-        source, _teams = _scored_source(n_teams=6)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _teams = make_scored_rr_source(n_teams=6)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         result = auto_seed_from_source(target)
 
@@ -399,8 +353,8 @@ class TestHappyPath:
         assert result.tied_at_cut == []
 
     def test_stamps_auto_seeded_at(self):
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
         assert target.soccer_config.auto_seeded_at is None
 
         auto_seed_from_source(target)
@@ -409,8 +363,8 @@ class TestHappyPath:
         assert target.soccer_config.auto_seeded_at is not None
 
     def test_ignores_source_ranks_beyond_n(self):
-        source, _ = _scored_source(n_teams=10)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=10)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         auto_seed_from_source(target)
 
@@ -418,9 +372,9 @@ class TestHappyPath:
 
     def test_withdrawn_source_entries_count_in_supply(self):
         # 4-team source where T4 withdrew after one loss.
-        source, teams = _scored_source(n_teams=4)
+        source, teams = make_scored_rr_source(n_teams=4)
         source.entries.filter(team=teams[3]).update(status=StageEntry.Status.WITHDRAWN)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         result = auto_seed_from_source(target)
 
@@ -430,43 +384,11 @@ class TestHappyPath:
         assert "T4" in names
 
 
-def _source_with_cut_tie(league=None):
-    """Build a 3-team source stage whose rank-2/rank-3 are tied on
-    every sporting criterion and split only by start_number.
-
-    Classic 3-cycle: A>B, B>C, C>A — all 1W-1L-0D, GD=0, H2H-equal.
-    With N=2 target, ranks 2 and 3 straddle the cut and the fallback
-    decides qualification. Start numbers are distinct so the fallback
-    is deterministic.
-
-    Returns (source, teams_a_b_c).
-    """
-    if league is None:
-        league = LeagueFactory()
-    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
-    SoccerStageConfigFactory(stage=source, rr_legs=1)
-    a = TeamFactory(league=league, name="A", start_number=1)
-    b = TeamFactory(league=league, name="B", start_number=2)
-    c = TeamFactory(league=league, name="C", start_number=3)
-    for t in (a, b, c):
-        StageEntryFactory(stage=source, team=t)
-    reporter = UserFactory()
-    for home, away in ((a, b), (b, c), (c, a)):
-        m = MatchFactory(stage=source, home_team=home, away_team=away)
-        m.status = Match.Status.COMPLETED
-        m.home_goals = 1
-        m.away_goals = 0
-        m.reported_by = reporter
-        m.reported_at = timezone.now()
-        m.save()
-    return source, (a, b, c)
-
-
 @pytest.mark.django_db(transaction=True)
 class TestTieAtCutGate:
     def test_tie_at_cut_raises_without_confirmation(self):
-        source, (_a, _b, _c) = _source_with_cut_tie()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        source, (_a, _b, _c) = make_source_with_cut_tie()
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         with pytest.raises(AutoSeedTieAtCut) as exc:
             auto_seed_from_source(target)
@@ -481,8 +403,8 @@ class TestTieAtCutGate:
     def test_confirm_cut_matching_snapshot_proceeds(self):
         """A snapshot matching the live (cut_position, tied_ids,
         qualifying_ids) bypasses the gate and commits."""
-        source, (a, b, c) = _source_with_cut_tie()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        source, (a, b, c) = make_source_with_cut_tie()
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         snapshot = ConfirmedCutSnapshot(
             cut_position=2,
@@ -499,8 +421,8 @@ class TestTieAtCutGate:
     def test_confirm_cut_mismatched_tied_ids_raises(self):
         """Host confirmed a tied set that differs from the current
         one; service re-raises so the modal re-renders."""
-        source, (a, b, _c) = _source_with_cut_tie()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        source, (a, b, _c) = make_source_with_cut_tie()
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         snapshot = ConfirmedCutSnapshot(
             cut_position=2,
@@ -517,8 +439,8 @@ class TestTieAtCutGate:
         re-raises. This is the Round-2-identified footgun: same
         {A,B,C} tie, but if a new top-1 team shifts which pair
         qualifies, the commit should NOT proceed silently."""
-        source, (a, b, c) = _source_with_cut_tie()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        source, (a, b, c) = make_source_with_cut_tie()
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         snapshot = ConfirmedCutSnapshot(
             cut_position=2,
@@ -531,8 +453,8 @@ class TestTieAtCutGate:
 
     def test_confirm_cut_none_raises_on_tie(self):
         """Plain no-confirm behaviour: service raises on any tie."""
-        source, _ = _source_with_cut_tie()
-        target = _se_target_with_source(source=source, se_bracket_size=2)
+        source, _ = make_source_with_cut_tie()
+        target = make_se_target_with_source(source=source, se_bracket_size=2)
 
         with pytest.raises(AutoSeedTieAtCut):
             auto_seed_from_source(target)
@@ -540,8 +462,8 @@ class TestTieAtCutGate:
 
     def test_confirm_cut_noop_without_tie(self):
         """Passing any confirmation on a clean source is harmless."""
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         snapshot = ConfirmedCutSnapshot(
             cut_position=4,
@@ -555,7 +477,7 @@ class TestTieAtCutGate:
 
     def test_tie_inside_qualifying_set_does_not_trigger(self):
         """Fallback tie at rank 2 vs 3 with N=8 — still qualifies, no modal."""
-        source, teams = _scored_source(n_teams=8)
+        source, teams = make_scored_rr_source(n_teams=8)
         # Engineer a tie between T2 and T3 by making their H2H a draw;
         # this gives them equal points (6), equal GD (5+1-0-0), etc.
         t2, t3 = teams[1], teams[2]
@@ -564,7 +486,7 @@ class TestTieAtCutGate:
         h2h.away_goals = 0
         h2h.save()
 
-        target = _se_target_with_source(source=source, se_bracket_size=8)
+        target = make_se_target_with_source(source=source, se_bracket_size=8)
 
         # No tie-at-cut — the tied run is within the qualifying set.
         result = auto_seed_from_source(target)
@@ -578,14 +500,14 @@ class TestCrossLeagueGuard:
         """bulk_create bypasses StageEntry.clean, so the service has
         to re-check the team-league invariant itself; otherwise an
         admin-inserted foreign-league source entry would propagate."""
-        source, teams = _scored_source(n_teams=4)
+        source, teams = make_scored_rr_source(n_teams=4)
         # Re-point one source entry's team to a foreign league via raw
         # UPDATE — mimics a corrupt admin action that bypassed clean().
         foreign_league = LeagueFactory()
         foreign_team = TeamFactory(league=foreign_league, name="Foreign")
         source.entries.filter(team=teams[0]).update(team=foreign_team)
 
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         with pytest.raises(AutoSeedError, match="different league"):
             auto_seed_from_source(target)
@@ -597,8 +519,8 @@ class TestCrossLeagueGuard:
 @pytest.mark.django_db(transaction=True)
 class TestIdempotentRerun:
     def test_rerun_after_source_result_flip(self):
-        source, teams = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, teams = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         result1 = auto_seed_from_source(target)
         first_seeds = [(e.team.name, e.seed) for e in result1.entries]
@@ -622,8 +544,8 @@ class TestIdempotentRerun:
         assert target.entries.count() == 4
 
     def test_rerun_replaces_manual_entries(self):
-        source, _teams = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _teams = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
         # Simulate a host adding a manual entry before auto-seed.
         extra_team = TeamFactory(league=target.league, name="Extra")
         StageEntryFactory(stage=target, team=extra_team, seed=99)
@@ -641,8 +563,8 @@ class TestAuditAndLogging:
         from auditlog.models import LogEntry
         from django.contrib.contenttypes.models import ContentType
 
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
         user = UserFactory()
 
         auto_seed_from_source(target, actor=user)
@@ -660,8 +582,8 @@ class TestAuditAndLogging:
         assert log is None
 
     def test_logs_info_line_with_expected_fields(self, caplog):
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
         user = UserFactory()
 
         with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
@@ -680,8 +602,8 @@ class TestAuditAndLogging:
         )
 
     def test_logs_error_on_supply_short(self, caplog):
-        source, _ = _scored_source(n_teams=2)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=2)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         with (
             caplog.at_level(logging.ERROR, logger="soccer.services.auto_seed"),
@@ -703,8 +625,8 @@ class TestConcurrency:
         """Two parallel auto_seed calls on the same target serialise
         on the target Stage row; end state is exactly N entries, no
         duplicates."""
-        source, _ = _scored_source(n_teams=4)
-        target = _se_target_with_source(source=source, se_bracket_size=4)
+        source, _ = make_scored_rr_source(n_teams=4)
+        target = make_se_target_with_source(source=source, se_bracket_size=4)
 
         errors = []
         barrier = threading.Barrier(2)

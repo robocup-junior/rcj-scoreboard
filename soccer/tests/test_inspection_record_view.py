@@ -3,43 +3,18 @@ from django.urls import reverse
 
 from core.tests.factories import (
     TeamFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
 )
 from soccer.models import Inspection, InspectionMeasurement
-from soccer.tests.factories import LeagueInspectionProfileFactory
+from soccer.tests.factories import make_inspection_team, robot_inspection_url
 
 pytestmark = pytest.mark.django_db
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
-def _setup():
-    profile = LeagueInspectionProfileFactory(category="infrared", robots_per_team=1)
-    team = TeamFactory(league=profile.league)
-    return profile.league, team
-
-
-def _url(league, team, number=1):
-    return reverse(
-        "soccer:robot_inspection",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "team_pk": team.pk,
-            "number": number,
-        },
-    )
-
-
 def test_get_renders_form(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    resp = client.get(_url(league, team))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    resp = client.get(robot_inspection_url(league, team))
     assert resp.status_code == 200
     # The combined dimensions and ball-zone criteria render as pass/fail.
     assert b"crit_dimensions_ok" in resp.content
@@ -47,10 +22,10 @@ def test_get_renders_form(client):
 
 
 def test_post_creates_inspection_and_measurements(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     resp = client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_dimensions_ok": "true",
             "crit_ball_zone_ok": "true",
@@ -80,10 +55,10 @@ def test_post_creates_inspection_and_measurements(client):
 
 
 def test_post_records_failing_boolean_dimensions(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_dimensions_ok": "false",  # robot too big — scrutineer fails it
             "crit_no_ir_emission": "true",
@@ -98,10 +73,10 @@ def test_post_records_failing_boolean_dimensions(client):
 
 
 def test_post_records_failing_measurement(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_weight_g": "2000",  # over the 1500g limit
             "crit_no_ir_emission": "true",
@@ -115,9 +90,9 @@ def test_post_records_failing_measurement(client):
 
 
 def test_reinspection_edits_same_record(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    url = _url(league, team)
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    url = robot_inspection_url(league, team)
     client.post(url, {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
     client.post(url, {"crit_weight_g": "1300", "result": Inspection.Result.CONDITIONAL})
     robot = team.robots.get(number=1)
@@ -129,17 +104,17 @@ def test_reinspection_edits_same_record(client):
 
 
 def test_editor_cannot_inspect_in_other_tournament(client):
-    league, _team = _setup()
+    league, _team = make_inspection_team()
     other_team = TeamFactory()  # different tournament
-    client.force_login(_editor(league.tournament))
-    resp = client.get(_url(league, other_team))
+    client.force_login(make_editor(league.tournament))
+    resp = client.get(robot_inspection_url(league, other_team))
     assert resp.status_code == 404
 
 
 def test_post_without_result_rerenders_no_inspection(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    resp = client.post(_url(league, team), {"crit_weight_g": "1400"})  # no 'result'
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    resp = client.post(robot_inspection_url(league, team), {"crit_weight_g": "1400"})  # no 'result'
     assert resp.status_code == 200
     robot = team.robots.get(number=1)
     assert not Inspection.objects.filter(robot=robot).exists()
@@ -150,25 +125,25 @@ def test_robot_inspection_404_when_league_has_no_profile(client):
 
     league = LeagueFactory()  # no LeagueInspectionProfile
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
-    resp = client.get(_url(league, team))
+    client.force_login(make_editor(league.tournament))
+    resp = client.get(robot_inspection_url(league, team))
     assert resp.status_code == 404
 
 
 def test_robot_number_outside_profile_404s_and_creates_nothing(client):
-    league, team = _setup()  # robots_per_team=1
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()  # robots_per_team=1
+    client.force_login(make_editor(league.tournament))
     for number in (0, 2, 999):
-        resp = client.get(_url(league, team, number=number))
+        resp = client.get(robot_inspection_url(league, team, number=number))
         assert resp.status_code == 404
     assert not team.robots.exclude(number=1).exists()
 
 
 def test_pass_result_with_failing_measurement_is_rejected(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     resp = client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_weight_g": "2000",  # over the infrared 1500g limit
             "result": Inspection.Result.PASS,
@@ -185,10 +160,10 @@ def test_pass_result_with_failing_boolean_check_is_rejected(client):
     # check (dimensions_ok = No) and then marking the robot Pass is
     # contradictory and must be rejected — the most likely scrutineer mistake
     # now that the headline dimension/ball-zone criteria are pass/fail.
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     resp = client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_dimensions_ok": "false",
             "result": Inspection.Result.PASS,
@@ -201,10 +176,10 @@ def test_pass_result_with_failing_boolean_check_is_rejected(client):
 
 
 def test_conditional_result_with_failing_measurement_is_allowed(client):
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
     resp = client.post(
-        _url(league, team),
+        robot_inspection_url(league, team),
         {
             "crit_weight_g": "2000",
             "result": Inspection.Result.CONDITIONAL,
@@ -220,9 +195,9 @@ def test_past_date_robot_page_is_readonly(client):
 
     from soccer.inspection import tournament_today
 
-    league, team = _setup()  # infrared, robots_per_team=1; weight limit 1500
-    client.force_login(_editor(league.tournament))
-    client.get(_url(league, team))  # ensure robot #1 exists
+    league, team = make_inspection_team()  # infrared, robots_per_team=1; weight limit 1500
+    client.force_login(make_editor(league.tournament))
+    client.get(robot_inspection_url(league, team))  # ensure robot #1 exists
     robot = team.robots.get(number=1)
     past = tournament_today(league.tournament) - datetime.timedelta(days=1)
     insp = Inspection.objects.create(
@@ -232,7 +207,7 @@ def test_past_date_robot_page_is_readonly(client):
         inspection=insp, criterion_key="weight_g", value_number=1400, passed=True
     )
 
-    resp = client.get(_url(league, team), {"date": past.isoformat()})
+    resp = client.get(robot_inspection_url(league, team), {"date": past.isoformat()})
     assert resp.status_code == 200
     assert b"read-only" in resp.content  # banner
     assert b"Save inspection" not in resp.content  # not the editable form
@@ -262,9 +237,9 @@ def test_inspection_save_adopts_same_day_untagged_photos(client, settings, tmp_p
     # claiming strays from earlier days.
     import datetime
 
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    client.get(_url(league, team))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    client.get(robot_inspection_url(league, team))
     robot = team.robots.get(number=1)
 
     photo_today = _add_photo(robot, settings, tmp_path)
@@ -273,7 +248,10 @@ def test_inspection_save_adopts_same_day_untagged_photos(client, settings, tmp_p
         created_at=photo_stale.created_at - datetime.timedelta(days=3)
     )
 
-    client.post(_url(league, team), {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
+    client.post(
+        robot_inspection_url(league, team),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
     inspection = Inspection.objects.get(robot=robot)
     photo_today.refresh_from_db()
     photo_stale.refresh_from_db()
@@ -286,9 +264,9 @@ def test_readonly_page_lists_that_days_photos(client, settings, tmp_path):
 
     from soccer.inspection import tournament_today
 
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    client.get(_url(league, team))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    client.get(robot_inspection_url(league, team))
     robot = team.robots.get(number=1)
     past = tournament_today(league.tournament) - datetime.timedelta(days=1)
     insp = Inspection.objects.create(
@@ -297,7 +275,7 @@ def test_readonly_page_lists_that_days_photos(client, settings, tmp_path):
     photo = _add_photo(robot, settings, tmp_path)
     type(photo).objects.filter(pk=photo.pk).update(inspection=insp)
 
-    resp = client.get(_url(league, team), {"date": past.isoformat()})
+    resp = client.get(robot_inspection_url(league, team), {"date": past.isoformat()})
     assert resp.status_code == 200
     image_url = reverse(
         "soccer:robot_photo_image",
@@ -319,9 +297,9 @@ def test_post_with_past_date_still_writes_today(client):
 
     from soccer.inspection import tournament_today
 
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    client.get(_url(league, team))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    client.get(robot_inspection_url(league, team))
     robot = team.robots.get(number=1)
     today = tournament_today(league.tournament)
     past = today - datetime.timedelta(days=1)
@@ -330,7 +308,7 @@ def test_post_with_past_date_still_writes_today(client):
     )
 
     client.post(
-        _url(league, team) + f"?date={past.isoformat()}",
+        robot_inspection_url(league, team) + f"?date={past.isoformat()}",
         {"crit_weight_g": "1400", "result": Inspection.Result.FAIL},
     )
     past_insp.refresh_from_db()
@@ -348,16 +326,19 @@ def test_photo_adoption_is_audit_logged(client, settings, tmp_path):
 
     from soccer.models import RobotPhoto
 
-    league, team = _setup()
-    client.force_login(_editor(league.tournament))
-    client.get(_url(league, team))
+    league, team = make_inspection_team()
+    client.force_login(make_editor(league.tournament))
+    client.get(robot_inspection_url(league, team))
     robot = team.robots.get(number=1)
     photo = _add_photo(robot, settings, tmp_path)
 
     pre = LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(RobotPhoto), object_pk=str(photo.pk)
     ).count()
-    client.post(_url(league, team), {"crit_weight_g": "1400", "result": Inspection.Result.PASS})
+    client.post(
+        robot_inspection_url(league, team),
+        {"crit_weight_g": "1400", "result": Inspection.Result.PASS},
+    )
     photo.refresh_from_db()
     assert photo.inspection is not None
     post = LogEntry.objects.filter(

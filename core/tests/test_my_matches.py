@@ -6,8 +6,8 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from core.tests.factories import TournamentFactory, UserFactory, make_scheduled_match
+from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -18,20 +18,13 @@ def _url(t):
     return reverse("tournament:my_matches", kwargs={"slug": t.slug})
 
 
-def _match_in(tournament, scheduled_start):
-    """Build a scheduled Match inside the given tournament."""
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    return MatchFactory(stage=stage, scheduled_start=scheduled_start)
-
-
 def test_resolves_to_logged_in_users_referee(client):
     t = TournamentFactory(is_public=True)
     user = UserFactory()
     ref = RefereeFactory(tournament=t, user=user)
     MatchRefereeFactory(
         referee=ref,
-        match=_match_in(t, datetime.datetime(2027, 3, 1, 12, tzinfo=TZ)),
+        match=make_scheduled_match(t, datetime.datetime(2027, 3, 1, 12, tzinfo=TZ)),
     )
     client.force_login(user)
     resp = client.get(_url(t))

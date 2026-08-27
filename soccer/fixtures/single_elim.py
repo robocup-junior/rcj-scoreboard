@@ -17,10 +17,14 @@ import logging
 from typing import NamedTuple
 
 from django.db import transaction
-from django.db.models import Case, IntegerField, Value, When
+from django.db.models import F
 
 from core.models import Stage, StageEntry
-from soccer.fixtures.common import actor_context, freeze_active_entries
+from soccer.fixtures.common import (
+    actor_context,
+    assert_no_existing_matches,
+    freeze_active_entries,
+)
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
 
@@ -43,7 +47,7 @@ def generate_single_elim(stage, *, actor=None):
         )
         _assert_stage_type_is_se(locked_stage)
         config = _assert_se_config(locked_stage)
-        _assert_no_existing_matches(locked_stage)
+        assert_no_existing_matches(locked_stage)
 
         entries = _active_entries_ordered(locked_stage)
         bracket_size = config.se_bracket_size
@@ -135,14 +139,6 @@ def _assert_se_config(stage):
     return config
 
 
-def _assert_no_existing_matches(stage):
-    count = Match.objects.filter(stage=stage).count()
-    if count:
-        raise FixtureGenerationError(
-            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
-        )
-
-
 def _assert_team_count_in_range(t, bracket_size):
     if t == 0:
         raise FixtureGenerationError("Stage has no active StageEntry rows; add participants first.")
@@ -197,14 +193,7 @@ def _active_entries_ordered(stage):
         stage.entries.select_for_update()
         .select_related("team")
         .filter(status=StageEntry.Status.ACTIVE)
-        .annotate(
-            _seed_null=Case(
-                When(seed__isnull=True, then=Value(1)),
-                default=Value(0),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("_seed_null", "seed", "id")
+        .order_by(F("seed").asc(nulls_last=True), "id")
     )
 
 
@@ -289,14 +278,13 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
     specs: list[MatchSpec] = []
     running_sequence = 1
 
-    # Round-1 slot descriptors (one per seat, 1..B). Seeds > T are
-    # virtual; the pair-collapse rule below handles them.
-    seat_slots = [
-        _Slot.virtual() if seat > t else _Slot.team(seat) for seat in range(1, bracket_size + 1)
+    # Round-1 slot descriptors in bracket-walk order (upper half first,
+    # feeding SF1), so consecutive pairs are the R1 pairings. Seeds > T
+    # are virtual; the pair-collapse rule below handles them.
+    slots = [
+        _Slot.virtual() if seed > t else _Slot.team(seed)
+        for seed in _bracket_seed_order(bracket_size)
     ]
-    # Reorder seats into bracket-walk order so consecutive pairs are
-    # the R1 pairings (upper half first, feeding SF1).
-    slots = _seat_bracket_order(seat_slots)
 
     # Codes emitted at round_size == 4 (the semi-finals). Bronze only
     # fires when BOTH SFs produced real match rows.
@@ -397,25 +385,6 @@ def _winner_placeholder(slot, code_prefix):
     if slot.feeder_label is None:
         return ""
     return f"Winner of {code_prefix}{slot.feeder_label}"
-
-
-def _seat_bracket_order(seats):
-    """Reorder a seed-indexed seat list into bracket-walk order.
-
-    For B=8 the walk is ``[1, 8, 4, 5, 2, 7, 3, 6]``, so consecutive
-    pairs are the R1 pairings ``(1,8), (4,5), (2,7), (3,6)``. The first
-    ``N/2`` entries are the upper half of the bracket (feed SF1); the
-    remainder feed SF2. The recursive rule producing this is in
-    ``_bracket_seed_order``.
-
-    Input ``seats`` is indexed by seed (0-based list, seed 1 at
-    index 0). Output is the same items in bracket-walk order.
-    """
-    n = len(seats)
-    # Build the order of SEED NUMBERS in bracket-walk order, then
-    # translate back to items.
-    seed_order = _bracket_seed_order(n)
-    return [seats[s - 1] for s in seed_order]
 
 
 def _bracket_seed_order(n):

@@ -20,6 +20,26 @@ from soccer.models import (
 )
 
 
+class FrozenFieldAdminMixin:
+    """Freeze one field on the change form after creation.
+
+    ``frozen_field`` names the model's OneToOne owner field (e.g. the
+    ``stage`` a config belongs to). Mutating it after creation either
+    collides with the target's existing row (IntegrityError on the
+    OneToOne) or strands the old target without one. The OneToOne
+    validator catches the collision case, but freezing the field
+    removes the foot-gun from the admin entirely.
+    """
+
+    frozen_field: str
+
+    def get_readonly_fields(self, request, obj=None):
+        base = list(super().get_readonly_fields(request, obj))
+        if obj is not None and self.frozen_field not in base:
+            base.append(self.frozen_field)
+        return tuple(base)
+
+
 class MatchRefereeInline(admin.TabularInline):
     """Inline on :class:`MatchAdmin` for ergonomic host assignment of
     referees while editing a match. ``MatchReferee.clean()`` runs on
@@ -34,7 +54,9 @@ class MatchRefereeInline(admin.TabularInline):
 
 
 @admin.register(SoccerStageConfig)
-class SoccerStageConfigAdmin(admin.ModelAdmin):
+class SoccerStageConfigAdmin(FrozenFieldAdminMixin, admin.ModelAdmin):
+    frozen_field = "stage"
+
     list_display = (
         "stage",
         "rr_legs",
@@ -57,20 +79,6 @@ class SoccerStageConfigAdmin(admin.ModelAdmin):
     search_fields = ("stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "seed_source_stage")
     readonly_fields = ("auto_seeded_at",)
-
-    def get_readonly_fields(self, request, obj=None):
-        """Freeze ``stage`` on the change form.
-
-        ``stage`` is the OneToOne target. Mutating it after creation
-        either collides with an existing config (IntegrityError) or
-        strands the old stage's config. The OneToOne validator catches
-        the collision case, but freezing the field removes the foot-gun
-        from the admin entirely.
-        """
-        base = list(super().get_readonly_fields(request, obj))
-        if obj is not None and "stage" not in base:
-            base.append("stage")
-        return tuple(base)
 
 
 @admin.register(VenueAvailability)
@@ -310,7 +318,12 @@ class MatchRefereeAdmin(admin.ModelAdmin):
 
 
 @admin.register(ScheduleTemplate)
-class ScheduleTemplateAdmin(admin.ModelAdmin):
+class ScheduleTemplateAdmin(FrozenFieldAdminMixin, admin.ModelAdmin):
+    # The row is owned by the ``post_save`` signal on Tournament, so the
+    # frozen FK also protects the signal's one-template-per-tournament
+    # invariant.
+    frozen_field = "tournament"
+
     list_display = (
         "tournament",
         "default_match_duration",
@@ -322,42 +335,17 @@ class ScheduleTemplateAdmin(admin.ModelAdmin):
     search_fields = ("tournament__name",)
     autocomplete_fields = ("tournament",)
 
-    def get_readonly_fields(self, request, obj=None):
-        """Freeze ``tournament`` once set.
-
-        The row is owned by the ``post_save`` signal on Tournament;
-        mutating the FK from the admin either collides with an existing
-        template (IntegrityError on the OneToOne) or strands the old
-        tournament without one. Mirrors ``SoccerStageConfigAdmin``'s
-        freeze on ``stage``.
-        """
-        base = list(super().get_readonly_fields(request, obj))
-        if obj is not None and "tournament" not in base:
-            base.append("tournament")
-        return tuple(base)
-
 
 @admin.register(LeagueInspectionProfile)
-class LeagueInspectionProfileAdmin(admin.ModelAdmin):
+class LeagueInspectionProfileAdmin(FrozenFieldAdminMixin, admin.ModelAdmin):
+    # Moving the profile would strand the old league's robots,
+    # inspections, photos, and module assignments under a league the
+    # feature now treats as non-inspectable.
+    frozen_field = "league"
+
     list_display = ("league", "category", "robots_per_team", "created_at")
     list_filter = ("category", "league__tournament")
     list_select_related = ("league", "league__tournament")
-
-    def get_readonly_fields(self, request, obj=None):
-        """Freeze ``league`` on the change form.
-
-        ``league`` is the OneToOne target. Moving the profile to another
-        league either collides with that league's existing profile
-        (IntegrityError) or strands the old league's robots, inspections,
-        photos, and module assignments under a league the feature now
-        treats as non-inspectable. Mirrors ``SoccerStageConfigAdmin``'s
-        freeze on ``stage`` and ``ScheduleTemplateAdmin``'s on
-        ``tournament``.
-        """
-        base = list(super().get_readonly_fields(request, obj))
-        if obj is not None and "league" not in base:
-            base.append("league")
-        return tuple(base)
 
 
 @admin.register(Robot)

@@ -9,6 +9,7 @@ changed-delta slice (preserving audit + the optimistic-lock version path).
 
 import datetime
 import zoneinfo
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
@@ -128,8 +129,6 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
     rest are assistants. Byes never get officials (mirrors the model invariant),
     and a name the feed lists but the roster lacks is skipped defensively.
     """
-    from collections import defaultdict
-
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
         (m.stage_id, m.sequence): m for m in Match.objects.filter(stage_id__in=stage_pks)

@@ -47,8 +47,16 @@ from django.db.models import Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import PendingToast, RegionAdmin
+from core.models import (
+    League,
+    PendingToast,
+    RegionAdmin,
+    Stage,
+    Team,
+    TournamentMembership,
+)
 from core.scopes import tournaments_visible_to
+from soccer.models import Referee
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +103,6 @@ def nav(request):
     # runs when a slug is present in the URL, so no-scope requests pay
     # zero query cost.
     if authed and current_slug is not None:
-        from core.models import TournamentMembership
-
         membership_role = (
             TournamentMembership.objects.filter(user=user, tournament__slug=current_slug)
             .values_list("role", flat=True)
@@ -110,8 +116,6 @@ def nav(request):
     nav_can_enter_results = False
     nav_my_matches_url = None
     if authed and current_slug is not None:
-        from core.models import League, Stage, Team, TournamentMembership
-
         # Pull leagues for this tournament with their stages prefetched
         # under `nav_stages` (avoids colliding with the default related
         # manager and with any existing `stages_for_*` attributes on
@@ -147,8 +151,6 @@ def nav(request):
             nav_can_enter_results = RegionAdmin.objects.filter(
                 user=user, region__tournaments__slug=current_slug
             ).exists()
-
-        from soccer.models import Referee
 
         is_ref = Referee.objects.filter(tournament__slug=current_slug, user=user).exists()
         if is_ref:

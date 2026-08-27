@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StageRound, TournamentMembership
+from core.models import StageRound
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -18,6 +18,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
     VenueFactory,
+    make_editor,
+    make_host,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -42,8 +44,7 @@ SCORE_SEPARATOR = "\N{EN DASH}"
 
 def _editor_client(client, tournament):
     """Log a freshly-built editor in; return (client, user)."""
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    user = make_editor(tournament)
     client.force_login(user)
     return client, user
 
@@ -786,16 +787,9 @@ class TestNextRoundCta:
         t, league, stage, _teams = make_swiss_stage_with_completed_round_1()
         return t, league, stage
 
-    def _make_host(self, tournament):
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-        )
-        return user
-
     def test_host_sees_cta_on_swiss_progress(self, client):
         t, league, stage = self._swiss_stage()
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["is_host"] is True
@@ -825,7 +819,7 @@ class TestNextRoundCta:
         SoccerStageConfigFactory(stage=stage, rr_legs=1)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.context["next_round_actionable"] is False
         assert "Generate next round" not in resp.content.decode()
@@ -837,7 +831,7 @@ class TestNextRoundCta:
         SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
         for _ in range(4):
             StageEntryFactory(stage=stage)
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.context["next_round_actionable"] is False
         assert "Generate next round" not in resp.content.decode()
@@ -850,13 +844,6 @@ class TestNextRoundCtaActionability:
     disabled-reason there).
     """
 
-    def _make_host(self, tournament):
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-        )
-        return user
-
     def test_cta_hidden_when_no_round_1(self, client):
         t = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=t)
@@ -865,7 +852,7 @@ class TestNextRoundCtaActionability:
         for _ in range(4):
             StageEntryFactory(stage=stage)
         # No StageRound -> "Round 1 has been generated" precondition fails.
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["next_round_actionable"] is False
@@ -888,7 +875,7 @@ class TestNextRoundCtaActionability:
             away_team=teams[1],
             status=Match.Status.SCHEDULED,
         )
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["next_round_actionable"] is False
@@ -917,7 +904,7 @@ class TestNextRoundCtaActionability:
                     reported_by=UserFactory(),
                     reported_at=timezone.now(),
                 )
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["next_round_actionable"] is False
@@ -944,7 +931,7 @@ class TestNextRoundCtaActionability:
                 reported_by=UserFactory(),
                 reported_at=timezone.now(),
             )
-        client.force_login(self._make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 200
         assert resp.context["next_round_actionable"] is True

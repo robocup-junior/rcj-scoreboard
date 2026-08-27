@@ -19,19 +19,14 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_host,
 )
 
 pytestmark = pytest.mark.django_db
 
 
 def _host_client(client, tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(
-        user=host,
-        tournament=tournament,
-        role=TournamentMembership.Role.HOST,
-    )
-    client.force_login(host)
+    client.force_login(make_host(tournament))
     return client
 
 

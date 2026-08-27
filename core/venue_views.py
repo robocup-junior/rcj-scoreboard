@@ -243,6 +243,9 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
         )
 
 
+# --- Availability CRUD ---
+
+
 class AvailabilityCreateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, CreateView):
     """Create one availability window for the scoped venue.
 
@@ -333,9 +336,6 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         for warning in form.warnings:
             messages.warning(self.request, warning)
         return response
-
-
-# --- Availability CRUD ---
 
 
 class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):

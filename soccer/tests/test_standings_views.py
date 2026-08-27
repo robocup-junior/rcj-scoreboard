@@ -14,7 +14,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import Match
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, link_seed_source
 
 
 def _completed(stage, home_goals, away_goals, *, home=None, away=None):
@@ -188,12 +188,6 @@ class TestStageStandingsRender:
         assert resp.status_code == 404
 
 
-def _seed_source_link(target, source):
-    """Wire ``target.soccer_config.seed_source_stage`` to ``source``."""
-    target.soccer_config.seed_source_stage = source
-    target.soccer_config.save(update_fields=["seed_source_stage"])
-
-
 @pytest.mark.django_db
 class TestCutLineAndFallbackBadges:
     def test_cut_line_renders_between_qualifiers_and_non(self, client):
@@ -207,7 +201,7 @@ class TestCutLineAndFallbackBadges:
         source = StageFactory(league=lg, order=0, stage_type="round_robin")
         target = StageFactory(league=lg, order=1, stage_type="single_elim")
         SoccerStageConfigFactory(stage=target, se_bracket_size=2)
-        _seed_source_link(target, source)
+        link_seed_source(target, source)
         t1 = TeamFactory(league=lg, name="Alpha")
         t2 = TeamFactory(league=lg, name="Bravo")
         t3 = TeamFactory(league=lg, name="Charlie")

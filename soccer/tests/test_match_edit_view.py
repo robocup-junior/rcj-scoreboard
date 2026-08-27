@@ -14,6 +14,7 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_editor,
 )
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -34,12 +35,6 @@ def _match_for_tournament():
         status=Match.Status.SCHEDULED,
     )
     return tournament, match
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 # Characters that Django's URL reversal keeps unencoded (RFC 3986
@@ -63,7 +58,7 @@ class TestMatchEditURL:
 class TestMatchEditGet:
     def test_editor_sees_form_with_hidden_version(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_edit",
@@ -82,7 +77,7 @@ class TestMatchEditGet:
 
     def test_terminal_status_renders_readonly(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         # Force the match into a terminal state via direct update
         # (model save() would reject the transition without the proper
         # chain). The CheckConstraint still allows 'cancelled' as a
@@ -104,7 +99,7 @@ class TestMatchEditGet:
         # app. The edit page surfaces it so a host can see, per side,
         # whether the team agreed with the submitted result.
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(
             status=Match.Status.COMPLETED,
@@ -137,7 +132,7 @@ class TestMatchEditGet:
         # A scheduled match has no submitted result, so there is nothing
         # for the teams to confirm — the indicator must not render.
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_edit",
@@ -261,7 +256,7 @@ class TestMatchEditPostHappy:
 
     def test_completed_submit_persists_result_and_bumps_version(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         before_version = match.version
         response = self._post(client, tournament, match, home_goals=3, away_goals=1)
@@ -282,7 +277,7 @@ class TestMatchEditPostHappy:
         # hand; the teams never confirmed it, so both confirmation flags must
         # be cleared (the edit form does not collect them).
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(
             status=Match.Status.COMPLETED,
@@ -309,7 +304,7 @@ class TestMatchEditPostHappy:
 
     def test_cancel_clears_result_fields(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = self._post(
             client,
@@ -329,7 +324,7 @@ class TestMatchEditPostHappy:
 
     def test_forfeit_home_sets_correct_points(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = self._post(
             client,
@@ -349,7 +344,7 @@ class TestMatchEditPostHappy:
 
     def test_forfeit_away_sets_correct_points(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = self._post(
             client,
@@ -373,7 +368,7 @@ class TestMatchEditPostHappy:
         from datetime import timedelta
 
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         before = match.updated_at
         self._post(client, tournament, match)
@@ -392,7 +387,7 @@ class TestMatchEditPostHappy:
         from django.contrib.contenttypes.models import ContentType
 
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         ct = ContentType.objects.get_for_model(Match)
         before_count = LogEntry.objects.filter(
@@ -427,7 +422,7 @@ class TestMatchEditPostHappy:
         from soccer.fixtures import FixtureGenerationError
 
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         before_version = match.version
 
@@ -452,7 +447,7 @@ class TestMatchEditPostHappy:
         from django.core.exceptions import ValidationError
 
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         with patch(
             "soccer.services.match_writes.resolve_downstream_placeholders",
@@ -466,7 +461,7 @@ class TestMatchEditPostHappy:
 
     def test_completed_submit_propagates_to_placeholder(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
 
         # Create a downstream match that references this match's code
@@ -551,7 +546,7 @@ class TestMatchEditPostValidation:
 
     def test_completed_without_goals_renders_field_errors(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.post(
             self._url(tournament, match),
@@ -572,7 +567,7 @@ class TestMatchEditPostValidation:
 
     def test_illegal_transition_from_completed_is_blocked(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         # Push the match to completed via save() (legal transition).
         match.home_goals = 2
         match.away_goals = 1
@@ -637,7 +632,7 @@ class TestMatchEditPostValidation:
         than raising ValueError on add_error.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
 
         # Force _validation_errors to return a dict keyed on a field
@@ -722,7 +717,7 @@ class TestMatchEditConflict:
 
     def test_let_me_decide_normal_submit_succeeds(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         # Manually bump version to simulate another write happening.
         Match.objects.filter(pk=match.pk).update(
@@ -764,7 +759,7 @@ class TestMatchEditConflict:
         from django.contrib.contenttypes.models import ContentType
 
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         # Simulate: another actor wrote, advanced version, and
         # happened to set reported_by to this same editor (e.g.
         # a host's CAS on their behalf). Use .update() to bypass
@@ -809,7 +804,7 @@ class TestMatchEditConflict:
 
     def test_keep_mine_retries_successfully(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         # Simulate someone else having bumped the version.
         Match.objects.filter(pk=match.pk).update(
@@ -845,7 +840,7 @@ class TestMatchEditConflict:
 
     def test_use_theirs_writes_nothing(self, client):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         # Snapshot the current state.
         Match.objects.filter(pk=match.pk).update(
@@ -931,7 +926,7 @@ class TestMatchEditConflict:
         404 and silently lose the user's typed submission.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         starting_version = match.version
         # Simulate another editor setting cancelled + bumping version.
@@ -961,7 +956,7 @@ class TestMatchEditConflict:
 
     def test_unknown_resolution_treated_as_manual(self, client, caplog):
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         response = client.post(
             self._url(tournament, match),
@@ -988,7 +983,7 @@ class TestMatchEditConflict:
         user is not stuck.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(
             status=Match.Status.CANCELLED,
@@ -1024,7 +1019,7 @@ class TestMatchEditConflict:
         check must intercept and render 409.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         starting_version = match.version
         # Another editor completes the match.
@@ -1062,7 +1057,7 @@ class TestMatchEditConflict:
         not a ChoiceField 'Select a valid choice' error.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         # Other editor completes the match.
         Match.objects.filter(pk=match.pk).update(
@@ -1104,7 +1099,7 @@ class TestMatchEditConflict:
         comment rewritten, reported_by nullified.
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(
             status=Match.Status.CANCELLED,
@@ -1137,7 +1132,7 @@ class TestMatchEditConflict:
         succeed with "Kept the existing result".
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         Match.objects.filter(pk=match.pk).update(
             status=Match.Status.CANCELLED,
@@ -1265,7 +1260,7 @@ class TestVersionParsing:
         redirect / happy commit in benign cases).
         """
         tournament, match = _match_for_tournament()
-        editor = _editor(tournament)
+        editor = make_editor(tournament)
         client.force_login(editor)
         url = reverse(
             "soccer:match_edit",

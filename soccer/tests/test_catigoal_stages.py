@@ -5,7 +5,6 @@ from soccer.catigoal.stages import (
     SWISS,
     UNKNOWN,
     classify_stage,
-    finals_leg,
     group_name_to_int,
 )
 
@@ -51,10 +50,3 @@ def test_group_name_to_int():
     assert group_name_to_int("Group 2") == 2
     assert group_name_to_int(" 1. Set") is None  # finals leg, not a group
     assert group_name_to_int(None) is None
-
-
-def test_finals_leg():
-    assert finals_leg(" 1. Set") == 1
-    assert finals_leg(" 2. Set") == 2
-    assert finals_leg("Group 1") is None
-    assert finals_leg(None) is None

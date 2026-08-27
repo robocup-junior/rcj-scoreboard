@@ -52,6 +52,18 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 
+# Extra CAS filters shared by the JSON result endpoints (the grid's per-row
+# endpoint below and the referee API in soccer.api.views): require
+# status=SCHEDULED and both teams resolved at the moment of the write, so a
+# row that changed under the pre-checks cannot be silently overwritten (see
+# ``commit_match_result_cas``). Read-only — ``commit_match_result_cas`` only
+# ever ``update()``s a copy of it into its own filter dict.
+SCHEDULED_RESULT_CAS_FILTERS = {
+    "status": Match.Status.SCHEDULED,
+    "home_team__isnull": False,
+    "away_team__isnull": False,
+}
+
 # PostgreSQL int4 upper bound. Any user-supplied integer that reaches a
 # CAS filter or goals field must be capped before the query: PG rejects
 # out-of-range binds at the driver level and surfaces as a 500 unless
@@ -164,6 +176,55 @@ def _coerce_nonneg_int(value, field, errors):
     return n
 
 
+def _int_or_none(raw):
+    """Parse ``raw`` as an int, returning ``None`` for malformed input.
+
+    ``raw`` may be a QueryDict string or a JSON-parsed value (``None``,
+    list, ...), hence the ``TypeError`` clause alongside ``ValueError``.
+    """
+    # Two separate except clauses, not ``except (TypeError,
+    # ValueError):`` — ruff 0.15 reformats the tuple form to the
+    # parenless Py2-looking ``except TypeError, ValueError:`` on
+    # Python 3.14, which is semantically equivalent but reads as
+    # a style bug. Split clauses survive the formatter.
+    try:
+        return int(raw)
+    except TypeError:
+        return None
+    except ValueError:
+        return None
+
+
+def _parse_body(request):
+    """Return the request body as a dict, or ``None`` when it is malformed.
+
+    ``application/json`` bodies must decode to a JSON object (``None`` for
+    invalid JSON or a non-dict top level); any other content type falls back
+    to ``request.POST``. Shared with the referee API
+    (``soccer.api.views.MatchResultAPIView``).
+    """
+    if request.content_type == "application/json":
+        try:
+            raw = json.loads(request.body.decode("utf-8") or "{}")
+        except json.JSONDecodeError:
+            return None
+        return raw if isinstance(raw, dict) else None
+    return request.POST
+
+
+def _fetch_tournament_match(tournament, code, *select_related):
+    """Fetch the match with ``code`` in ``tournament`` or raise Http404.
+
+    Shared by every per-match view; each caller passes the ``select_related``
+    set its rendering actually needs.
+    """
+    return get_object_or_404(
+        Match.objects.select_related(*select_related),
+        stage__league__tournament=tournament,
+        code=code,
+    )
+
+
 def _raw_user_submission(post):
     """Return a dict of the user's submission values straight from the
     POST, coerced to the shape _render_conflict expects.
@@ -200,10 +261,8 @@ class MatchEditAccessMixin(EditorRequiredMixin):
 
     def get_match(self) -> Match:
         if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related),
-                stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
+            self._match_cache = _fetch_tournament_match(
+                self.tournament, self.kwargs["code"], *self.match_select_related
             )
         return self._match_cache
 
@@ -282,7 +341,7 @@ class MatchEditView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        submitted_version = self._parse_submitted_version(request.POST)
+        submitted_version = _int_or_none(request.POST.get("version", ""))
 
         # Terminal matches are never editable via POST, regardless of
         # resolution flag. keep_mine/use_theirs branches must not
@@ -343,20 +402,6 @@ class MatchEditView(MatchEditAccessMixin, View):
                 status=200,
             )
         return self._commit_payload(request, match, form)
-
-    def _parse_submitted_version(self, post):
-        # Two separate except clauses, not ``except (TypeError,
-        # ValueError):`` — ruff 0.15 reformats the tuple form to the
-        # parenless Py2-looking ``except TypeError, ValueError:`` on
-        # Python 3.14, which is semantically equivalent but reads as
-        # a style bug. Split clauses survive the formatter.
-        raw = post.get("version", "")
-        try:
-            return int(raw)
-        except TypeError:
-            return None
-        except ValueError:
-            return None
 
     def _render_conflict(self, request, match, user_submission):
         """Render the 409 template preserving the user's submission.
@@ -806,26 +851,10 @@ class MatchResultJSONView(EditorRequiredMixin, View):
     intentionally unavailable here — those flows stay on /edit/.
     """
 
-    def _parse_body(self, request):
-        if request.content_type == "application/json":
-            try:
-                raw = json.loads(request.body.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                return None
-            if not isinstance(raw, dict):
-                return None
-            return raw
-        return request.POST
-
-    def _get_match(self):
-        return get_object_or_404(
-            Match.objects.select_related("stage__league__tournament"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
-
     def post(self, request, *args, **kwargs):
-        match = self._get_match()
+        match = _fetch_tournament_match(
+            self.tournament, self.kwargs["code"], "stage__league__tournament"
+        )
         # Keep ``edit_url`` percent-encoded: match codes embed "#", which is a
         # fragment delimiter in URLs — unquoting would produce a link whose
         # tail the browser treats as a fragment.
@@ -838,7 +867,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         if rejection is not None:
             return rejection
 
-        body = self._parse_body(request)
+        body = _parse_body(request)
         if body is None:
             return JsonResponse(
                 {"ok": False, "reason": "invalid", "errors": {"__all__": ["malformed body"]}},
@@ -872,11 +901,7 @@ class MatchResultJSONView(EditorRequiredMixin, View):
             payload=payload,
             submitted_version=submission["version"],
             actor=request.user,
-            extra_filters={
-                "status": Match.Status.SCHEDULED,
-                "home_team__isnull": False,
-                "away_team__isnull": False,
-            },
+            extra_filters=SCHEDULED_RESULT_CAS_FILTERS,
         )
         if not committed:
             return self._conflict_response(match, edit_url)
@@ -1010,6 +1035,18 @@ class _RefereeAssignmentMatchMixin(MatchEditAccessMixin):
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
 
+    def _redirect_to_edit(self, match):
+        return redirect("soccer:match_edit", slug=self.tournament.slug, code=match.code)
+
+    def _reject_unless_scheduled(self, request, match):
+        """Return a redirect-to-edit response unless ``match`` is scheduled."""
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(
+                request, "Referee assignments can only be changed for scheduled matches."
+            )
+            return self._redirect_to_edit(match)
+        return None
+
 
 class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
     """Host-only: assign a referee to this match (relaxed, warnings-only)."""
@@ -1017,11 +1054,9 @@ class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
         match = self.get_match()
-        if match.status != Match.Status.SCHEDULED:
-            messages.error(
-                request, "Referee assignments can only be changed for scheduled matches."
-            )
-            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        rejection = self._reject_unless_scheduled(request, match)
+        if rejection is not None:
+            return rejection
         raw_id = (request.POST.get("referee") or "").strip()
         role = request.POST.get("role", MatchReferee.Role.MAIN)
         referee = None
@@ -1029,7 +1064,7 @@ class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
-            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+            return self._redirect_to_edit(match)
         try:
             assign_referee(match, referee, role)
         except AssignmentError as exc:
@@ -1038,23 +1073,20 @@ class MatchRefereeAssignView(_RefereeAssignmentMatchMixin, View):
             messages.success(request, f"Assigned {referee} to {match.code}.")
             for warning in assignment_warnings(match, referee):
                 messages.warning(request, warning)
-        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        return self._redirect_to_edit(match)
 
 
 class MatchRefereeRemoveView(_RefereeAssignmentMatchMixin, View):
     """Host-only: unassign a referee from this match."""
 
     def post(self, request, *args, **kwargs):
-        tournament = self.tournament
         match = self.get_match()
-        if match.status != Match.Status.SCHEDULED:
-            messages.error(
-                request, "Referee assignments can only be changed for scheduled matches."
-            )
-            return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        rejection = self._reject_unless_scheduled(request, match)
+        if rejection is not None:
+            return rejection
         if remove_referee(match, self.kwargs["mr_pk"]):
             messages.success(request, "Referee unassigned.")
-        return redirect("soccer:match_edit", slug=tournament.slug, code=match.code)
+        return self._redirect_to_edit(match)
 
 
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
@@ -1079,26 +1111,19 @@ class MatchReopenView(HostRequiredMixin, View):
     """
 
     def get_match(self) -> Match:
-        return get_object_or_404(
-            Match.objects.select_related(
-                "stage__league__tournament",
-                "home_team",
-                "away_team",
-                "venue",
-                "reported_by",
-            ),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
+        return _fetch_tournament_match(
+            self.tournament,
+            self.kwargs["code"],
+            "stage__league__tournament",
+            "home_team",
+            "away_team",
+            "venue",
+            "reported_by",
         )
 
     def _parse_version(self, post):
-        # See _parse_submitted_version for the two-clause rationale.
-        raw = post.get("version", "")
-        try:
-            value = int(raw)
-        except TypeError:
-            return None
-        except ValueError:
+        value = _int_or_none(post.get("version", ""))
+        if value is None:
             return None
         # PostgreSQL int4 upper bound. Out-of-range values would reach
         # the CAS filter and raise a DB-level overflow on some backends;

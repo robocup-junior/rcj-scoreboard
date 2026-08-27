@@ -81,9 +81,6 @@ def _utc_offset_label(tz_name, ref_date):
 
 
 def plan_to_context(plan):
-    warnings_by_kind = {}
-    for w in plan.warnings:
-        warnings_by_kind.setdefault(w.kind, []).append(w.message)
     t = plan.tournament
     # Completed, non-bye matches only exist when the host opted into importing
     # scores; surface the count so the preview shows results are being brought in.
@@ -104,7 +101,6 @@ def plan_to_context(plan):
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "warning_count": len(plan.warnings),
-        "warnings_by_kind": warnings_by_kind,
         "scored_count": scored_count,
         "needs_resolution": needs_resolution,
         "cannot_import": cannot_import,

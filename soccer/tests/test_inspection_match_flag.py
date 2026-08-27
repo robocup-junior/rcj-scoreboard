@@ -7,8 +7,7 @@ from django.utils import timezone
 
 from core.tests.factories import (
     TeamFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
 )
 from soccer.inspection import team_inspection_status
 from soccer.models import Inspection
@@ -36,12 +35,6 @@ def test_flag_helper_used_for_match_date():
     assert team_inspection_status(away, day) == "missing"
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
 def _schedule_on(match, day):
     tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
     match.scheduled_start = timezone.make_aware(
@@ -60,7 +53,7 @@ def test_results_entry_marks_uninspected_team(client):
     _schedule_on(match, day)
 
     tournament = match.stage.league.tournament
-    client.force_login(_editor(tournament))
+    client.force_login(make_editor(tournament))
     url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
     resp = client.get(url + "?date=2026-06-10")
     assert resp.status_code == 200
@@ -76,7 +69,7 @@ def test_results_entry_no_marker_when_league_not_inspectable(client):
     _schedule_on(match, day)
 
     tournament = match.stage.league.tournament
-    client.force_login(_editor(tournament))
+    client.force_login(make_editor(tournament))
     url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
     resp = client.get(url + "?date=2026-06-10")
     assert resp.status_code == 200
@@ -94,7 +87,7 @@ def test_results_entry_no_marker_for_future_match(client):
     future = timezone.now().astimezone(tz).date() + datetime.timedelta(days=2)
     _schedule_on(match, future)
 
-    client.force_login(_editor(tournament))
+    client.force_login(make_editor(tournament))
     url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
     resp = client.get(url + f"?date={future.isoformat()}")
     assert resp.status_code == 200
@@ -128,7 +121,7 @@ def test_results_entry_inspection_queries_constant_across_grid_size(client):
             RobotFactory(team=extra.away_team, number=1)
             _schedule_on(extra, datetime.date(2026, 6, 10) + datetime.timedelta(days=offset))
 
-        client.force_login(_editor(tournament))
+        client.force_login(make_editor(tournament))
         url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
         with CaptureQueriesContext(connection) as ctx:
             resp = client.get(url)  # no ?date= -> all days

@@ -7,6 +7,7 @@ Mutating views use ``HostRequiredMixin``; read views use
 """
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
@@ -18,14 +19,41 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
+from core.fixture_generation_views import _se_round_bucket
 from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
+
+# The module unconditionally imports from the soccer app (see
+# ``_advance_state``), so the soccer models/standings imports live at
+# top level too — there is no optional-app laziness to preserve.
+from soccer import standings
 from soccer.advance_views import _advance_state
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
+
+
+def _league_detail_url(tournament, abbrev: str) -> str:
+    """URL of the league-detail page for ``abbrev``.
+
+    Pure URL builder — mirrors ``core.stage_entry_views._list_url``:
+    no response object, no side effects, so it works both as a
+    ``get_success_url`` return value and a ``redirect()`` argument.
+    ``abbrev`` is explicit because create/update call sites must use
+    the just-saved object's (possibly renamed) abbrev.
+    """
+    return reverse(
+        "tournament:league_detail",
+        kwargs={"slug": tournament.slug, "abbrev": abbrev},
+    )
 
 
 @dataclass
@@ -55,13 +83,6 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
     Returns ``None`` when ``match_rows`` is empty (zero-match
     short-circuit mirrors the old per-stage helper).
     """
-    from soccer.models import (
-        STAGE_TYPE_ROUND_ROBIN,
-        STAGE_TYPE_SINGLE_ELIM,
-        STAGE_TYPE_SWISS,
-        Match,
-    )
-
     match_count = len(match_rows)
     if match_count == 0:
         return None
@@ -100,16 +121,10 @@ def _summarise_one(stage, *, match_rows, stage_round_count) -> _FixtureSummary |
             # Split on the FIRST colon — code_prefix is always
             # "{abbrev}#{order}:", so the remainder is the label
             # (possibly with another ":" inside, e.g. "R16:1").
+            # Bucketing is shared with the fixture-generation planner
+            # so predicted and observed round counts stay aligned.
             _, _, label = code.partition(":")
-            if label.startswith("QF"):
-                buckets.add("QF")
-            elif label.startswith("SF"):
-                buckets.add("SF")
-            elif label.startswith("R") and ":" in label:
-                # "R16:3" / "R32:5": one bucket per round size.
-                buckets.add(label.split(":", 1)[0])
-            else:
-                buckets.add(label)  # "F", "3RD"
+            buckets.add(_se_round_bucket(label))
         if buckets:
             round_count = len(buckets)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
@@ -161,10 +176,6 @@ def _fixture_summaries_for_league(league, stages) -> dict[int, _FixtureSummary]:
     Stages without matches are absent from the returned dict (callers
     use ``.get()`` so missing == no fixtures).
     """
-    from collections import defaultdict
-
-    from soccer.models import Match
-
     stage_by_id = {s.id: s for s in stages}
 
     match_rows_by_stage: dict[int, list[dict]] = defaultdict(list)
@@ -258,11 +269,7 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
                 "A league with this name or abbrev already exists. Try a different value.",
             )
             return self.form_invalid(form)
-        return redirect(
-            "tournament:league_detail",
-            slug=self.tournament.slug,
-            abbrev=self.object.abbrev,
-        )
+        return redirect(_league_detail_url(self.tournament, self.object.abbrev))
 
 
 class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
@@ -329,12 +336,10 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # an O(n log n) Python sort. Acceptable at the per-league
         # scale; the public-page query budget regression test pins
         # this against future N+1 regressions.
-        from soccer import standings as _standings_mod
-
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
-            ctx["featured_standings_rows"] = _standings_mod.compute(featured)
+            ctx["featured_standings_rows"] = standings.compute(featured)
 
         # "Up next" panel: the league-wide list of matches still to be
         # played, soonest first. The standings panel answers "where do
@@ -344,8 +349,6 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # the LIMIT slice and select_related to keep the public page's
         # query budget flat. Matches without a scheduled_start sort last
         # (nulls_last) and render a "TBD" time.
-        from soccer.models import Match
-
         upcoming = list(
             Match.objects.filter(
                 stage__league=self.get_league(),
@@ -392,10 +395,7 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         return ctx
 
     def get_success_url(self):
-        return reverse(
-            "tournament:league_detail",
-            kwargs={"slug": self.tournament.slug, "abbrev": self.object.abbrev},
-        )
+        return _league_detail_url(self.tournament, self.object.abbrev)
 
     def form_valid(self, form):
         # Mirror of LeagueCreateView race handling: validate_unique catches
@@ -452,7 +452,6 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["league"] = self.object
-        ctx.setdefault("confirm_error", None)
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -652,11 +651,7 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
             # transaction so a stage never exists without the config
             # value fixture generation requires.
             form.apply_config(self.object)
-        return redirect(
-            "tournament:league_detail",
-            slug=self.tournament.slug,
-            abbrev=league.abbrev,
-        )
+        return redirect(_league_detail_url(self.tournament, league.abbrev))
 
 
 class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
@@ -691,13 +686,7 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         return redirect(self.get_success_url())
 
     def get_success_url(self):
-        return reverse(
-            "tournament:league_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-            },
-        )
+        return _league_detail_url(self.tournament, self.get_league().abbrev)
 
 
 class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
@@ -744,17 +733,10 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         ctx["tournament"] = self.tournament
         ctx["league"] = self.get_league()
         ctx["stage"] = self.object
-        ctx.setdefault("delete_error", None)
         return ctx
 
     def get_success_url(self):
-        return reverse(
-            "tournament:league_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-            },
-        )
+        return _league_detail_url(self.tournament, self.get_league().abbrev)
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()

@@ -26,9 +26,9 @@ from django.views.generic.edit import DeleteView, FormView, UpdateView
 
 from core.forms import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.models import Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_edit_tournament, can_enter_results
+from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
 class HomeView(TemplateView):
@@ -39,25 +39,22 @@ class HomeView(TemplateView):
     TournamentDeleteView's success redirect (``/``) all land on a real
     page. A proper "my tournaments" list design is deferred to a
     follow-up; this view is intentionally lean — it lists what the
-    caller can see via core.scopes.tournaments_visible_to, offers
-    the create button to region admins / site admins, and prompts
-    anonymous visitors to sign in.
+    caller can see via core.scopes.tournaments_visible_to and prompts
+    anonymous visitors to sign in. The create button for region
+    admins / site admins is gated by ``can_create_tournament`` from
+    the ``core.context_processors.nav`` context processor.
     """
 
     template_name = "home.html"
 
     def get_context_data(self, **kwargs):
-        from core.scopes import tournaments_visible_to
-
         ctx = super().get_context_data(**kwargs)
         ctx["visible_tournaments"] = tournaments_visible_to(self.request.user).order_by(
             "-start_date"
         )[:20]
+        # ``can_create_tournament`` is injected for every request by the
+        # ``core.context_processors.nav`` context processor.
         user = self.request.user
-        ctx["can_create_tournament"] = bool(
-            user.is_authenticated
-            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
-        )
         my_upcoming = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))

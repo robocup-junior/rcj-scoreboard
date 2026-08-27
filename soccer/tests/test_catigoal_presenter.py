@@ -27,8 +27,6 @@ def test_plan_to_context_summary_and_warnings():
     assert ctx["tournament_name"] == "Salvador 2025"
     assert ctx["tournament_action"] == "create"
     assert ctx["warning_count"] > 0
-    assert "country_unresolved" in ctx["warnings_by_kind"]
-    assert isinstance(ctx["warnings_by_kind"]["country_unresolved"], list)
 
 
 def test_plan_to_context_dates_and_tz():

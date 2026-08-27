@@ -1,6 +1,5 @@
 """Views for the soccer robot inspection feature."""
 
-import datetime
 import re
 
 from django.contrib import messages
@@ -23,6 +22,7 @@ from soccer.inspection import (
     day_bounds,
     ensure_robots,
     normalize_mac,
+    parse_view_date,
     team_inspection_status,
     tournament_today,
     tournament_tz,
@@ -94,15 +94,9 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         # via ?date=<ISO>: past days as read-only history, future days as
         # a read-only "upcoming" preview (everything Pending until that
         # day arrives). Only today is editable — see is_today below, which
-        # gates the robot recording links. Mirror MatchResultsEntryView's
-        # tolerant parsing: junk/absent falls back to today (no error).
-        view_date = today
-        date_raw = self.request.GET.get("date")
-        if date_raw:
-            try:
-                view_date = datetime.date.fromisoformat(date_raw)
-            except ValueError:
-                view_date = today
+        # gates the robot recording links. Tolerant parsing: junk/absent
+        # falls back to today (no error).
+        view_date = parse_view_date(self.request.GET.get("date"), today)
 
         rows = []
         # Editor-only admin page at league scale (tens of teams): the
@@ -240,7 +234,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         profile = self._get_profile()
         robot = self.get_robot()
         today = tournament_today(self.tournament)
-        view_date = self._view_date(today)
+        view_date = parse_view_date(self.request.GET.get("date"), today)
         if view_date != today:
             # Recording is today-only; other days are shown read-only so a
             # historical record can be inspected without risking an edit to
@@ -249,15 +243,6 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         form_class = build_inspection_form_class(profile.category)
         form = form_class(initial=self._initial_from_existing(robot))
         return self._render(request, profile, robot, form)
-
-    def _view_date(self, today):
-        raw = self.request.GET.get("date")
-        if not raw:
-            return today
-        try:
-            return datetime.date.fromisoformat(raw)
-        except ValueError:
-            return today
 
     def _render_readonly(self, request, profile, robot, view_date, today):
         inspection = robot.inspections.filter(inspection_date=view_date).first()

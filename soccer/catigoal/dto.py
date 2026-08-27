@@ -73,8 +73,6 @@ class MatchDTO:
     pitch: str | None
     goals1: int | None
     goals2: int | None
-    points1: int | None
-    points2: int | None
     team1_id: int | None
     team2_id: int | None
     referees: tuple  # tuple of (first_name, last_name)
@@ -146,8 +144,6 @@ def _parse_feed(raw):
                 pitch=m.get("pitch"),
                 goals1=m.get("goals1"),
                 goals2=m.get("goals2"),
-                points1=m.get("points1"),
-                points2=m.get("points2"),
                 team1_id=(m["team1"] or {}).get("id") if m.get("team1") else None,
                 team2_id=(m["team2"] or {}).get("id") if m.get("team2") else None,
                 referees=tuple((r["first_name"], r["last_name"]) for r in m.get("referees", [])),

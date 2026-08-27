@@ -26,6 +26,7 @@ from django.views import View
 
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import StageEntry, StageRound
+from core.stage_entry_views import _ConfirmPageMixin, _list_url
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
@@ -49,9 +50,21 @@ _OK = "ok"
 
 
 class _Precondition(NamedTuple):
+    """One row in a confirm-page preconditions panel.
+
+    Shared by the generate-fixtures, Swiss next-round, and auto-place
+    confirm views; templates read ``label`` / ``status`` / ``detail``
+    (and ``fix_url`` / ``fix_label`` where set).
+    """
+
     label: str
     status: str  # _OK | _WARN | _FAIL
     detail: str
+    # Optional "fix this" deep-link rendered next to a failing row so the
+    # host can jump straight to the page that resolves it (used by the
+    # auto-place confirm view only).
+    fix_url: str | None = None
+    fix_label: str | None = None
 
 
 @dataclass
@@ -120,26 +133,29 @@ def _display_stage_type(stage) -> str:
     return stage.stage_type.replace("_", " ").title()
 
 
-def _count_rounds_from_se_specs(specs) -> int:
-    """Count distinct SE rounds from a ``predict_single_elim_specs`` result.
+def _se_round_bucket(label: str) -> str:
+    """Bucket a single-elim match label into its round kind: ``F``,
+    ``3RD``, ``QF``, ``SF``, or ``R{N}`` (R16/R32/etc. bucket
+    per-size). Any future single-match label buckets as itself.
 
-    Buckets labels into their round-kind: ``F``, ``3RD``, ``QF``,
-    ``SF``, or ``R{N}`` (R16/R32/etc. bucket per-size). Mirrors the
-    bucketing done in ``core.league_views._summarise_one`` so the
-    predicted count and the post-generation count stay aligned.
+    Shared by :func:`_count_rounds_from_se_specs` (predicted counts
+    from planner specs) and ``core.league_views._summarise_one``
+    (observed counts from generated Match codes) so the predicted
+    count and the post-generation count stay aligned.
     """
-    buckets: set[str] = set()
-    for spec in specs:
-        label = spec.label
-        if label.startswith("QF"):
-            buckets.add("QF")
-        elif label.startswith("SF"):
-            buckets.add("SF")
-        elif label.startswith("R") and ":" in label:
-            buckets.add(label.split(":", 1)[0])
-        else:
-            buckets.add(label)  # "F", "3RD", or any future single-match label
-    return len(buckets)
+    if label.startswith("QF"):
+        return "QF"
+    if label.startswith("SF"):
+        return "SF"
+    if label.startswith("R") and ":" in label:
+        return label.split(":", 1)[0]
+    return label
+
+
+def _count_rounds_from_se_specs(specs) -> int:
+    """Count distinct SE rounds from a ``predict_single_elim_specs``
+    result, bucketing labels via :func:`_se_round_bucket`."""
+    return len({_se_round_bucket(spec.label) for spec in specs})
 
 
 def _build_plan_rr(stage) -> _FixtureGenPlan:
@@ -517,7 +533,36 @@ def _summarise(result) -> int:
     return len(result)
 
 
-class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
+def _autoplace_confirm_url(stage) -> str:
+    """URL of the auto-place confirm page for ``stage``.
+
+    Pure URL builder shared by the generate-fixtures / Swiss
+    next-round success flashes (via :func:`_flash_generated`) and the
+    auto-place confirm view's self-referencing ``next`` links.
+    """
+    league = stage.league
+    return reverse(
+        "tournament:stage_autoplace_confirm",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+def _flash_generated(request, stage, *, summary: str, link_label: str) -> None:
+    """Success flash for a fixture-generation POST: ``summary`` plus
+    a link to the auto-place confirm page.
+
+    The two call sites (generate fixtures, Swiss next round) share
+    the flash shape but not the wording, so both strings stay at the
+    call sites.
+    """
+    url = _autoplace_confirm_url(stage)
+    messages.success(
+        request,
+        mark_safe(f'{summary} <a href="{escape(url)}">{link_label}</a>'),
+    )
+
+
+class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, _ConfirmPageMixin, View):
     """GET renders the confirm plan; POST runs the generator.
 
     Host-only (``HostRequiredMixin``). Editors 403, viewers/anon 404
@@ -529,17 +574,8 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage/generate_fixtures_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def _context(self):
-        stage = self.get_stage()
-        return {
-            "tournament": self.tournament,
-            "league": self.get_league(),
-            "stage": stage,
-            "plan": _build_plan(stage),
-        }
-
-    def get(self, request, *args, **kwargs):
-        return render(request, self.template_name, self._context())
+    def _extra_context(self, stage):
+        return {"plan": _build_plan(stage)}
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()
@@ -550,24 +586,10 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
             ctx["error_message"] = first_message_of(exc)
             return render(request, self.template_name, ctx)
         match_count = _summarise(result)
-        autoplace_url = reverse(
-            "tournament:stage_autoplace_confirm",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": stage.pk,
-            },
-        )
-        messages.success(
+        _flash_generated(
             request,
-            mark_safe(
-                f"Generated {match_count} match{pluralize(match_count, 'es')}. "
-                f'<a href="{escape(autoplace_url)}">Auto-place the schedule.</a>'
-            ),
+            stage,
+            summary=f"Generated {match_count} match{pluralize(match_count, 'es')}.",
+            link_label="Auto-place the schedule.",
         )
-        return redirect(
-            "tournament:entry_list",
-            slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
-            pk=stage.pk,
-        )
+        return redirect(_list_url(self))

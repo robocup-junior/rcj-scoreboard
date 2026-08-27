@@ -3,12 +3,16 @@
 import datetime
 
 import factory
+from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    UserFactory,
     VenueFactory,
 )
 from soccer.models import (
@@ -21,6 +25,7 @@ from soccer.models import (
     RefereeAvailability,
     RefereeLeagueEligibility,
     ScheduleTemplate,
+    SoccerStageConfig,
 )
 
 
@@ -238,11 +243,12 @@ def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, pub
     COMPLETED) and return ``(tournament, league, stage, teams)``.
 
     Use this from any test that needs the next-round CTA / generator
-    to be unblocked. ``_swiss_stage(with_round_1=True)`` only seeds
-    an empty StageRound row, which no longer counts as a complete
-    previous round (see commit 50e6697); callers that want a
-    "ready-to-pair-round-2" fixture should reach for this helper
-    instead.
+    to be unblocked. (core/tests/test_swiss_round_views.py keeps its
+    own ``_swiss_stage`` helper that also builds completed round-1
+    matches — an empty StageRound row stopped counting as a complete
+    previous round in commit 50e6697 — but it differs in shape: it
+    returns ``(tournament, stage)`` only and adds a bye match for an
+    odd number of entries.)
 
     Pairing scheme: teams are paired off in input order, with the
     lower-index team winning each match 2-1. Bye rows are not
@@ -254,8 +260,6 @@ def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, pub
     ``soccer/tests/`` (Progress CTA visibility) can import a single
     canonical fixture function.
     """
-    from django.utils import timezone
-
     from core.models import StageEntry  # noqa: F401  -- used via StageEntryFactory below
     from core.tests.factories import (
         LeagueFactory,
@@ -288,6 +292,99 @@ def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, pub
             reported_at=timezone.now(),
         )
     return tournament, league, stage, teams
+
+
+def make_scored_rr_source(*, n_teams=4, league=None):
+    """Build a source RR stage with ``n_teams`` active entries and a
+    fully-played single-leg round-robin between them.
+
+    Returns ``(source_stage, team_list)``. Teams play in name order:
+    team i beats team j iff i < j, score 1:0 — this yields a clean,
+    deterministic standings order (T1 > T2 > ...) for assertions.
+    """
+    if league is None:
+        league = LeagueFactory()
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
+    ]
+    for t in teams:
+        StageEntryFactory(stage=source, team=t)
+    reporter = UserFactory()
+    for i, home in enumerate(teams):
+        for away in teams[i + 1 :]:
+            m = MatchFactory(stage=source, home_team=home, away_team=away)
+            m.status = Match.Status.COMPLETED
+            m.home_goals = 1
+            m.away_goals = 0
+            m.reported_by = reporter
+            m.reported_at = timezone.now()
+            m.save()
+    return source, teams
+
+
+def make_source_with_cut_tie(league=None, *, names=("A", "B", "C")):
+    """Build a 3-team RR source stage whose rank-2/rank-3 are tied on
+    every sporting criterion and split only by start_number.
+
+    Classic 3-cycle: A>B, B>C, C>A — all 1W-1L-0D, GD=0, H2H-equal.
+    With an N=2 target, ranks 2 and 3 straddle the cut and the
+    fallback decides qualification. Start numbers (1, 2, 3) are
+    distinct so the fallback is deterministic. ``names`` relabels the
+    three teams without changing the shape — the core view tests pass
+    ``("Alpha", "Bravo", "Charlie")`` so their copy assertions hold.
+
+    Returns ``(source, (a, b, c))``.
+    """
+    if league is None:
+        league = LeagueFactory()
+    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
+    SoccerStageConfigFactory(stage=source, rr_legs=1)
+    a, b, c = (
+        TeamFactory(league=league, name=name, start_number=i)
+        for i, name in enumerate(names, start=1)
+    )
+    for t in (a, b, c):
+        StageEntryFactory(stage=source, team=t)
+    reporter = UserFactory()
+    for home, away in ((a, b), (b, c), (c, a)):
+        m = MatchFactory(stage=source, home_team=home, away_team=away)
+        m.status = Match.Status.COMPLETED
+        m.home_goals = 1
+        m.away_goals = 0
+        m.reported_by = reporter
+        m.reported_at = timezone.now()
+        m.save()
+    return source, (a, b, c)
+
+
+def make_se_target_with_source(*, source, se_bracket_size=4, refresh=False):
+    """Build an SE target Stage with soccer_config pointing at ``source``.
+
+    Uses SoccerStageConfigFactory then ``.update()`` so we don't have
+    to pre-create the source before the target's order; the league is
+    derived from ``source``. Callers that care about order should pass
+    ``source.order`` explicitly when building the source stage. Pass
+    ``refresh=True`` when the test reads the target instance's config
+    afterwards and needs the updated FK visible on it.
+    """
+    target = StageFactory(
+        stage_type=STAGE_TYPE_SINGLE_ELIM,
+        league=source.league,
+        order=source.order + 1,
+    )
+    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
+    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+    if refresh:
+        target.refresh_from_db()
+    return target
+
+
+def link_seed_source(target, source):
+    """Wire ``target.soccer_config.seed_source_stage`` to ``source``."""
+    target.soccer_config.seed_source_stage = source
+    target.soccer_config.save(update_fields=["seed_source_stage"])
 
 
 class LeagueInspectionProfileFactory(factory.django.DjangoModelFactory):
@@ -323,3 +420,44 @@ class InspectionFactory(factory.django.DjangoModelFactory):
     robot = factory.SubFactory(RobotFactory)
     inspection_date = factory.LazyFunction(datetime.date.today)
     result = Inspection.Result.PASS
+
+
+def make_inspection_team():
+    """League with a ``robots_per_team=1`` inspection profile plus one
+    team in it. Returns ``(league, team)``.
+
+    Deliberately does NOT create the robot row — the inspection views
+    create robots on demand and several tests assert exactly that.
+    Reach for :func:`make_robot_setup` when the robot must pre-exist.
+    """
+    profile = LeagueInspectionProfileFactory(robots_per_team=1)
+    team = TeamFactory(league=profile.league)
+    return profile.league, team
+
+
+def make_robot_setup():
+    """``make_inspection_team()`` plus robot #1 pre-created.
+
+    Returns ``(league, robot)``.
+    """
+    league, team = make_inspection_team()
+    robot = RobotFactory(team=team, number=1)
+    return league, robot
+
+
+def robot_url_kwargs(league, team, number=1):
+    """URL kwargs shared by the robot-scoped soccer views
+    (``robot_inspection``, ``robot_module_register``,
+    ``robot_module_attach``, ...)."""
+    return {
+        "slug": league.tournament.slug,
+        "abbrev": league.abbrev,
+        "team_pk": team.pk,
+        "number": number,
+    }
+
+
+def robot_inspection_url(league, team, number=1):
+    """URL of the ``soccer:robot_inspection`` page for ``team``'s
+    robot ``number``."""
+    return reverse("soccer:robot_inspection", kwargs=robot_url_kwargs(league, team, number))

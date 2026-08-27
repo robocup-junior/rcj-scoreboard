@@ -10,6 +10,7 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    make_host,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -18,16 +19,6 @@ from soccer.models import (
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _host_on(tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(
-        user=host,
-        tournament=tournament,
-        role=TournamentMembership.Role.HOST,
-    )
-    return host
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +58,7 @@ def test_stage_create_editor_is_forbidden(client):
 def test_stage_create_host_creates_with_defaults(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": t.slug, "abbrev": "IR"},
@@ -95,7 +86,7 @@ def test_stage_create_writes_soccer_config(client):
     open the Django admin."""
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": t.slug, "abbrev": "IR"},
@@ -117,7 +108,7 @@ def test_stage_create_missing_config_value_rerenders_without_creating(client):
     page re-renders and no stage row is written."""
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": t.slug, "abbrev": "IR"},
@@ -136,7 +127,7 @@ def test_stage_create_auto_appends_order(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     StageFactory(league=league, order=1)
     StageFactory(league=league, order=2)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": t.slug, "abbrev": "IR"},
@@ -154,7 +145,7 @@ def test_stage_create_rejects_cross_tournament_abbrev(client):
     lookup is scoped by tournament, not global abbrev."""
     t = TournamentFactory(is_public=False)
     LeagueFactory(abbrev="IR")  # different tournament
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_create",
         kwargs={"slug": t.slug, "abbrev": "IR"},
@@ -204,7 +195,7 @@ def test_stage_update_host_renames_and_redirects(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league, name="Original", stage_type=STAGE_TYPE_ROUND_ROBIN)
     SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_edit",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -228,7 +219,7 @@ def test_stage_update_rejects_pk_from_different_league(client):
     LeagueFactory(tournament=t, abbrev="IR")
     league_vis = LeagueFactory(tournament=t, abbrev="VIS")
     stage_in_vis = StageFactory(league=league_vis)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_edit",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage_in_vis.pk},
@@ -258,7 +249,7 @@ def test_stage_delete_host_gets_confirmation_page(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league, name="Groups")
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -272,7 +263,7 @@ def test_stage_delete_host_deletes_and_redirects(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -296,7 +287,7 @@ def test_stage_delete_cascades_soccer_config(client):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
     SoccerStageConfigFactory(stage=stage)
 
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -310,7 +301,7 @@ def test_stage_delete_rejects_pk_from_different_league(client):
     LeagueFactory(tournament=t, abbrev="IR")
     league_vis = LeagueFactory(tournament=t, abbrev="VIS")
     stage_in_vis = StageFactory(league=league_vis)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage_in_vis.pk},
@@ -329,7 +320,7 @@ def test_stage_delete_refuses_when_entries_exist(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league)
     StageEntryFactory(stage=stage)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -346,7 +337,7 @@ def test_stage_delete_refuses_when_status_is_open(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=t, abbrev="IR")
     stage = StageFactory(league=league, status=Stage.Status.OPEN)
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},
@@ -380,7 +371,7 @@ def test_stage_delete_refuses_when_seeded_by_another_stage(client):
         se_bracket_size=2,
         seed_source_stage=source,
     )
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": source.pk},
@@ -407,7 +398,7 @@ def test_stage_delete_rejects_http_delete_method(client):
     # not succeed regardless of which guard would have caught it.
     StageEntryFactory(stage=stage)
 
-    client.force_login(_host_on(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:stage_delete",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": stage.pk},

@@ -13,6 +13,8 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
     VenueFactory,
+    make_editor,
+    make_host,
 )
 from soccer.tests.factories import VenueAvailabilityFactory
 
@@ -126,22 +128,10 @@ def _create_url(t, league):
     )
 
 
-def _host(t):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.HOST)
-    return user
-
-
-def _editor(t):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
-    return user
-
-
 def test_venue_create_host_happy_path(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1"},
@@ -154,7 +144,7 @@ def test_venue_create_host_happy_path(client):
 def test_venue_create_editor_forbidden(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_editor(t))
+    client.force_login(make_editor(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1"},
@@ -166,7 +156,7 @@ def test_venue_create_duplicate_name_surfaces_form_error(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     VenueFactory(tournament=t, name="Field 01")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1"},
@@ -196,7 +186,7 @@ def test_venue_update_preserves_admin_set_multi_league(client):
     vis = LeagueFactory(tournament=t, abbrev="VIS")
     venue = VenueFactory(tournament=t, name="Shared")
     venue.leagues.set([ir, vis])
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _edit_url(t, ir, venue),
         data={"name": "Shared Renamed 2", "short_name": "SR2"},
@@ -225,7 +215,7 @@ def test_venue_delete_host_happy_path(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league, name="To Delete")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(_delete_url(t, league, venue))
     assert response.status_code == 302
     assert not Venue.objects.filter(pk=venue.pk).exists()
@@ -235,7 +225,7 @@ def test_venue_delete_editor_forbidden(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_editor(t))
+    client.force_login(make_editor(t))
     response = client.post(_delete_url(t, league, venue))
     assert response.status_code == 403
 
@@ -250,7 +240,7 @@ def test_venue_delete_cascades_availability(client):
     VenueAvailabilityFactory(venue=venue)
     VenueAvailabilityFactory(venue=venue)
     venue_pk = venue.pk
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(_delete_url(t, league, venue))
     assert response.status_code == 302
     assert not Venue.objects.filter(pk=venue_pk).exists()
@@ -277,7 +267,7 @@ def test_availability_create_host_inside_range_no_warning(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -297,7 +287,7 @@ def test_availability_create_host_outside_range_emits_warning(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     outside = t.end_date + datetime.timedelta(days=3)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -318,7 +308,7 @@ def test_availability_create_editor_forbidden(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_editor(t))
+    client.force_login(make_editor(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -352,7 +342,7 @@ def test_availability_update_host_happy_path(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_edit_url(t, league, venue, window),
         data={
@@ -374,7 +364,7 @@ def test_availability_update_cross_venue_tampering_404s(client):
     venue_a = _make_pinned_venue(league, name="A")
     venue_b = _make_pinned_venue(league, name="B")
     window_b = VenueAvailabilityFactory(venue=venue_b)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.get(_avail_edit_url(t, league, venue_a, window_b))
     assert response.status_code == 404
 
@@ -403,7 +393,7 @@ def test_availability_delete_host_happy_path(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(_avail_delete_url(t, league, venue, window))
     assert response.status_code == 302
     assert not VenueAvailability.objects.filter(pk=window.pk).exists()
@@ -414,7 +404,7 @@ def test_availability_delete_editor_forbidden(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_editor(t))
+    client.force_login(make_editor(t))
     response = client.post(_avail_delete_url(t, league, venue, window))
     assert response.status_code == 403
 
@@ -451,7 +441,7 @@ def _corrupt_cross_tournament_setup():
 
 def test_cross_tournament_list_does_not_leak_other_tournament_venue(client):
     t_a, league_a, _, _venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.get(_list_url(t_a, league_a))
     assert response.status_code == 200
     assert b"Stolen Field" not in response.content
@@ -459,7 +449,7 @@ def test_cross_tournament_list_does_not_leak_other_tournament_venue(client):
 
 def test_cross_tournament_detail_404s(client):
     t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.get(_detail_url(t_a, league_a, venue_b))
     assert response.status_code == 404
 
@@ -470,7 +460,7 @@ def test_cross_tournament_edit_404s_and_does_not_rewrite_tournament(client):
     field. The view must 404 before the form runs."""
     t_a, league_a, _t_b, venue_b = _corrupt_cross_tournament_setup()
     original_tournament_id = venue_b.tournament_id
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.post(
         _edit_url(t_a, league_a, venue_b),
         data={"name": "Hijacked", "short_name": "HJ"},
@@ -485,7 +475,7 @@ def test_cross_tournament_delete_404s(client):
     from core.models import Venue
 
     t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.post(_delete_url(t_a, league_a, venue_b))
     assert response.status_code == 404
     assert Venue.objects.filter(pk=venue_b.pk).exists()
@@ -495,7 +485,7 @@ def test_cross_tournament_availability_create_404s(client):
     """A POST to availability_create under a corrupt cross-tournament
     venue URL must 404 before any availability row is written."""
     t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.post(
         _avail_create_url(t_a, league_a, venue_b),
         data={
@@ -512,7 +502,7 @@ def test_cross_tournament_availability_edit_404s(client):
     t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
     window = VenueAvailabilityFactory(venue=venue_b)
     original_starts = window.starts_at
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.post(
         _avail_edit_url(t_a, league_a, venue_b, window),
         data={
@@ -531,7 +521,7 @@ def test_cross_tournament_availability_delete_404s(client):
 
     t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
     window = VenueAvailabilityFactory(venue=venue_b)
-    client.force_login(_host(t_a))
+    client.force_login(make_host(t_a))
     response = client.post(_avail_delete_url(t_a, league_a, venue_b, window))
     assert response.status_code == 404
     assert VenueAvailability.objects.filter(pk=window.pk).exists()
@@ -551,7 +541,7 @@ def test_venue_create_without_next_keeps_list_redirect(client):
     """No ``next`` -> existing behavior: redirect to the venue list."""
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1"},
@@ -566,7 +556,7 @@ def test_venue_create_with_next_carries_to_detail(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     back = "/back/to/autoplace/"
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1", "next": back},
@@ -583,7 +573,7 @@ def test_venue_create_with_unsafe_next_falls_back_to_list(client):
     attacker URL, and no ``next`` is propagated."""
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _create_url(t, league),
         data={"name": "Field 01", "short_name": "F1", "next": "https://evil.com"},
@@ -598,7 +588,7 @@ def test_availability_create_with_next_consumes_it(client):
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
     back = "/back/to/autoplace/"
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -616,7 +606,7 @@ def test_availability_create_without_next_keeps_detail_redirect(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -635,7 +625,7 @@ def test_availability_create_with_unsafe_next_falls_back_to_detail(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     response = client.post(
         _avail_create_url(t, league, venue),
         data={
@@ -652,7 +642,7 @@ def test_availability_create_with_unsafe_next_falls_back_to_detail(client):
 def test_venue_list_exposes_next_url_and_renders_back_link(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     back = "/back/to/autoplace/"
     response = client.get(_list_url(t, league), {"next": back})
     assert response.status_code == 200
@@ -668,7 +658,7 @@ def test_venue_detail_exposes_next_url_and_carries_on_add_window(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     back = "/back/to/autoplace/"
     response = client.get(_detail_url(t, league, venue), {"next": back})
     assert response.status_code == 200
@@ -683,7 +673,7 @@ def test_venue_list_existing_row_link_carries_next(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     back = "/back/to/autoplace/"
     response = client.get(_list_url(t, league), {"next": back})
     detail = reverse(
@@ -697,7 +687,7 @@ def test_venue_update_with_next_carries_to_detail(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     back = "/back/to/autoplace/"
     response = client.post(
         reverse(
@@ -719,7 +709,7 @@ def test_availability_form_without_next_has_no_bogus_next_field(client):
     t = TournamentFactory(is_public=True)
     league = LeagueFactory(tournament=t, abbrev="IR")
     venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     url = reverse(
         "tournament:availability_create",
         kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
@@ -736,7 +726,7 @@ def test_form_cancel_link_carries_next(client):
     link instead of stranding the host."""
     t = TournamentFactory(is_public=True)
     LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
+    client.force_login(make_host(t))
     back = "/back/to/autoplace/"
     response = client.get(
         reverse("tournament:venue_create", kwargs={"slug": t.slug, "abbrev": "IR"}),

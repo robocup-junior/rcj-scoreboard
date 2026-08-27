@@ -316,9 +316,5 @@
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", wire);
-  } else {
-    wire();
-  }
+  document.addEventListener("DOMContentLoaded", wire);
 })();

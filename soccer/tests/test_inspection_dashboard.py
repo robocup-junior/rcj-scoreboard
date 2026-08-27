@@ -7,20 +7,13 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
+    make_editor,
 )
 from soccer.inspection import tournament_today
 from soccer.models import Inspection
 from soccer.tests.factories import InspectionFactory, LeagueInspectionProfileFactory
 
 pytestmark = pytest.mark.django_db
-
-
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
 
 
 def _url(league):
@@ -34,7 +27,7 @@ def test_dashboard_lists_teams_and_creates_robots(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=2)
     league = profile.league
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     resp = client.get(_url(league))
     assert resp.status_code == 200
     assert team.name.encode() in resp.content
@@ -48,7 +41,7 @@ def test_dashboard_view_past_date_shows_status(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
 
     today = tournament_today(league.tournament)
     past = today - datetime.timedelta(days=2)
@@ -68,7 +61,7 @@ def test_dashboard_invalid_date_falls_back_to_today(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
     TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     resp = client.get(_url(league), {"date": "junk"})
     assert resp.status_code == 200
     # Falls back to today: no read-only history note.
@@ -92,7 +85,7 @@ def test_dashboard_past_date_links_to_readonly_record(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     client.get(_url(league))  # creates robot #1
 
     today = tournament_today(league.tournament)
@@ -121,7 +114,7 @@ def test_dashboard_future_date_is_read_only_upcoming(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=1)
     league = profile.league
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     client.get(_url(league))  # create robot #1
     today = tournament_today(league.tournament)
     future = today + datetime.timedelta(days=3)

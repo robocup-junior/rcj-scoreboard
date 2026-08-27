@@ -149,7 +149,9 @@ class SoccerStageConfig(models.Model):
                 name="soccer_stageconfig_exactly_one_type_field",
             ),
             models.CheckConstraint(
-                condition=(models.Q(rr_legs__isnull=True) | models.Q(rr_legs__in=[1, 2])),
+                condition=(
+                    models.Q(rr_legs__isnull=True) | models.Q(rr_legs__in=list(SUPPORTED_RR_LEGS))
+                ),
                 name="soccer_stageconfig_rr_legs_valid",
             ),
             models.CheckConstraint(
@@ -247,9 +249,9 @@ class SoccerStageConfig(models.Model):
 
         if self.se_bracket_size is not None:
             n = self.se_bracket_size
-            if n < 2 or (n & (n - 1)) != 0:
+            if n not in SUPPORTED_SE_BRACKET_SIZES:
                 errors["se_bracket_size"] = (
-                    "se_bracket_size must be a power of 2 greater than or equal to 2."
+                    f"se_bracket_size must be one of {SUPPORTED_SE_BRACKET_SIZES}."
                 )
 
         if self.swiss_rounds is not None and stage is not None:
@@ -562,20 +564,13 @@ class Match(models.Model):
 
         Order of operations:
 
-        1. Apply auto-fills (bye canonical shape, points from goals).
-        2. Normalize ``code`` so validation sees the persisted value.
-        3. Validate state machine + per-status invariants + FK invariants.
-        4. Bump ``version`` on update. Expand ``update_fields`` so that
+        1. Normalize and validate via ``_normalize_and_validate()``.
+        2. Bump ``version`` on update. Expand ``update_fields`` so that
            auto-filled columns are actually written — Django's default
            ``update_fields`` honours only the listed names.
-        5. Delegate to ``super().save()``.
+        3. Delegate to ``super().save()``.
         """
-        self._apply_auto_fills()
-        self._normalize_code()
-
-        errors = self._validation_errors()
-        if errors:
-            raise ValidationError(errors)
+        self._normalize_and_validate()
 
         if self.pk is not None:
             self.version = (self.version or 0) + 1
@@ -585,14 +580,22 @@ class Match(models.Model):
 
     def clean(self):
         """Run the same auto-fill + code normalization + validation
-        chain as save().
+        chain as save()."""
+        super().clean()
+        self._normalize_and_validate()
 
-        save() and clean() must validate the same canonical object
-        shape: otherwise a bye row supplied with ``code="LW#1:03"``
+    def _normalize_and_validate(self):
+        """Canonicalize the row and raise on invariant violations.
+
+        1. Apply auto-fills (bye canonical shape, points from goals).
+        2. Normalize ``code`` so validation sees the persisted value.
+        3. Validate state machine + per-status invariants + FK invariants.
+
+        Shared by save() and clean() so both validate the same canonical
+        object shape: otherwise a bye row supplied with ``code="LW#1:03"``
         would fail clean() against that base string while save()
         appends ``:BYE`` and succeeds (or vice versa).
         """
-        super().clean()
         self._apply_auto_fills()
         self._normalize_code()
         errors = self._validation_errors()
@@ -846,7 +849,7 @@ class Match(models.Model):
         elif st == self.Status.COMPLETED:
             self._record_completed_errors(errors)
         elif st == self.Status.FORFEITED:
-            self._record_forfeit_errors(errors)
+            self._record_forfeit_shape_errors(errors, "forfeited")
         elif st == self.Status.CANCELLED:
             if self._has_any_result_field():
                 self._add_error(
@@ -900,9 +903,6 @@ class Match(models.Model):
                 "is not allowed. Record the tiebreak goals or use a "
                 "forfeit/withdrawn_forfeit status.",
             )
-
-    def _record_forfeit_errors(self, errors):
-        self._record_forfeit_shape_errors(errors, "forfeited")
 
     def _record_withdrawn_forfeit_errors(self, errors):
         # Goals must be 0:0 — attach directly to the goal fields so
@@ -1017,10 +1017,7 @@ class Match(models.Model):
         """
         if not self._has_stage():
             return
-        try:
-            stage = self.stage
-        except Stage.DoesNotExist:
-            return
+        stage = self.stage
         stage_league_id = stage.league_id
         stage_tournament_id = stage.league.tournament_id
 
@@ -1078,10 +1075,7 @@ class Match(models.Model):
         """
         if not self._has_stage():
             return
-        try:
-            stage = self.stage
-        except Stage.DoesNotExist:
-            return
+        stage = self.stage
         is_swiss = stage.stage_type == STAGE_TYPE_SWISS
         if is_swiss and self.stage_round_id is None:
             self._add_error(
@@ -1274,15 +1268,13 @@ class RefereeAvailability(models.Model):
         # aware window boundaries, leaking an opaque stdlib exception. Under
         # USE_TZ=True admin forms always hand us aware datetimes, but imports,
         # fixtures, or a future API endpoint might not. Use
-        # `django.utils.timezone.is_naive` which is the canonical check —
-        # handles `tzinfo is None` AND the edge case of a custom `tzinfo`
-        # whose `utcoffset()` returns None.
-        from django.utils import timezone as dj_timezone
-
+        # `timezone.is_naive` which is the canonical check — handles
+        # `tzinfo is None` AND the edge case of a custom `tzinfo` whose
+        # `utcoffset()` returns None.
         naive_fields = {}
-        if dj_timezone.is_naive(self.starts_at):
+        if timezone.is_naive(self.starts_at):
             naive_fields["starts_at"] = "starts_at must be a timezone-aware datetime."
-        if dj_timezone.is_naive(self.ends_at):
+        if timezone.is_naive(self.ends_at):
             naive_fields["ends_at"] = "ends_at must be a timezone-aware datetime."
         if naive_fields:
             raise ValidationError(naive_fields)
@@ -1537,9 +1529,7 @@ class MatchReferee(models.Model):
         # imports/fixtures/future API paths. Django's USE_TZ=True keeps
         # the admin-form path aware, but mirror the explicit guard we
         # added to RefereeAvailability.clean (commit 0c75914).
-        from django.utils import timezone as dj_timezone
-
-        if dj_timezone.is_naive(match.scheduled_start):
+        if timezone.is_naive(match.scheduled_start):
             raise ValidationError(
                 {
                     "match": (

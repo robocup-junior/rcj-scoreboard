@@ -1,28 +1,16 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import TournamentMembershipFactory, UserFactory
+from core.tests.factories import TournamentMembershipFactory, UserFactory, make_editor, make_host
 from soccer.tests.factories import LeagueInspectionProfileFactory
 
 pytestmark = pytest.mark.django_db
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
-def _host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
-    return user
-
-
 def test_dashboard_links_to_modules(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse(
         "soccer:inspection_dashboard",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
@@ -35,7 +23,7 @@ def test_dashboard_links_to_modules(client):
 def test_league_detail_links_to_inspection_for_inspectable_league(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse(
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
@@ -71,7 +59,7 @@ def test_league_detail_host_sees_setup_link_when_no_profile(client):
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory()  # no inspection profile
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     url = reverse(
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
@@ -88,7 +76,7 @@ def test_league_detail_editor_no_setup_link_when_no_profile(client):
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory()  # no inspection profile
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse(
         "tournament:league_detail",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
@@ -104,7 +92,7 @@ def test_league_detail_editor_no_setup_link_when_no_profile(client):
 def test_dashboard_host_sees_edit_profile_link(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
-    client.force_login(_host(league.tournament))
+    client.force_login(make_host(league.tournament))
     url = reverse(
         "soccer:inspection_dashboard",
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
@@ -120,7 +108,7 @@ def test_dashboard_host_sees_edit_profile_link(client):
 def test_sidebar_shows_inspection_link_for_inspectable_league(client):
     profile = LeagueInspectionProfileFactory()
     league = profile.league
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
     resp = client.get(url)
     dash_url = reverse(
@@ -136,7 +124,7 @@ def test_robot_page_links_to_sibling_robot(client):
     profile = LeagueInspectionProfileFactory(robots_per_team=2)
     league = profile.league
     team = TeamFactory(league=league)
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse(
         "soccer:robot_inspection",
         kwargs={
@@ -166,7 +154,7 @@ def test_sidebar_no_inspection_link_without_profile(client):
     from core.tests.factories import LeagueFactory
 
     league = LeagueFactory()  # no inspection profile
-    client.force_login(_editor(league.tournament))
+    client.force_login(make_editor(league.tournament))
     url = reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug})
     resp = client.get(url)
     dash_url = reverse(

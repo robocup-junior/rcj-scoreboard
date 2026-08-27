@@ -30,8 +30,16 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
+from core.fixture_generation_views import (
+    _FAIL,
+    _OK,
+    _autoplace_confirm_url,
+    _display_stage_type,
+    _Precondition,
+)
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.nav import append_next
+from core.stage_entry_views import _ConfirmPageMixin, _stage_has_frozen_entries
 from soccer.models import Match
 from soccer.scheduling import (
     AutoplaceReport,
@@ -39,11 +47,6 @@ from soccer.scheduling import (
     autoplace_stage,
     predict_autoplace,
 )
-
-_FAIL = "fail"
-_WARN = "warn"
-_OK = "ok"
-
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
@@ -57,17 +60,6 @@ _SESSION_KEY_PREFIX = "autoplace_report_"
 
 def _session_key(stage) -> str:
     return f"{_SESSION_KEY_PREFIX}{stage.pk}"
-
-
-class _Precondition(NamedTuple):
-    label: str
-    status: str  # _OK | _WARN | _FAIL
-    detail: str
-    # Optional "fix this" deep-link rendered next to a failing row so the
-    # host can jump straight to the page that resolves it (added for the
-    # auto-place confirm view only).
-    fix_url: str | None = None
-    fix_label: str | None = None
 
 
 class _ProposedRow(NamedTuple):
@@ -134,12 +126,6 @@ class _AutoplaceReport:
         if payload is None:
             return None
         return cls(**payload)
-
-
-def _display_stage_type(stage) -> str:
-    """Human-readable label for ``stage.stage_type``. Mirrors
-    ``core.fixture_generation_views._display_stage_type``."""
-    return stage.stage_type.replace("_", " ").title()
 
 
 def _eligible_referee_count(stage) -> int:
@@ -269,17 +255,14 @@ def _build_plan(stage) -> _AutoplacePlan:
     # flashes an "Auto-place the schedule" link back after running, so it is
     # not a dead-end; promising a round-trip those views can't fulfil would
     # be worse than the honest soft-return.
-    autoplace_url = reverse(
-        "tournament:stage_autoplace_confirm",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
+    autoplace_url = _autoplace_confirm_url(stage)
 
     generate_fixtures_url = reverse(
         "tournament:stage_generate_fixtures_confirm",
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
 
-    if not stage.entries.filter(frozen_at__isnull=False).exists():
+    if not _stage_has_frozen_entries(stage):
         plan.preconditions.append(
             _Precondition(
                 "Stage frozen",
@@ -417,23 +400,14 @@ def _build_plan(stage) -> _AutoplacePlan:
     return plan
 
 
-class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
+class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, _ConfirmPageMixin, View):
     """GET renders the confirm plan; POST runs autoplace_stage."""
 
     template_name = "stage/autoplace_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
-    def _context(self):
-        stage = self.get_stage()
-        return {
-            "tournament": self.tournament,
-            "league": self.get_league(),
-            "stage": stage,
-            "plan": _build_plan(stage),
-        }
-
-    def get(self, request, *args, **kwargs):
-        return render(request, self.template_name, self._context())
+    def _extra_context(self, stage):
+        return {"plan": _build_plan(stage)}
 
     def post(self, request, *args, **kwargs):
         stage = self.get_stage()

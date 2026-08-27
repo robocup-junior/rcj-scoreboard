@@ -16,14 +16,13 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
 )
 from soccer.api.auth import authenticate_capability_token
 from soccer.models import Match, MatchCapabilityToken, MatchReferee
@@ -52,14 +51,6 @@ def _scheduled_match(tournament=None, is_public=True):
     return tournament, match
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
-
-
 def _assigned_referee_user(tournament, match, role="main"):
     """A login account linked to a Referee that is assigned to ``match``."""
     user = UserFactory()
@@ -79,7 +70,7 @@ def _mint_url(tournament, match):
 class TestCanEditMatch:
     def test_editor_can_edit(self):
         tournament, match = _scheduled_match()
-        assert can_edit_match(_editor(tournament), match) is True
+        assert can_edit_match(make_editor(tournament), match) is True
 
     def test_assigned_referee_can_edit(self):
         tournament, match = _scheduled_match()
@@ -159,7 +150,7 @@ class TestMatchEditViewRefereeAccess:
 
     def test_editor_still_allowed(self, client):
         tournament, match = _scheduled_match()
-        client.force_login(_editor(tournament))
+        client.force_login(make_editor(tournament))
         resp = client.get(_edit_url(tournament, match))
         assert resp.status_code == 200
 

@@ -20,7 +20,7 @@ All three views are ``HostRequiredMixin``-gated. Editors and public
 viewers see 403 / redirect per the shared mixin contract.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from django.contrib import messages
 from django.shortcuts import redirect
@@ -33,6 +33,7 @@ from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.run_state import CutInfo, IneligibilityReason
 from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
@@ -82,8 +83,6 @@ def _advance_state(target: Stage) -> _AdvanceState:
     ``reason`` mirrors ``soccer.run_state.IneligibilityReason`` values
     (StrEnum) when advance is not eligible; ``None`` when eligible.
     """
-    from soccer.run_state import IneligibilityReason
-
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
 
@@ -199,15 +198,7 @@ class _AdvanceReport:
     failure_message: str = ""
 
     def to_session(self):
-        return {
-            "seeded_count": self.seeded_count,
-            "tied_at_cut_names": list(self.tied_at_cut_names),
-            "generated_count": self.generated_count,
-            "placed_count": self.placed_count,
-            "unplaced": list(self.unplaced),
-            "failed_step": self.failed_step,
-            "failure_message": self.failure_message,
-        }
+        return asdict(self)
 
     @classmethod
     def from_session(cls, payload):
@@ -237,16 +228,13 @@ class AdvancePreviewView(HostRequiredMixin, _StageScopedMixin, TemplateView):
         ctx["cut"] = None
         ctx["confirmed_cut_token"] = ""
         if state.bracket_size is not None and state.rows:
-            ctx["cut"] = type(
-                "_Cut",
-                (),
-                {
-                    "capacity": state.bracket_size,
-                    "qualifying_team_ids": state.qualifying_team_ids,
-                    "tied_team_ids": state.tied_team_ids,
-                    "tie_at_cut": state.tie_at_cut,
-                },
-            )()
+            ctx["cut"] = CutInfo(
+                capacity=state.bracket_size,
+                qualifying_team_ids=state.qualifying_team_ids,
+                nonqualifying_team_ids=state.nonqualifying_team_ids,
+                tied_team_ids=state.tied_team_ids,
+                tie_at_cut=state.tie_at_cut,
+            )
         if state.cut_snapshot is not None:
             ctx["confirmed_cut_token"] = _serialize_cut_snapshot(state.cut_snapshot)
         return ctx
@@ -270,8 +258,6 @@ class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
         # TARGET_HAS_MATCHES, TARGET_FROZEN, TARGET_HAS_PIPELINE_ENTRIES)
         # are auto_seed gates that raise AutoSeedError, which the
         # try/except below handles uniformly.
-        from soccer.run_state import IneligibilityReason
-
         preflight = _advance_state(target)
         if preflight.reason == IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
             report.failed_step = "seed"

@@ -256,7 +256,6 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, DeleteView):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
         ctx["assignment_count"] = self.object.match_assignments.count()
-        ctx.setdefault("delete_error", None)
         return ctx
 
     def get_success_url(self):

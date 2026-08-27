@@ -15,8 +15,9 @@ from core.tests.factories import (
     LeagueFactory,
     StageFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 
 pytestmark = pytest.mark.django_db
@@ -27,9 +28,8 @@ def _dashboard_url(t):
 
 
 def _authed(client, tournament, *, role="host"):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
-    client.force_login(user)
+    make_member = make_host if role == "host" else make_editor
+    client.force_login(make_member(tournament))
     return client
 
 

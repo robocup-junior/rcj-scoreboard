@@ -85,11 +85,3 @@ def group_name_to_int(group_name):
         return None
     m = re.match(r"group\s*(\d+)$", group_name.strip(), re.I)
     return int(m.group(1)) if m else None
-
-
-def finals_leg(group_name):
-    """' 1. Set' -> 1 (finals leg index); else None."""
-    if not group_name:
-        return None
-    m = re.match(r"(\d+)\.\s*set$", group_name.strip(), re.I)
-    return int(m.group(1)) if m else None

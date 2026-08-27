@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import ClassVar
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
@@ -16,16 +16,11 @@ from django_countries.fields import CountryField
 
 def validate_timezone(value):
     """Reject values that are not valid IANA timezone names."""
-    # Three separate clauses, not a single tuple-except — ruff 0.15
-    # format reformats the tuple form to the parenless Py2-looking
-    # comma form on Python 3.14. Splitting survives the formatter.
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError:
-        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
-    except KeyError:
-        raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
-    except ValueError:
+    # KeyError covers ZoneInfoNotFoundError (its subclass); ValueError
+    # covers malformed keys (relative paths, embedded NULs, ...).
+    except KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
 
 
@@ -38,6 +33,11 @@ class UserManager(BaseUserManager):
         email = BaseUserManager.normalize_email(email)
         return email.lower()
 
+    # The async variants below are not dead code even though nothing in
+    # the app awaits them yet: the base class (Django's UserManager)
+    # defines username-first `acreate_user`/`acreate_superuser`, so
+    # dropping these overrides would leave inherited methods with the
+    # wrong signature on an email-keyed model.
     def _create_user_object(self, email, password, **extra_fields):
         if not email:
             raise ValueError("email is required")

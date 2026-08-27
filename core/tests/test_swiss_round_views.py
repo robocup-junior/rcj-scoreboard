@@ -6,7 +6,6 @@ See docs/superpowers/specs/2026-04-28-swiss-next-round-ui-design.md.
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -14,8 +13,9 @@ from core.tests.factories import (
     StageRoundFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
+    make_editor,
+    make_host,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import (
@@ -47,22 +47,6 @@ def _post_url(stage):
             "pk": stage.pk,
         },
     )
-
-
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
 
 
 def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
@@ -125,17 +109,17 @@ def _swiss_stage(*, public=True, with_round_1=True, n_entries=4):
 class TestPermissionMatrix:
     def test_host_get_returns_200(self, client):
         t, stage = _swiss_stage()
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         assert client.get(_confirm_url(stage)).status_code == 200
 
     def test_editor_get_403(self, client):
         t, stage = _swiss_stage()
-        client.force_login(_make_editor(t))
+        client.force_login(make_editor(t))
         assert client.get(_confirm_url(stage)).status_code == 403
 
     def test_editor_post_403(self, client):
         t, stage = _swiss_stage()
-        client.force_login(_make_editor(t))
+        client.force_login(make_editor(t))
         assert client.post(_post_url(stage)).status_code == 403
 
     def test_viewer_on_public_tournament_get_403(self, client):
@@ -163,7 +147,7 @@ class TestPermissionMatrix:
         # names must reach the same view, so the GET path on the
         # POST URL also returns 200 for a host.
         t, stage = _swiss_stage()
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         assert client.get(_post_url(stage)).status_code == 200
 
     def test_superuser_with_no_membership_can_access(self, client):
@@ -209,7 +193,7 @@ class TestPermissionMatrix:
 class TestSummaryCard:
     def test_renders_current_and_target_round(self, client):
         t, stage = _swiss_stage(with_round_1=True, n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         body = resp.content.decode()
         assert "Current round" in body
@@ -221,7 +205,7 @@ class TestSummaryCard:
 
     def test_predicted_match_count_even_n(self, client):
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         # 4 active teams -> 2 paired matches, no bye.
         assert "2" in resp.content.decode()
@@ -231,7 +215,7 @@ class TestSummaryCard:
 
     def test_predicted_match_count_odd_n_includes_bye(self, client):
         t, stage = _swiss_stage(n_entries=5)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         # (5 + 1) // 2 = 3 (two paired matches + one bye row).
@@ -240,7 +224,7 @@ class TestSummaryCard:
 
     def test_no_round_yet_target_is_1(self, client):
         t, stage = _swiss_stage(with_round_1=False, n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.current_round_index == 0
@@ -250,7 +234,7 @@ class TestSummaryCard:
 class TestByeRecipient:
     def test_no_bye_alert_for_even_n(self, client):
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.bye_recipient_name is None
@@ -267,7 +251,7 @@ class TestByeRecipient:
         # No matches scored yet -> standings ranks fall back to the
         # deterministic tie-break (start_number/seed/id), which is
         # insertion order. Lowest rank == last team == "Zelos".
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.bye_recipient_name == "Zelos"
@@ -317,7 +301,7 @@ class TestByeRecipient:
             reported_at=timezone.now(),
         )
 
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.bye_recipient_name in ("A", "B")  # not "C"
@@ -360,7 +344,7 @@ class TestTopStandingsPreview:
             reported_by=UserFactory(),
             reported_at=timezone.now(),
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert len(plan.top_standings) == 3
@@ -376,7 +360,7 @@ class TestTopStandingsPreview:
         # non-zero points — that's correct fixture behaviour, not this test's
         # concern.)
         t, stage = _swiss_stage(with_round_1=False, n_entries=3)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         # 3 entries, fewer than 3 means we get exactly 3 (or all of them).
@@ -385,7 +369,7 @@ class TestTopStandingsPreview:
 
     def test_template_renders_top_standings_section(self, client):
         t, stage = _swiss_stage(with_round_1=True, n_entries=3)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         body = resp.content.decode()
         assert "Top of standings" in body
@@ -439,7 +423,7 @@ class TestTopStandingsPreview:
         # Now A withdraws. A still has its earned standings row.
         stage.entries.filter(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
 
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         names_in_preview = [row.team_name for row in plan.top_standings]
@@ -479,7 +463,7 @@ def _label_status(plan, label):
 class TestPreconditions:
     def test_all_green_on_happy_swiss_stage(self, client):
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert plan.can_generate is True
@@ -495,7 +479,7 @@ class TestPreconditions:
         league = LeagueFactory(tournament=t)
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
         SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Stage is Swiss") == "fail"
@@ -509,7 +493,7 @@ class TestPreconditions:
         # by deleting the config row entirely (the planner treats
         # "no config" the same as "swiss_rounds None").
         SoccerStageConfig.objects.filter(stage=stage).delete()
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Number of Swiss rounds") == "fail"
@@ -517,7 +501,7 @@ class TestPreconditions:
 
     def test_active_below_2_fails(self, client):
         t, stage = _swiss_stage(with_round_1=False, n_entries=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "At least 2 active entries") == "fail"
@@ -525,7 +509,7 @@ class TestPreconditions:
 
     def test_no_round_1_yet_fails(self, client):
         t, stage = _swiss_stage(with_round_1=False, n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Round 1 has been generated") == "fail"
@@ -548,7 +532,7 @@ class TestPreconditions:
             away_team=teams[1],
             status=Match.Status.SCHEDULED,
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Previous round complete") == "fail"
@@ -565,7 +549,7 @@ class TestPreconditions:
         # swiss_rounds_max defaulted to 3; bump current to 3 so target=4 exceeds.
         StageRoundFactory(stage=stage, index=2)
         StageRoundFactory(stage=stage, index=3)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Within max rounds") == "fail"
@@ -616,7 +600,7 @@ class TestPreconditions:
                 reported_by=UserFactory(),
                 reported_at=timezone.now(),
             )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         # Bye-candidate row only appears for odd N; all 3 had bye -> fail.
@@ -630,7 +614,7 @@ class TestPreconditions:
         t, stage = _swiss_stage(with_round_1=False, n_entries=4)
         # Hand-create an empty round 1 (no matches).
         StageRoundFactory(stage=stage, index=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         plan = resp.context["plan"]
         assert _label_status(plan, "Previous round complete") == "fail"
@@ -643,7 +627,7 @@ class TestPreconditions:
 
     def test_disabled_submit_when_any_fail(self, client):
         t, stage = _swiss_stage(with_round_1=False, n_entries=1)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.get(_confirm_url(stage))
         # The submit button must carry the `disabled` attribute.
         assert b"disabled" in resp.content
@@ -654,7 +638,7 @@ class TestPostHappyPath:
         from core.models import StageRound
 
         t, league, stage, _teams = make_swiss_stage_with_completed_round_1(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
         # Redirects to the Progress page.
@@ -676,7 +660,7 @@ class TestPostHappyPath:
         t, league, stage, _teams = make_swiss_stage_with_completed_round_1(
             name_prefix="U", n_entries=4
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage), follow=False)
         # follow=False keeps messages on this response's request.
         msgs = list(get_messages(resp.wsgi_request))
@@ -725,7 +709,7 @@ class TestPostHappyPath:
             reported_by=UserFactory(),
             reported_at=timezone.now(),
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 302
         rd2 = StageRound.objects.get(stage=stage, index=2)
@@ -736,7 +720,7 @@ class TestPostHappyPath:
 class TestPostErrorRerender:
     def test_monkeypatched_error_renders_inline(self, client, monkeypatch):
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         def boom(stage, *, actor=None):
             from soccer.fixtures import FixtureGenerationError
@@ -770,7 +754,7 @@ class TestPostErrorRerender:
             raise ValidationError("boom-from-match-save")
 
         monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         assert b"boom-from-match-save" in resp.content
@@ -796,7 +780,7 @@ class TestPostErrorRerender:
             raise IntegrityError("UNIQUE constraint failed: secret-schema-detail")
 
         monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
             resp = client.post(_post_url(stage))
         assert resp.status_code == 200
@@ -833,7 +817,7 @@ class TestPostErrorRerender:
             away_team=teams[1],
             status=Match.Status.SCHEDULED,
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         body = resp.content.decode()
@@ -857,7 +841,7 @@ class TestPostErrorRerender:
         # completed matches so all preconditions pass -- no extra
         # round setup needed.
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         def boom_unexpected(stage, *, actor=None):
             # Plain ValidationError -- NOT FixtureGenerationError.
@@ -887,7 +871,7 @@ class TestPostErrorRerender:
         from soccer.fixtures import FixtureGenerationError
 
         t, stage = _swiss_stage(n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
 
         def boom_domain(stage, *, actor=None):
             raise FixtureGenerationError("domain-rejection")
@@ -918,7 +902,7 @@ class TestPostPreconditionEnforcement:
         from core.models import StageRound
 
         t, stage = _swiss_stage(with_round_1=False, n_entries=4)
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         # Behavioural assertions: 200 response (re-render, not 302),
         # the planner reports the round-1 precondition as failing,
@@ -953,7 +937,7 @@ class TestPostPreconditionEnforcement:
             away_team=teams[1],
             status=Match.Status.SCHEDULED,
         )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         body = resp.content.decode()
@@ -991,7 +975,7 @@ class TestPostPreconditionEnforcement:
                     reported_by=UserFactory(),
                     reported_at=timezone.now(),
                 )
-        client.force_login(_make_host(t))
+        client.force_login(make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         plan = resp.context["plan"]
