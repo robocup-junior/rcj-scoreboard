@@ -11,8 +11,8 @@ from core.models import Tournament
 from core.tests.factories import TournamentFactory
 from soccer.models import (
     ScheduleTemplate,
-    _ensure_schedule_template,
 )
+from soccer.models.schedule import _ensure_schedule_template
 
 
 @pytest.mark.django_db
