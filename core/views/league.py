@@ -2,7 +2,7 @@
 
 Mutating views use ``HostRequiredMixin``; read views use
 ``PublicOrMemberMixin``. Each league-specific view composes
-``_LeagueScopedMixin`` to resolve ``self.get_league()`` from the
+``LeagueScopedMixin`` to resolve ``self.league`` from the
 ``<abbrev>`` URL kwarg.
 """
 
@@ -19,7 +19,7 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import LeagueForm, StageForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
 from soccer.views.advance import _advance_state
@@ -265,7 +265,7 @@ class LeagueCreateView(HostRequiredMixin, CreateView):
         )
 
 
-class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
+class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     """League detail = metadata + reorderable stages list.
 
     Read-gated like LeagueListView. Host-only chrome (edit/delete
@@ -278,7 +278,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         # ``has_frozen_entries`` is an EXISTS subquery, evaluated once
         # per stage row — cheaper than N+1 ``entries.filter(...).exists()``
         # calls the template would otherwise trigger to gate the
@@ -288,8 +288,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # config, but other callers may still access soccer_config
         # attributes without an extra query.
         stages = list(
-            self.get_league()
-            .stages.select_related("soccer_config")
+            self.league.stages.select_related("soccer_config")
             .annotate(
                 has_frozen_entries=Exists(
                     StageEntry.objects.filter(stage=OuterRef("pk"), frozen_at__isnull=False)
@@ -302,7 +301,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         # regardless of how many stages exist.  The old
         # ``_fixture_summary(stage)`` was called per-stage and issued
         # 1-3 queries each, causing an O(stages) spike on a PUBLIC page.
-        summaries = _fixture_summaries_for_league(self.get_league(), stages)
+        summaries = _fixture_summaries_for_league(self.league, stages)
         # The Advance CTA is host-only (template also gates on
         # can_edit). Skip the expensive _advance_state computation for
         # non-host viewers so public/viewer requests don't pay the
@@ -348,7 +347,7 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
 
         upcoming = list(
             Match.objects.filter(
-                stage__league=self.get_league(),
+                stage__league=self.league,
                 status=Match.Status.SCHEDULED,
                 is_bye=False,
             )
@@ -372,17 +371,17 @@ class LeagueDetailView(PublicOrMemberMixin, _LeagueScopedMixin, TemplateView):
         return ctx
 
 
-class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
-    """Edit a league. Host-only. Uses _LeagueScopedMixin to resolve the
+class LeagueUpdateView(HostRequiredMixin, LeagueScopedMixin, UpdateView):
+    """Edit a league. Host-only. Uses LeagueScopedMixin to resolve the
     target row; UpdateView's get_object is overridden to defer to
-    self.get_league() so a single code path resolves the league.
+    self.league so a single code path resolves the league.
     """
 
     form_class = LeagueForm
     template_name = "league/form.html"
 
     def get_object(self, queryset=None):
-        return self.get_league()
+        return self.league
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -411,7 +410,7 @@ class LeagueUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
             return self.form_invalid(form)
 
 
-class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, DeleteView):
     """Delete a league. Host-only. Typed-abbrev confirmation.
 
     Four safeguards on top of the baseline DeleteView:
@@ -446,7 +445,7 @@ class LeagueDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     template_name = "league/delete.html"
 
     def get_object(self, queryset=None):
-        return self.get_league()
+        return self.league
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -615,7 +614,7 @@ class LeagueReorderView(HostRequiredMixin, _ReorderPostMixin, View):
         return self.tournament.leagues.all()
 
 
-class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+class StageCreateView(HostRequiredMixin, LeagueScopedMixin, CreateView):
     """Create a new stage within a league. Host-only.
 
     ``league_app`` is hardcoded to ``"soccer"`` (the only supported
@@ -629,13 +628,13 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["form_title"] = f"New stage in {self.get_league().abbrev}"
+        ctx["league"] = self.league
+        ctx["form_title"] = f"New stage in {self.league.abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
 
     def form_valid(self, form):
-        league = self.get_league()
+        league = self.league
         form.instance.league = league
         form.instance.league_app = "soccer"
         with transaction.atomic():
@@ -659,7 +658,7 @@ class StageCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         )
 
 
-class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
+class StageUpdateView(HostRequiredMixin, LeagueScopedMixin, UpdateView):
     """Edit a stage. Host-only. URL carries both <abbrev> and <pk>;
     the view enforces that the stage belongs to the league so URL
     tampering ("edit pk=42 under league=IR even though pk=42 is in
@@ -671,12 +670,12 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return self.get_league().stages.all()
+        return self.league.stages.all()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["form_title"] = f"Edit stage: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -695,12 +694,12 @@ class StageUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
             "tournament:league_detail",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 
 
-class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+class StageDeleteView(HostRequiredMixin, LeagueScopedMixin, DeleteView):
     """Delete a stage. Host-only. Single-button confirmation.
 
     Four safeguards on top of the baseline DeleteView:
@@ -737,12 +736,12 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return self.get_league().stages.all()
+        return self.league.stages.all()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = self.object
         ctx.setdefault("delete_error", None)
         return ctx
@@ -752,7 +751,7 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             "tournament:league_detail",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 
@@ -799,14 +798,14 @@ class StageDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
         return self.render_to_response(ctx)
 
 
-class StageReorderView(HostRequiredMixin, _LeagueScopedMixin, _ReorderPostMixin, View):
+class StageReorderView(HostRequiredMixin, LeagueScopedMixin, _ReorderPostMixin, View):
     """POST JSON {"ordered_ids": [pk, ...]} to reorder stages within
     a league. Same shape and race-safety contract as LeagueReorderView;
     scope differs (locks ``League`` row, operates on ``league.stages``).
     """
 
     def acquire_reorder_lock(self):
-        League.objects.select_for_update().filter(pk=self.get_league().pk).get()
+        League.objects.select_for_update().filter(pk=self.league.pk).get()
 
     def get_reorder_queryset(self):
-        return self.get_league().stages.all()
+        return self.league.stages.all()

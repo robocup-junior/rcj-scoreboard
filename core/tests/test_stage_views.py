@@ -150,7 +150,7 @@ def test_stage_create_auto_appends_order(client):
 
 def test_stage_create_rejects_cross_tournament_abbrev(client):
     """Posting to /t/<A>/leagues/<IR>/stages/new/ must 404 if league IR
-    belongs to a different tournament B — the _LeagueScopedMixin
+    belongs to a different tournament B — the LeagueScopedMixin
     lookup is scoped by tournament, not global abbrev."""
     t = TournamentFactory(is_public=False)
     LeagueFactory(abbrev="IR")  # different tournament

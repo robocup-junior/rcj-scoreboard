@@ -4,8 +4,8 @@ Read views use ``PublicOrMemberMixin`` so editors and anonymous viewers
 of public tournaments can see the roster. All mutating views use
 ``HostRequiredMixin`` — per Phase 1 policy (see memory:
 feedback_editor_role_phase1.md), editors are scorekeeper-only and
-cannot CRUD teams. Every view composes ``_LeagueScopedMixin`` to
-resolve ``self.get_league()`` from the ``<abbrev>`` URL kwarg.
+cannot CRUD teams. Every view composes ``LeagueScopedMixin`` to
+resolve ``self.league`` from the ``<abbrev>`` URL kwarg.
 
 The bulk CSV import flow (upload + confirm) lives in
 :mod:`core.team_import_views` — split out because it carries ~180
@@ -22,12 +22,12 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import TeamForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Team
 from core.scopes import can_edit_tournament, can_enter_results
 
 
-class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
+class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     """Roster for one league.
 
     Visible to anyone who can see the tournament (public for public
@@ -42,12 +42,12 @@ class TeamListView(PublicOrMemberMixin, _LeagueScopedMixin, ListView):
     context_object_name = "teams"
 
     def get_queryset(self):
-        return self.get_league().teams.all()
+        return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         ctx["can_see_member_fields"] = self.request.user.is_authenticated and can_enter_results(
             self.request.user, self.tournament
@@ -96,7 +96,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         return ctx
 
 
-class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
+class TeamCreateView(HostRequiredMixin, LeagueScopedMixin, CreateView):
     """Create a new team in the current league. Host-only.
 
     ``league`` is passed to ``TeamForm`` via ``get_form_kwargs``; the
@@ -115,14 +115,14 @@ class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.get_league()
+        kwargs["league"] = self.league
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["form_title"] = f"New team in {self.get_league().abbrev}"
+        ctx["league"] = self.league
+        ctx["form_title"] = f"New team in {self.league.abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
 
@@ -140,16 +140,16 @@ class TeamCreateView(HostRequiredMixin, _LeagueScopedMixin, CreateView):
         return redirect(
             "tournament:team_list",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
         )
 
 
-class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
+class TeamUpdateView(HostRequiredMixin, LeagueScopedMixin, UpdateView):
     """Edit a team. Host-only.
 
     URL tampering ("edit pk=42 under league=IR even though pk=42 is
     in league=VIS") 404s instead of editing the wrong team — the
-    queryset scopes to self.get_league().teams so a cross-league pk
+    queryset scopes to self.league.teams so a cross-league pk
     simply does not match.
     """
 
@@ -158,7 +158,7 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
     pk_url_kwarg = "pk"
 
     def get_queryset(self):
-        return self.get_league().teams.all()
+        return self.league.teams.all()
 
     def get_form_kwargs(self):
         # UpdateView already attaches the team instance (which carries
@@ -167,13 +167,13 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
         # anyway keeps the view layer uniform with TeamCreateView and
         # documents the invariant.
         kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.get_league()
+        kwargs["league"] = self.league
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["form_title"] = f"Edit team: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -183,7 +183,7 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
             "tournament:team_list",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 
@@ -200,7 +200,7 @@ class TeamUpdateView(HostRequiredMixin, _LeagueScopedMixin, UpdateView):
             return self.form_invalid(form)
 
 
-class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
+class TeamDeleteView(HostRequiredMixin, LeagueScopedMixin, DeleteView):
     """Delete a team. Host-only.
 
     PROTECT via StageEntry.team (and Match.* when #16 lands) blocks
@@ -221,12 +221,12 @@ class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
     context_object_name = "team"
 
     def get_queryset(self):
-        return self.get_league().teams.all()
+        return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage_entry_count"] = self.object.stage_entries.count()
         # Match-count cannot be computed until #16 adds the Match model
         # with a FK to Team. Until then, zero is the accurate placeholder.
@@ -239,7 +239,7 @@ class TeamDeleteView(HostRequiredMixin, _LeagueScopedMixin, DeleteView):
             "tournament:team_list",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 

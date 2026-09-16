@@ -23,7 +23,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.mixins import PublicOrMemberMixin, _LeagueScopedMixin, _StageScopedMixin
+from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage
 from soccer import run_state
 from soccer.models import Match
@@ -89,7 +89,7 @@ def _host_context(*, tournament, league, stage, run_state_value):
     }
 
 
-class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View):
+class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, View):
     """Leaf URL: pick the current stage and redirect, else render empty.
 
     Uses ``run_state.current_stage_for_league`` so the default stage
@@ -101,7 +101,7 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View)
     template_name = "soccer/standings/host.html"
 
     def get(self, request, *args, **kwargs):
-        league = self.get_league()
+        league = self.league
         stage = run_state.current_stage_for_league(league)
         if stage is not None:
             return HttpResponseRedirect(
@@ -126,7 +126,7 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, _LeagueScopedMixin, View)
         )
 
 
-class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
+class StageStandingsView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     """Per-stage standings page. Delegates state to
     ``run_state.get_stage_run_state`` so completion + cut semantics
     are shared with the progress view (#49) and advance flow (#51).
@@ -136,11 +136,11 @@ class StageStandingsView(PublicOrMemberMixin, _StageScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = self.get_stage()
+        stage = self.stage
         ctx.update(
             _host_context(
                 tournament=self.tournament,
-                league=self.get_league(),
+                league=self.league,
                 stage=stage,
                 run_state_value=run_state.get_stage_run_state(stage),
             )

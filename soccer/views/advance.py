@@ -26,7 +26,7 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, StageScopedMixin
 from core.models import Stage, StageEntry
 from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
@@ -220,15 +220,15 @@ def _session_key(stage):
     return f"{_SESSION_KEY_PREFIX}{stage.pk}"
 
 
-class AdvancePreviewView(HostRequiredMixin, _StageScopedMixin, TemplateView):
+class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/preview.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        target = self.get_stage()
+        target = self.stage
         state = _advance_state(target)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = target
         ctx["target_stage"] = target
         ctx["source_stage"] = state.source
@@ -252,11 +252,11 @@ class AdvancePreviewView(HostRequiredMixin, _StageScopedMixin, TemplateView):
         return ctx
 
 
-class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
+class AdvanceConfirmView(HostRequiredMixin, StageScopedMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        target = self.get_stage()
+        target = self.stage
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         report = _AdvanceReport()
 
@@ -300,7 +300,7 @@ class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
             return redirect(
                 "soccer:advance_preview",
                 slug=self.tournament.slug,
-                abbrev=self.get_league().abbrev,
+                abbrev=self.league.abbrev,
                 pk=target.pk,
             )
         except AutoSeedError as exc:
@@ -346,19 +346,19 @@ class AdvanceConfirmView(HostRequiredMixin, _StageScopedMixin, View):
         return redirect(
             "soccer:advance_report",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
             pk=target.pk,
         )
 
 
-class AdvanceReportView(HostRequiredMixin, _StageScopedMixin, TemplateView):
+class AdvanceReportView(HostRequiredMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/report.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = self.get_stage()
+        stage = self.stage
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = stage
         ctx["target_stage"] = stage
         # Pop so the payload cannot leak into a future direct GET.

@@ -9,7 +9,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
 
-from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, StageScopedMixin
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -69,7 +69,7 @@ def _deserialize_cut_snapshot(token):
     )
 
 
-class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, View):
+class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View):
     """Populate the target SE stage's StageEntry rows from the
     configured source stage's standings.
 
@@ -84,7 +84,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         try:
             result = auto_seed_from_source(stage, confirm_cut=confirm_cut, actor=request.user)
@@ -138,7 +138,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
         )
         return {
             "tournament": self.tournament,
-            "league": self.get_league(),
+            "league": self.league,
             "stage": stage,
             "source_stage": source_stage,
             "cut_position": exc.cut_position,
@@ -151,7 +151,7 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, _StageScopedMixin, Vie
             "tournament:entry_list",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
-                "pk": self.get_stage().pk,
+                "abbrev": self.league.abbrev,
+                "pk": self.stage.pk,
             },
         )

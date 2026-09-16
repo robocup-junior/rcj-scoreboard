@@ -14,8 +14,8 @@ from django.views.generic import FormView, TemplateView, View
 from core.mixins import (
     EditorRequiredMixin,
     HostRequiredMixin,
-    _LeagueScopedMixin,
-    _TournamentScopedMixin,
+    LeagueScopedMixin,
+    TournamentScopedMixin,
 )
 from core.scopes import can_edit_tournament
 from soccer.inspection import (
@@ -44,7 +44,7 @@ from soccer.models import (
 )
 
 
-class LeagueInspectionProfileView(HostRequiredMixin, _LeagueScopedMixin, FormView):
+class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormView):
     """Create or edit a league's inspection profile. Host-only (config)."""
 
     template_name = "soccer/inspection/profile_form.html"
@@ -52,20 +52,18 @@ class LeagueInspectionProfileView(HostRequiredMixin, _LeagueScopedMixin, FormVie
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["instance"] = LeagueInspectionProfile.objects.filter(
-            league=self.get_league()
-        ).first()
+        kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         return ctx
 
     def form_valid(self, form):
         profile = form.save(commit=False)
-        profile.league = self.get_league()
+        profile.league = self.league
         profile.save()
         messages.success(self.request, "Inspection profile saved.")
         return super().form_valid(form)
@@ -75,19 +73,19 @@ class LeagueInspectionProfileView(HostRequiredMixin, _LeagueScopedMixin, FormVie
             "soccer:inspection_dashboard",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 
 
-class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, TemplateView):
+class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, TemplateView):
     """Teams in a league with each team's robots and today's status."""
 
     template_name = "soccer/inspection/dashboard.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        league = self.get_league()
+        league = self.league
         today = tournament_today(self.tournament)
 
         # Recording stays today-only, but the dashboard can show any date
@@ -131,11 +129,11 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, _LeagueScopedMixin, Tem
         return ctx
 
 
-class InspectionScanRobotView(EditorRequiredMixin, _LeagueScopedMixin, View):
+class InspectionScanRobotView(EditorRequiredMixin, LeagueScopedMixin, View):
     """Resolve a scanned module MAC to the current league's robot page."""
 
     def get(self, request, *args, **kwargs):
-        league = self.get_league()
+        league = self.league
         dashboard = self._dashboard_redirect()
         raw = request.GET.get("mac_address", "")
         mac = normalize_mac(raw)
@@ -187,15 +185,15 @@ class InspectionScanRobotView(EditorRequiredMixin, _LeagueScopedMixin, View):
         return redirect(
             "soccer:inspection_dashboard",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
         )
 
 
-class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
+class _RobotScopedMixin(EditorRequiredMixin, LeagueScopedMixin):
     """Resolve a robot scoped to the league/tournament; reject cross-scope."""
 
     def _get_profile(self):
-        league = self.get_league()
+        league = self.league
         profile = getattr(league, "inspection_profile", None)
         if profile is None:
             raise Http404("League is not inspectable.")
@@ -215,7 +213,7 @@ class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
         number = self.kwargs["number"]
         if not 1 <= number <= profile.robots_per_team:
             raise Http404("No such robot in this league's inspection profile.")
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.get_league())
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
@@ -223,7 +221,7 @@ class _RobotScopedMixin(EditorRequiredMixin, _LeagueScopedMixin):
         return redirect(
             "soccer:robot_inspection",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
             team_pk=self.kwargs["team_pk"],
             number=self.kwargs["number"],
         )
@@ -273,7 +271,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             self.readonly_template_name,
             {
                 "tournament": self.tournament,
-                "league": self.get_league(),
+                "league": self.league,
                 "robot": robot,
                 "team": robot.team,
                 "inspection": inspection,
@@ -332,7 +330,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         return redirect(
             "soccer:inspection_dashboard",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
         )
 
     def _save_measurements(self, inspection, profile, form):
@@ -379,7 +377,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             self.template_name,
             {
                 "tournament": self.tournament,
-                "league": self.get_league(),
+                "league": self.league,
                 "robot": robot,
                 "team": robot.team,
                 "form": form,
@@ -514,7 +512,7 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         return self._redirect_to_robot()
 
 
-class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
+class ModuleRegistryView(EditorRequiredMixin, TournamentScopedMixin, View):
     """Tournament-wide module inventory: register identities, see
     assignments. Assigning to a robot happens on the robot's inspection
     page, where the robot is unambiguous."""
@@ -551,7 +549,7 @@ class ModuleRegistryView(EditorRequiredMixin, _TournamentScopedMixin, View):
         return redirect("soccer:inspection_modules", slug=self.tournament.slug)
 
 
-class ModuleEditView(EditorRequiredMixin, _TournamentScopedMixin, View):
+class ModuleEditView(EditorRequiredMixin, TournamentScopedMixin, View):
     """Edit a module's MAC / type / label. Robot assignment is left
     untouched here — it is managed from the robot inspection page."""
 
@@ -598,7 +596,7 @@ class ModuleEditView(EditorRequiredMixin, _TournamentScopedMixin, View):
         return redirect(self._back_url())
 
 
-class ModuleDeleteView(EditorRequiredMixin, _TournamentScopedMixin, View):
+class ModuleDeleteView(EditorRequiredMixin, TournamentScopedMixin, View):
     def post(self, request, *args, **kwargs):
         module = get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament)
         module.delete()

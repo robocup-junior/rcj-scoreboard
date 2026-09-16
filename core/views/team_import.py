@@ -4,7 +4,7 @@ Split off from :mod:`core.team_views` so the ~180 lines of upload +
 confirm plumbing (session stash, transactional commit, per-row error
 reporting) live next to their own test module instead of crowding the
 CRUD file. All mutating views use ``HostRequiredMixin``; every view
-composes ``_LeagueScopedMixin`` to resolve ``self.get_league()`` from
+composes ``LeagueScopedMixin`` to resolve ``self.league`` from
 the ``<abbrev>`` URL kwarg.
 """
 
@@ -20,7 +20,7 @@ from django.views.generic.edit import FormView
 
 from core.csv_import import parse_teams_csv
 from core.forms import TeamImportUploadForm
-from core.mixins import HostRequiredMixin, _LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def _session_key_for(league):
     return TEAM_IMPORT_SESSION_KEY.format(league_pk=league.pk)
 
 
-class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
+class TeamImportUploadView(HostRequiredMixin, LeagueScopedMixin, FormView):
     """Upload a CSV and render the preview. Host-only.
 
     POST parses the file with core.csv_import.parse_teams_csv.
@@ -49,7 +49,7 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         return ctx
 
     def form_invalid(self, form):
@@ -58,7 +58,7 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
 
     def form_valid(self, form):
         uploaded = form.cleaned_data["csv_file"]
-        parsed = parse_teams_csv(uploaded, self.get_league())
+        parsed = parse_teams_csv(uploaded, self.league)
 
         if parsed.file_errors:
             # Re-render upload form with whole-file errors; no stash.
@@ -72,8 +72,8 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
         has_errors = any(r.action == "error" for r in parsed.rows)
         if not has_errors:
             # Stash the payload for the confirm view.
-            self.request.session[_session_key_for(self.get_league())] = {
-                "league_pk": self.get_league().pk,
+            self.request.session[_session_key_for(self.league)] = {
+                "league_pk": self.league.pk,
                 "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
@@ -96,7 +96,7 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
             "team/import_preview.html",
             {
                 "tournament": self.tournament,
-                "league": self.get_league(),
+                "league": self.league,
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
@@ -104,7 +104,7 @@ class TeamImportUploadView(HostRequiredMixin, _LeagueScopedMixin, FormView):
         )
 
 
-class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
+class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
     """Commit a stashed team import.
 
     POST-only. Reads the stashed payload from
@@ -118,7 +118,7 @@ class TeamImportConfirmView(HostRequiredMixin, _LeagueScopedMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        league = self.get_league()
+        league = self.league
         session_key = _session_key_for(league)
         stash = request.session.get(session_key)
         if not stash:

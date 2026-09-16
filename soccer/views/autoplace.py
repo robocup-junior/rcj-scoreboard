@@ -30,7 +30,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, StageScopedMixin
 from core.nav import append_next
 from soccer.models import Match
 from soccer.scheduling import (
@@ -417,17 +417,17 @@ def _build_plan(stage) -> _AutoplacePlan:
     return plan
 
 
-class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
+class StageAutoplaceView(HostRequiredMixin, StageScopedMixin, View):
     """GET renders the confirm plan; POST runs autoplace_stage."""
 
     template_name = "stage/autoplace_confirm.html"
     http_method_names = ["get", "post", "head", "options"]
 
     def _context(self):
-        stage = self.get_stage()
+        stage = self.stage
         return {
             "tournament": self.tournament,
-            "league": self.get_league(),
+            "league": self.league,
             "stage": stage,
             "plan": _build_plan(stage),
         }
@@ -436,7 +436,7 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
         try:
             result = autoplace_stage(stage, mode="fill", actor=request.user)
         except ValueError as exc:
@@ -459,21 +459,21 @@ class StageAutoplaceView(HostRequiredMixin, _StageScopedMixin, View):
         return redirect(
             "tournament:stage_autoplace_report",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
             pk=stage.pk,
         )
 
 
-class StageAutoplaceReportView(HostRequiredMixin, _StageScopedMixin, TemplateView):
+class StageAutoplaceReportView(HostRequiredMixin, StageScopedMixin, TemplateView):
     """GET pops the stashed report and renders unplaced detail."""
 
     template_name = "stage/autoplace_report.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = self.get_stage()
+        stage = self.stage
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = stage
         payload = self.request.session.pop(_session_key(stage), None)
         ctx["report"] = _AutoplaceReport.from_session(payload)

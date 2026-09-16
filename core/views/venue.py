@@ -3,8 +3,8 @@
 Read views use ``PublicOrMemberMixin``; all mutating views use
 ``HostRequiredMixin`` (editors are scorekeeper-only).
 
-Every view composes ``_LeagueScopedMixin`` to resolve
-``self.get_league()`` from the ``<abbrev>`` URL kwarg. Venue-scoped
+Every view composes ``LeagueScopedMixin`` to resolve
+``self.league`` from the ``<abbrev>`` URL kwarg. Venue-scoped
 views additionally compose ``_VenueScopedMixin`` to resolve
 ``self.get_venue()`` from the ``<pk>`` kwarg.
 
@@ -23,23 +23,23 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import VenueAvailabilityForm, VenueForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Venue
 from core.nav import NextUrlMixin, safe_next_url
 from core.scopes import can_edit_tournament
 
 
-class _VenueScopedMixin(_LeagueScopedMixin):
+class _VenueScopedMixin(LeagueScopedMixin):
     """Adds ``self.get_venue()`` resolving the venue from ``<pk>``.
 
-    Scopes through ``self.get_league().venues`` AND requires
+    Scopes through ``self.league.venues`` AND requires
     ``Venue.tournament_id == self.tournament.pk``. Both checks are
     required: the M2M alone would let a corrupt cross-tournament row
     leak a venue from another tournament; universal (empty-M2M) venues
     are invisible here; multi-league venues appear under every linked
     league within the same tournament.
 
-    Does NOT override dispatch, matching ``_LeagueScopedMixin``'s
+    Does NOT override dispatch, matching ``LeagueScopedMixin``'s
     contract.
     """
 
@@ -48,29 +48,27 @@ class _VenueScopedMixin(_LeagueScopedMixin):
     def get_venue(self) -> Venue:
         if not hasattr(self, "_venue_cache"):
             self._venue_cache = get_object_or_404(
-                self.get_league().venues.filter(tournament_id=self.tournament.pk),
+                self.league.venues.filter(tournament_id=self.tournament.pk),
                 pk=self.kwargs[self.venue_url_kwarg],
             )
         return self._venue_cache
 
 
-class VenueListView(NextUrlMixin, PublicOrMemberMixin, _LeagueScopedMixin, ListView):
+class VenueListView(NextUrlMixin, PublicOrMemberMixin, LeagueScopedMixin, ListView):
     """Per-league venue list. Host-only chrome gated on ``can_edit``."""
 
     template_name = "venue/list.html"
     context_object_name = "venues"
 
     def get_queryset(self):
-        return (
-            self.get_league()
-            .venues.filter(tournament_id=self.tournament.pk)
-            .annotate(availability_count=Count("availability"))
+        return self.league.venues.filter(tournament_id=self.tournament.pk).annotate(
+            availability_count=Count("availability")
         )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         return ctx
 
@@ -85,14 +83,14 @@ class VenueDetailView(NextUrlMixin, PublicOrMemberMixin, _VenueScopedMixin, Temp
         ctx = super().get_context_data(**kwargs)
         venue = self.get_venue()
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["venue"] = venue
         ctx["availability"] = venue.availability.order_by("date", "starts_at")
         ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
         return ctx
 
 
-class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, CreateView):
+class VenueCreateView(NextUrlMixin, HostRequiredMixin, LeagueScopedMixin, CreateView):
     """Create a new venue pinned to the URL league.
 
     ``validate_unique`` catches the common (tournament, name)
@@ -108,14 +106,14 @@ class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, Creat
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.get_league()
+        kwargs["league"] = self.league
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["form_title"] = f"New venue in {self.get_league().abbrev}"
+        ctx["league"] = self.league
+        ctx["form_title"] = f"New venue in {self.league.abbrev}"
         ctx["submit_label"] = "Create"
         return ctx
 
@@ -123,7 +121,7 @@ class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, Creat
         try:
             with transaction.atomic():
                 self.object = form.save()
-                self.object.leagues.set([self.get_league()])
+                self.object.leagues.set([self.league])
         except IntegrityError:
             form.add_error(
                 None,
@@ -143,7 +141,7 @@ class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, Creat
                         "tournament:venue_detail",
                         kwargs={
                             "slug": self.tournament.slug,
-                            "abbrev": self.get_league().abbrev,
+                            "abbrev": self.league.abbrev,
                             "pk": self.object.pk,
                         },
                     )
@@ -152,7 +150,7 @@ class VenueCreateView(NextUrlMixin, HostRequiredMixin, _LeagueScopedMixin, Creat
         return redirect(
             "tournament:venue_list",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
         )
 
 
@@ -173,13 +171,13 @@ class VenueUpdateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, Update
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.get_league()
+        kwargs["league"] = self.league
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["form_title"] = f"Edit venue: {self.object.name}"
         ctx["submit_label"] = "Save"
         return ctx
@@ -192,7 +190,7 @@ class VenueUpdateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, Update
                 "tournament:venue_detail",
                 kwargs={
                     "slug": self.tournament.slug,
-                    "abbrev": self.get_league().abbrev,
+                    "abbrev": self.league.abbrev,
                     "pk": self.object.pk,
                 },
             )
@@ -229,7 +227,7 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["availability_count"] = self.object.availability.count()
         return ctx
 
@@ -238,7 +236,7 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
             "tournament:venue_list",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
             },
         )
 
@@ -264,7 +262,7 @@ class AvailabilityCreateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin,
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["venue"] = self.get_venue()
         ctx["form_title"] = f"New window for {self.get_venue().name}"
         ctx["submit_label"] = "Create"
@@ -283,7 +281,7 @@ class AvailabilityCreateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin,
         return redirect(
             "tournament:venue_detail",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
             pk=self.get_venue().pk,
         )
 
@@ -312,7 +310,7 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["venue"] = self.get_venue()
         ctx["form_title"] = f"Edit window on {self.object.date}"
         ctx["submit_label"] = "Save"
@@ -323,7 +321,7 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
             "tournament:venue_detail",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
                 "pk": self.get_venue().pk,
             },
         )
@@ -356,7 +354,7 @@ class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["venue"] = self.get_venue()
         return ctx
 
@@ -365,7 +363,7 @@ class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
             "tournament:venue_detail",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
                 "pk": self.get_venue().pk,
             },
         )

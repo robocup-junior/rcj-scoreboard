@@ -24,7 +24,7 @@ from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.views import View
 
-from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
@@ -517,7 +517,7 @@ def _summarise(result) -> int:
     return len(result)
 
 
-class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
+class StageGenerateFixturesView(HostRequiredMixin, StageScopedMixin, View):
     """GET renders the confirm plan; POST runs the generator.
 
     Host-only (``HostRequiredMixin``). Editors 403, viewers/anon 404
@@ -530,10 +530,10 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["get", "post", "head", "options"]
 
     def _context(self):
-        stage = self.get_stage()
+        stage = self.stage
         return {
             "tournament": self.tournament,
-            "league": self.get_league(),
+            "league": self.league,
             "stage": stage,
             "plan": _build_plan(stage),
         }
@@ -542,7 +542,7 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
         try:
             result = generate_fixtures(stage, actor=request.user)
         except FixtureGenerationError as exc:
@@ -554,7 +554,7 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
             "tournament:stage_autoplace_confirm",
             kwargs={
                 "slug": self.tournament.slug,
-                "abbrev": self.get_league().abbrev,
+                "abbrev": self.league.abbrev,
                 "pk": stage.pk,
             },
         )
@@ -568,6 +568,6 @@ class StageGenerateFixturesView(HostRequiredMixin, _StageScopedMixin, View):
         return redirect(
             "tournament:entry_list",
             slug=self.tournament.slug,
-            abbrev=self.get_league().abbrev,
+            abbrev=self.league.abbrev,
             pk=stage.pk,
         )

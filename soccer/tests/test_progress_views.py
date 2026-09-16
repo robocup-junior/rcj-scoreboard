@@ -120,7 +120,7 @@ class TestProgressViewPermissions:
         assert resp.status_code == 200
 
     def test_anon_private_gets_404(self, client):
-        # _RoleGuardedMixin runs visibility FIRST: private + anon → 404.
+        # RoleRequiredMixin runs visibility FIRST: private + anon → 404.
         t, league, stage = self._setup()
         resp = client.get(_progress_url(t, league, stage))
         assert resp.status_code == 404

@@ -12,7 +12,7 @@ from collections import OrderedDict
 
 from django.views.generic import TemplateView
 
-from core.mixins import EditorRequiredMixin, _StageScopedMixin
+from core.mixins import EditorRequiredMixin, StageScopedMixin
 from core.scopes import can_edit_tournament
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
@@ -144,7 +144,7 @@ def _progress_sections(stage, matches):
     return [(title, [_row(m) for m in ms]) for title, ms in grouped]
 
 
-class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
+class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     """Per-stage progress board. Editor-only; public equivalent is
     deferred to #30.
 
@@ -158,9 +158,9 @@ class StageProgressView(EditorRequiredMixin, _StageScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        stage = self.get_stage()
+        stage = self.stage
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = stage
         rs = run_state.get_stage_run_state(stage)
         ctx["run_state"] = rs

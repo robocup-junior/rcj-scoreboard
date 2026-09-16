@@ -27,7 +27,7 @@ from core.mixins import (
     HostRequiredMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
-    _TournamentScopedMixin,
+    TournamentScopedMixin,
 )
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
@@ -35,7 +35,7 @@ from core.scopes import can_edit_tournament
 from soccer.models import Referee
 
 
-class _RefereeScopedMixin(_TournamentScopedMixin):
+class _RefereeScopedMixin(TournamentScopedMixin):
     """Adds ``self.get_referee()`` resolving the referee from ``<pk>``.
 
     Scopes through ``self.tournament.referees`` so a referee pk tampered

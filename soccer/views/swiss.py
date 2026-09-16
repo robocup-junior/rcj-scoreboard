@@ -34,7 +34,7 @@ from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.views import View
 
-from core.mixins import HostRequiredMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, StageScopedMixin
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
@@ -312,7 +312,7 @@ def build_next_round_plan(stage) -> _NextRoundPlan:
     )
 
 
-class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
+class StageNextRoundView(HostRequiredMixin, StageScopedMixin, View):
     """GET renders the confirm plan; POST runs generate_swiss_round.
 
     Host-only via ``HostRequiredMixin``. Editors get 403; viewers on
@@ -330,10 +330,10 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
         pass it in to avoid the extra DB round-trips that a second
         ``build_next_round_plan`` call would incur.
         """
-        stage = self.get_stage()
+        stage = self.stage
         return {
             "tournament": self.tournament,
-            "league": self.get_league(),
+            "league": self.league,
             "stage": stage,
             "plan": plan if plan is not None else build_next_round_plan(stage),
         }
@@ -342,7 +342,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
         plan = build_next_round_plan(stage)
         if not plan.can_generate:
             # Re-check preconditions server-side before invoking the
@@ -413,7 +413,7 @@ class StageNextRoundView(HostRequiredMixin, _StageScopedMixin, View):
                 "contact an operator before retrying."
             )
             return render(request, self.template_name, ctx)
-        league = self.get_league()
+        league = self.league
         # Use ``is None`` rather than ``or`` so a legitimate zero-match
         # round (theoretically reachable if the generator's invariants
         # ever change to allow it) does not fall through to a

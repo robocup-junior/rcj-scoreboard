@@ -85,8 +85,8 @@ class MatchEditAccessMixin(EditorRequiredMixin):
             )
         return self._match_cache
 
-    def _ensure_visible_or_404(self, request):
-        # _RoleGuardedMixin.dispatch runs this BEFORE the role check, and
+    def ensure_visible(self, request):
+        # RoleRequiredMixin.dispatch runs this BEFORE the role check, and
         # tournament visibility (public / region admin / membership) does not
         # include referee assignments. A referee assigned to a match in a
         # *private* tournament — the common case, since referees get a
@@ -101,7 +101,7 @@ class MatchEditAccessMixin(EditorRequiredMixin):
         # nonexistent). self.tournament is already set by the caller.
         if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
             return
-        super()._ensure_visible_or_404(request)
+        super().ensure_visible(request)
 
     def has_required_role(self, user, tournament) -> bool:
         # can_edit_match already folds in the editor grant, so this fully

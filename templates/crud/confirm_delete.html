@@ -1,0 +1,30 @@
+{% extends "tournament/_base_confirm.html" %}
+{% comment %}
+  Generic delete confirmation. Context from core.crud.ConfirmDeleteView:
+  confirm_heading, confirm_warning (plain text; override the block for
+  markup), submit_label, cancel_url, delete_error, and confirm_field /
+  confirm_value when the view requires a typed confirmation.
+{% endcomment %}
+
+{% block confirm_heading %}{{ confirm_heading }}{% endblock %}
+
+{% block confirm_warning %}
+  <strong>This action cannot be undone.</strong>
+  {{ confirm_warning }}
+{% endblock %}
+
+{% block confirm_form_extra %}
+  {% if confirm_field %}
+    <label class="form-label" for="{{ confirm_field }}">
+      Type <code>{{ confirm_value }}</code> to confirm:
+    </label>
+    <input type="text" id="{{ confirm_field }}" name="{{ confirm_field }}"
+           class="form-control mb-3{% if delete_error %} is-invalid{% endif %}"
+           {% if delete_error %}aria-invalid="true"{% endif %}
+           autocomplete="off" required>
+  {% endif %}
+{% endblock %}
+
+{% block confirm_submit_label %}{{ submit_label }}{% endblock %}
+
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

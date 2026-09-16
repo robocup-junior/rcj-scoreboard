@@ -1,7 +1,7 @@
 """HTML class-based views for StageEntry CRUD (issue #14).
 
 Mutating views use ``HostRequiredMixin``; read views use
-``PublicOrMemberMixin``. Every view composes ``_StageScopedMixin`` so
+``PublicOrMemberMixin``. Every view composes ``StageScopedMixin`` so
 URL tampering (entry pk under the wrong stage, stage pk under the
 wrong league) 404s instead of silently editing the wrong row.
 
@@ -28,7 +28,7 @@ from django.views.generic import ListView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from core.forms import StageEntryForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _StageScopedMixin
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry
 from core.scopes import can_edit_tournament
 
@@ -45,8 +45,8 @@ def _list_url(view) -> str:
         "tournament:entry_list",
         kwargs={
             "slug": view.tournament.slug,
-            "abbrev": view.get_league().abbrev,
-            "pk": view.get_stage().pk,
+            "abbrev": view.league.abbrev,
+            "pk": view.stage.pk,
         },
     )
 
@@ -141,7 +141,7 @@ def _freeze_redirect_or_none(view):
     the authoritative freeze check happens AFTER
     ``_lock_stage_for_write`` inside each view's write transaction.
     """
-    if _stage_has_frozen_entries(view.get_stage()):
+    if _stage_has_frozen_entries(view.stage):
         messages.error(
             view.request,
             "This stage is frozen. Withdraw teams instead, or "
@@ -152,7 +152,7 @@ def _freeze_redirect_or_none(view):
     return None
 
 
-class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
+class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
     """Entries for one stage.
 
     Read-gated — visible to anyone who can see the tournament. Host-only
@@ -165,15 +165,15 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
     context_object_name = "entries"
 
     def get_queryset(self):
-        return self.get_stage().entries.select_related("team").order_by("group", "seed", "id")
+        return self.stage.entries.select_related("team").order_by("group", "seed", "id")
 
     def get_context_data(self, **kwargs):
         from soccer.models import Match
 
         ctx = super().get_context_data(**kwargs)
-        stage = self.get_stage()
+        stage = self.stage
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
+        ctx["league"] = self.league
         ctx["stage"] = stage
         ctx["is_frozen"] = _stage_has_frozen_entries(stage)
         ctx["has_matches"] = Match.objects.filter(stage=stage).exists()
@@ -185,7 +185,7 @@ class StageEntryListView(PublicOrMemberMixin, _StageScopedMixin, ListView):
         return ctx
 
 
-class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
+class StageEntryCreateView(HostRequiredMixin, StageScopedMixin, CreateView):
     """Add a team to a stage. Host-only. Pre-freeze only."""
 
     # Strip PUT/PATCH/DELETE/TRACE. Django's ``ProcessFormView.put``
@@ -204,20 +204,20 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["stage"] = self.get_stage()
+        kwargs["stage"] = self.stage
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["stage"] = self.get_stage()
-        ctx["form_title"] = f"Add team to {self.get_stage().name}"
+        ctx["league"] = self.league
+        ctx["stage"] = self.stage
+        ctx["form_title"] = f"Add team to {self.stage.name}"
         ctx["submit_label"] = "Add"
         return ctx
 
     def form_valid(self, form):
-        stage = self.get_stage()
+        stage = self.stage
         try:
             with transaction.atomic():
                 # Take the per-stage write lock BEFORE re-checking
@@ -251,7 +251,7 @@ class StageEntryCreateView(HostRequiredMixin, _StageScopedMixin, CreateView):
         return _list_redirect(self)
 
 
-class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
+class StageEntryUpdateView(HostRequiredMixin, StageScopedMixin, UpdateView):
     """Edit ``group`` / ``seed`` on an entry. Host-only. Pre-freeze only.
 
     ``team`` is NOT editable here — the form drops the field on update
@@ -274,24 +274,24 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
         return _freeze_redirect_or_none(self) or super().post(request, *args, **kwargs)
 
     def get_queryset(self):
-        return self.get_stage().entries.all()
+        return self.stage.entries.all()
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs["stage"] = self.get_stage()
+        kwargs["stage"] = self.stage
         return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["stage"] = self.get_stage()
+        ctx["league"] = self.league
+        ctx["stage"] = self.stage
         ctx["form_title"] = f"Edit entry: {self.object.team.name}"
         ctx["submit_label"] = "Save"
         return ctx
 
     def form_valid(self, form):
-        stage = self.get_stage()
+        stage = self.stage
         with transaction.atomic():
             _lock_stage_for_write(stage)
             if _stage_has_frozen_entries(stage):
@@ -324,7 +324,7 @@ class StageEntryUpdateView(HostRequiredMixin, _StageScopedMixin, UpdateView):
         return _list_redirect(self)
 
 
-class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
+class StageEntryDeleteView(HostRequiredMixin, StageScopedMixin, DeleteView):
     """Hard-delete an entry. Host-only. Pre-freeze only.
 
     Post-freeze, the host's only option is Withdraw. The freeze check
@@ -346,18 +346,18 @@ class StageEntryDeleteView(HostRequiredMixin, _StageScopedMixin, DeleteView):
     context_object_name = "entry"
 
     def get_queryset(self):
-        return self.get_stage().entries.select_related("team")
+        return self.stage.entries.select_related("team")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["league"] = self.get_league()
-        ctx["stage"] = self.get_stage()
+        ctx["league"] = self.league
+        ctx["stage"] = self.stage
         ctx.setdefault("delete_error", None)
         return ctx
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
         with transaction.atomic():
             # Lock the stage, then re-fetch the target entry INSIDE
             # the lock. The previous implementation loaded
@@ -397,7 +397,7 @@ def _flip_entry_status(view, target_status):
 
     Reads the entry pk from ``view.kwargs["eid"]`` and the request
     from ``view.request``; callers pass only the target status.
-    Scopes the entry lookup through ``view.get_stage()`` (404 on
+    Scopes the entry lookup through ``view.stage`` (404 on
     cross-stage URL tampering), then inside a single atomic block:
     locks the stage row, locks the target entry row, re-reads the
     status, refuses overwrites of pipeline-owned states (``advanced``
@@ -406,7 +406,7 @@ def _flip_entry_status(view, target_status):
     """
     request = view.request
     entry_id = view.kwargs["eid"]
-    stage = view.get_stage()
+    stage = view.stage
     with transaction.atomic():
         # Lock order Stage → StageEntry is the same order every
         # writer in this module uses; see ``_lock_stage_for_write``
@@ -440,7 +440,7 @@ def _flip_entry_status(view, target_status):
     return _list_redirect(view)
 
 
-class StageEntryWithdrawView(HostRequiredMixin, _StageScopedMixin, View):
+class StageEntryWithdrawView(HostRequiredMixin, StageScopedMixin, View):
     """Flip an entry's status to ``withdrawn``. Host-only. POST-only.
 
     Works both pre- and post-freeze — once fixtures exist, withdraw
@@ -454,7 +454,7 @@ class StageEntryWithdrawView(HostRequiredMixin, _StageScopedMixin, View):
         return _flip_entry_status(self, StageEntry.Status.WITHDRAWN)
 
 
-class StageEntryActivateView(HostRequiredMixin, _StageScopedMixin, View):
+class StageEntryActivateView(HostRequiredMixin, StageScopedMixin, View):
     """Flip a ``withdrawn`` entry back to ``active``. Host-only.
     POST-only."""
 
@@ -464,7 +464,7 @@ class StageEntryActivateView(HostRequiredMixin, _StageScopedMixin, View):
         return _flip_entry_status(self, StageEntry.Status.ACTIVE)
 
 
-class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
+class StageEntryBulkCopyView(HostRequiredMixin, StageScopedMixin, View):
     """Bulk "Copy all teams from league" action.
 
     Creates one ``StageEntry`` per ``Team`` in ``stage.league`` that is
@@ -482,7 +482,7 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        stage = self.get_stage()
+        stage = self.stage
 
         with transaction.atomic():
             # Lock the stage row and re-check freeze inside the same
@@ -529,7 +529,7 @@ class StageEntryBulkCopyView(HostRequiredMixin, _StageScopedMixin, View):
         return _list_redirect(self)
 
 
-class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
+class StageUnfreezeView(HostRequiredMixin, StageScopedMixin, View):
     """Clear ``frozen_at`` on every entry in the stage. Host-only.
 
     **UX: GET first, POST to commit.** Once fixture generation (#20)
@@ -555,12 +555,12 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
     template_name = "stage_entry/unfreeze_confirm.html"
 
     def _context(self):
-        stage = self.get_stage()
+        stage = self.stage
         from soccer.models import Match
 
         return {
             "tournament": self.tournament,
-            "league": self.get_league(),
+            "league": self.league,
             "stage": stage,
             "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
             "match_count": Match.objects.filter(stage=stage).count(),
@@ -575,7 +575,7 @@ class StageUnfreezeView(HostRequiredMixin, _StageScopedMixin, View):
         from core.models import StageRound
         from soccer.models import Match
 
-        stage = self.get_stage()
+        stage = self.stage
         count = 0
         match_count = 0
         with transaction.atomic():
