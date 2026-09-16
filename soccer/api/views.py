@@ -26,10 +26,10 @@ from soccer.inspection import (
 )
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission, Robot
 from soccer.scheduling import effective_match_duration
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
-from soccer.views import (
-    _coerce_nonneg_int,
+from soccer.services.match_writes import (
+    coerce_nonneg_int,
     commit_match_result_cas,
+    resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
 )
 
@@ -658,9 +658,9 @@ class MatchResultAPIView(View):
             )
 
         errors = {}
-        home = _coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
-        away = _coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
-        version = _coerce_nonneg_int(body.get("version"), "version", errors)
+        home = coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
+        away = coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
+        version = coerce_nonneg_int(body.get("version"), "version", errors)
         idem = body.get("idempotency_key")
         if not isinstance(idem, str) or not idem.strip():
             errors["idempotency_key"] = ["required"]

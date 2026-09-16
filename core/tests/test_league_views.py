@@ -340,8 +340,8 @@ def test_detail_view_upcoming_is_capped(client):
 
     from django.utils import timezone
 
-    from core.league_views import UPCOMING_MATCHES_LIMIT
     from core.tests.factories import StageFactory
+    from core.views.league import UPCOMING_MATCHES_LIMIT
     from soccer.tests.factories import MatchFactory
 
     t = TournamentFactory(is_public=True)

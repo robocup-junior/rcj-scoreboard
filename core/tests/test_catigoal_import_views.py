@@ -169,7 +169,7 @@ def test_confirm_without_session_redirects(client):
 def test_confirm_rechecks_region_permission(client):
     # User administers "other" (so the dispatch mixin passes) but the stash
     # targets "europe" — confirm must re-verify and refuse (no IDOR via stash).
-    from core.catigoal_import_views import SESSION_KEY
+    from core.views.catigoal_import import SESSION_KEY
 
     u = UserFactory()
     RegionFactory(slug="europe")
@@ -228,7 +228,7 @@ def test_non_catigoal_matches_block_confirm_and_hide_button(client, patched_fetc
 def test_confirm_reapplies_timezone_guard(client, patched_fetch):
     # A stash for a feed with no timezone (RCJE2025) and no override must be
     # re-gated at confirm, not committed (the feed is re-fetched there).
-    from core.catigoal_import_views import SESSION_KEY
+    from core.views.catigoal_import import SESSION_KEY
 
     _u, _r = _region_admin(client)
     s = client.session

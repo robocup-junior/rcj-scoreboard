@@ -22,7 +22,7 @@ from core.forms import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, _LeagueScopedMixin
 from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament
-from soccer.advance_views import _advance_state
+from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6

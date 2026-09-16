@@ -535,7 +535,7 @@ def test_status_flip_takes_the_stage_lock(client, monkeypatch):
     ``_flip_entry_status``, this test fails loudly — otherwise the
     behavioural tests stay green and the silent regression lands.
     """
-    from core import stage_entry_views
+    from core.views import stage_entry as stage_entry_views
 
     calls = []
     original = stage_entry_views._lock_stage_for_write

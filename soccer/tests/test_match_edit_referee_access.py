@@ -1,7 +1,7 @@
 """Assigned referees may edit their own matches.
 
-The web match view (:class:`~soccer.views.MatchEditView`) and the
-"Open in referee app" mint (:class:`~soccer.views.MatchCapabilityTokenCreateView`)
+The web match view (:class:`~soccer.views.match_edit.MatchEditView`) and the
+"Open in referee app" mint (:class:`~soccer.views.match_edit.MatchCapabilityTokenCreateView`)
 were previously editor-only (tournament-wide ``can_enter_results``).
 These tests pin the widened rule: a referee assigned to a *specific*
 match may edit that match, but gains no rights on any other match — and

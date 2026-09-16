@@ -588,9 +588,9 @@ class TestPostErrorRerender:
         client,
         monkeypatch,
     ):
-        from core import fixture_generation_views
         from soccer.fixtures import FixtureGenerationError
         from soccer.models import Match
+        from soccer.views import fixtures as fixture_generation_views
 
         t, stage = _rr_stage_with_entries(n=4)
 
@@ -615,7 +615,7 @@ class TestSummarise:
     """
 
     def test_list_of_matches_returns_len(self):
-        from core.fixture_generation_views import _summarise
+        from soccer.views.fixtures import _summarise
 
         # Plain list[Match] shape (what RR/SE return). Use small ints
         # as stand-ins — _summarise doesn't touch the objects.
@@ -627,9 +627,9 @@ class TestSummarise:
         summariser must count it so the success flash says "3 matches"
         not "2 matches" for N=5.
         """
-        from core.fixture_generation_views import _summarise
         from soccer.fixtures import generate_swiss_round
         from soccer.models import Match
+        from soccer.views.fixtures import _summarise
 
         stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
         SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
@@ -651,9 +651,9 @@ class TestSummarise:
         instance; even if every match for the stage is wiped before
         _summarise runs, the stashed count survives.
         """
-        from core.fixture_generation_views import _summarise
         from soccer.fixtures import generate_swiss_round
         from soccer.models import Match
+        from soccer.views.fixtures import _summarise
 
         stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
         SoccerStageConfigFactory(stage=stage, swiss_rounds=3)

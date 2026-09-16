@@ -20,10 +20,13 @@ import cycle.
 
 from __future__ import annotations
 
+import copy
 import logging
 
+from auditlog.models import LogEntry
 from django.db import transaction
 
+from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
 
@@ -110,3 +113,115 @@ def resolve_downstream_placeholders_best_effort(
         )
         return False
     return True
+
+
+# PostgreSQL int4 upper bound. Any user-supplied integer that reaches a
+# CAS filter or goals field must be capped before the query: PG rejects
+# out-of-range binds at the driver level and surfaces as a 500 unless
+# we clamp. Used by `coerce_nonneg_int` (JSON goals / version) and by
+# `MatchReopenView._parse_version` (form version); the former returns a
+# per-field error, the latter routes to the 409-conflict template.
+MAX_INT4 = 2_147_483_647
+
+
+def shadow_validate_match_payload(match, payload):
+    """Apply ``payload`` to a copy of ``match`` and return per-field errors.
+
+    QuerySet.update() bypasses Match.save() and therefore the model's
+    invariant checks, so write paths must run this manually before the
+    CAS to surface things like the single-elim no-tie rule. The shadow
+    copy keeps the caller's ``match`` reference clean for the auditlog
+    diff that follows.
+
+    Returns the dict ``Match._validation_errors()`` returns; empty when
+    the payload is valid.
+    """
+    shadow = copy.copy(match)
+    for key, value in payload.items():
+        if key == "version":
+            continue
+        setattr(shadow, key, value)
+    return shadow._validation_errors()
+
+
+def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
+    """Run the optimistic-lock CAS write for a match-result update.
+
+    Snapshots MATCH_RESULT_AUDIT_FIELDS, executes the filtered
+    ``Match.objects.filter(...).update(**payload)`` inside an atomic block,
+    refreshes ``match`` in place on success, and emits an explicit auditlog
+    entry (``QuerySet.update()`` bypasses the auditlog pre_save signal).
+
+    ``extra_filters`` lets the JSON endpoint require status=SCHEDULED and
+    both teams resolved at the moment of the write — those keep the WHERE
+    clause aligned with the endpoint's pre-checks so a stale/changed row
+    cannot be silently overwritten. /edit/ does not need them; the form
+    flow accepts every transition the state machine allows.
+
+    On success: refreshes ``match`` in place from the DB and returns True.
+    On a CAS miss: returns False and leaves ``match`` unchanged; callers
+    that need current row state for a 409 response must re-fetch.
+
+    A per-stage ``SELECT FOR UPDATE`` is taken before the CAS so the
+    write serialises with stage-level destructive operations (unfreeze,
+    fixture generation) that take the same lock. Without this, an
+    editor's successful save could be immediately undone by a concurrent
+    host unfreeze without the editor seeing any failure indication.
+    """
+    pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
+    filters = {"pk": match.pk, "version": submitted_version}
+    if extra_filters:
+        filters.update(extra_filters)
+    with transaction.atomic():
+        # Stage SFU: serialise with unfreeze / fixture-generation which
+        # can delete or rewrite matches on this stage. Without this,
+        # a concurrent unfreeze POST can wipe the row between the CAS
+        # and the editor's "Saved" response, producing silent data
+        # loss. On SQLite select_for_update is a no-op; the race is
+        # only fully guarded on PostgreSQL (production).
+        Stage.objects.select_for_update().filter(pk=match.stage_id).get()
+        updated = Match.objects.filter(**filters).update(**payload)
+        if updated != 1:
+            return False
+        match.refresh_from_db()
+        # version + updated_at always differ post-CAS so the diff is never
+        # empty; auditlog-default force_log is not needed.
+        changes = {
+            f: [str(pre_cas[f]), str(getattr(match, f))]
+            for f in MATCH_RESULT_AUDIT_FIELDS
+            if pre_cas[f] != getattr(match, f)
+        }
+        LogEntry.objects.log_create(
+            match,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes=changes,
+        )
+    return True
+
+
+def coerce_nonneg_int(value, field, errors):
+    """Parse a non-negative int; on failure record a field error and return None.
+
+    Stricter than ``int(value)``: rejects bools (Python int subclass), floats,
+    scientific-notation strings, leading-sign strings, and anything that would
+    silently truncate or overflow. Mirrors what Django's IntegerField+MinValue
+    would do via the form, since this code path is form-free.
+    """
+    if value is None or value == "":
+        errors[field] = ["required"]
+        return None
+    if isinstance(value, bool):
+        errors[field] = ["must be a non-negative integer"]
+        return None
+    if isinstance(value, int):
+        n = value
+    elif isinstance(value, str) and value.isdecimal():
+        n = int(value)
+    else:
+        errors[field] = ["must be a non-negative integer"]
+        return None
+    if n < 0 or n > MAX_INT4:
+        errors[field] = ["must be a non-negative integer in range"]
+        return None
+    return n

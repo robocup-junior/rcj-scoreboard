@@ -743,7 +743,7 @@ class TestPostErrorRerender:
 
             raise FixtureGenerationError("boom")
 
-        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
         assert b"boom" in resp.content
@@ -769,7 +769,7 @@ class TestPostErrorRerender:
         def boom(stage, *, actor=None):
             raise ValidationError("boom-from-match-save")
 
-        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
         client.force_login(_make_host(t))
         resp = client.post(_post_url(stage))
         assert resp.status_code == 200
@@ -795,7 +795,7 @@ class TestPostErrorRerender:
         def boom(stage, *, actor=None):
             raise IntegrityError("UNIQUE constraint failed: secret-schema-detail")
 
-        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom)
+        monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
         client.force_login(_make_host(t))
         with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
             resp = client.post(_post_url(stage))
@@ -863,7 +863,7 @@ class TestPostErrorRerender:
             # Plain ValidationError -- NOT FixtureGenerationError.
             raise ValidationError("unexpected-from-match-save")
 
-        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom_unexpected)
+        monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom_unexpected)
         with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
             resp = client.post(_post_url(stage))
         assert resp.status_code == 200
@@ -892,7 +892,7 @@ class TestPostErrorRerender:
         def boom_domain(stage, *, actor=None):
             raise FixtureGenerationError("domain-rejection")
 
-        monkeypatch.setattr("core.swiss_round_views.generate_swiss_round", boom_domain)
+        monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom_domain)
         with caplog.at_level(logging.ERROR, logger="core.swiss_round_views"):
             resp = client.post(_post_url(stage))
         assert resp.status_code == 200

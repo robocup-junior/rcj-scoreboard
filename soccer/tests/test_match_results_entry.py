@@ -859,7 +859,7 @@ class TestCommitMatchResultCasStageLock:
         from django.db.models import F
 
         from core.models import Stage
-        from soccer.views import commit_match_result_cas
+        from soccer.services.match_writes import commit_match_result_cas
 
         tournament, match = _tournament_with_match()
         editor = _editor(tournament)

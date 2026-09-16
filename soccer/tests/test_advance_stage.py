@@ -273,7 +273,7 @@ class TestAdvancePreviewWarnings:
             source_all_draws=True,
         )
         # Smoke check the fixture actually triggers a tie.
-        from soccer.advance_views import _advance_state
+        from soccer.views.advance import _advance_state
 
         state = _advance_state(target)
         assert state.tie_at_cut is True, "fixture must produce a tie at cut"
@@ -350,8 +350,8 @@ class TestAdvanceConfirmTieAtCut:
             se_bracket_size=2,
             source_all_draws=True,
         )
-        from core.auto_seed_views import _serialize_cut_snapshot
-        from soccer.advance_views import _advance_state
+        from soccer.views.advance import _advance_state
+        from soccer.views.seeding import _serialize_cut_snapshot
 
         state = _advance_state(target)
         assert state.tie_at_cut is True
@@ -447,7 +447,7 @@ class TestAdvanceConfirmRejections:
             raise FixtureGenerationError("synthetic generator failure")
 
         monkeypatch.setattr(
-            "soccer.advance_views.generate_single_elim",
+            "soccer.views.advance.generate_single_elim",
             boom,
         )
         client, _ = _host_client(client, t)
@@ -471,7 +471,7 @@ class TestAdvanceConfirmRejections:
             raise ValueError("auto-placement disabled in template")
 
         monkeypatch.setattr(
-            "soccer.advance_views.autoplace_stage",
+            "soccer.views.advance.autoplace_stage",
             boom,
         )
         client, _ = _host_client(client, t)

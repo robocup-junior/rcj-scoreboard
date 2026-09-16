@@ -26,7 +26,6 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
-from core.auto_seed_views import _deserialize_cut_snapshot, _serialize_cut_snapshot
 from core.mixins import HostRequiredMixin, _StageScopedMixin
 from core.models import Stage, StageEntry
 from soccer import standings
@@ -42,6 +41,7 @@ from soccer.services.auto_seed import (
     _detect_cut_tie,
     auto_seed_from_source,
 )
+from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
 _NON_ADJACENT_ERROR = (
     "Advance flow currently supports only direct-next SE targets "

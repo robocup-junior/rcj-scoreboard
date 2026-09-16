@@ -409,7 +409,7 @@ class TestPredictPreconditionParity:
         and assert the precondition layer catches them first
         (i.e., plan.can_run is False before dry-run runs).
         """
-        from core.autoplace_views import _build_plan
+        from soccer.views.autoplace import _build_plan
 
         # 1. autoplace_enabled=False
         t = TournamentFactory(is_public=True)
@@ -516,7 +516,7 @@ class TestStageAutoplacePost:
     def test_post_value_error_re_renders_confirm(self, client, monkeypatch):
         tournament, league, stage = self._setup_happy()
 
-        from core import autoplace_views
+        from soccer.views import autoplace as autoplace_views
 
         def _boom(*args, **kwargs):
             raise ValueError("boom")
@@ -658,8 +658,8 @@ class TestUnplacedReasonLabelCompleteness:
     """
 
     def test_every_enum_member_has_a_label(self):
-        from core.autoplace_views import _UNPLACED_REASON_LABELS
         from soccer.scheduling import UnplacedReason
+        from soccer.views.autoplace import _UNPLACED_REASON_LABELS
 
         for member in UnplacedReason:
             assert member.value in _UNPLACED_REASON_LABELS, (
@@ -766,7 +766,7 @@ class TestAutoplacePreconditionFixLinks:
         the host loops back after adding the missing data."""
         from urllib.parse import quote
 
-        from core.autoplace_views import _build_plan
+        from soccer.views.autoplace import _build_plan
 
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament, abbrev="IR")
@@ -783,7 +783,7 @@ class TestAutoplacePreconditionFixLinks:
         """generate-fixtures and tournament-edit don't honor ``next`` yet
         (round-trip extension tracked in #77), so their fix-links must NOT
         promise a round-trip — only the venue/referee links carry ``next``."""
-        from core.autoplace_views import _build_plan
+        from soccer.views.autoplace import _build_plan
 
         tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
         league = LeagueFactory(tournament=tournament, abbrev="IR")

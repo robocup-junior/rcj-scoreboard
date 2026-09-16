@@ -8,8 +8,8 @@ from django.contrib.sessions.models import Session
 from django.core import mail
 from sesame.utils import get_query_string
 
-from core.auth_views import SESSION_CHALLENGE_KEY
 from core.tests.factories import UserFactory
+from core.views.auth import SESSION_CHALLENGE_KEY
 
 
 @pytest.fixture(autouse=True)
@@ -224,7 +224,7 @@ def test_smtp_failure_returns_generic_302_not_500(client, monkeypatch):
     def dead_send_mail(*_args, **_kwargs):
         raise smtplib.SMTPConnectError(421, b"simulated outage")
 
-    monkeypatch.setattr("core.auth_views.send_mail", dead_send_mail)
+    monkeypatch.setattr("core.views.auth.send_mail", dead_send_mail)
 
     response = client.post(LOGIN_URL, {"email": "smtp-down@example.test"})
     assert response.status_code == 302

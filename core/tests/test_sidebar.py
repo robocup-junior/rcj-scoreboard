@@ -621,7 +621,7 @@ class TestNavItemsRemoved:
             except SyntaxError:
                 continue
             for node in ast.walk(tree):
-                # `from core.tournament_views import _nav_items`
+                # `from core.views.tournament import _nav_items`
                 if isinstance(node, ast.ImportFrom) and any(
                     alias.name == "_nav_items" for alias in node.names
                 ):

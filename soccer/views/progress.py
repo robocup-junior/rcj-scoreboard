@@ -14,9 +14,9 @@ from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, _StageScopedMixin
 from core.scopes import can_edit_tournament
-from core.swiss_round_views import build_next_round_plan
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.views.swiss import build_next_round_plan
 
 SCORE_SEPARATOR = "\N{EN DASH}"
 
