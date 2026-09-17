@@ -1,33 +1,19 @@
-// Progressive-enhancement searchable combobox for the "attach an existing
-// module" picker on the robot inspection page. Targets any
-// <form data-module-combobox> that wraps a required <select name="module_pk">.
-// It hides the native select (which stays the submitted control) and builds
-// a text input + filtered listbox: type part of a MAC / label / type, pick a
-// result, then Assign. With JS off the plain <select> is shown and works as
-// before, so the server flow (POST module_pk -> RobotModuleAttachView, which
-// re-validates the pk) is untouched either way.
+// Searchable combobox for the "attach an existing module" picker: for each
+// <form data-module-combobox>, hide the required <select name="module_pk">
+// (still the submitted control) and drive it from a text input + listbox.
 (function () {
   "use strict";
 
   var forms = document.querySelectorAll("form[data-module-combobox]");
-  Array.prototype.forEach.call(forms, function (form, formIndex) {
-    setup(form, formIndex);
-  });
+  Array.prototype.forEach.call(forms, function (form, formIndex) { setup(form, formIndex); });
 
   function setup(form, formIndex) {
     var select = form.querySelector('select[name="module_pk"]');
-    if (!select) {
-      return;
-    }
+    if (!select) return;
 
-    // Build the searchable item list from the real <option>s, skipping the
-    // empty placeholder. data-search carries MAC + label + type; the visible
-    // text mirrors the option label (MAC · label).
     var items = Array.prototype.slice
       .call(select.options)
-      .filter(function (opt) {
-        return opt.value;
-      })
+      .filter(function (opt) { return opt.value; })
       .map(function (opt) {
         return {
           value: opt.value,
@@ -35,15 +21,10 @@
           search: (opt.getAttribute("data-search") || opt.textContent).toLowerCase(),
         };
       });
-    if (items.length === 0) {
-      return;
-    }
+    if (items.length === 0) return;
 
-    // Hide the native select but keep it in the form as the submitted
-    // control. Drop `required` from it: a display:none required control is
-    // not focusable, so the browser would block submit with a console error
-    // instead of showing UI. We enforce "must pick one" in the submit
-    // handler below instead.
+    // A display:none required control is not focusable, so the browser would
+    // block submit silently; "must pick one" is enforced in the submit handler.
     select.style.display = "none";
     select.required = false;
     select.setAttribute("aria-hidden", "true");
@@ -126,8 +107,7 @@
           li.setAttribute("aria-selected", "false");
           li.textContent = it.label;
           li.dataset.value = it.value;
-          // mousedown (not click) so the choice registers before the input's
-          // blur closes the list.
+          // mousedown, not click: the choice must register before blur closes the list.
           li.addEventListener("mousedown", function (e) {
             e.preventDefault();
             choose(it);
@@ -146,20 +126,12 @@
       close();
     }
 
-    // Any edit invalidates a prior pick, so the user can't Assign a stale
-    // selection that no longer matches what's typed.
-    function clearSelection() {
-      if (select.value) {
-        select.value = "";
-      }
-    }
-
     input.addEventListener("focus", function () {
       render();
       open();
     });
     input.addEventListener("input", function () {
-      clearSelection();
+      if (select.value) select.value = ""; // any edit invalidates a prior pick
       render();
       open();
     });
@@ -187,11 +159,7 @@
       }
     });
 
-    document.addEventListener("click", function (e) {
-      if (!wrap.contains(e.target)) {
-        close();
-      }
-    });
+    document.addEventListener("click", function (e) { if (!wrap.contains(e.target)) close(); });
 
     form.addEventListener("submit", function (e) {
       if (!select.value) {
