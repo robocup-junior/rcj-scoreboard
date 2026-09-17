@@ -1,17 +1,8 @@
-"""Host-initiated manual referee assignment (relaxed).
+"""Host-initiated manual referee assignment.
 
-The bulk auto-placer and the admin inline create ``MatchReferee`` rows
-through ``MatchReferee.clean()`` (strict: availability window + league
-eligibility + no team conflict required). This service is the *host
-override* path: it enforces only the hard structural guards and reports
-the rest as non-blocking warnings, so a host can place a specific
-referee even before availability windows are entered.
-
-It persists via ``MatchReferee.objects.bulk_create`` — the model's
-documented raw-write escape hatch that bypasses ``clean()`` and the
-``m2m_changed`` guard. The read-only predicate helpers below mirror the
-ORM filters in ``MatchReferee.clean`` / ``scheduling.check_referee_eligibility``;
-we mirror rather than refactor that validated code on purpose.
+Unlike the auto-placer (which goes through the strict ``MatchReferee.clean()``), this
+path enforces only the hard structural guards and reports availability / eligibility /
+team-conflict problems as non-blocking warnings.
 """
 
 from __future__ import annotations
@@ -32,33 +23,18 @@ from soccer.scheduling import effective_match_duration
 def _has_covering_window(referee, match) -> bool:
     end = match.scheduled_start + effective_match_duration(match)
     return RefereeAvailability.objects.filter(
-        referee=referee,
-        starts_at__lte=match.scheduled_start,
-        ends_at__gte=end,
-    ).exists()
-
-
-def _league_eligible(referee, match) -> bool:
-    return RefereeLeagueEligibility.objects.filter(
-        referee=referee, league_id=match.stage.league_id
+        referee=referee, starts_at__lte=match.scheduled_start, ends_at__gte=end
     ).exists()
 
 
 def _conflicted_sides(referee, match) -> list[str]:
-    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
-    if not team_ids:
-        return []
+    team_ids = {"home": match.home_team_id, "away": match.away_team_id}
     conflicted = set(
-        RefereeTeamConflict.objects.filter(referee=referee, team_id__in=team_ids).values_list(
-            "team_id", flat=True
-        )
+        RefereeTeamConflict.objects.filter(
+            referee=referee, team_id__in=[tid for tid in team_ids.values() if tid is not None]
+        ).values_list("team_id", flat=True)
     )
-    sides = []
-    if match.home_team_id in conflicted:
-        sides.append("home")
-    if match.away_team_id in conflicted:
-        sides.append("away")
-    return sides
+    return [side for side, tid in team_ids.items() if tid in conflicted]
 
 
 def assignment_warnings(match, referee) -> list[str]:
@@ -68,10 +44,11 @@ def assignment_warnings(match, referee) -> list[str]:
         warnings.append("Match is not scheduled yet — availability can't be checked.")
     elif not _has_covering_window(referee, match):
         warnings.append("No availability window covering this match slot.")
-    if not _league_eligible(referee, match):
+    if not RefereeLeagueEligibility.objects.filter(
+        referee=referee, league_id=match.stage.league_id
+    ).exists():
         warnings.append(f"Referee is not marked eligible for {match.stage.league.name}.")
-    sides = _conflicted_sides(referee, match)
-    if sides:
+    if sides := _conflicted_sides(referee, match):
         suffix = "s" if len(sides) > 1 else ""
         warnings.append(f"Referee has a conflict with the {' and '.join(sides)} team{suffix}.")
     return warnings
@@ -82,13 +59,7 @@ class AssignmentError(Exception):
 
 
 def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchReferee:
-    """Assign ``referee`` to ``match`` with ``role``, relaxed.
-
-    Enforces only the hard guards (active, same tournament, not a bye,
-    known role, not already assigned) and persists via bulk_create,
-    bypassing the soft ``clean()`` checks. Raises ``AssignmentError``
-    with a user-facing message on any hard-guard failure.
-    """
+    """Assign with only the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks."""
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
     if not referee.active:
@@ -102,9 +73,6 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role)]
             )
-    # role is already validated against MatchReferee.Role.values above, so the
-    # (match, referee) unique constraint is the only constraint that can
-    # realistically fire here — the "already assigned" message is accurate.
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]
@@ -112,16 +80,15 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
 
 def assignable_referees(match):
     """Active referees in the match's tournament not already assigned."""
-    tournament_id = match.stage.league.tournament_id
     assigned_ids = MatchReferee.objects.filter(match=match).values_list("referee_id", flat=True)
     return (
-        Referee.objects.filter(tournament_id=tournament_id, active=True)
+        Referee.objects.filter(tournament_id=match.stage.league.tournament_id, active=True)
         .exclude(pk__in=assigned_ids)
         .order_by(F("position").asc(nulls_last=True), "last_name", "first_name")
     )
 
 
 def remove_referee(match, mr_pk) -> bool:
-    """Delete the assignment row scoped to ``match``. True if one was removed."""
+    """Delete the assignment row scoped to ``match``; True if one was removed."""
     deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
     return bool(deleted)

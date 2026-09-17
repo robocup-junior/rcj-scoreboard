@@ -7,11 +7,7 @@ from django.views.generic import View
 
 
 class RefereeAppLandingView(View):
-    """Fallback page for the App Link when the app is not installed.
-
-    When the app IS installed the OS intercepts /r/<token> and this view is
-    never hit. It never echoes the token into the (cacheable) HTML.
-    """
+    """Fallback for ``/r/<token>/`` when the app is not installed; never echoes the token."""
 
     def get(self, request, token):
         resp = render(
