@@ -70,7 +70,7 @@ class PlannedVenue:
 class PlannedStageEntry:
     stage_key: tuple
     catigoal_team_id: int
-    group: int | None = None  # round-robin group (from the team's matches), else None
+    group: int | None = None
 
 
 @dataclass
@@ -95,8 +95,7 @@ class PlannedMatch:
     group: int | None = None
     code: str = ""
     already_scored: bool = False
-    # Ordered (first_name, last_name) tuples from the feed; first = head ref.
-    referees: tuple = ()
+    referees: tuple = ()  # ordered (first_name, last_name); first = main official
 
 
 @dataclass
@@ -125,6 +124,9 @@ class Plan:
     matches: list = field(default_factory=list)
     referees: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+
+    def warn(self, kind, message):
+        self.warnings.append(ImportWarning(kind=kind, message=message))
 
     def summary(self):
         out = {}

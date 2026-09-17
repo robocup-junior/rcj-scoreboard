@@ -43,7 +43,6 @@ testpaths = [
     "tests",
     "core/tests",
     "soccer/tests",
-    "public/tests",
 ]
 filterwarnings = [
     "error",
@@ -71,7 +70,7 @@ ALLOWED_HOSTS = "testserver"
 USE_MANIFEST_STATIC = "0"
 
 [tool.coverage.run]
-source = ["core", "soccer", "public", "rcj_scoreboard"]
+source = ["core", "soccer", "rcj_scoreboard"]
 omit = [
     # Parent spec §14: "No coverage on migrations, admin config."
     "*/migrations/*",

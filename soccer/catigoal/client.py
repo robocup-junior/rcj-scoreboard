@@ -1,9 +1,4 @@
-"""Read-only fetch of CatiGoal's public DRF feed.
-
-Uses stdlib urllib (no new dependency) because Part 1 only issues GETs.
-The later push-back phase, which needs Django session + CSRF, is the place
-to introduce ``requests`` if desired.
-"""
+"""Read-only fetch of CatiGoal's public JSON feed (stdlib urllib; GETs only)."""
 
 import json
 import urllib.request
@@ -13,7 +8,7 @@ DEFAULT_BASE_URL = "https://catigoal.com"
 
 
 class CatigoalError(Exception):
-    """Raised when a CatiGoal endpoint is unreachable or returns bad JSON."""
+    """A CatiGoal endpoint was unreachable, returned bad JSON, or a malformed feed."""
 
 
 @dataclass(frozen=True)
@@ -29,7 +24,7 @@ def _get_json(url, *, opener, timeout):
     try:
         with opener.open(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8")
-    except OSError as exc:  # URLError/HTTPError/socket timeout all subclass OSError
+    except OSError as exc:  # URLError/HTTPError/timeouts all subclass OSError
         raise CatigoalError(f"Failed to fetch {url}: {exc}") from exc
     try:
         return json.loads(body)
@@ -38,13 +33,12 @@ def _get_json(url, *, opener, timeout):
 
 
 def fetch_feed(slug, *, base_url=DEFAULT_BASE_URL, opener=None, timeout=30):
-    """Fetch the matches + leagues payloads for ``slug``. Returns a RawFeed."""
     opener = opener or urllib.request.build_opener()
     base = base_url.rstrip("/")
-    matches = _get_json(
-        f"{base}/rest/v1/{slug}/matches?format=json", opener=opener, timeout=timeout
+    payloads = [
+        _get_json(f"{base}/rest/v1/{slug}/{resource}?format=json", opener=opener, timeout=timeout)
+        for resource in ("matches", "leagues")
+    ]
+    return RawFeed(
+        slug=slug, base_url=base, matches_payload=payloads[0], leagues_payload=payloads[1]
     )
-    leagues = _get_json(
-        f"{base}/rest/v1/{slug}/leagues?format=json", opener=opener, timeout=timeout
-    )
-    return RawFeed(slug=slug, base_url=base, matches_payload=matches, leagues_payload=leagues)

@@ -46,7 +46,6 @@ the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md).
 |---|---|
 | `core/` | Users, regions, tournaments, leagues, stages, teams, venues, auth, scopes/permissions, `/healthz/` |
 | `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
-| `public/` | Public-facing views (placeholder; Phase 1 is host/editor-first) |
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
 | `docs/` | Design specs, UI design language, deployment guide, mockups |

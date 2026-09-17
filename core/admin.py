@@ -21,8 +21,6 @@ User = get_user_model()
 
 
 class EmailUserCreationForm(AdminUserCreationForm):
-    """Add form that requires email (our USERNAME_FIELD) instead of username."""
-
     class Meta(AdminUserCreationForm.Meta):
         model = User
         fields = ("email",)
@@ -35,8 +33,6 @@ class EmailUserChangeForm(UserChangeForm):
 
 @admin.register(User)
 class UserModelAdmin(BaseUserAdmin):
-    """User admin adapted for email-as-username model."""
-
     form = EmailUserChangeForm
     add_form = EmailUserCreationForm
     ordering = ("email",)
@@ -160,11 +156,8 @@ class TeamModelAdmin(admin.ModelAdmin):
 
 
 class _VenueAdminForm(forms.ModelForm):
-    """Admin form that enforces Venue.leagues ⊆ tournament.leagues on
-    both add and change. The queryset narrowing in
-    ``VenueModelAdmin.formfield_for_manytomany`` is a UX improvement
-    on the change form; this validation is the load-bearing invariant.
-    """
+    """Enforces Venue.leagues within the venue's tournament; the picker
+    narrowing in the admin is UX only."""
 
     class Meta:
         model = Venue
@@ -201,11 +194,6 @@ class VenueModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        """Scope the ``leagues`` picker to the same tournament as the
-        venue being edited. Without this, the admin shows every league
-        across every tournament and lets a host attach cross-tournament
-        leagues — bad scheduling state that the parent spec defers to
-        #13 but which is reachable today through the admin."""
         if db_field.name == "leagues":
             venue_id = request.resolver_match.kwargs.get("object_id")
             if venue_id:
@@ -218,16 +206,8 @@ class VenueModelAdmin(admin.ModelAdmin):
 @admin.register(StageEntry)
 class StageEntryModelAdmin(admin.ModelAdmin):
     list_display = ("team", "stage", "group", "seed", "status", "frozen_at")
-    list_filter = (
-        "status",
-        "stage__league__tournament",
-        "stage__league",
-    )
+    list_filter = ("status", "stage__league__tournament", "stage__league")
     list_select_related = ("team", "stage", "stage__league")
-    search_fields = (
-        "team__name",
-        "stage__name",
-        "stage__league__name",
-    )
+    search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)
