@@ -9,13 +9,7 @@ from django.utils import timezone
 
 
 class MatchCapabilityToken(models.Model):
-    """Per-match, single-use bearer credential for the referee app.
-
-    The link carries ``<selector>.<secret>``. ``selector`` is the public,
-    indexed lookup key; ``verifier_hash`` is the SHA-256 of the high-entropy
-    secret, compared in constant time. The token IS the match selector, so a
-    write can only ever land on ``match``.
-    """
+    """Per-match bearer credential ``<selector>.<secret>``; only the secret's hash is stored."""
 
     SELECTOR_BYTES = 16
     SECRET_BYTES = 32
