@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import enum
+from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
 from soccer import standings
-from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
-    STAGE_TYPE_SINGLE_ELIM,
-    Match,
-    SoccerStageConfig,
-)
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.services.auto_seed import _detect_cut_tie
 
 
@@ -62,19 +58,18 @@ class StageRunState:
 
 
 def get_stage_run_state(stage: Stage) -> StageRunState:
-    total, by_status, bye_count, blocking_count = _match_counts(stage)
-    is_complete = blocking_count == 0
+    counts = _match_counts(stage)
+    is_complete = counts["blocking_count"] == 0
     # Eligibility and cut must see exactly what auto_seed sees: unfiltered by stage type.
     seed_source_rows = standings.compute(stage)
     standings_overall, standings_by_group = _ui_standings_for(stage, seed_source_rows)
-    next_stage = _find_next_stage(stage)
+    next_stage = (
+        Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
+    )
     reason = _eligibility_reason(stage, next_stage, is_complete, seed_source_rows)
     return StageRunState(
         stage=stage,
-        total=total,
-        by_status=by_status,
-        bye_count=bye_count,
-        blocking_count=blocking_count,
+        **counts,
         is_complete=is_complete,
         standings_overall=standings_overall,
         standings_by_group=standings_by_group,
@@ -85,18 +80,7 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     )
 
 
-def _find_next_stage(stage: Stage) -> Stage | None:
-    return (
-        Stage.objects.filter(league=stage.league, order__gt=stage.order).order_by("order").first()
-    )
-
-
-def _eligibility_reason(
-    source: Stage,
-    target: Stage | None,
-    source_is_complete: bool,
-    source_standings: list[standings.Row],
-) -> IneligibilityReason | None:
+def _eligibility_reason(source, target, source_is_complete, rows) -> IneligibilityReason | None:
     if target is None:
         return IneligibilityReason.NO_NEXT_STAGE
     if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
@@ -123,9 +107,9 @@ def _eligibility_reason(
         return IneligibilityReason.TARGET_FROZEN
     if not source_is_complete:
         return IneligibilityReason.SOURCE_INCOMPLETE
-    if not _is_rank_ascending(source_standings):
+    if not _is_rank_ascending(rows):
         return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
-    if len(source_standings) < config.se_bracket_size:
+    if len(rows) < config.se_bracket_size:
         return IneligibilityReason.UNDER_SUPPLY
     return None
 
@@ -134,11 +118,7 @@ def _is_rank_ascending(rows: list[standings.Row]) -> bool:
     return all(row.rank == i for i, row in enumerate(rows, start=1))
 
 
-def _compute_cut(
-    source: Stage,
-    target: Stage | None,
-    source_standings: list[standings.Row],
-) -> CutInfo | None:
+def _compute_cut(source, target, source_standings) -> CutInfo | None:
     """Also computed when supply is short, so the advance preview can show current qualifiers."""
     if target is None or target.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return None
@@ -159,8 +139,7 @@ def _compute_cut(
 
 
 def _ui_standings_for(
-    stage: Stage,
-    overall_rows: list[standings.Row],
+    stage: Stage, overall_rows: list[standings.Row]
 ) -> tuple[list[standings.Row], dict[int, list[standings.Row]]]:
     """Single-elim: none; Swiss: overall only; round-robin: overall plus one list per group."""
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -175,23 +154,16 @@ def _ui_standings_for(
     return overall_rows, {g: standings.compute(stage, group=g) for g in groups}
 
 
-def _match_counts(stage: Stage) -> tuple[int, dict[Match.Status, int], int, int]:
-    """``(total, by_status, bye_count, blocking_count)``; byes are excluded from the totals.
-
-    Only SCHEDULED blocks completion: cancelled / withdrawn matches were closed out by a host.
-    """
-    total = bye_count = blocking_count = 0
-    by_status: dict[Match.Status, int] = {}
-    for status, is_bye in stage.matches.values_list("status", "is_bye"):
-        if is_bye:
-            bye_count += 1
-            continue
-        status = Match.Status(status)
-        total += 1
-        by_status[status] = by_status.get(status, 0) + 1
-        if status == Match.Status.SCHEDULED:
-            blocking_count += 1
-    return total, by_status, bye_count, blocking_count
+def _match_counts(stage: Stage) -> dict:
+    """Totals exclude byes; only SCHEDULED blocks (a host closed out cancelled / withdrawn)."""
+    rows = list(stage.matches.values_list("status", "is_bye"))
+    by_status = dict(Counter(Match.Status(status) for status, is_bye in rows if not is_bye))
+    return {
+        "total": sum(by_status.values()),
+        "by_status": by_status,
+        "bye_count": sum(is_bye for _status, is_bye in rows),
+        "blocking_count": by_status.get(Match.Status.SCHEDULED, 0),
+    }
 
 
 def current_stage_for_league(league: League) -> Stage | None:

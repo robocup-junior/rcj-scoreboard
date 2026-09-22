@@ -25,7 +25,7 @@ class VenueAvailability(models.Model):
             models.CheckConstraint(
                 condition=models.Q(ends_at__gt=models.F("starts_at")),
                 name="soccer_venueavailability_ends_after_start",
-            ),
+            )
         ]
         indexes = [models.Index(fields=["venue", "date"], name="soccer_venueavail_venue_date")]
 
@@ -36,21 +36,15 @@ class VenueAvailability(models.Model):
 class ScheduleTemplate(models.Model):
     """Per-tournament scheduling defaults, auto-created with the Tournament."""
 
-    DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
-    DEFAULT_BREAK = datetime.timedelta(minutes=5)
-    MIN_MATCH_DURATION = datetime.timedelta(seconds=1)
-    MIN_BREAK = datetime.timedelta(0)
-
     tournament = models.OneToOneField(
         Tournament, on_delete=models.CASCADE, related_name="schedule_template"
     )
     default_match_duration = models.DurationField(
-        default=DEFAULT_MATCH_DURATION,
-        validators=[MinValueValidator(MIN_MATCH_DURATION)],
+        default=datetime.timedelta(minutes=25),
+        validators=[MinValueValidator(datetime.timedelta(seconds=1))],
     )
     break_between_matches = models.DurationField(
-        default=DEFAULT_BREAK,
-        validators=[MinValueValidator(MIN_BREAK)],
+        default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
     )
     autoplace_enabled = models.BooleanField(
         default=True,
