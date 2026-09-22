@@ -1,29 +1,9 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "soccer/inspection/_robot_base.html" %}
 {% load static %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
-  <span class="sep">/</span>
-  <span class="cur">{{ team.name }} · Robot {{ robot.number }}</span>
-{% endblock %}
+{% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
 
-{% block tournament_heading %}
-  <span class="lg-code">{{ league.abbrev }}</span>
-  {{ team.name }} — Robot {{ robot.number }}
-{% endblock %}
-
-{% block tournament_actions %}
-  {% for n in other_robots %}
-    <a class="btn btn-sm btn-outline-primary"
-       href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=n %}">Robot {{ n }} →</a>
-  {% endfor %}
-  <span class="muted">{{ today }}</span>
-{% endblock %}
-
-{% block tournament_content %}
+{% block robot_body %}
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">Inspection</div>
@@ -114,11 +94,9 @@
       </form>
     </div>
   </div>
+{% endblock %}
 
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Photos</div>
-    </div>
+{% block photo_upload %}
     <form method="post" enctype="multipart/form-data" class="panel-body photo-upload-row"
           data-robot-photo-upload
           action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
@@ -131,23 +109,10 @@
       <button type="submit" class="btn btn-outline-primary">Upload photo</button>
       <span class="muted" data-robot-photo-status aria-live="polite"></span>
     </form>
-    <ul class="photo-list">
-      {% for photo in photos %}
-        <li class="photo-item">
-          <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" alt="" width="160">
-          <span class="muted">{{ photo.caption }}</span>
-          <form method="post"
-                action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-          </form>
-        </li>
-      {% empty %}
-        <li class="panel-empty muted">No photos yet.</li>
-      {% endfor %}
-    </ul>
-  </div>
+{% endblock %}
 
+{% block tournament_content %}
+  {{ block.super }}
   <script src="{% static 'js/mac_input.js' %}" defer></script>
   <script src="{% static 'js/jsqr.min.js' %}" defer></script>
   <script src="{% static 'js/mac_scanner.js' %}" defer></script>

@@ -24,9 +24,7 @@ class LeagueInspectionProfile(models.Model):
         INFRARED = "infrared", "Soccer Infrared"
 
     league = models.OneToOneField(
-        League,
-        on_delete=models.CASCADE,
-        related_name="inspection_profile",
+        League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
     # ensure_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
@@ -58,8 +56,7 @@ class LeagueInspectionProfile(models.Model):
 class Robot(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
     number = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(1)],
-        help_text="1-based index within the team.",
+        validators=[MinValueValidator(1)], help_text="1-based index within the team."
     )
     name = models.CharField(max_length=100, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -68,12 +65,10 @@ class Robot(models.Model):
         ordering = ["team", "number"]
         constraints = [
             models.UniqueConstraint(
-                fields=["team", "number"],
-                name="soccer_robot_team_number_uniq",
+                fields=["team", "number"], name="soccer_robot_team_number_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(number__gte=1),
-                name="soccer_robot_number_gte_1",
+                condition=models.Q(number__gte=1), name="soccer_robot_number_gte_1"
             ),
         ]
 
@@ -85,27 +80,18 @@ class Module(models.Model):
     """A hardware module identified by MAC, tournament-scoped, held by at most one robot."""
 
     tournament = models.ForeignKey(
-        Tournament,
-        on_delete=models.CASCADE,
-        related_name="inspection_modules",
+        Tournament, on_delete=models.CASCADE, related_name="inspection_modules"
     )
     mac_address = models.CharField(
         max_length=17,
         validators=[
-            RegexValidator(
-                MAC_PATTERN,
-                "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).",
-            )
+            RegexValidator(MAC_PATTERN, "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).")
         ],
     )
     label = models.CharField(max_length=100, blank=True)
     module_type = models.CharField(max_length=32, default="comm")
     robot = models.ForeignKey(
-        Robot,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="modules",
+        Robot, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -114,10 +100,8 @@ class Module(models.Model):
         ordering = ["tournament", "mac_address"]
         constraints = [
             models.UniqueConstraint(
-                "tournament",
-                Upper("mac_address"),
-                name="soccer_module_tournament_mac_ci_uniq",
-            ),
+                "tournament", Upper("mac_address"), name="soccer_module_tournament_mac_ci_uniq"
+            )
         ]
 
     def __str__(self):
@@ -156,11 +140,7 @@ class Inspection(models.Model):
     inspection_date = models.DateField()
     result = models.CharField(max_length=12, choices=Result.choices)
     inspected_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -170,8 +150,7 @@ class Inspection(models.Model):
         ordering = ["-inspection_date", "robot"]
         constraints = [
             models.UniqueConstraint(
-                fields=["robot", "inspection_date"],
-                name="soccer_inspection_robot_date_uniq",
+                fields=["robot", "inspection_date"], name="soccer_inspection_robot_date_uniq"
             ),
             models.CheckConstraint(
                 condition=models.Q(result__in=["pass", "fail", "conditional"]),
@@ -198,7 +177,7 @@ class InspectionMeasurement(models.Model):
             models.UniqueConstraint(
                 fields=["inspection", "criterion_key"],
                 name="soccer_measurement_inspection_key_uniq",
-            ),
+            )
         ]
 
     def __str__(self):
@@ -215,18 +194,10 @@ class RobotPhoto(models.Model):
     image = models.ImageField(upload_to=robot_photo_path)
     caption = models.CharField(max_length=200, blank=True)
     inspection = models.ForeignKey(
-        Inspection,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="photos",
+        Inspection, on_delete=models.SET_NULL, null=True, blank=True, related_name="photos"
     )
     uploaded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

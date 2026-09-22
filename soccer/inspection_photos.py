@@ -35,17 +35,12 @@ def normalize_robot_photo_upload(image: UploadedFile) -> SimpleUploadedFile:
             if normalized.mode == "P":
                 # Palette transparency lives in a tRNS chunk, not an A band.
                 normalized = normalized.convert("RGBA")
-            if normalized.mode not in {"RGB", "L"}:
+            if "A" in normalized.getbands():
                 background = Image.new("RGB", normalized.size, "white")
-                if "A" in normalized.getbands():
-                    background.paste(normalized, mask=normalized.getchannel("A"))
-                    normalized = background
-                else:
-                    normalized = normalized.convert("RGB")
-            elif normalized.mode == "L":
-                normalized = normalized.convert("RGB")
+                background.paste(normalized, mask=normalized.getchannel("A"))
+                normalized = background
             else:
-                normalized = normalized.copy()
+                normalized = normalized.convert("RGB")
             output = io.BytesIO()
             normalized.save(output, format="JPEG", quality=ROBOT_PHOTO_JPEG_QUALITY, optimize=True)
     finally:

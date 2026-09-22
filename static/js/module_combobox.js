@@ -4,15 +4,17 @@
 (function () {
   "use strict";
 
-  var forms = document.querySelectorAll("form[data-module-combobox]");
-  Array.prototype.forEach.call(forms, function (form, formIndex) { setup(form, formIndex); });
+  document.querySelectorAll("form[data-module-combobox]").forEach(setup);
+
+  function setAttributes(el, attrs) {
+    Object.keys(attrs).forEach(function (name) { el.setAttribute(name, attrs[name]); });
+  }
 
   function setup(form, formIndex) {
     var select = form.querySelector('select[name="module_pk"]');
     if (!select) return;
 
-    var items = Array.prototype.slice
-      .call(select.options)
+    var items = Array.from(select.options)
       .filter(function (opt) { return opt.value; })
       .map(function (opt) {
         return {
@@ -36,15 +38,17 @@
     wrap.className = "module-combobox";
 
     var input = document.createElement("input");
-    input.type = "text";
     input.className = "form-control";
-    input.autocomplete = "off";
-    input.placeholder = "Search MAC, label, or type…";
-    input.setAttribute("role", "combobox");
-    input.setAttribute("aria-expanded", "false");
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("aria-controls", listId);
-    input.setAttribute("aria-label", "Search unassigned modules");
+    setAttributes(input, {
+      type: "text",
+      autocomplete: "off",
+      placeholder: "Search MAC, label, or type…",
+      role: "combobox",
+      "aria-expanded": "false",
+      "aria-autocomplete": "list",
+      "aria-controls": listId,
+      "aria-label": "Search unassigned modules",
+    });
 
     var list = document.createElement("ul");
     list.className = "module-combobox-list";
@@ -52,18 +56,15 @@
     list.setAttribute("role", "listbox");
     list.hidden = true;
 
-    wrap.appendChild(input);
-    wrap.appendChild(list);
+    wrap.append(input, list);
     select.parentNode.insertBefore(wrap, select);
 
     var filtered = [];
     var activeIndex = -1;
 
     function open() {
-      if (list.hidden) {
-        list.hidden = false;
-        input.setAttribute("aria-expanded", "true");
-      }
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
     }
 
     function close() {
@@ -74,8 +75,7 @@
     }
 
     function updateActive() {
-      var opts = list.querySelectorAll(".module-combobox-option");
-      Array.prototype.forEach.call(opts, function (el, i) {
+      list.querySelectorAll(".module-combobox-option").forEach(function (el, i) {
         var on = i === activeIndex;
         el.classList.toggle("is-active", on);
         el.setAttribute("aria-selected", on ? "true" : "false");
@@ -103,8 +103,7 @@
           var li = document.createElement("li");
           li.className = "module-combobox-option";
           li.id = listId + "-opt-" + i;
-          li.setAttribute("role", "option");
-          li.setAttribute("aria-selected", "false");
+          setAttributes(li, { role: "option", "aria-selected": "false" });
           li.textContent = it.label;
           li.dataset.value = it.value;
           // mousedown, not click: the choice must register before blur closes the list.

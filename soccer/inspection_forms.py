@@ -1,8 +1,7 @@
-"""Forms for the soccer inspection feature."""
-
 from django import forms
 
-from soccer.inspection_criteria import BOOL, NUMBER, template_for
+from soccer.inspection import normalize_mac
+from soccer.inspection_criteria import NUMBER, template_for
 from soccer.inspection_photos import normalize_robot_photo_upload
 from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
@@ -45,17 +44,19 @@ class RobotPhotoForm(forms.ModelForm):
 
 
 def build_inspection_form_class(category: str):
-    """A Form class with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``."""
+    """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``."""
     fields = {}
     for crit in template_for(category):
-        name = f"crit_{crit.key}"
         if crit.kind == NUMBER:
-            label = f"{crit.label} ({crit.unit})" if crit.unit else crit.label
-            fields[name] = forms.DecimalField(
-                label=label, required=False, min_value=0, max_digits=7, decimal_places=2
+            fields[f"crit_{crit.key}"] = forms.DecimalField(
+                label=f"{crit.label} ({crit.unit})" if crit.unit else crit.label,
+                required=False,
+                min_value=0,
+                max_digits=7,
+                decimal_places=2,
             )
-        elif crit.kind == BOOL:
-            fields[name] = forms.NullBooleanField(label=crit.label, required=False)
+        else:
+            fields[f"crit_{crit.key}"] = forms.NullBooleanField(label=crit.label, required=False)
 
     # Blank first choice so an untouched submit cannot certify the robot.
     fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
@@ -67,10 +68,7 @@ def build_inspection_form_class(category: str):
         if cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
         for crit in template_for(category):
-            raw = cleaned.get(f"crit_{crit.key}")
-            value_number = raw if crit.kind == NUMBER else None
-            value_bool = raw if crit.kind == BOOL else None
-            if crit.evaluate(value_number=value_number, value_bool=value_bool) is False:
+            if crit.evaluate(**crit.values(cleaned.get(f"crit_{crit.key}"))) is False:
                 raise forms.ValidationError(
                     f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
                     "Record Fail, or Conditional for an explicit override."
@@ -82,8 +80,6 @@ def build_inspection_form_class(category: str):
 
 
 class ModuleForm(forms.ModelForm):
-    """Module identity (MAC/label/type); robot assignment happens on the robot page."""
-
     DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
 
     class Meta:
@@ -99,8 +95,6 @@ class ModuleForm(forms.ModelForm):
         self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
 
     def clean_mac_address(self):
-        from soccer.inspection import normalize_mac
-
         # The Upper("mac_address") functional unique constraint is invisible to
         # ModelForm.validate_unique, so check duplicates here.
         mac = normalize_mac(self.cleaned_data["mac_address"])
