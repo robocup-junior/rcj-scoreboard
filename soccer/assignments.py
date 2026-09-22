@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
-from django.db.models import F
 
 from soccer.models import MatchReferee, Referee
 from soccer.models.referee import has_covering_availability, team_conflict_message
@@ -48,13 +47,11 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
 
 
 def assignable_referees(match):
-    """Active referees in the match's tournament not already assigned."""
+    """Active referees in the match's tournament not already assigned, in seniority order."""
     assigned_ids = MatchReferee.objects.filter(match=match).values_list("referee_id", flat=True)
-    return (
-        Referee.objects.filter(tournament_id=match.stage.league.tournament_id, active=True)
-        .exclude(pk__in=assigned_ids)
-        .order_by(F("position").asc(nulls_last=True), "last_name", "first_name")
-    )
+    return Referee.objects.filter(
+        tournament_id=match.stage.league.tournament_id, active=True
+    ).exclude(pk__in=assigned_ids)
 
 
 def remove_referee(match, mr_pk) -> bool:
