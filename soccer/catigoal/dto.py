@@ -8,8 +8,7 @@ from .client import CatigoalError
 
 
 def _validate_values(mp):
-    """Reject bad-but-present timezone/start/duration values at the parse
-    boundary so the committer's later parsing cannot raise a 500."""
+    """Reject bad timezone/start/duration values here so the committer cannot 500 on them."""
     tz = mp.get("tournament_publishing_timezone")
     if tz:
         try:
@@ -28,7 +27,7 @@ def _validate_values(mp):
         duration = m.get("duration")
         if duration:
             try:
-                _h, _m, _s = (int(x) for x in str(duration).split(":"))
+                _hours, _minutes, _seconds = (int(x) for x in str(duration).split(":"))
             except (ValueError, TypeError) as exc:
                 raise CatigoalError(
                     f"Match {m.get('number')} has an invalid duration {duration!r}."
@@ -88,8 +87,7 @@ class FeedDTO:
 
 
 def parse_feed(raw):
-    """Parse a RawFeed into DTOs; a missing/odd field raises CatigoalError so the
-    callers' existing handling covers malformed upstream payloads."""
+    """Parse a RawFeed into DTOs; any missing or odd field raises CatigoalError."""
     try:
         return _parse_feed(raw)
     except (KeyError, TypeError, AttributeError) as exc:
@@ -120,13 +118,13 @@ def _parse_feed(raw):
 
     teams, matches = {}, []
     for m in mp.get("matches", []):
-        for k in ("team1", "team2"):
-            t = m.get(k)
-            if t and t["id"] not in teams:
-                teams[t["id"]] = TeamDTO(
-                    catigoal_id=t["id"],
-                    name=t["name"],
-                    affiliation=t.get("affiliation") or "",
+        team1, team2 = m.get("team1") or {}, m.get("team2") or {}
+        for team in (team1, team2):
+            if team and team["id"] not in teams:
+                teams[team["id"]] = TeamDTO(
+                    catigoal_id=team["id"],
+                    name=team["name"],
+                    affiliation=team.get("affiliation") or "",
                     league_name=m["league"],
                 )
         matches.append(
@@ -142,8 +140,8 @@ def _parse_feed(raw):
                 goals2=m.get("goals2"),
                 points1=m.get("points1"),
                 points2=m.get("points2"),
-                team1_id=(m.get("team1") or {}).get("id"),
-                team2_id=(m.get("team2") or {}).get("id"),
+                team1_id=team1.get("id"),
+                team2_id=team2.get("id"),
                 referees=tuple((r["first_name"], r["last_name"]) for r in m.get("referees", [])),
                 last_published=m["last_published"],
             )

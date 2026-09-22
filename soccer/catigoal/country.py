@@ -1,8 +1,7 @@
-"""Resolve a free-text CatiGoal ``affiliation`` to an ISO-3166 alpha-2 code.
+"""Resolve a free-text CatiGoal ``affiliation`` to an ISO-3166 alpha-2 code (or None).
 
-Each ``-``-separated segment is tried as an exact country name (django_countries
-plus an RCJ alias map), then a longest-match substring scan runs over the whole
-string. Returns None when no country is present; the caller applies a default.
+Each ``-``-separated segment is tried as an exact country name, then a
+longest-match substring scan runs over the whole string.
 """
 
 import functools
@@ -10,38 +9,28 @@ import re
 
 from django_countries import Countries
 
-ALIAS = {
-    "republic of korea": "KR",
-    "korea": "KR",
-    "south korea": "KR",
-    "chinese taipei": "TW",
-    "taiwan": "TW",
-    "iran": "IR",
-    "russia": "RU",
-    "uk": "GB",
-    "united kingdom": "GB",
-    "usa": "US",
-    "united states": "US",
-    "united states of america": "US",
-    "uae": "AE",
-    "united arab emirates": "AE",
-    "brasil": "BR",
-    "macau": "MO",
-    "macao": "MO",
-    "hong kong": "HK",
-    "vietnam": "VN",
-    "czech republic": "CZ",
-    "czechia": "CZ",
+_ALIASES_BY_CODE = {
+    "KR": ("republic of korea", "korea", "south korea"),
+    "TW": ("chinese taipei", "taiwan"),
+    "IR": ("iran",),
+    "RU": ("russia",),
+    "GB": ("uk", "united kingdom"),
+    "US": ("usa", "united states", "united states of america"),
+    "AE": ("uae", "united arab emirates"),
+    "BR": ("brasil",),
+    "MO": ("macau", "macao"),
+    "HK": ("hong kong",),
+    "VN": ("vietnam",),
+    "CZ": ("czech republic", "czechia"),
 }
+ALIAS = {name: code for code, names in _ALIASES_BY_CODE.items() for name in names}
 
 _SEP = re.compile(r"\s*-\s*")
 
 
 @functools.lru_cache(maxsize=1)
 def _name_map():
-    m = {str(name).casefold(): code for code, name in Countries()}
-    m.update(ALIAS)
-    return m
+    return {**{str(name).casefold(): code for code, name in Countries()}, **ALIAS}
 
 
 @functools.lru_cache(maxsize=1)

@@ -30,7 +30,7 @@ def test_commit_creates_full_graph_rcje26():
     actor = UserFactory()
     feed = _feed("RCJE26")
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    plan = build_plan(feed, params, ExistingSnapshot.empty())
+    plan = build_plan(feed, params, ExistingSnapshot())
 
     result = commit_plan(plan, params, actor=actor)
 
@@ -50,7 +50,7 @@ def test_commit_bye_is_canonical_and_match_has_code():
     actor = UserFactory()
     feed = _feed("RCJI25")
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    plan = build_plan(feed, params, ExistingSnapshot.empty())
+    plan = build_plan(feed, params, ExistingSnapshot())
 
     commit_plan(plan, params, actor=actor)
 
@@ -70,7 +70,7 @@ def test_reimport_is_idempotent_noop():
     feed = _feed("RCJE26")
     params = ImportParams(region_slug="europe", slug="RCJE26")
 
-    plan1 = build_plan(feed, params, ExistingSnapshot.empty())
+    plan1 = build_plan(feed, params, ExistingSnapshot())
     commit_plan(plan1, params, actor=actor)
     n_after_first = Match.objects.count()
 
@@ -92,7 +92,7 @@ def test_commit_creates_soccer_stage_config():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     stages = Stage.objects.filter(league__tournament=t)
@@ -112,7 +112,7 @@ def test_reimport_syncs_changed_fixture_fields():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     m = Match.objects.get(stage__league__tournament=t, sequence=1)
@@ -148,7 +148,7 @@ def test_commit_persists_import_settings_for_refresh():
     params = ImportParams(
         region_slug="europe", slug="RCJE26", default_country="AT", import_scores=True
     )
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     cat = Tournament.objects.get(slug="rcje26").external_ref["catigoal"]
     assert cat["default_country"] == "AT"
@@ -165,7 +165,7 @@ def test_imported_scores_populate_standings():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     stage = (
@@ -190,7 +190,7 @@ def test_import_scores_commits_completed_results():
     actor = UserFactory()
     feed = _feed("RCJE26")
     params = ImportParams(region_slug="europe", slug="RCJE26", import_scores=True)
-    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(feed, params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     completed = Match.objects.filter(
@@ -211,7 +211,7 @@ def test_import_scores_off_then_reimport_on_applies_to_scheduled():
     actor = UserFactory()
     feed = _feed("RCJE26")
     p_off = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(feed, p_off, ExistingSnapshot.empty()), p_off, actor=actor)
+    commit_plan(build_plan(feed, p_off, ExistingSnapshot()), p_off, actor=actor)
     t = Tournament.objects.get(slug="rcje26")
     m = Match.objects.get(stage__league__tournament=t, sequence=1)
     assert m.status == Match.Status.SCHEDULED
@@ -234,7 +234,7 @@ def test_reimport_with_scores_never_clobbers_local_result():
     actor = UserFactory()
     feed = _feed("RCJE26")
     p_off = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(feed, p_off, ExistingSnapshot.empty()), p_off, actor=actor)
+    commit_plan(build_plan(feed, p_off, ExistingSnapshot()), p_off, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     m = Match.objects.get(stage__league__tournament=t, sequence=1)
@@ -263,7 +263,7 @@ def test_commit_assigns_match_referees_with_roles():
     actor = UserFactory()
     feed = _feed("RCJI25")
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(feed, params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     m = Match.objects.get(stage__league__tournament=t, sequence=1)
@@ -288,7 +288,7 @@ def test_match_referees_bypass_local_validation():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     assert MatchReferee.objects.filter(match__stage__league__tournament=t).exists()
@@ -308,7 +308,7 @@ def test_reimport_syncs_changed_match_referees():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     m = Match.objects.get(stage__league__tournament=t, sequence=1)
@@ -350,7 +350,7 @@ def test_reimport_match_referees_idempotent():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot()), params, actor=actor)
     n = MatchReferee.objects.count()
     assert n > 0
 
@@ -387,7 +387,7 @@ def test_bye_match_never_gets_referees():
             leagues_payload=load_payload("RCJI25", "leagues"),
         )
     )
-    commit_plan(build_plan(feed, params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(feed, params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     m = Match.objects.get(stage__league__tournament=t, sequence=bye_num)
@@ -427,7 +427,7 @@ def test_refresh_with_feed_stage_inserted_mid_sequence_appends_free_order():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     # Feed now publishes "Quarterfinals" between Round Robin and Semifinals.
     feed2 = _feed_with_extra_stage("RCJE26", "1v1St", "Quarterfinals", position=1)
@@ -451,7 +451,7 @@ def test_refresh_with_local_stage_occupying_planned_order():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     lg = League.objects.get(abbrev="1V1ST")
     Stage.objects.create(
@@ -486,7 +486,7 @@ def test_refresh_after_feed_stage_rename_adopts_existing_stage():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     old_stage = Stage.objects.get(league__abbrev="1V1ST", name="Finals")
     match_pks = set(old_stage.matches.values_list("pk", flat=True))
@@ -541,7 +541,7 @@ def test_refresh_match_moved_to_new_stage_skips_instead_of_crashing():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
     n_matches = Match.objects.count()
 
     leagues = copy.deepcopy(load_payload("RCJE26", "leagues"))
@@ -586,7 +586,7 @@ def test_commit_refuses_foreign_slug_collision():
     actor = UserFactory()
     TournamentFactory(slug="rcje26")  # pre-existing, no CatiGoal external_ref
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    plan = build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty())
+    plan = build_plan(_feed("RCJE26"), params, ExistingSnapshot())
     with pytest.raises(ImportConflict):
         commit_plan(plan, params, actor=actor)
 
@@ -598,7 +598,7 @@ def test_reimport_after_local_slug_rename_updates_same_tournament():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     t.slug = "vienna-2026"
@@ -617,7 +617,7 @@ def test_commit_grants_host_membership_to_nonsuperuser_actor():
     RegionFactory(slug="europe")
     actor = UserFactory()  # non-superuser region admin
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     m = TournamentMembership.objects.get(user=actor, tournament=t)
@@ -633,7 +633,7 @@ def test_commit_no_membership_for_superuser_actor():
     RegionFactory(slug="europe")
     admin = get_user_model().objects.create_superuser(email="su@example.test", password="x")
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=admin)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=admin)
 
     t = Tournament.objects.get(slug="rcje26")
     assert not TournamentMembership.objects.filter(tournament=t).exists()
@@ -644,7 +644,7 @@ def test_reimport_updates_soccer_config():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
-    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJI25"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcji25")
     sw = Stage.objects.get(league__tournament=t, league__abbrev="OPEN", stage_type="swiss")
@@ -669,7 +669,7 @@ def test_commit_refuses_cross_region_reimport():
     RegionFactory(slug="other")
     actor = UserFactory()
     p1 = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot.empty()), p1, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot()), p1, actor=actor)
 
     p2 = ImportParams(region_slug="other", slug="RCJE26")
     with pytest.raises(ImportConflict):
@@ -683,7 +683,7 @@ def test_reimport_updates_tournament_timezone_from_override():
     RegionFactory(slug="europe")
     actor = UserFactory()
     p1 = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot.empty()), p1, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), p1, ExistingSnapshot()), p1, actor=actor)
     t = Tournament.objects.get(slug="rcje26")
     assert t.timezone == "Etc/GMT-1"  # from the feed
 
@@ -702,7 +702,7 @@ def test_commit_sets_stage_entry_group_for_multigroup_rr():
     RegionFactory(slug="europe")
     actor = UserFactory()
     params = ImportParams(region_slug="europe", slug="RCJE26")
-    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot.empty()), params, actor=actor)
+    commit_plan(build_plan(_feed("RCJE26"), params, ExistingSnapshot()), params, actor=actor)
 
     t = Tournament.objects.get(slug="rcje26")
     gp = Stage.objects.get(league__tournament=t, league__abbrev="2V2IR", name="Group Phase")

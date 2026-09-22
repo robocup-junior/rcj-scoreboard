@@ -39,7 +39,7 @@ def test_e2e_graph_counts(slug, leagues, stages, teams, matches):
     actor = UserFactory()
     feed = _feed(slug)
     params = ImportParams(region_slug="europe", slug=slug, default_country="BR")
-    plan = build_plan(feed, params, ExistingSnapshot.empty())
+    plan = build_plan(feed, params, ExistingSnapshot())
     commit_plan(plan, params, actor=actor)
 
     t = Tournament.objects.get(slug=slug.lower())

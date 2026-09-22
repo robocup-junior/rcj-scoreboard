@@ -15,9 +15,7 @@ def _plan(slug):
             leagues_payload=load_payload(slug, "leagues"),
         )
     )
-    return build_plan(
-        feed, ImportParams(region_slug="x", default_country="BR"), ExistingSnapshot.empty()
-    )
+    return build_plan(feed, ImportParams(region_slug="x", default_country="BR"), ExistingSnapshot())
 
 
 def test_plan_to_context_summary_and_warnings():

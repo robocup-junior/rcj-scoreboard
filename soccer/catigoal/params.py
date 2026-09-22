@@ -17,9 +17,7 @@ class ImportParams:
     points_loss: int = 0
     is_public: bool = False
     replace_imported: bool = False
-    # Import CatiGoal goals as completed results (points recomputed from the
-    # scheme above) instead of empty scheduled fixtures.
-    import_scores: bool = False
+    import_scores: bool = False  # goals become completed results (points recomputed)
 
 
 @dataclass
@@ -32,7 +30,3 @@ class ExistingSnapshot:
     match_lastpub_by_seq: dict = field(default_factory=dict)  # catigoal number -> last_published
     match_status_by_seq: dict = field(default_factory=dict)  # catigoal number -> Match.status
     has_non_catigoal_matches: bool = False
-
-    @classmethod
-    def empty(cls):
-        return cls()

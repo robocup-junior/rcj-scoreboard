@@ -1,8 +1,7 @@
-"""Apply a Plan to the database in one transaction.
+"""Apply a Plan in one transaction.
 
-Parents (tournament, leagues, stages, teams, venues, entries, referees) go
-through get_or_create; matches are bulk_created, with per-row save() only
-for the changed slice so audit + optimistic-lock versioning still apply.
+Parents go through get_or_create; new matches are bulk_created and only the
+changed slice is saved per row, so audit and optimistic-lock versioning apply.
 """
 
 import datetime
@@ -33,8 +32,7 @@ _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se
 
 
 class ImportConflict(Exception):
-    """The planned slug belongs to a tournament that is not this CatiGoal import
-    (hand-built, other source or other region); refusing to merge into it."""
+    """The target tournament is not this CatiGoal import (or lives in another region)."""
 
 
 @dataclass
@@ -54,8 +52,8 @@ def _parse_dt(value, tzname):
 def _parse_duration(value):
     if not value:
         return None
-    h, m, s = (int(x) for x in value.split(":"))
-    return datetime.timedelta(hours=h, minutes=m, seconds=s)
+    hours, minutes, seconds = (int(x) for x in value.split(":"))
+    return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
 
 
 def _catigoal_number(match_external_ref):
@@ -63,8 +61,7 @@ def _catigoal_number(match_external_ref):
 
 
 def _ensure_soccer_config(stage, ps):
-    """Imported stages are first-class soccer stages: persist (and on re-import
-    resync) the per-type SoccerStageConfig value the planner derived."""
+    """Create or resync the stage's SoccerStageConfig from the planned value."""
     field_name = _CONFIG_FIELD.get(ps.stage_type)
     if field_name is None:
         return
@@ -78,11 +75,11 @@ def _ensure_soccer_config(stage, ps):
 
 
 def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
-    """The local stage a feed RENAME turned into `ps`, or None.
+    """The local stage a feed rename turned into ``ps``, or None.
 
-    Adopt only when unambiguous: every planned feed number present locally
-    lives in ONE stage of the league, that stage's name left the feed, and the
-    stage type is unchanged."""
+    Adopt only when unambiguous: every planned feed number present locally lives
+    in one stage of the league, whose name left the feed and whose type is unchanged.
+    """
     if not planned_seqs:
         return None
     owner_pks = {
@@ -101,12 +98,10 @@ def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
 
 
 def _resolve_tournament(plan, params, actor, cat_slug):
-    """Find (by CatiGoal identity) or create the tournament, refusing to merge
-    into a foreign slug owner or a tournament imported into another region."""
+    """Find by CatiGoal identity or create; refuse a foreign slug owner or another region."""
     pt = plan.tournament
     region = Region.objects.get(slug=params.region_slug)
-    # Persisted alongside the tournament so a one-click refresh reproduces the
-    # host's import choices.
+    # Persisted so a one-click refresh reproduces the host's import choices.
     cat_ref = {
         "slug": cat_slug,
         "source_url": pt.source_url,
@@ -137,9 +132,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
         # As in TournamentCreateView: a non-superuser creator gets a durable host seat.
         if actor is not None and not actor.is_superuser:
             TournamentMembership.objects.get_or_create(
-                user=actor,
-                tournament=tournament,
-                defaults={"role": TournamentMembership.Role.HOST},
+                user=actor, tournament=tournament, defaults={"role": TournamentMembership.Role.HOST}
             )
     elif tournament.region_id != region.id:
         raise ImportConflict(
@@ -165,9 +158,11 @@ def _resolve_tournament(plan, params, actor, cat_slug):
 
 
 def _sync_stages(plan, league_by_abbrev):
-    """Stage identity is (league, name); ps.order is advisory. Existing stages are
-    never renumbered (match codes embed the order), so a name miss first checks
-    for a feed rename and otherwise appends on the league's next free order."""
+    """Match stages by (league, name); ``ps.order`` is advisory.
+
+    Existing stages are never renumbered (match codes embed the order): a name
+    miss first checks for a feed rename, otherwise appends on the next free order.
+    """
     planned_seqs_by_key = defaultdict(set)
     for pm in plan.matches:
         planned_seqs_by_key[pm.stage_key].add(pm.sequence)
@@ -208,9 +203,9 @@ def _sync_stages(plan, league_by_abbrev):
 def _sync_match_referees(plan, stage_by_key, referee_by_name):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
-    Written with bulk_create/bulk_update on purpose: MatchReferee.clean() checks
-    local availability/eligibility rows the import never creates. Byes get no
-    officials; names missing from the roster are skipped."""
+    Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
+    rows the import never creates. Byes get no officials.
+    """
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
         (m.stage_id, m.sequence): m for m in Match.objects.filter(stage_id__in=stage_pks)
@@ -257,7 +252,7 @@ def commit_plan(plan, params, *, actor):
     cat_slug = params.slug or plan.tournament.slug.upper()
     tournament = _resolve_tournament(plan, params, actor, cat_slug)
 
-    # League.save() uppercases abbrev; query with the same case on re-import.
+    # League.save() uppercases abbrev, so query in upper case on re-import.
     league_by_abbrev = {}
     for pl in plan.leagues:
         league_by_abbrev[pl.abbrev], _ = League.objects.get_or_create(
@@ -337,19 +332,16 @@ def commit_plan(plan, params, *, actor):
             }
         }
         if pm.action == Action.UPDATE:
-            # Lock the row: live scoring writes via the match CAS path, not the
-            # tournament lock, so a result landed since planning must not be clobbered.
+            # Lock the row: live scoring writes via the match CAS path, not the tournament lock.
             obj = (
                 Match.objects.select_for_update().filter(stage=stage, sequence=pm.sequence).first()
             )
             if obj is None:
-                # The feed moved this number into a stage the rename adoption could
-                # not resolve; never duplicate a feed number into a second stage.
+                # Moved into a stage rename adoption could not resolve; never duplicate it.
                 n_skip += 1
                 continue
             obj.external_ref = ext
-            # This app owns a result once played here: only an unplayed scheduled
-            # fixture takes the feed's fields (and, with import_scores, its result).
+            # A result played here is ours: only an unplayed fixture takes the feed's fields.
             if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
                 for name, value in fixture.items():
                     setattr(obj, name, value)

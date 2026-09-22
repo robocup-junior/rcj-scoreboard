@@ -43,7 +43,7 @@ def patched_fetch(monkeypatch):
             leagues_payload=load_payload(slug, "leagues"),
         )
 
-    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", fake_fetch)
+    monkeypatch.setattr("core.views.catigoal_import.fetch_feed", fake_fetch)
 
 
 def _region_admin(client, slug="europe"):
@@ -337,7 +337,7 @@ def test_confirm_fetch_error_flashes_and_redirects(client, patched_fetch, monkey
     def boom(*args, **kwargs):
         raise CatigoalError("upstream down")
 
-    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", boom)
+    monkeypatch.setattr("core.views.catigoal_import.fetch_feed", boom)
     resp = client.post(CONFIRM_URL, data={"preview_slug": "RCJE26"})
     assert resp.status_code == 302
     assert not Tournament.objects.filter(slug="rcje26").exists()
@@ -386,7 +386,7 @@ def test_refresh_picks_up_changed_feed_rows(client, patched_fetch, monkeypatch):
             leagues_payload=load_payload("RCJE26", "leagues"),
         )
 
-    monkeypatch.setattr("soccer.catigoal.client.fetch_feed", changed_fetch)
+    monkeypatch.setattr("core.views.catigoal_import.fetch_feed", changed_fetch)
     resp = client.post(_refresh_url(t.slug))
     assert resp.status_code == 302
     m.refresh_from_db()

@@ -17,34 +17,34 @@ _KIND_LABELS = {
     "score_not_imported": "Score not imported (tied knockout)",
 }
 
+_SUMMARY_ROWS = ("leagues", "stages", "teams", "venues", "matches", "referees")
 
-def _grouped(warnings_by_kind, kinds):
+
+def _grouped(warnings_by_kind, cannot):
     return [
-        {"kind": k, "label": _KIND_LABELS.get(k, k), "messages": msgs}
-        for k, msgs in warnings_by_kind.items()
-        if k in kinds
+        {"kind": kind, "label": _KIND_LABELS.get(kind, kind), "messages": messages}
+        for kind, messages in warnings_by_kind.items()
+        if (kind in _CANNOT_KINDS) == cannot
     ]
 
 
 def _utc_offset_label(tz_name, ref_date):
-    """'UTC-3' style label, evaluated at the tournament start so DST zones show
-    the offset in force during the event. CatiGoal publishes POSIX `Etc/GMT+3`
-    (= UTC-3), which is confusing on its own. '' when the zone is unknown."""
+    """'UTC-3' style label at the tournament start ('' for an unknown zone).
+
+    CatiGoal publishes POSIX zones like ``Etc/GMT+3`` (= UTC-3), which read backwards.
+    """
     if not tz_name:
         return ""
     try:
-        zi = zoneinfo.ZoneInfo(tz_name)
+        zone = zoneinfo.ZoneInfo(tz_name)
     except zoneinfo.ZoneInfoNotFoundError, ValueError:
         return ""
     ref = datetime.datetime.combine(
-        ref_date or datetime.date(2025, 1, 1), datetime.time(12, 0), tzinfo=zi
+        ref_date or datetime.date(2025, 1, 1), datetime.time(12, 0), tzinfo=zone
     )
-    offset = ref.utcoffset()
-    if offset is None:
-        return ""
-    total = int(offset.total_seconds())
+    total = int(ref.utcoffset().total_seconds())
     sign = "+" if total >= 0 else "-"
-    hours, minutes = abs(total) // 3600, (abs(total) % 3600) // 60
+    hours, minutes = divmod(abs(total) // 60, 60)
     return f"UTC{sign}{hours}" + (f":{minutes:02d}" if minutes else "")
 
 
@@ -52,19 +52,27 @@ def plan_to_context(plan):
     warnings_by_kind = {}
     for w in plan.warnings:
         warnings_by_kind.setdefault(w.kind, []).append(w.message)
-    resolution_kinds = set(warnings_by_kind) - _CANNOT_KINDS
+    needs_resolution = _grouped(warnings_by_kind, cannot=False)
+    cannot_import = _grouped(warnings_by_kind, cannot=True)
+    summary = plan.summary()
     t = plan.tournament
+    timezone = t.timezone if t else ""
     return {
-        "summary": plan.summary(),
+        "summary": summary,
+        "summary_rows": [(name.title(), summary[name]) for name in _SUMMARY_ROWS],
         "tournament_name": t.name if t else "",
         "tournament_action": t.action.value if t else "",
-        "timezone": t.timezone if t else "",
-        "timezone_offset": _utc_offset_label(t.timezone if t else "", plan.tournament_start_date),
+        "timezone": timezone,
+        "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "warning_count": len(plan.warnings),
         "warnings_by_kind": warnings_by_kind,
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
-        "needs_resolution": _grouped(warnings_by_kind, resolution_kinds),
-        "cannot_import": _grouped(warnings_by_kind, _CANNOT_KINDS),
+        "needs_resolution": needs_resolution,
+        "cannot_import": cannot_import,
+        "warning_sections": [
+            ("warning", "Needs your attention before importing", needs_resolution),
+            ("secondary", "Cannot be imported (left out)", cannot_import),
+        ],
     }

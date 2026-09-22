@@ -10,7 +10,7 @@ def test_import_params_defaults():
 
 
 def test_empty_snapshot_lookups_return_none():
-    snap = ExistingSnapshot.empty()
+    snap = ExistingSnapshot()
     assert snap.tournament is None
     assert snap.team_pk_by_cid == {}
     assert snap.match_lastpub_by_seq == {}
