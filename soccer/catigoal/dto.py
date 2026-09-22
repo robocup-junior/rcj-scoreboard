@@ -1,5 +1,4 @@
-"""Typed parse of a RawFeed so the rest of the importer never touches the
-CatiGoal wire format."""
+"""Typed parse of a RawFeed so the rest of the importer never touches the wire format."""
 
 import datetime
 import zoneinfo
@@ -9,9 +8,8 @@ from .client import CatigoalError
 
 
 def _validate_values(mp):
-    """Reject bad-but-present value-shaped fields at the parse boundary so the
-    committer's later datetime/duration/timezone parsing can't raise an
-    uncaught ValueError/ZoneInfoNotFoundError (a 500 in the web confirm flow)."""
+    """Reject bad-but-present timezone/start/duration values at the parse
+    boundary so the committer's later parsing cannot raise a 500."""
     tz = mp.get("tournament_publishing_timezone")
     if tz:
         try:
@@ -77,7 +75,7 @@ class MatchDTO:
     points2: int | None
     team1_id: int | None
     team2_id: int | None
-    referees: tuple  # tuple of (first_name, last_name)
+    referees: tuple  # (first_name, last_name) tuples
     last_published: str
 
 
@@ -90,10 +88,8 @@ class FeedDTO:
 
 
 def parse_feed(raw):
-    """Parse a RawFeed into typed DTOs, raising CatigoalError (not a bare
-    KeyError/TypeError) when the feed is missing required fields or has an
-    unexpected shape — so callers' ``except CatigoalError`` covers a malformed
-    or partial upstream payload instead of surfacing a 500."""
+    """Parse a RawFeed into DTOs; a missing/odd field raises CatigoalError so the
+    callers' existing handling covers malformed upstream payloads."""
     try:
         return _parse_feed(raw)
     except (KeyError, TypeError, AttributeError) as exc:
@@ -109,11 +105,10 @@ def _parse_feed(raw):
         slug=raw.slug,
         name=mp.get("tournament_name", raw.slug),
         abbrev=mp.get("tournament_abbrev", raw.slug),
-        timezone=mp.get("tournament_publishing_timezone"),  # absent -> None
+        timezone=mp.get("tournament_publishing_timezone"),
         header_type=mp.get("tournament_header_type", ""),
         source_url=f"{raw.base_url}/rest/v1/{raw.slug}/",
     )
-
     leagues = [
         LeagueDTO(
             abbrev=lg["abbrev"],
@@ -123,8 +118,7 @@ def _parse_feed(raw):
         for lg in raw.leagues_payload.get("leagues", [])
     ]
 
-    teams = {}
-    matches = []
+    teams, matches = {}, []
     for m in mp.get("matches", []):
         for k in ("team1", "team2"):
             t = m.get(k)
@@ -148,11 +142,10 @@ def _parse_feed(raw):
                 goals2=m.get("goals2"),
                 points1=m.get("points1"),
                 points2=m.get("points2"),
-                team1_id=(m["team1"] or {}).get("id") if m.get("team1") else None,
-                team2_id=(m["team2"] or {}).get("id") if m.get("team2") else None,
+                team1_id=(m.get("team1") or {}).get("id"),
+                team2_id=(m.get("team2") or {}).get("id"),
                 referees=tuple((r["first_name"], r["last_name"]) for r in m.get("referees", [])),
                 last_published=m["last_published"],
             )
         )
-
     return FeedDTO(meta=meta, leagues=leagues, matches=matches, teams=teams)
