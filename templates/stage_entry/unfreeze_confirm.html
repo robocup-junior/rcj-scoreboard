@@ -1,18 +1,6 @@
 {% extends "tournament/_base_confirm.html" %}
 
-{% block confirm_breadcrumb %}
-<nav aria-label="breadcrumb" class="mb-2">
-  <ol class="breadcrumb mb-0 small">
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-    </li>
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-    </li>
-    <li class="breadcrumb-item active" aria-current="page">Unfreeze</li>
-  </ol>
-</nav>
-{% endblock %}
+{% block confirm_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
 
 {% block confirm_heading %}Unfreeze {{ stage.name }}?{% endblock %}
 

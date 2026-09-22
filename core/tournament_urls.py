@@ -1,10 +1,4 @@
-"""Tournament-scoped routes, mounted at /t/<slug>/ (namespace ``tournament``).
-
-Nested includes mirror the resource tree: tournament -> league -> stage ->
-entries, plus venues under a league and referees under the tournament.
-``soccer.urls`` mounts its own subtree under the same prefix (namespace
-``soccer``).
-"""
+"""Tournament-scoped routes under /t/<slug>/ (namespace ``tournament``)."""
 
 from django.urls import include, path
 
@@ -12,6 +6,7 @@ from core.views import (
     catigoal_import,
     league,
     referee,
+    stage,
     stage_entry,
     team,
     team_import,
@@ -46,8 +41,8 @@ entry_patterns = [
 ]
 
 stage_patterns = [
-    path("edit/", league.StageUpdateView.as_view(), name="stage_edit"),
-    path("delete/", league.StageDeleteView.as_view(), name="stage_delete"),
+    path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
+    path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
@@ -96,8 +91,8 @@ league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
-    path("stages/new/", league.StageCreateView.as_view(), name="stage_create"),
-    path("stages/reorder/", league.StageReorderView.as_view(), name="stage_reorder"),
+    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
+    path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),

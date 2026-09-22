@@ -1,6 +1,4 @@
-{# Render one form field with Bootstrap label / help / error shape. #}
-{# Expects ``field`` in the caller context. Reused by #10's create / #}
-{# edit pages; #11+ form pages extend via {% include %}.             #}
+{# One form field with Bootstrap label / help / error markup; expects ``field``. #}
 {% load form_extras %}
 <div class="mb-3">
   <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>

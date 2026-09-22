@@ -1,355 +1,100 @@
-"""Tests for League + Stage reorder endpoints (issue #11).
-
-Endpoints accept JSON body {"ordered_ids": [int, ...]} and respond
-204 on success or 400 with a documented error shape on validation
-failure. Reindex is done inside transaction.atomic() using a
-two-pass pk-offset-sentinel / final-rank algorithm compatible with
-both SQLite and PostgreSQL (no deferrable unique constraints).
-"""
+"""League and stage reorder endpoints: POST {"ordered_ids": [...]} -> 204 or 400."""
 
 import json
 
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
+from core.tests.factories import LeagueFactory, StageFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-
-def _host_client(client, tournament):
-    host = UserFactory()
-    TournamentMembershipFactory(
-        user=host,
-        tournament=tournament,
-        role=TournamentMembership.Role.HOST,
-    )
-    client.force_login(host)
-    return client
+KINDS = pytest.mark.parametrize("kind", ["league", "stage"])
 
 
-# ---------------------------------------------------------------------------
-# LeagueReorderView — auth
-# ---------------------------------------------------------------------------
+def _setup(kind, tournament, orders=(1, 2, 3)):
+    """Return (url, rows, foreign_row): rows under one parent, foreign under a sibling parent."""
+    if kind == "league":
+        rows = [LeagueFactory(tournament=tournament, order=order) for order in orders]
+        url = reverse("tournament:league_reorder", kwargs={"slug": tournament.slug})
+        return url, rows, LeagueFactory()
+    league = LeagueFactory(tournament=tournament, abbrev="IR")
+    rows = [StageFactory(league=league, order=order) for order in orders]
+    url = reverse("tournament:stage_reorder", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    foreign = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="VIS"))
+    return url, rows, foreign
 
 
-def test_league_reorder_anon_redirects_to_login(client):
-    t = TournamentFactory(is_public=True)
-    LeagueFactory(tournament=t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 302
+def _post(client, url, body):
+    data = body if isinstance(body, str) else json.dumps(body)
+    return client.post(url, data=data, content_type="application/json")
 
 
-def test_league_reorder_editor_is_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    LeagueFactory(tournament=t)
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor,
-        tournament=t,
-        role=TournamentMembership.Role.EDITOR,
-    )
-    client.force_login(editor)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 403
+def _orders(rows):
+    for row in rows:
+        row.refresh_from_db()
+    return [row.order for row in rows]
 
 
-# ---------------------------------------------------------------------------
-# LeagueReorderView — happy paths
-# ---------------------------------------------------------------------------
+@KINDS
+def test_access(client_for, public_tournament, kind):
+    url, _, _ = _setup(kind, public_tournament)
+    assert_access(client_for, url, method="post", anon="login", viewer=403, editor=403)
 
 
-def test_league_reorder_full_reverse(client):
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    l3 = LeagueFactory(tournament=t, order=3)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l3.pk, l2.pk, l1.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 204
-    l1.refresh_from_db()
-    l2.refresh_from_db()
-    l3.refresh_from_db()
-    assert l3.order == 1
-    assert l2.order == 2
-    assert l1.order == 3
+@KINDS
+@pytest.mark.parametrize("permutation", [(2, 1, 0), (0, 1, 2)])
+def test_reorder_assigns_ranks_in_submitted_order(host_client, tournament, kind, permutation):
+    url, rows, _ = _setup(kind, tournament)
+    ordered = [rows[i] for i in permutation]
+    assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
+    assert _orders(ordered) == [1, 2, 3]
 
 
-def test_league_reorder_noop_idempotent(client):
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l1.pk, l2.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 204
-    l1.refresh_from_db()
-    l2.refresh_from_db()
-    assert l1.order == 1
-    assert l2.order == 2
+def test_reorder_survives_order_values_above_the_parking_range(host_client, tournament):
+    url, rows, _ = _setup("league", tournament, orders=(1, 2, 2_000_000))
+    ordered = [rows[2], rows[0], rows[1]]
+    assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
+    assert _orders(ordered) == [1, 2, 3]
 
 
-# ---------------------------------------------------------------------------
-# LeagueReorderView — validation
-# ---------------------------------------------------------------------------
-
-
-def test_league_reorder_rejects_invalid_json(client):
-    t = TournamentFactory(is_public=False)
-    LeagueFactory(tournament=t)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(url, data="not json", content_type="application/json")
+@KINDS
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ("not json", "invalid_json"),
+        ({"foo": "bar"}, "malformed_body"),
+        ({"ordered_ids": ["a", "b"]}, "malformed_body"),
+    ],
+)
+def test_malformed_body_is_400(host_client, tournament, kind, body, error):
+    url, _, _ = _setup(kind, tournament)
+    response = _post(host_client, url, body)
     assert response.status_code == 400
-    assert response.json()["error"] == "invalid_json"
+    assert response.json()["error"] == error
 
 
-def test_league_reorder_rejects_missing_ordered_ids_key(client):
-    t = TournamentFactory(is_public=False)
-    LeagueFactory(tournament=t)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"foo": "bar"}),
-        content_type="application/json",
-    )
-    assert response.status_code == 400
-    assert response.json()["error"] == "malformed_body"
-
-
-def test_league_reorder_rejects_non_int_list_elements(client):
-    t = TournamentFactory(is_public=False)
-    LeagueFactory(tournament=t)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": ["a", "b"]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 400
-    assert response.json()["error"] == "malformed_body"
-
-
-def test_league_reorder_rejects_missing_ids(client):
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    l3 = LeagueFactory(tournament=t, order=3)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l1.pk, l2.pk]}),  # l3 missing
-        content_type="application/json",
-    )
-    assert response.status_code == 400
-    body = response.json()
-    assert body["error"] == "id_set_mismatch"
-    assert l3.pk in body["detail"]["missing"]
-
-
-def test_league_reorder_rejects_extra_ids_from_other_tournament(client):
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    other_league = LeagueFactory()  # different tournament
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l1.pk, other_league.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 400
-    body = response.json()
-    assert body["error"] == "id_set_mismatch"
-    assert other_league.pk in body["detail"]["extra"]
-
-
-# ---------------------------------------------------------------------------
-# StageReorderView
-# ---------------------------------------------------------------------------
-
-
-def test_stage_reorder_anon_redirects_to_login(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    StageFactory(league=league)
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 302
-
-
-def test_stage_reorder_editor_is_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    StageFactory(league=league)
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor,
-        tournament=t,
-        role=TournamentMembership.Role.EDITOR,
-    )
-    client.force_login(editor)
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 403
-
-
-def test_stage_reorder_full_reverse(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    s1 = StageFactory(league=league, order=1)
-    s2 = StageFactory(league=league, order=2)
-    s3 = StageFactory(league=league, order=3)
-    client = _host_client(client, t)
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [s3.pk, s2.pk, s1.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 204
-    s1.refresh_from_db()
-    s2.refresh_from_db()
-    s3.refresh_from_db()
-    assert s3.order == 1
-    assert s2.order == 2
-    assert s1.order == 3
-
-
-def test_stage_reorder_rejects_ids_from_other_league(client):
-    t = TournamentFactory(is_public=False)
-    league_ir = LeagueFactory(tournament=t, abbrev="IR")
-    league_vis = LeagueFactory(tournament=t, abbrev="VIS")
-    s1 = StageFactory(league=league_ir, order=1)
-    s_foreign = StageFactory(league=league_vis, order=1)
-    client = _host_client(client, t)
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [s1.pk, s_foreign.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 400
-    body = response.json()
-    assert body["error"] == "id_set_mismatch"
-    assert s_foreign.pk in body["detail"]["extra"]
-
-
-def test_stage_reorder_cross_tournament_abbrev_404s(client):
-    t = TournamentFactory(is_public=False)
-    LeagueFactory(abbrev="IR")  # different tournament
-    client = _host_client(client, t)
-    url = reverse(
-        "tournament:stage_reorder",
-        kwargs={"slug": t.slug, "abbrev": "IR"},
-    )
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": []}),
-        content_type="application/json",
-    )
-    assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# _reindex_order_inner — dynamic sentinel base (regression for review feedback)
-# ---------------------------------------------------------------------------
-
-
-def test_reindex_handles_existing_high_order_values_without_collision(client):
-    """Before R1d, pass 1 offset was a hard-coded pk + 1_000_000, which
-    collided with legacy rows that already had order > 1_000_000. The
-    fix computes a dynamic base from the current max + N + 1, so any
-    pre-existing value is strictly below the sentinel range. This test
-    seeds a row with a large order (simulating a repaired/imported row)
-    and proves the reorder still completes cleanly."""
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    # Simulate a legacy row manually nudged into the old sentinel range.
-    l_big = LeagueFactory(tournament=t, order=2_000_000)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l_big.pk, l1.pk, l2.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 204
-    l_big.refresh_from_db()
-    l1.refresh_from_db()
-    l2.refresh_from_db()
-    assert (l_big.order, l1.order, l2.order) == (1, 2, 3)
-
-
-def test_reorder_rejects_duplicate_ids(client):
-    """Without a duplicate check, ordered_ids=[1, 1, 2] against
-    current {1, 2} would pass the set-equality missing/extra diff
-    (both sets equal) but then reindex pk 1 twice, leaving pk 2 at
-    a stale order. Endpoint must reject duplicates before reindex."""
-    t = TournamentFactory(is_public=False)
-    l1 = LeagueFactory(tournament=t, order=1)
-    l2 = LeagueFactory(tournament=t, order=2)
-    client = _host_client(client, t)
-    url = reverse("tournament:league_reorder", kwargs={"slug": t.slug})
-    response = client.post(
-        url,
-        data=json.dumps({"ordered_ids": [l1.pk, l1.pk, l2.pk]}),
-        content_type="application/json",
-    )
-    assert response.status_code == 400
+@KINDS
+def test_duplicate_ids_are_rejected_before_any_write(host_client, tournament, kind):
+    url, rows, _ = _setup(kind, tournament, orders=(1, 2))
+    response = _post(host_client, url, {"ordered_ids": [rows[0].pk, rows[0].pk, rows[1].pk]})
     assert response.json()["error"] == "duplicate_ids"
-    # Orders unchanged.
-    l1.refresh_from_db()
-    l2.refresh_from_db()
-    assert l1.order == 1
-    assert l2.order == 2
+    assert _orders(rows) == [1, 2]
+
+
+@KINDS
+def test_id_set_mismatch_reports_missing_and_extra(host_client, tournament, kind):
+    url, rows, foreign = _setup(kind, tournament)
+    response = _post(host_client, url, {"ordered_ids": [rows[0].pk, rows[1].pk, foreign.pk]})
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": "id_set_mismatch",
+        "detail": {"missing": [rows[2].pk], "extra": [foreign.pk]},
+    }
+
+
+def test_stage_reorder_404s_for_a_league_of_another_tournament(host_client, tournament):
+    LeagueFactory(abbrev="IR")
+    url = reverse("tournament:stage_reorder", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    assert _post(host_client, url, {"ordered_ids": []}).status_code == 404

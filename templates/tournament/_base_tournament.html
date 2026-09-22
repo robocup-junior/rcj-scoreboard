@@ -1,17 +1,6 @@
 {% extends "base.html" %}
 
-{% comment %}
-  Tournament-scoped frame. The Linear Light shell in base.html owns
-  the topbar + sidebar; this template populates breadcrumbs, the
-  main-head block, and the inner content.
-
-  Sub-templates supply:
-  - {% block tournament_heading %} — page title inside main-head h1
-  - {% block tournament_actions %} — action buttons aligned right
-  - {% block tournament_content %} — the page body
-  - optional {% block topbar_crumbs_extra %} — trailing crumbs after
-    the tournament name (e.g. " / Leagues / SCC")
-{% endcomment %}
+{# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
 {% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
