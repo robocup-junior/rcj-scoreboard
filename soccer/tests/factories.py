@@ -277,3 +277,13 @@ def report_match(match, home_goals=None, away_goals=None, *, status=None, report
     match.save()
     match.refresh_from_db()
     return match
+
+
+class RobotPhotoFactory(factory.django.DjangoModelFactory):
+    """Writes a real 10x10 PNG, so point ``settings.MEDIA_ROOT`` at a tmp dir first."""
+
+    class Meta:
+        model = "soccer.RobotPhoto"
+
+    robot = factory.SubFactory(RobotFactory)
+    image = factory.django.ImageField(filename="robot.png", format="PNG", width=10, height=10)

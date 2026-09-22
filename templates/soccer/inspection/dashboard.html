@@ -57,45 +57,30 @@
     </div>
 
     {% if not has_profile %}
-      <div class="panel-empty">
-        No inspection profile configured for this league.
-      </div>
+      <div class="panel-empty">No inspection profile configured for this league.</div>
     {% endif %}
 
     {% if rows %}
       <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr>
-            <th>Team</th>
-            <th>Status</th>
-            <th>Robots</th>
-          </tr>
+          <tr><th>Team</th><th>Status</th><th>Robots</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
             <tr>
               <td>{{ row.team.name }}</td>
               <td>
-                {% if row.status == "ok" %}
-                  <span class="pill ok">✓ Cleared</span>
-                {% elif row.status == "failed" %}
-                  <span class="pill danger">✕ Failed</span>
-                {% else %}
-                  <span class="pill mute">• Pending</span>
-                {% endif %}
+                {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
+                {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
+                {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
               <td>
                 {% for robot in row.robots %}
-                  {% if is_today %}
-                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}">Robot {{ robot.number }}</a>
-                  {% elif is_past %}
-                    {# Read-only history: open the record for that day, not #}
-                    {# today's editable form. #}
-                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}?date={{ view_date|date:'Y-m-d' }}">Robot {{ robot.number }}</a>
-                  {% else %}
-                    {# Future: nothing recorded yet, nothing to open. #}
+                  {% if is_future %}
                     <span>Robot {{ robot.number }}</span>
+                  {% else %}
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.number }}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}

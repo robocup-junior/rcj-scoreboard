@@ -17,15 +17,21 @@ class Criterion:
     limit: float | None = None
     expected: bool = True
 
+    def values(self, raw):
+        """``raw`` as the ``value_number`` / ``value_bool`` pair for this criterion's kind."""
+        is_number = self.kind == NUMBER
+        return {
+            "value_number": raw if is_number else None,
+            "value_bool": None if is_number else raw,
+        }
+
     def evaluate(self, *, value_number=None, value_bool=None):
         """True/False, or None when the value is missing."""
-        if self.kind == NUMBER:
-            if value_number is None:
-                return None
-            return True if self.limit is None else float(value_number) <= self.limit
         if self.kind == BOOL:
             return None if value_bool is None else value_bool == self.expected
-        return None
+        if value_number is None:
+            return None
+        return self.limit is None or float(value_number) <= self.limit
 
 
 _SHARED = (
@@ -54,5 +60,4 @@ TEMPLATES = {
 
 
 def template_for(category: str) -> tuple[Criterion, ...]:
-    """Ordered criteria for a category; KeyError on an unknown one."""
     return TEMPLATES[category]

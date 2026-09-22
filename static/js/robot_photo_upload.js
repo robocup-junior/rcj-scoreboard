@@ -9,19 +9,7 @@
 
   function hasSupport() {
     const canvas = document.createElement("canvas");
-    return Boolean(
-      window.File && window.Blob && window.FormData && window.URL && canvas.getContext && canvas.toBlob
-    );
-  }
-
-  function setStatus(form, message) {
-    const status = form.querySelector("[data-robot-photo-status]");
-    if (status) status.textContent = message || "";
-  }
-
-  function setBusy(form, busy) {
-    const button = form.querySelector('button[type="submit"]');
-    if (button) button.disabled = busy;
+    return Boolean(window.FormData && window.URL && canvas.getContext && canvas.toBlob);
   }
 
   function jpgName(file) {
@@ -107,28 +95,29 @@
   function enhanceForm(form) {
     const input = form.querySelector("[data-robot-photo-input]");
     if (!input || !hasSupport()) return;
+    const status = form.querySelector("[data-robot-photo-status]");
+    const button = form.querySelector('button[type="submit"]');
+    const setStatus = (message) => {
+      if (status) status.textContent = message;
+    };
+    const setBusy = (busy) => {
+      if (button) button.disabled = busy;
+    };
 
     form.addEventListener("submit", async (event) => {
       const file = input.files && input.files[0];
       if (!file) return;
 
       event.preventDefault();
-      setBusy(form, true);
-      setStatus(form, "Preparing photo…");
-
-      let uploadFile = file;
-      try {
-        uploadFile = await optimizeFile(file);
-      } catch (_error) {
-        uploadFile = file;
-      }
-      setStatus(form, uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
-
+      setBusy(true);
+      setStatus("Preparing photo…");
+      const uploadFile = await optimizeFile(file).catch(() => file);
+      setStatus(uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
       try {
         await submitEnhanced(form, uploadFile);
       } catch (_error) {
-        setBusy(form, false);
-        setStatus(form, "Upload failed. Please try again.");
+        setBusy(false);
+        setStatus("Upload failed. Please try again.");
       }
     });
   }

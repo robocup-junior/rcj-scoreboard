@@ -14,17 +14,15 @@ MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
 
 
 def normalize_mac(raw: str) -> str:
-    """Uppercase colon-separated MAC for 12 hex digits with any common separator.
+    """``AA:BB:..`` for 12 hex digits with common separators; else stripped/upper for the validator.
 
-    Anything else is returned stripped/uppercased so the field validator rejects
-    it; hex is never harvested out of surrounding junk.
+    Hex is never harvested out of surrounding junk.
     """
-    stripped = raw.strip()
+    stripped = raw.strip().upper()
     candidate = _MAC_SEPARATOR_RE.sub("", stripped)
-    if re.fullmatch(r"[0-9A-Fa-f]{12}", candidate):
-        candidate = candidate.upper()
+    if re.fullmatch(r"[0-9A-F]{12}", candidate):
         return ":".join(candidate[i : i + 2] for i in range(0, 12, 2))
-    return stripped.upper()
+    return stripped
 
 
 def ensure_robots(team):
@@ -44,7 +42,7 @@ def ensure_robots(team):
 
 
 def tournament_tz(tournament) -> zoneinfo.ZoneInfo:
-    """The tournament's IANA timezone; a corrupt stored value falls back to UTC with a warning."""
+    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
     try:
         return zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError:
@@ -61,9 +59,17 @@ def tournament_today(tournament) -> datetime.date:
 
 
 def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
-    """Aware ``[start, end)`` spanning ``date`` in ``tz``."""
+    """Aware ``[start, end)`` of ``date`` in ``tz``."""
     start = datetime.datetime.combine(date, datetime.time.min, tzinfo=tz)
     return start, start + datetime.timedelta(days=1)
+
+
+def _status(result) -> str:
+    from soccer.models import Inspection
+
+    if result is None:
+        return "missing"
+    return "ok" if result in Inspection.OK_RESULTS else "failed"
 
 
 def team_inspection_statuses(pairs, profile_by_team) -> dict:
@@ -94,18 +100,13 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
     statuses = {}
     for team_id, date in pairs:
         profile = profile_by_team.get(team_id)
-        fielded = [
-            rid
-            for rid, number in robots_by_team.get(team_id, [])
-            if profile is not None and number <= profile.robots_per_team
-        ]
-        day_results = [results.get((rid, date)) for rid in fielded]
-        if profile is None or len(fielded) < profile.robots_per_team or None in day_results:
+        needed = profile.robots_per_team if profile else 0
+        fielded = [rid for rid, number in robots_by_team.get(team_id, []) if number <= needed]
+        day = [_status(results.get((rid, date))) for rid in fielded]
+        if profile is None or len(fielded) < needed or "missing" in day:
             statuses[(team_id, date)] = "missing"
-        elif any(r not in Inspection.OK_RESULTS for r in day_results):
-            statuses[(team_id, date)] = "failed"
         else:
-            statuses[(team_id, date)] = "ok"
+            statuses[(team_id, date)] = "failed" if "failed" in day else "ok"
     return statuses
 
 
@@ -124,18 +125,13 @@ def team_inspection_robots(team, date) -> list:
     records = {
         number: (result, notes)
         for number, result, notes in Inspection.objects.filter(
-            robot__team=team,
-            robot__number__lte=profile.robots_per_team,
-            inspection_date=date,
+            robot__team=team, robot__number__lte=profile.robots_per_team, inspection_date=date
         ).values_list("robot__number", "result", "notes")
     }
     robots = []
     for number in range(1, profile.robots_per_team + 1):
         result, notes = records.get(number, (None, ""))
-        status = (
-            "missing" if result is None else "ok" if result in Inspection.OK_RESULTS else "failed"
-        )
-        robots.append({"robot": number, "status": status, "note": notes or ""})
+        robots.append({"robot": number, "status": _status(result), "note": notes or ""})
     return robots
 
 

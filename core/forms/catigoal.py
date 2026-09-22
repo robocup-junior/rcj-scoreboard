@@ -7,13 +7,10 @@ from core.scopes import can_create_tournament_in_region
 
 
 class CatigoalImportForm(forms.Form):
-    """Region-level form to import a CatiGoal tournament. The region picker
-    is scoped to the regions the user administers (mirrors
-    TournamentCreateForm); clean_region re-verifies the choice."""
+    """Region picker limited to regions the user administers; clean_region re-verifies."""
 
     slug = forms.CharField(
-        label="CatiGoal tournament code",
-        help_text="The code in the CatiGoal URL, e.g. RCJI25.",
+        label="CatiGoal tournament code", help_text="The code in the CatiGoal URL, e.g. RCJI25."
     )
     region = forms.ModelChoiceField(queryset=Region.objects.none())
     default_country = forms.ChoiceField(
@@ -31,7 +28,6 @@ class CatigoalImportForm(forms.Form):
     points_loss = forms.IntegerField(initial=0, min_value=0)
     is_public = forms.BooleanField(
         required=False,
-        initial=False,
         label="Make tournament public",
         help_text="Public: anyone can view this tournament's schedule, standings "
         "and results without logging in. Private (default): visible only to you "
@@ -40,16 +36,13 @@ class CatigoalImportForm(forms.Form):
     )
     import_scores = forms.BooleanField(
         required=False,
-        initial=False,
         label="Import scores from CatiGoal",
         help_text="Bring in already-played results as completed matches (points "
         "recomputed from the scheme above). Off = import as empty fixtures to "
         "score here.",
     )
     replace_imported = forms.BooleanField(
-        required=False,
-        initial=False,
-        label="Allow merging into a tournament that has non-CatiGoal matches",
+        required=False, label="Allow merging into a tournament that has non-CatiGoal matches"
     )
 
     def __init__(self, *args, user=None, **kwargs):

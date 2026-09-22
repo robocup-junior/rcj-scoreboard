@@ -7,11 +7,10 @@ from .params import ExistingSnapshot
 
 
 def load_snapshot(slug):
-    # No bare local-slug fallback: that could only ever adopt a foreign
-    # tournament sharing the slug (the committer refuses that collision).
+    # No local-slug fallback: it could only adopt a foreign tournament sharing the slug.
     tournament = Tournament.objects.filter(external_ref__catigoal__slug=slug.upper()).first()
     if tournament is None:
-        return ExistingSnapshot.empty()
+        return ExistingSnapshot()
 
     snap = ExistingSnapshot(tournament=tournament)
     snap.league_pk_by_abbrev = {

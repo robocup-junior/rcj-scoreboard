@@ -7,9 +7,16 @@ from dataclasses import dataclass
 from .client import CatigoalError
 
 
+def parse_duration(value):
+    """``"H:MM:SS"`` -> timedelta (None when empty)."""
+    if not value:
+        return None
+    hours, minutes, seconds = (int(x) for x in value.split(":"))
+    return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
+
+
 def _validate_values(mp):
-    """Reject bad-but-present timezone/start/duration values at the parse
-    boundary so the committer's later parsing cannot raise a 500."""
+    """Reject bad timezone/start/duration values here so the committer cannot 500 on them."""
     tz = mp.get("tournament_publishing_timezone")
     if tz:
         try:
@@ -17,21 +24,17 @@ def _validate_values(mp):
         except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
             raise CatigoalError(f"Feed timezone {tz!r} is not a valid IANA zone.") from exc
     for m in mp.get("matches", []):
-        start = m.get("start")
-        if start:
+        for field, parse in (
+            ("start", datetime.datetime.fromisoformat),
+            ("duration", parse_duration),
+        ):
+            value = m.get(field)
             try:
-                datetime.datetime.fromisoformat(start)
+                if value:
+                    parse(value)
             except (ValueError, TypeError) as exc:
                 raise CatigoalError(
-                    f"Match {m.get('number')} has an invalid start {start!r}."
-                ) from exc
-        duration = m.get("duration")
-        if duration:
-            try:
-                _h, _m, _s = (int(x) for x in str(duration).split(":"))
-            except (ValueError, TypeError) as exc:
-                raise CatigoalError(
-                    f"Match {m.get('number')} has an invalid duration {duration!r}."
+                    f"Match {m.get('number')} has an invalid {field} {value!r}."
                 ) from exc
 
 
@@ -39,7 +42,6 @@ def _validate_values(mp):
 class TournamentMeta:
     slug: str
     name: str
-    abbrev: str
     timezone: str | None  # None when the feed omits it (host supplies)
     header_type: str
     source_url: str
@@ -71,8 +73,6 @@ class MatchDTO:
     pitch: str | None
     goals1: int | None
     goals2: int | None
-    points1: int | None
-    points2: int | None
     team1_id: int | None
     team2_id: int | None
     referees: tuple  # (first_name, last_name) tuples
@@ -88,8 +88,7 @@ class FeedDTO:
 
 
 def parse_feed(raw):
-    """Parse a RawFeed into DTOs; a missing/odd field raises CatigoalError so the
-    callers' existing handling covers malformed upstream payloads."""
+    """Parse a RawFeed into DTOs; any missing or odd field raises CatigoalError."""
     try:
         return _parse_feed(raw)
     except (KeyError, TypeError, AttributeError) as exc:
@@ -104,7 +103,6 @@ def _parse_feed(raw):
     meta = TournamentMeta(
         slug=raw.slug,
         name=mp.get("tournament_name", raw.slug),
-        abbrev=mp.get("tournament_abbrev", raw.slug),
         timezone=mp.get("tournament_publishing_timezone"),
         header_type=mp.get("tournament_header_type", ""),
         source_url=f"{raw.base_url}/rest/v1/{raw.slug}/",
@@ -120,13 +118,13 @@ def _parse_feed(raw):
 
     teams, matches = {}, []
     for m in mp.get("matches", []):
-        for k in ("team1", "team2"):
-            t = m.get(k)
-            if t and t["id"] not in teams:
-                teams[t["id"]] = TeamDTO(
-                    catigoal_id=t["id"],
-                    name=t["name"],
-                    affiliation=t.get("affiliation") or "",
+        team1, team2 = m.get("team1") or {}, m.get("team2") or {}
+        for team in (team1, team2):
+            if team and team["id"] not in teams:
+                teams[team["id"]] = TeamDTO(
+                    catigoal_id=team["id"],
+                    name=team["name"],
+                    affiliation=team.get("affiliation") or "",
                     league_name=m["league"],
                 )
         matches.append(
@@ -140,10 +138,8 @@ def _parse_feed(raw):
                 pitch=m.get("pitch"),
                 goals1=m.get("goals1"),
                 goals2=m.get("goals2"),
-                points1=m.get("points1"),
-                points2=m.get("points2"),
-                team1_id=(m.get("team1") or {}).get("id"),
-                team2_id=(m.get("team2") or {}).get("id"),
+                team1_id=team1.get("id"),
+                team2_id=team2.get("id"),
                 referees=tuple((r["first_name"], r["last_name"]) for r in m.get("referees", [])),
                 last_published=m["last_published"],
             )
