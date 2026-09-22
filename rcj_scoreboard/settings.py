@@ -77,11 +77,7 @@ TEMPLATES = [
 
 FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
 
-WSGI_APPLICATION = "rcj_scoreboard.wsgi.application"
-
-DATABASES = {
-    "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-}
+DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
 
 AUTH_USER_MODEL = "core.User"
 

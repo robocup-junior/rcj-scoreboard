@@ -113,7 +113,7 @@ class LeagueModelAdmin(admin.ModelAdmin):
 class StageModelAdmin(admin.ModelAdmin):
     list_display = ("name", "league", "order", "league_app", "stage_type", "status")
     list_filter = ("status", "league_app", "stage_type", "league__tournament")
-    list_select_related = ("league", "league__tournament")
+    list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at",)
@@ -123,7 +123,7 @@ class StageModelAdmin(admin.ModelAdmin):
 class TeamModelAdmin(admin.ModelAdmin):
     list_display = ("name", "league", "country", "seed", "start_number")
     list_filter = ("league__tournament", "league", "country")
-    list_select_related = ("league", "league__tournament")
+    list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at",)
@@ -174,7 +174,7 @@ class VenueModelAdmin(admin.ModelAdmin):
 class StageEntryModelAdmin(admin.ModelAdmin):
     list_display = ("team", "stage", "group", "seed", "status", "frozen_at")
     list_filter = ("status", "stage__league__tournament", "stage__league")
-    list_select_related = ("team", "stage", "stage__league")
+    list_select_related = ("team", "stage__league")
     search_fields = ("team__name", "stage__name", "stage__league__name")
     autocomplete_fields = ("stage", "team")
     readonly_fields = ("entered_at",)

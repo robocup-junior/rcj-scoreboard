@@ -1,4 +1,5 @@
 import pytest
+from django.contrib import admin
 from django.urls import reverse
 
 from core.models import Venue
@@ -30,6 +31,12 @@ def test_admin_pages_render(admin_client, model, factory):
         reverse(f"admin:core_{model}_change", args=[obj.pk]),
     ):
         assert admin_client.get(url).status_code == 200, url
+
+
+@pytest.mark.parametrize("model", list(admin.site._registry), ids=lambda model: model._meta.label)
+def test_every_changelist_renders_and_searches(admin_client, model):
+    url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
+    assert admin_client.get(url, {"q": "x"}).status_code == 200
 
 
 def test_user_change_form_uses_email(admin_client):
