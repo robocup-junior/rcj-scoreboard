@@ -19,7 +19,6 @@
 
       <header class="topbar">
         {% if request.user.is_authenticated %}
-          {# Off-canvas drawer trigger (narrow screens), wired up in js/nav.js. #}
           <button type="button" class="nav-toggle"
                   aria-label="Open navigation menu"
                   aria-controls="app-sidebar" aria-expanded="false">
@@ -49,9 +48,7 @@
             <span class="kbd">⌘</span>
             <span class="kbd">K</span>
           </div>
-          <div class="avatar" title="{{ request.user.email }}">
-            {{ request.user.email.0|upper }}
-          </div>
+          <div class="avatar" title="{{ request.user.email }}">{{ request.user.email.0|upper }}</div>
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
@@ -60,8 +57,7 @@
           </div>
         {% else %}
           <div class="topbar-actions">
-            <a class="btn btn-sm btn-outline-primary"
-               href="{% url 'accounts:login' %}">Log in</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Log in</a>
           </div>
         {% endif %}
       </header>
