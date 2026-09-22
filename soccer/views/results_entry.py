@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 from contextlib import suppress
+from itertools import groupby
+from operator import attrgetter
 
 from django.contrib import messages
 from django.http import JsonResponse
@@ -140,12 +142,10 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
     @staticmethod
     def _time_groups(rows):
         """Consecutive rows sharing a ``time_label`` (rows arrive ordered by start)."""
-        groups = []
-        for m in rows:
-            if not groups or groups[-1]["label"] != m.time_label:
-                groups.append({"label": m.time_label, "matches": []})
-            groups[-1]["matches"].append(m)
-        return groups
+        return [
+            {"label": label, "matches": list(group)}
+            for label, group in groupby(rows, key=attrgetter("time_label"))
+        ]
 
 
 class MatchResultJSONView(EditorRequiredMixin, View):

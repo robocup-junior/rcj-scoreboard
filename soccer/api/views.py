@@ -2,15 +2,10 @@
 
 import hashlib
 import json
-import logging
-import re
-from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from auditlog.models import LogEntry
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -19,14 +14,12 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from soccer.inspection import (
-    MAC_PATTERN,
-    normalize_mac,
     team_inspection_notes,
     team_inspection_robots,
     team_inspection_status,
     tournament_today,
 )
-from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission, Robot
+from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -42,11 +35,8 @@ from soccer.services.match_writes import (
 )
 
 from .auth import authenticate_capability_token
+from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 
-logger = logging.getLogger(__name__)
-
-_MISSING = object()
-_MAX_ACTUAL_MODULE_ROWS_PER_SIDE = 32
 _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
 
 
@@ -96,7 +86,7 @@ class _Submission:
     home_confirmed: bool
     away_confirmed: bool
     actual_modules_present: bool
-    actual_modules: dict = field(default_factory=lambda: {"home": [], "away": []})
+    actual_modules: dict
 
     @classmethod
     def parse(cls, body):
@@ -111,8 +101,11 @@ class _Submission:
             value = body.get(f"{side}_confirmed")
             if value is not None and not isinstance(value, bool):
                 errors[f"{side}_confirmed"] = ["must be a boolean"]
-            confirmed[side] = bool(value) if isinstance(value, bool) else False
-        present, modules = _parse_actual_modules(body.get("actual_modules", _MISSING))
+            confirmed[side] = value is True
+        present = "actual_modules" in body
+        modules = (
+            parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}
+        )
         if errors:
             return None, errors
         return cls(
@@ -168,185 +161,6 @@ class _Submission:
         )
 
 
-def _normalize_reported_mac(reported_mac):
-    if not isinstance(reported_mac, str):
-        raise ValidationError("Enter a valid MAC address.")
-    normalized = normalize_mac(reported_mac)
-    if re.fullmatch(MAC_PATTERN, normalized) is None:
-        raise ValidationError("Enter a valid MAC address.")
-    return normalized
-
-
-def _log_skipped_parse(reason, **extra):
-    logger.info("actual_modules reconciliation skipped", extra={"reason": reason, **extra})
-
-
-def _parse_module_row(row):
-    """``(row, None)`` for a well-formed row, else ``(None, extra)`` for the skip log."""
-    if not isinstance(row, dict):
-        return None, {}
-    robot, mac, connected = row.get("robot"), row.get("mac"), row.get("connected")
-    if not isinstance(robot, int) or isinstance(robot, bool):
-        return None, {}
-    if not isinstance(mac, str) or not isinstance(connected, bool):
-        return None, {"robot": robot}
-    clean_mac = mac.strip()
-    # An invalid MAC is kept as-is so reconciliation logs skipped_invalid_mac with context.
-    if clean_mac:
-        with suppress(ValidationError):
-            clean_mac = _normalize_reported_mac(clean_mac)
-    return {"robot": robot, "mac": clean_mac, "connected": connected}, None
-
-
-def _parse_actual_modules(value):
-    """``(present, {"home": rows, "away": rows})``; malformed data is skipped, never a 422."""
-    if value is _MISSING:
-        return False, {"home": [], "away": []}
-    parsed = {"home": [], "away": []}
-    if not isinstance(value, dict):
-        _log_skipped_parse("skipped_malformed_report")
-        return True, parsed
-    for side in ("home", "away"):
-        rows = value.get(side)
-        if rows is None:
-            rows = []
-        if not isinstance(rows, list):
-            _log_skipped_parse("skipped_malformed_side", side=side)
-            continue
-        if len(rows) > _MAX_ACTUAL_MODULE_ROWS_PER_SIDE:
-            _log_skipped_parse(
-                "skipped_too_many_rows",
-                side=side,
-                row_count=len(rows),
-                row_limit=_MAX_ACTUAL_MODULE_ROWS_PER_SIDE,
-            )
-            rows = rows[:_MAX_ACTUAL_MODULE_ROWS_PER_SIDE]
-        for row in rows:
-            clean, skip_extra = _parse_module_row(row)
-            if clean is None:
-                _log_skipped_parse("skipped_malformed_row", side=side, **skip_extra)
-            else:
-                parsed[side].append(clean)
-    return True, parsed
-
-
-def _has_later_team_submission(team, current_match):
-    """Whether the API already took a result for a later match of ``team``."""
-    m = "token__match__"
-    same_stage = Q(**{f"{m}stage": current_match.stage})
-    later_in_order = (
-        Q(**{f"{m}stage__order__gt": current_match.stage.order})
-        | (same_stage & Q(**{f"{m}sequence__gt": current_match.sequence}))
-        | (
-            same_stage
-            & Q(**{f"{m}sequence": current_match.sequence})
-            & Q(**{f"{m}pk__gt": current_match.pk})
-        )
-    )
-    if current_match.scheduled_start is not None:
-        later = Q(**{f"{m}scheduled_start__gt": current_match.scheduled_start}) | (
-            Q(**{f"{m}scheduled_start__isnull": True}) & later_in_order
-        )
-    else:
-        later = later_in_order
-    return ResultSubmission.objects.filter(
-        (Q(**{f"{m}home_team": team}) | Q(**{f"{m}away_team": team}))
-        & ~Q(token__match=current_match)
-        & later
-    ).exists()
-
-
-def _reconcile_row(team, profile, row):
-    """Apply one reported module row; ``(reason, old_mac)`` for the log line."""
-    number, reported_mac = row["robot"], row["mac"]
-    if not 1 <= number <= profile.robots_per_team:
-        return "skipped_unfielded_robot", None
-    robot = Robot.objects.filter(team=team, number=number).first()
-    if robot is None:
-        return "skipped_missing_robot", None
-    if not reported_mac:
-        return "skipped_empty_mac", None
-    try:
-        reported_mac = _normalize_reported_mac(reported_mac)
-    except ValidationError:
-        return "skipped_invalid_mac", None
-    modules = list(Module.objects.filter(robot=robot, module_type="comm").order_by("pk"))
-    if not modules:
-        return "skipped_no_module", None
-    if len(modules) > 1:
-        return "skipped_ambiguous_module", None
-    module = modules[0]
-    old_mac = module.mac_address
-    if old_mac == reported_mac:
-        return "skipped_unchanged", old_mac
-    if (
-        Module.objects.filter(tournament=module.tournament, mac_address=reported_mac)
-        .exclude(pk=module.pk)
-        .exists()
-    ):
-        return "skipped_duplicate_mac", old_mac
-    module.mac_address = reported_mac
-    try:
-        module.save(update_fields=["mac_address", "updated_at"])
-    except IntegrityError, ValidationError:
-        return "skipped_save_error", old_mac
-    return "applied", old_mac
-
-
-def _reconcile_side_modules(match, side, team, rows):
-    if not rows:
-        return
-    if team is None:
-        side_reason = "skipped_missing_team"
-    elif _has_later_team_submission(team, match):
-        side_reason = "skipped_stale_report"
-    elif (profile := getattr(team.league, "inspection_profile", None)) is None:
-        side_reason = "skipped_no_profile"
-    else:
-        side_reason = None
-    for row in rows:
-        reason, old_mac = (side_reason, None) if side_reason else _reconcile_row(team, profile, row)
-        logger.info(
-            "actual_modules reconciliation %s",
-            reason,
-            extra={
-                "reason": reason,
-                "match_id": match.pk,
-                "match_code": match.code,
-                "side": side,
-                "team_id": getattr(team, "pk", None),
-                "robot": row["robot"],
-                "old_mac": old_mac,
-                "new_mac": row["mac"],
-                "connected": row["connected"],
-            },
-        )
-
-
-def _side_team(match, side):
-    return getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
-
-
-def _reconcile_actual_modules(match, submission, actual_modules):
-    for side in ("home", "away"):
-        _reconcile_side_modules(match, side, _side_team(match, side), actual_modules.get(side, []))
-
-
-def _try_reconcile_actual_modules(match, submission, actual_modules):
-    try:
-        _reconcile_actual_modules(match, submission, actual_modules)
-    except Exception:
-        logger.exception(
-            "actual_modules reconciliation failed",
-            extra={
-                "reason": "skipped_reconciliation_exception",
-                "match_id": match.pk,
-                "match_code": match.code,
-                "submission_id": submission.pk,
-            },
-        )
-
-
 def _team_module_macs(team):
     """MAC of each fielded robot's comm module, indexed by robot number (``""`` for none)."""
     profile = getattr(team.league, "inspection_profile", None)
@@ -370,7 +184,7 @@ def _match_payload(match):
     payload = {"match_code": match.code}
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
-        team = _side_team(match, side)
+        team = side_team(match, side)
         payload[f"{side}_team"] = team.name if team else None
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
         payload[f"{side}_inspection_status"] = (
@@ -507,7 +321,7 @@ class MatchResultAPIView(View):
         if not sub.is_compatible_replay(submission):
             return _json(409, ok=False, reason="idempotency_key_reused")
         if sub.actual_modules_present:
-            _try_reconcile_actual_modules(match, submission, sub.actual_modules)
+            try_reconcile_actual_modules(match, submission, sub.actual_modules)
         return JsonResponse(body, status=status)
 
     def _recover_after_cas_miss(self, token, match, payload, sub):
