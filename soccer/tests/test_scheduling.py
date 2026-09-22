@@ -132,11 +132,6 @@ def test_ref_eligible_for_slot(stage, breakage, eligible):
     if breakage:
         breakage(ref, match)
     ref.refresh_from_db()
-    got = scheduling._ref_eligible_for_slot(
-        ref=ref,
-        match=match,
-        start=match.scheduled_start,
-        match_duration=MIN25,
-        state=scheduling._build_preload(stage),
-    )
+    state = scheduling._build_preload(stage)
+    got = scheduling._ref_eligible_for_slot(ref, match, match.scheduled_start, MIN25, state)
     assert got is eligible
