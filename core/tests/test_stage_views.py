@@ -89,7 +89,6 @@ def test_stage_create_host_creates_with_defaults(client):
     assert stage.order == 1
 
 
-
 def test_stage_create_host_404s_for_rescue_league(client):
     t = TournamentFactory(is_public=False)
     league = LeagueFactory(
@@ -111,6 +110,7 @@ def test_stage_create_host_404s_for_rescue_league(client):
     )
     assert response.status_code == 404
     assert league.stages.count() == 0
+
 
 def test_stage_create_writes_soccer_config(client):
     """Creating a stage also writes its one-to-one SoccerStageConfig so

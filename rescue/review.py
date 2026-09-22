@@ -193,7 +193,11 @@ class RescueReviewAssignment(models.Model):
 
     def clean(self):
         super().clean()
-        if self.team_id and self.review_block_id and self.team.league_id != self.review_block.league_id:
+        if (
+            self.team_id
+            and self.review_block_id
+            and self.team.league_id != self.review_block.league_id
+        ):
             raise ValidationError({"team": "Team must belong to the review block's league."})
         if (
             self.reviewer_id
@@ -274,7 +278,9 @@ def validate_review_blocks_payload(blocks):
                 or not isinstance(most, int)
                 or least >= most
             ):
-                errors.append(f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most.")
+                errors.append(
+                    f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most."
+                )
 
     return errors
 
@@ -373,7 +379,9 @@ class RescueReviewConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView
 
         sync_review_blocks(league, payload)
         messages.success(request, "Review configuration saved.")
-        return redirect("rescue:document_review_config", slug=self.tournament.slug, abbrev=league.abbrev)
+        return redirect(
+            "rescue:document_review_config", slug=self.tournament.slug, abbrev=league.abbrev
+        )
 
     def _context(self, league, errors=None):
         blocks = RescueReviewBlock.objects.filter(league=league).prefetch_related("questions")
@@ -396,7 +404,12 @@ class RescueReviewConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView
             }
             for block in blocks
         ]
-        return {"tournament": self.tournament, "league": league, "seed": seed, "errors": errors or []}
+        return {
+            "tournament": self.tournament,
+            "league": league,
+            "seed": seed,
+            "errors": errors or [],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -452,8 +465,9 @@ class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, Temp
         checked_ids &= candidate_ids
 
         existing_ids = set(
-            RescueDocumentReviewer.objects.filter(league=league, user_id__in=candidate_ids)
-            .values_list("user_id", flat=True)
+            RescueDocumentReviewer.objects.filter(
+                league=league, user_id__in=candidate_ids
+            ).values_list("user_id", flat=True)
         )
         to_grant = checked_ids - existing_ids
         to_revoke = candidate_ids - checked_ids
@@ -465,14 +479,18 @@ class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, Temp
                 RescueDocumentReviewer.objects.create(user_id=user_id, league=league)
 
         if to_grant and to_revoke:
-            messages.success(request, f"{len(to_grant)} reviewer(s) granted, {len(to_revoke)} revoked.")
+            messages.success(
+                request, f"{len(to_grant)} reviewer(s) granted, {len(to_revoke)} revoked."
+            )
         elif to_grant:
             messages.success(request, f"{len(to_grant)} reviewer(s) granted.")
         elif to_revoke:
             messages.success(request, f"{len(to_revoke)} reviewer(s) revoked.")
         else:
             messages.info(request, "No changes.")
-        return redirect("rescue:document_reviewers", slug=self.tournament.slug, abbrev=league.abbrev)
+        return redirect(
+            "rescue:document_reviewers", slug=self.tournament.slug, abbrev=league.abbrev
+        )
 
     def _roster(self, league):
         """Every (user, role_label, reviewer) candidate row -- see class
@@ -496,9 +514,9 @@ class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, Temp
                 "reviewer": reviewers_by_user.get(membership.user_id),
             }
 
-        for referee in Referee.objects.filter(tournament=self.tournament, user__isnull=False).select_related(
-            "user"
-        ):
+        for referee in Referee.objects.filter(
+            tournament=self.tournament, user__isnull=False
+        ).select_related("user"):
             existing = roster.get(referee.user_id)
             if existing:
                 existing["role_label"] = (
@@ -597,7 +615,7 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
             team = assignment.team
             messages.success(
                 request,
-                f"Assigned {assignment.reviewer.user.email} to \"{assignment.review_block.title}\""
+                f'Assigned {assignment.reviewer.user.email} to "{assignment.review_block.title}"'
                 + (f" for {team.name}." if team else " (all teams)."),
             )
         else:
@@ -623,10 +641,14 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
         reader = csv.DictReader(io.StringIO(raw))
         expected = {"ReviewerEmail", "BlockTitle"}
         if not expected.issubset(set(reader.fieldnames or [])):
-            messages.error(request, "CSV must have columns: ReviewerEmail, BlockTitle, TeamName (optional).")
+            messages.error(
+                request, "CSV must have columns: ReviewerEmail, BlockTitle, TeamName (optional)."
+            )
             return self._redirect(league)
 
-        blocks_by_title = {b.title.strip().lower(): b for b in RescueReviewBlock.objects.filter(league=league)}
+        blocks_by_title = {
+            b.title.strip().lower(): b for b in RescueReviewBlock.objects.filter(league=league)
+        }
         reviewers_by_email = {
             r.user.email.lower(): r
             for r in RescueDocumentReviewer.objects.filter(league=league).select_related("user")
@@ -682,14 +704,17 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
         with transaction.atomic():
             for row in rows:
                 _assignment, was_created = RescueReviewAssignment.objects.get_or_create(
-                    review_block_id=row["block_id"], reviewer_id=row["reviewer_id"], team_id=row["team_id"]
+                    review_block_id=row["block_id"],
+                    reviewer_id=row["reviewer_id"],
+                    team_id=row["team_id"],
                 )
                 if was_created:
                     created += 1
         skipped = len(rows) - created
         messages.success(
             request,
-            f"Imported {created} new assignment(s)." + (f" {skipped} already existed." if skipped else ""),
+            f"Imported {created} new assignment(s)."
+            + (f" {skipped} already existed." if skipped else ""),
         )
         return self._redirect(league)
 
@@ -705,7 +730,9 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
             "tournament": self.tournament,
             "league": league,
             "blocks": list(RescueReviewBlock.objects.filter(league=league)),
-            "reviewers": list(RescueDocumentReviewer.objects.filter(league=league).select_related("user")),
+            "reviewers": list(
+                RescueDocumentReviewer.objects.filter(league=league).select_related("user")
+            ),
             "assignments": assignments,
             "csv_preview": self.request.session.get(self._session_key(league)),
             "add_form": RescueReviewAssignmentForm(league=league),
@@ -744,7 +771,9 @@ class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
             messages.info(
                 request, f"{reviewer.user.email} has no pending reviews -- nothing to remind about."
             )
-            return redirect("rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev)
+            return redirect(
+                "rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev
+            )
 
         team_list = "\n".join(f"- {row['team'].name} ({row['block'].title})" for row in rows)
         subject = f"Reminder: {len(rows)} pending document review(s) for {league.name}"
@@ -770,8 +799,12 @@ class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
         if outbound.status == OutboundEmail.Status.ERROR:
             messages.error(request, f"Failed to send reminder to {reviewer.user.email}.")
         else:
-            messages.success(request, f"Sent reminder to {reviewer.user.email} ({len(rows)} pending).")
-        return redirect("rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev)
+            messages.success(
+                request, f"Sent reminder to {reviewer.user.email} ({len(rows)} pending)."
+            )
+        return redirect(
+            "rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev
+        )
 
     @staticmethod
     def _pending_rows(league, reviewer):
@@ -820,7 +853,9 @@ class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
         return rows
 
     def _context(self, league):
-        reviewers = list(RescueDocumentReviewer.objects.filter(league=league).select_related("user"))
+        reviewers = list(
+            RescueDocumentReviewer.objects.filter(league=league).select_related("user")
+        )
         rows = []
         for reviewer in reviewers:
             has_assignments = RescueReviewAssignment.objects.filter(
@@ -1019,8 +1054,12 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
             document=document, reviewer=request.user
         )
         is_host = self._is_host(request)
-        allowed_block_ids = None if is_host else _assigned_block_ids(request.user, league, team=team)
-        return self._render(request, league, team, document, review, allowed_block_ids=allowed_block_ids)
+        allowed_block_ids = (
+            None if is_host else _assigned_block_ids(request.user, league, team=team)
+        )
+        return self._render(
+            request, league, team, document, review, allowed_block_ids=allowed_block_ids
+        )
 
     def post(self, request, *args, **kwargs):
         league = _require_rescue_league(self.get_league())
@@ -1029,7 +1068,9 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
             document=document, reviewer=request.user
         )
         is_host = self._is_host(request)
-        allowed_block_ids = None if is_host else _assigned_block_ids(request.user, league, team=team)
+        allowed_block_ids = (
+            None if is_host else _assigned_block_ids(request.user, league, team=team)
+        )
         rows = _review_questions(league, allowed_block_ids)
 
         scores = dict(review.scores)
@@ -1061,8 +1102,15 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
 
         if errors:
             return self._render(
-                request, league, team, document, review,
-                rows=rows, errors=errors, status=400, allowed_block_ids=allowed_block_ids,
+                request,
+                league,
+                team,
+                document,
+                review,
+                rows=rows,
+                errors=errors,
+                status=400,
+                allowed_block_ids=allowed_block_ids,
             )
 
         review.scores = scores
@@ -1080,8 +1128,17 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
         )
 
     def _render(
-        self, request, league, team, document, review,
-        *, rows=None, errors=None, status=200, allowed_block_ids=None,
+        self,
+        request,
+        league,
+        team,
+        document,
+        review,
+        *,
+        rows=None,
+        errors=None,
+        status=200,
+        allowed_block_ids=None,
     ):
         rows = rows if rows is not None else _review_questions(league, allowed_block_ids)
         errors = errors or {}
@@ -1229,4 +1286,6 @@ def compute_document_score(team, league):
     ``MINIMUM_REVIEWER`` reviewers, plain-averaged below it, summed per
     block, penalty-adjusted (``RescueTeamDocument.penalty_percent``),
     normalized against the league's per-block maximum, and weighted."""
-    return _document_scores_for_league(league).get(team.id, {"score": Decimal(0), "block_titles": []})
+    return _document_scores_for_league(league).get(
+        team.id, {"score": Decimal(0), "block_titles": []}
+    )

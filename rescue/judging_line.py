@@ -82,7 +82,7 @@ def _clean_lops(raw, length):
     for i in range(length):
         try:
             value = int(raw[i])
-        except (IndexError, TypeError, ValueError):
+        except IndexError, TypeError, ValueError:
             value = 0
         cleaned.append(max(value, 0))
     return cleaned
@@ -143,7 +143,7 @@ class RescueRunJudgeLineView(EditorRequiredMixin, _StageScopedMixin, View):
 
         try:
             payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             payload = None
         if not isinstance(payload, dict):
             messages.error(request, "Judge log was not valid JSON.")

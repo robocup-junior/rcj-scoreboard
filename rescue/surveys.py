@@ -88,7 +88,9 @@ from rescue.portal import TeamPortalMixin
 logger = logging.getLogger(__name__)
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
-SURVEY_QUESTION_TYPES = frozenset({"explanationOnly", "input", "select", "scale", "file", "teamVote"})
+SURVEY_QUESTION_TYPES = frozenset(
+    {"explanationOnly", "input", "select", "scale", "file", "teamVote"}
+)
 
 
 def validate_questions_shape(questions):
@@ -119,7 +121,9 @@ def validate_questions_shape(questions):
 
         qid = question.get("question_id")
         if not qid or not isinstance(qid, str):
-            errors.append(f"{prefix}: missing or invalid 'question_id' (must be a non-empty string).")
+            errors.append(
+                f"{prefix}: missing or invalid 'question_id' (must be a non-empty string)."
+            )
         elif qid in seen_ids:
             errors.append(f"{prefix}: duplicate question_id '{qid}'.")
         else:
@@ -157,7 +161,11 @@ def validate_questions_shape(questions):
                 errors.append(f"{prefix}: 'select' questions require a non-empty 'options' array.")
             else:
                 for k, option in enumerate(options):
-                    if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
+                    if (
+                        not isinstance(option, dict)
+                        or not option.get("key")
+                        or not option.get("label")
+                    ):
                         errors.append(
                             f"{prefix}, option {k + 1}: requires non-empty 'key' and 'label'."
                         )
@@ -167,7 +175,9 @@ def validate_questions_shape(questions):
             if leagues is not None and (
                 not isinstance(leagues, list) or not all(isinstance(x, int) for x in leagues)
             ):
-                errors.append(f"{prefix}: 'teamvote_leagues' must be a JSON array of league ids if set.")
+                errors.append(
+                    f"{prefix}: 'teamvote_leagues' must be a JSON array of league ids if set."
+                )
 
     return errors
 
@@ -184,7 +194,9 @@ class Survey(models.Model):
     for the "both empty" fix). ``questions`` is the question tree; see
     ``validate_questions_shape`` for its required shape."""
 
-    tournament = models.ForeignKey("core.Tournament", on_delete=models.CASCADE, related_name="surveys")
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="surveys"
+    )
     leagues = models.ManyToManyField("core.League", blank=True, related_name="targeted_surveys")
     teams = models.ManyToManyField("core.Team", blank=True, related_name="targeted_surveys")
     name = models.CharField(max_length=200)
@@ -229,7 +241,10 @@ class Survey(models.Model):
         has_targets = self.leagues.exists() or self.teams.exists()
         if not has_targets:
             return team.league.tournament_id == self.tournament_id
-        return self.leagues.filter(pk=team.league_id).exists() or self.teams.filter(pk=team.pk).exists()
+        return (
+            self.leagues.filter(pk=team.league_id).exists()
+            or self.teams.filter(pk=team.pk).exists()
+        )
 
     def targeted_teams(self):
         """Every team this survey is visible to, for the host answers-review
@@ -308,7 +323,9 @@ def _delete_survey_file_answer(sender, instance, **kwargs):
         try:
             storage.delete(name)
         except Exception:
-            logger.warning("Failed to delete survey file answer %r from storage", name, exc_info=True)
+            logger.warning(
+                "Failed to delete survey file answer %r from storage", name, exc_info=True
+            )
 
     transaction.on_commit(_delete_file)
 
@@ -427,13 +444,20 @@ class RescueSurveyAnswersView(HostRequiredMixin, _TournamentScopedMixin, Templat
         teams = list(survey.targeted_teams())
         answers_by_team = {
             a.team_id: a
-            for a in SurveyAnswer.objects.filter(survey=survey, team__in=teams).prefetch_related("files")
+            for a in SurveyAnswer.objects.filter(survey=survey, team__in=teams).prefetch_related(
+                "files"
+            )
         }
         rows = []
         for team in teams:
             answer = answers_by_team.get(team.pk)
             rows.append({"team": team, "answer": answer, "cells": self._cells(questions, answer)})
-        return {"tournament": self.tournament, "survey": survey, "questions": questions, "rows": rows}
+        return {
+            "tournament": self.tournament,
+            "survey": survey,
+            "questions": questions,
+            "rows": rows,
+        }
 
     @staticmethod
     def _cells(questions, answer):
@@ -443,14 +467,21 @@ class RescueSurveyAnswersView(HostRequiredMixin, _TournamentScopedMixin, Templat
             cell = {"question": question, "value": None, "file": None}
             if answer is not None:
                 if question["type"] == "file":
-                    cell["file"] = next((f for f in answer.files.all() if f.question_id == qid), None)
+                    cell["file"] = next(
+                        (f for f in answer.files.all() if f.question_id == qid), None
+                    )
                 elif question["type"] == "teamVote":
                     voted_pk = answer.answers.get(qid)
                     cell["value"] = Team.objects.filter(pk=voted_pk).first() if voted_pk else None
                 elif question["type"] == "select":
                     raw = answer.answers.get(qid)
                     cell["value"] = next(
-                        (opt["label"] for opt in question.get("options", []) if opt.get("key") == raw), raw
+                        (
+                            opt["label"]
+                            for opt in question.get("options", [])
+                            if opt.get("key") == raw
+                        ),
+                        raw,
                     )
                 else:
                     cell["value"] = answer.answers.get(qid)

@@ -22,9 +22,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         )
         self.fields["category"].choices = self.allowed_category_choices
 
-        default_category = LeagueInspectionProfile.default_category_for_league_type(
-            league_type
-        )
+        default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
         default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
             league_type
         )
@@ -41,9 +39,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
 
     def clean_category(self):
         league_type = getattr(self.league, "league_type", None)
-        default_category = LeagueInspectionProfile.default_category_for_league_type(
-            league_type
-        )
+        default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
         category = default_category or self.cleaned_data["category"]
         allowed_values = {value for value, _label in self.allowed_category_choices}
         if category not in allowed_values:

@@ -426,7 +426,10 @@ def test_team_with_existing_booking_cannot_book_a_second_slot(client):
 
     assert resp.status_code == 400
     assert RescueReservationBooking.objects.filter(reservation=reservation, team=team).count() == 1
-    assert RescueReservationBooking.objects.get(reservation=reservation, team=team).slot_id == slot_a.pk
+    assert (
+        RescueReservationBooking.objects.get(reservation=reservation, team=team).slot_id
+        == slot_a.pk
+    )
 
 
 def test_cancelling_frees_the_slot_for_another_team(client):
@@ -534,6 +537,8 @@ def test_targeted_reservations_filter_excludes_untargeted_reservation():
 def test_targeted_reservations_filter_excludes_disabled_reservation():
     from rescue.templatetags.reservation_tags import targeted_reservations
 
-    _tournament, _league, team, _reservation, _profile = _setup(reservation_kwargs={"enabled": False})
+    _tournament, _league, team, _reservation, _profile = _setup(
+        reservation_kwargs={"enabled": False}
+    )
 
     assert targeted_reservations(team) == []

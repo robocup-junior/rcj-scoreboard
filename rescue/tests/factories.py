@@ -55,7 +55,9 @@ class RescueRunFactory(factory.django.DjangoModelFactory):
         league_app=RESCUE_APP_LABEL,
         stage_type=RESCUE_STAGE_TYPE_LINE,
     )
-    field = factory.LazyAttribute(lambda o: RescueFieldFactory(tournament=o.stage.league.tournament))
+    field = factory.LazyAttribute(
+        lambda o: RescueFieldFactory(tournament=o.stage.league.tournament)
+    )
     map = factory.LazyAttribute(lambda o: RescueMapFactory(stage=o.stage))
 
 

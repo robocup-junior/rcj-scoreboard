@@ -79,7 +79,9 @@ class SimulationJudgeForm(forms.Form):
 
     score = forms.IntegerField(required=True, label="Score")
     minutes = forms.IntegerField(required=False, min_value=0, initial=0, label="Minutes")
-    seconds = forms.IntegerField(required=False, min_value=0, max_value=59, initial=0, label="Seconds")
+    seconds = forms.IntegerField(
+        required=False, min_value=0, max_value=59, initial=0, label="Seconds"
+    )
 
     def clean_minutes(self):
         return self.cleaned_data.get("minutes") or 0
@@ -150,7 +152,14 @@ class RescueSimulationJudgeView(EditorRequiredMixin, _StageScopedMixin, View):
             run.time_seconds = result["time_seconds"]
             run.status = RescueRun.Status.SCORED
             run.save(
-                update_fields=["judge_log", "score", "raw_score", "time_seconds", "status", "updated_at"]
+                update_fields=[
+                    "judge_log",
+                    "score",
+                    "raw_score",
+                    "time_seconds",
+                    "status",
+                    "updated_at",
+                ]
             )
             messages.success(request, "Run scored.")
             return redirect(

@@ -155,8 +155,7 @@ def nav(request):
             ).exists()
         if (
             user.is_superuser
-            or membership_role
-            in {TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR}
+            or membership_role in {TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR}
             or is_tournament_region_admin
         ):
             nav_can_enter_results = True

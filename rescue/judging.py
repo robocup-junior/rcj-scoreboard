@@ -403,6 +403,8 @@ def calculate_maze_score(
 
     return {
         "score": score,
-        "victims": [{"type": t, "count": v["count"], "kits": v["kits"]} for t, v in victims.items()],
+        "victims": [
+            {"type": t, "count": v["count"], "kits": v["kits"]} for t, v in victims.items()
+        ],
         "kits": min(rescue_kits_total, MAZE_MAX_RESCUE_KITS),
     }

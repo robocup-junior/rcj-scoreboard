@@ -58,8 +58,7 @@ class ShortLink(models.Model):
         max_length=64,
         unique=True,
         validators=[validate_slug],
-        help_text="Letters, numbers, hyphens and underscores only. "
-        "Public URL will be /s/<code>/.",
+        help_text="Letters, numbers, hyphens and underscores only. Public URL will be /s/<code>/.",
     )
     target_url = models.URLField(max_length=2000)
     created_by = models.ForeignKey(

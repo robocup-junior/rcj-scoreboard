@@ -225,7 +225,9 @@ class CatigoalRefreshView(HostRequiredMixin, View):
         from soccer.catigoal.snapshot import load_snapshot
 
         soccer_league = (
-            tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name").first()
+            tournament.leagues.filter(league_type=League.Type.SOCCER)
+            .order_by("order", "name")
+            .first()
         )
         scoring = soccer_league.scoring() if soccer_league is not None else None
 

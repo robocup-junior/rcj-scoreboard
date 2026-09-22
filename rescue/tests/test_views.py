@@ -38,9 +38,7 @@ def _landing_url(tournament):
 
 
 def _league_url(tournament, league):
-    return reverse(
-        "rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    return reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
 
 
 def _stage_url(tournament, league, stage):
@@ -51,9 +49,7 @@ def _stage_url(tournament, league, stage):
 
 
 def _stage_create_url(tournament, league):
-    return reverse(
-        "rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
+    return reverse("rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
 
 
 def _maps_url(tournament, league, stage):
@@ -164,7 +160,9 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE, **overrides):
 def test_landing_shows_common_cards_and_league_hero_cards(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament, abbrev="LIN", name="Line")
-    stage = StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE)
+    stage = StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
+    )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     resp = client.get(_landing_url(tournament))
@@ -259,8 +257,12 @@ def test_rounds_and_fields_shared_across_leagues(client):
     tournament = TournamentFactory(is_public=False)
     RescueRoundFactory(tournament=tournament, name="R1")
     RescueFieldFactory(tournament=tournament, name="F1")
-    line_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN"))
-    maze_stage = _run_stage(tournament, RESCUE_STAGE_TYPE_MAZE, league=_rescue_league(tournament, abbrev="MAZ"))
+    line_stage = _run_stage(
+        tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN")
+    )
+    maze_stage = _run_stage(
+        tournament, RESCUE_STAGE_TYPE_MAZE, league=_rescue_league(tournament, abbrev="MAZ")
+    )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     for stage, league in [(line_stage, line_stage.league), (maze_stage, maze_stage.league)]:
@@ -292,7 +294,9 @@ def test_stage_hub_links_to_maps_schedule_runs(client):
 def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    stage = StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
+    stage = StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type="technical_challenge"
+    )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     resp = client.get(_stage_url(tournament, league, stage))
@@ -346,6 +350,7 @@ def test_map_delete_removes_row(client):
     assert resp.status_code in (302, 303)
     assert not RescueMap.objects.filter(pk=map_.pk).exists()
 
+
 def test_map_delete_keeps_row_when_related_run_has_started(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -377,9 +382,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
 
     assert resp.status_code in (302, 303)
     assert resp["Location"] == _maps_url(tournament, stage.league, stage)
-    assert any(
-        "cannot be deleted" in str(message) for message in get_messages(resp.wsgi_request)
-    )
+    assert any("cannot be deleted" in str(message) for message in get_messages(resp.wsgi_request))
     map_.refresh_from_db()
     assert map_.name == "Locked Map"
     assert map_.width == 4
@@ -398,6 +401,7 @@ def test_public_anonymous_cannot_create_map(client):
 # ---------------------------------------------------------------------------
 # Map editor: save grid, export, import
 # ---------------------------------------------------------------------------
+
 
 def _cms_map_definition(**overrides):
     definition = {
@@ -468,7 +472,8 @@ def test_map_editor_get_renders_existing_cells(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(
-        stage=stage, definition={"width": 4, "length": 4, "cells": {"0,0": {"tile": "straight", "rot": 0}}}
+        stage=stage,
+        definition={"width": 4, "length": 4, "cells": {"0,0": {"tile": "straight", "rot": 0}}},
     )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
@@ -516,6 +521,7 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     assert map_.definition["tiles"]["1,0,1"]["items"]["speedbumps"] == 1
     assert "cells" not in map_.definition
 
+
 @pytest.mark.parametrize(
     "locked_status",
     [
@@ -525,9 +531,7 @@ def test_map_editor_post_persists_cms_definition_columns_and_tiles(client):
     ],
     ids=["running", "scored", "signed"],
 )
-def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(
-    client, locked_status
-):
+def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client, locked_status):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     original_definition = _cms_map_definition(
@@ -582,9 +586,7 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(
 
     assert resp.status_code in (302, 303)
     assert resp["Location"] == _map_editor_url(tournament, stage.league, stage, map_)
-    assert any(
-        "cannot be edited" in str(message) for message in get_messages(resp.wsgi_request)
-    )
+    assert any("cannot be edited" in str(message) for message in get_messages(resp.wsgi_request))
     map_.refresh_from_db()
     assert map_.name == "Locked Original"
     assert map_.width == 4
@@ -791,9 +793,7 @@ def test_generator_preview_then_execute_creates_runs(client):
 def test_generator_rejects_mismatched_rounds_and_maps(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    teams, rounds, fields, maps = _seed_schedule_inputs(
-        tournament, stage, n_rounds=4, n_maps=2
-    )
+    teams, rounds, fields, maps = _seed_schedule_inputs(tournament, stage, n_rounds=4, n_maps=2)
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     resp = client.post(
@@ -822,7 +822,9 @@ def test_execute_without_preview_shows_error(client):
     stage = _run_stage(tournament)
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "execute"}, follow=True)
+    resp = client.post(
+        _schedule_url(tournament, stage.league, stage), {"action": "execute"}, follow=True
+    )
     assert b"Nothing to execute" in resp.content
 
 

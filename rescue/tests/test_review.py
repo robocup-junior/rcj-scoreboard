@@ -172,10 +172,10 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
     team_a = TeamFactory(league=block.league)
     team_b = TeamFactory(league=block.league)
     RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_a)
-    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_b)  # must not raise
-    assert (
-        RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
-    )
+    RescueReviewAssignmentFactory(
+        review_block=block, reviewer=reviewer, team=team_b
+    )  # must not raise
+    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
 
 
 # ---------------------------------------------------------------------------

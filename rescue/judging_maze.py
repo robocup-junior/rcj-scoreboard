@@ -138,7 +138,7 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, _StageScopedMixin, View):
 
         try:
             payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             payload = None
         if not isinstance(payload, dict):
             messages.error(request, "Judge log was not valid JSON.")
@@ -151,11 +151,11 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, _StageScopedMixin, View):
 
         try:
             lops = max(int(payload.get("LoPs") or 0), 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             lops = 0
         try:
             misidentification = max(int(payload.get("misidentification") or 0), 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             misidentification = 0
         exit_bonus = bool(payload.get("exitBonus"))
 

@@ -266,7 +266,9 @@ class MailComposeView(HostRequiredMixin, _TournamentScopedMixin, View):
             else:
                 sent += 1
 
-        _report_compose_result(request, sent=sent, errors=errors, scheduled=scheduled, skipped=skipped)
+        _report_compose_result(
+            request, sent=sent, errors=errors, scheduled=scheduled, skipped=skipped
+        )
         return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
 
 
@@ -443,7 +445,9 @@ class MailOpenTrackingView(View):
         outbound = OutboundEmail.objects.filter(tracking_token=token).first()
         if outbound is not None:
             new_status = (
-                OutboundEmail.Status.OPENED if outbound.status == OutboundEmail.Status.SENT else None
+                OutboundEmail.Status.OPENED
+                if outbound.status == OutboundEmail.Status.SENT
+                else None
             )
             outbound.record_event("opened", status=new_status)
         return HttpResponse(_TRACKING_PIXEL_GIF, content_type="image/gif")

@@ -140,9 +140,7 @@ def test_add_duplicate_does_not_create_second_row_shows_info(client):
     client.post(_assignments_url(tournament, league), payload)
     resp = client.post(_assignments_url(tournament, league), payload)
 
-    assert (
-        RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
-    )
+    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
     assert any("already exists" in m for m in _messages(resp))
 
 
@@ -167,7 +165,9 @@ def test_remove_cross_league_assignment_is_not_deletable(client):
     other_league = _rescue_league(tournament, abbrev="RSB", name="Other Rescue")
     other_block = RescueReviewBlockFactory(league=other_league)
     other_reviewer = RescueDocumentReviewerFactory(league=other_league)
-    other_assignment = RescueReviewAssignmentFactory(review_block=other_block, reviewer=other_reviewer)
+    other_assignment = RescueReviewAssignmentFactory(
+        review_block=other_block, reviewer=other_reviewer
+    )
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
@@ -226,9 +226,7 @@ def test_csv_execute_commits_previewed_rows(client):
 
     resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
-    assert (
-        RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
-    )
+    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
     assert RescueReviewAssignment.objects.filter(
         review_block=block, reviewer=reviewer, team=team
     ).exists()

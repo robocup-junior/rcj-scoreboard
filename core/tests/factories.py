@@ -130,7 +130,7 @@ class MailTemplateFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"Template {n}")
     subject = "Hello ${team_name}"
-    html_body = "<p>Hi ${team_name}, visit <a href=\"${portal_url}\">your portal</a></p>"
+    html_body = '<p>Hi ${team_name}, visit <a href="${portal_url}">your portal</a></p>'
     is_system = False
 
 

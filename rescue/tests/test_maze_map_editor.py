@@ -142,7 +142,9 @@ def test_normalize_maze_definition_parses_cognitive_target_rings():
     data = _cms_maze_map_definition()
     data["cells"]["3,1,0"]["tile"] = {
         "victims": {"top": "Cognitive"},
-        "cognitiveTargets": {"top": {"rings": {"ring1": "K", "ring2": "R", "ring3": "Y", "ring4": "G", "ring5": "B"}}},
+        "cognitiveTargets": {
+            "top": {"rings": {"ring1": "K", "ring2": "R", "ring3": "Y", "ring4": "G", "ring5": "B"}}
+        },
     }
     definition = normalize_maze_map_definition(data)
     tile = definition["cells"]["3,1,0"]["tile"]
@@ -192,10 +194,22 @@ def test_normalize_maze_definition_accepts_legacy_victim_values():
 @pytest.mark.parametrize(
     "rings,expected_status",
     [
-        ({"ring1": "Y", "ring2": "Y", "ring3": "Y", "ring4": "B", "ring5": "R"}, "stable"),  # 0+0+0+2-1=1
-        ({"ring1": "B", "ring2": "B", "ring3": "Y", "ring4": "Y", "ring5": "Y"}, "dummy"),  # 2+2+0+0+0=4
-        ({"ring1": "Y", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"}, "unharmed"),  # 0+0+0+0+0=0
-        ({"ring1": "B", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"}, "harmed"),  # 2+0+0+0+0=2
+        (
+            {"ring1": "Y", "ring2": "Y", "ring3": "Y", "ring4": "B", "ring5": "R"},
+            "stable",
+        ),  # 0+0+0+2-1=1
+        (
+            {"ring1": "B", "ring2": "B", "ring3": "Y", "ring4": "Y", "ring5": "Y"},
+            "dummy",
+        ),  # 2+2+0+0+0=4
+        (
+            {"ring1": "Y", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"},
+            "unharmed",
+        ),  # 0+0+0+0+0=0
+        (
+            {"ring1": "B", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"},
+            "harmed",
+        ),  # 2+0+0+0+0=2
         ({"ring1": "K", "ring2": "K", "ring3": "K", "ring4": "K", "ring5": "K"}, "dummy"),  # -10
     ],
 )
@@ -247,7 +261,9 @@ def test_maze_map_editor_post_persists_cells_walls_and_league_type(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code in (302, 303), resp.context["form"].errors if resp.status_code == 200 else None
+    assert resp.status_code in (302, 303), (
+        resp.context["form"].errors if resp.status_code == 200 else None
+    )
 
     map_.refresh_from_db()
     assert map_.name == "Maze Final"

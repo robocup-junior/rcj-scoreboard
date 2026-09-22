@@ -25,9 +25,7 @@ def test_simulation_plain_entry_passes_through_unclamped():
     Expect a straight passthrough: raw_score == score == 340,
     time_seconds == 7*60+23 == 443.
     """
-    result = calculate_simulation_score(
-        score=340, minutes=7, seconds=23, max_time_seconds=480
-    )
+    result = calculate_simulation_score(score=340, minutes=7, seconds=23, max_time_seconds=480)
     assert result == {"raw_score": 340, "score": 340, "time_seconds": 443}
 
 
@@ -50,9 +48,7 @@ def test_simulation_time_clamps_to_map_duration_cap():
 
     12:30 = 750s entered against a 600s map duration cap -> clamped to 600.
     """
-    result = calculate_simulation_score(
-        score=200, minutes=12, seconds=30, max_time_seconds=600
-    )
+    result = calculate_simulation_score(score=200, minutes=12, seconds=30, max_time_seconds=600)
     assert result == {"raw_score": 200, "score": 200, "time_seconds": 600}
 
 
@@ -304,7 +300,9 @@ def test_maze_kit_threshold_one_kit_ten_points_two_kits_thirty_points():
         "rescue_kits": {"top": 1},
         "is_linear": False,
     }
-    one_kit = calculate_maze_score(lops=0, tiles=[one_kit_tile], exit_bonus=False, misidentification=0)
+    one_kit = calculate_maze_score(
+        lops=0, tiles=[one_kit_tile], exit_bonus=False, misidentification=0
+    )
     assert one_kit == {"score": 45, "victims": [{"type": "PHI", "count": 1, "kits": 1}], "kits": 1}
 
     two_kit_tile = {
@@ -313,7 +311,9 @@ def test_maze_kit_threshold_one_kit_ten_points_two_kits_thirty_points():
         "rescue_kits": {"top": 2},
         "is_linear": False,
     }
-    two_kits = calculate_maze_score(lops=0, tiles=[two_kit_tile], exit_bonus=False, misidentification=0)
+    two_kits = calculate_maze_score(
+        lops=0, tiles=[two_kit_tile], exit_bonus=False, misidentification=0
+    )
     assert two_kits == {"score": 75, "victims": [{"type": "PHI", "count": 1, "kits": 2}], "kits": 2}
 
 
@@ -363,7 +363,9 @@ def test_maze_cognitive_harmed_victim_with_exit_bonus():
     type key carries the ring-derived status suffix, "Cognitive:harmed"."""
     tile = {
         "victims": {"top": "Cognitive"},
-        "cognitive_rings": {"top": {"ring1": "B", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"}},
+        "cognitive_rings": {
+            "top": {"ring1": "B", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"}
+        },
         "scored_victims": {"top": True},
         "rescue_kits": {"top": 2},
         "is_linear": False,

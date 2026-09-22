@@ -42,10 +42,7 @@ def targeted_surveys(team):
         return []
 
     profile = get_or_create_team_profile(team)
-    answers = {
-        a.survey_id: a
-        for a in SurveyAnswer.objects.filter(team=team, survey__in=surveys)
-    }
+    answers = {a.survey_id: a for a in SurveyAnswer.objects.filter(team=team, survey__in=surveys)}
     cards = []
     for survey in surveys:
         answer = answers.get(survey.pk)

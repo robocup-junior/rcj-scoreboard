@@ -1787,7 +1787,6 @@ class LeagueInspectionProfile(models.Model):
         League.Type.ONSTAGE: 1,
     }
 
-
     league = models.OneToOneField(
         League,
         on_delete=models.CASCADE,

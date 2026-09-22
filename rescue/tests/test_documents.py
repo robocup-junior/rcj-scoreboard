@@ -104,7 +104,9 @@ def _admin_hub_url(tournament):
 
 
 def _config_url(tournament, league):
-    return reverse("rescue:document_config", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
+    return reverse(
+        "rescue:document_config", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
 
 
 def _teams_url(tournament, *, league=None, q=None):
@@ -238,7 +240,13 @@ def test_validate_blocks_shape_rejects_duplicate_question_ids():
 
 
 def test_validate_blocks_shape_rejects_scale_without_valid_range():
-    blocks = [{"block_id": "b1", "title": "T", "questions": [{**SCALE_QUESTION, "scale": {"least": 5, "most": 1}}]}]
+    blocks = [
+        {
+            "block_id": "b1",
+            "title": "T",
+            "questions": [{**SCALE_QUESTION, "scale": {"least": 5, "most": 1}}],
+        }
+    ]
     errors = validate_blocks_shape(blocks)
     assert any("scale" in e for e in errors)
 
@@ -293,10 +301,10 @@ def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
 
     resp = client.get(_config_url(tournament, league))
     html = resp.content.decode()
-    assert 'data-block-builder' in html
-    assert 'data-add-block' in html
+    assert "data-block-builder" in html
+    assert "data-add-block" in html
     assert '"block_id": "b1"' in html or '"block_id":"b1"' in html
-    assert 'rescue_document_builder.js' in html
+    assert "rescue_document_builder.js" in html
 
 
 def test_host_can_save_valid_blocks_json(client):
@@ -321,7 +329,9 @@ def test_host_gets_clear_error_for_malformed_json(client):
     league = _rescue_league(tournament)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_config_url(tournament, league), {"enabled": "on", "blocks_json": "{not valid"})
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": "{not valid"}
+    )
     assert resp.status_code == 200
     assert b"Invalid JSON" in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
@@ -336,7 +346,9 @@ def test_host_gets_clear_error_for_missing_question_id(client):
     blocks = _full_blocks()
     del blocks[0]["questions"][1]["question_id"]
 
-    resp = client.post(_config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)})
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
+    )
     assert resp.status_code == 200
     assert b"question_id" in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
@@ -350,7 +362,9 @@ def test_host_gets_clear_error_for_invalid_question_type(client):
     blocks = _full_blocks()
     blocks[0]["questions"][1]["type"] = "run"
 
-    resp = client.post(_config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)})
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
+    )
     assert resp.status_code == 200
     assert b"invalid &#x27;type&#x27;" in resp.content or b"invalid 'type'" in resp.content
 
@@ -389,7 +403,9 @@ def test_host_can_view_team_document_list_with_portal_link(client):
     assert resp.status_code == 200
     assert team.name.encode() in resp.content
     token = get_or_create_team_profile(team).access_token
-    assert _team_document_url(tournament, team, token).encode() not in resp.content  # portal home, not doc form
+    assert (
+        _team_document_url(tournament, team, token).encode() not in resp.content
+    )  # portal home, not doc form
     assert _portal_home_url(tournament, team, token).encode() in resp.content
 
 
@@ -567,7 +583,9 @@ def test_post_accepts_valid_text_answer_and_redirects(client):
 def test_post_rejects_scale_out_of_range(client):
     tournament, team, profile = _setup(SCALE_QUESTION)
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {"q_scale": "99"})
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token), {"q_scale": "99"}
+    )
     assert resp.status_code == 400
     assert b"between 1 and 5" in resp.content
 
@@ -586,7 +604,9 @@ def test_post_accepts_scale_in_range(client):
 def test_post_rejects_select_invalid_option(client):
     tournament, team, profile = _setup(SELECT_QUESTION)
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {"q_select": "bogus"})
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token), {"q_select": "bogus"}
+    )
     assert resp.status_code == 400
     assert b"Select a valid option" in resp.content
 
@@ -595,7 +615,9 @@ def test_post_accepts_valid_select_option(client):
     tournament, team, profile = _setup(SELECT_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_select": "junior"}, follow=True
+        _team_document_url(tournament, team, profile.access_token),
+        {"q_select": "junior"},
+        follow=True,
     )
     assert resp.status_code == 200
     document = RescueTeamDocument.objects.get(profile=profile)
@@ -612,7 +634,9 @@ def test_post_upload_accepts_same_type_file(client, settings, tmp_path):
     tournament, team, profile = _setup(PDF_QUESTION)
 
     resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_pdf": _pdf_upload()}, follow=True
+        _team_document_url(tournament, team, profile.access_token),
+        {"q_pdf": _pdf_upload()},
+        follow=True,
     )
     assert resp.status_code == 200
     document = RescueTeamDocument.objects.get(profile=profile)
@@ -641,7 +665,9 @@ def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypa
     monkeypatch.setattr(RescueDocumentFileUploadForm, "MAX_PDF_BYTES", 5)
     tournament, team, profile = _setup(PDF_QUESTION)
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {"q_pdf": _pdf_upload()})
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token), {"q_pdf": _pdf_upload()}
+    )
     assert resp.status_code == 400
     assert b"too large" in resp.content
     document = RescueTeamDocument.objects.get(profile=profile)
@@ -656,7 +682,9 @@ def test_post_upload_required_file_missing_is_rejected(client):
     assert b"This file is required" in resp.content
 
 
-def test_post_replaces_existing_file_on_reupload(client, settings, tmp_path, django_capture_on_commit_callbacks):
+def test_post_replaces_existing_file_on_reupload(
+    client, settings, tmp_path, django_capture_on_commit_callbacks
+):
     settings.MEDIA_ROOT = tmp_path
     tournament, team, profile = _setup(PDF_QUESTION)
     url = _team_document_url(tournament, team, profile.access_token)
@@ -687,7 +715,9 @@ def test_post_past_deadline_rejected_for_team(client):
         REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
     )
 
-    resp = client.post(_team_document_url(tournament, team, profile.access_token), {"q_text": "short"})
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}
+    )
     assert resp.status_code == 403
     document = RescueTeamDocument.objects.get(profile=profile)
     assert document.answers == {}
@@ -829,7 +859,9 @@ def test_upload_image_host_can_upload_when_not_editable_for_team(client, setting
 
     assert resp.status_code == 200
     document = RescueTeamDocument.objects.get(profile=profile)
-    assert RescueDocumentAnswerImage.objects.filter(document=document, question_id="q_text").exists()
+    assert RescueDocumentAnswerImage.objects.filter(
+        document=document, question_id="q_text"
+    ).exists()
 
 
 def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_path):
@@ -1108,5 +1140,3 @@ def test_reviewer_roster_revoke_action_removes_reviewer(client):
     )
     assert resp.status_code in (302, 303)
     assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
-
-

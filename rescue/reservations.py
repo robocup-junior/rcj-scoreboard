@@ -93,7 +93,10 @@ class RescueReservation(models.Model):
         "both empty means everyone" (contrast
         ``rescue.surveys.Survey.targets_team``) -- see this class's
         docstring for why that fix does not apply here."""
-        return self.leagues.filter(pk=team.league_id).exists() or self.teams.filter(pk=team.pk).exists()
+        return (
+            self.leagues.filter(pk=team.league_id).exists()
+            or self.teams.filter(pk=team.pk).exists()
+        )
 
 
 class RescueReservationSlot(models.Model):
@@ -104,7 +107,9 @@ class RescueReservationSlot(models.Model):
     only needed a hand-rolled id because Mongoose subdocuments don't
     expose their ObjectId to the Angular frontend as directly."""
 
-    reservation = models.ForeignKey(RescueReservation, on_delete=models.CASCADE, related_name="slots")
+    reservation = models.ForeignKey(
+        RescueReservation, on_delete=models.CASCADE, related_name="slots"
+    )
     start = models.DateTimeField()
     duration_minutes = models.PositiveIntegerField(default=15)
     capacity = models.PositiveIntegerField(default=1)
@@ -134,14 +139,22 @@ class RescueReservationBooking(models.Model):
     double-booking the *same* slot, not a different one in the same
     reservation."""
 
-    slot = models.ForeignKey(RescueReservationSlot, on_delete=models.CASCADE, related_name="bookings")
-    reservation = models.ForeignKey(RescueReservation, on_delete=models.CASCADE, related_name="bookings")
-    team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="reservation_bookings")
+    slot = models.ForeignKey(
+        RescueReservationSlot, on_delete=models.CASCADE, related_name="bookings"
+    )
+    reservation = models.ForeignKey(
+        RescueReservation, on_delete=models.CASCADE, related_name="bookings"
+    )
+    team = models.ForeignKey(
+        "core.Team", on_delete=models.CASCADE, related_name="reservation_bookings"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["reservation", "team"], name="reservationbooking_one_per_team"),
+            models.UniqueConstraint(
+                fields=["reservation", "team"], name="reservationbooking_one_per_team"
+            ),
         ]
         ordering = ["created_at"]
 
@@ -251,7 +264,9 @@ class RescueReservationBuilderForm(forms.ModelForm):
         fields = ["name", "description", "enabled", "deadline", "leagues", "teams"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
-            "deadline": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            "deadline": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
+            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):
@@ -355,7 +370,9 @@ class RescueReservationEditView(HostRequiredMixin, _TournamentScopedMixin, View)
     template_name = "rescue/reservation_edit.html"
 
     def _reservation(self):
-        return get_object_or_404(RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament)
+        return get_object_or_404(
+            RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament
+        )
 
     def get(self, request, *args, **kwargs):
         reservation = self._reservation()
@@ -364,7 +381,9 @@ class RescueReservationEditView(HostRequiredMixin, _TournamentScopedMixin, View)
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
-        form = RescueReservationBuilderForm(request.POST, instance=reservation, tournament=self.tournament)
+        form = RescueReservationBuilderForm(
+            request.POST, instance=reservation, tournament=self.tournament
+        )
         if form.is_valid():
             form.save()
             messages.success(request, "Reservation saved.")
@@ -392,14 +411,18 @@ class RescueReservationSlotsView(HostRequiredMixin, _TournamentScopedMixin, Temp
     template_name = "rescue/reservation_slots.html"
 
     def _reservation(self):
-        return get_object_or_404(RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament)
+        return get_object_or_404(
+            RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament
+        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         reservation = self._reservation()
         slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
         editing_pk = kwargs.get("editing_pk") or self.request.GET.get("edit_slot")
-        editing_slot = next((s for s in slots if str(s.pk) == str(editing_pk)), None) if editing_pk else None
+        editing_slot = (
+            next((s for s in slots if str(s.pk) == str(editing_pk)), None) if editing_pk else None
+        )
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -423,15 +446,21 @@ class RescueReservationSlotsView(HostRequiredMixin, _TournamentScopedMixin, Temp
             if form.is_valid():
                 form.save()
                 messages.success(request, "Slot saved.")
-                return redirect("rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk)
-            return self.render_to_response(self.get_context_data(edit_form=form, editing_pk=slot_pk))
+                return redirect(
+                    "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
+                )
+            return self.render_to_response(
+                self.get_context_data(edit_form=form, editing_pk=slot_pk)
+            )
 
         form = RescueReservationSlotForm(request.POST)
         form.instance.reservation = reservation
         if form.is_valid():
             form.save()
             messages.success(request, "Slot added.")
-            return redirect("rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk)
+            return redirect(
+                "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
+            )
         return self.render_to_response(self.get_context_data(create_form=form))
 
 
@@ -440,7 +469,9 @@ class RescueReservationSlotDeleteView(HostRequiredMixin, View):
         reservation = get_object_or_404(
             RescueReservation, pk=kwargs["pk"], tournament=self.tournament
         )
-        slot = get_object_or_404(RescueReservationSlot, pk=kwargs["slot_pk"], reservation=reservation)
+        slot = get_object_or_404(
+            RescueReservationSlot, pk=kwargs["slot_pk"], reservation=reservation
+        )
         slot.delete()
         messages.success(request, "Slot deleted.")
         return redirect("rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk)
@@ -464,7 +495,9 @@ class RescueReservationBookingsView(HostRequiredMixin, _TournamentScopedMixin, T
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        reservation = get_object_or_404(RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament)
+        reservation = get_object_or_404(
+            RescueReservation, pk=self.kwargs["pk"], tournament=self.tournament
+        )
         slots = list(
             reservation.slots.prefetch_related("bookings__team__league").annotate(
                 booked_count=Count("bookings")
@@ -491,7 +524,10 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
 
     def _reservation(self):
         reservation = get_object_or_404(
-            RescueReservation, pk=self.kwargs["reservation_pk"], tournament=self.tournament, enabled=True
+            RescueReservation,
+            pk=self.kwargs["reservation_pk"],
+            tournament=self.tournament,
+            enabled=True,
         )
         if not reservation.targets_team(self.team):
             raise Http404

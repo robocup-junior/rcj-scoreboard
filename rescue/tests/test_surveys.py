@@ -34,7 +34,11 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 
 
-EXPLANATION_QUESTION = {"question_id": "q_intro", "type": "explanationOnly", "title": "Read this first"}
+EXPLANATION_QUESTION = {
+    "question_id": "q_intro",
+    "type": "explanationOnly",
+    "title": "Read this first",
+}
 INPUT_QUESTION = {"question_id": "q_text", "type": "input", "title": "Describe your team"}
 SCALE_QUESTION = {
     "question_id": "q_scale",
@@ -80,13 +84,19 @@ def _answers_url(tournament, survey):
 def _team_survey_url(tournament, team, token, survey):
     return reverse(
         "rescue:team_survey",
-        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token, "survey_pk": survey.pk},
+        kwargs={
+            "slug": tournament.slug,
+            "team_pk": team.pk,
+            "token": token,
+            "survey_pk": survey.pk,
+        },
     )
 
 
 def _portal_home_url(tournament, team, token):
     return reverse(
-        "rescue:team_portal_home", kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token}
+        "rescue:team_portal_home",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
 
@@ -179,7 +189,11 @@ def test_survey_save_rejects_deadline_before_opens_at():
     tournament = TournamentFactory()
     now = timezone.now()
     survey = Survey(
-        tournament=tournament, name="Bad", opens_at=now, deadline=now - timedelta(days=1), questions=[]
+        tournament=tournament,
+        name="Bad",
+        opens_at=now,
+        deadline=now - timedelta(days=1),
+        questions=[],
     )
     with pytest.raises(ValidationError):
         survey.save()
@@ -298,7 +312,9 @@ def test_league_page_links_to_survey_list_for_host(client):
     league = _rescue_league(tournament)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}))
+    resp = client.get(
+        reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
+    )
     assert resp.status_code == 200
     assert _list_url(tournament).encode() in resp.content
 
@@ -532,7 +548,9 @@ def test_wrong_token_gets_404(client):
 
 
 def test_disabled_survey_gets_404(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"enabled": False})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"enabled": False}
+    )
 
     resp = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
     assert resp.status_code == 404
@@ -543,7 +561,9 @@ def test_survey_not_targeting_team_gets_404(client):
     league = _rescue_league(tournament)
     other_league = _rescue_league(tournament, abbrev="OTH")
     team = TeamFactory(league=league)
-    survey = SurveyFactory(tournament=tournament, leagues=[other_league], questions=[INPUT_QUESTION])
+    survey = SurveyFactory(
+        tournament=tournament, leagues=[other_league], questions=[INPUT_QUESTION]
+    )
     profile = get_or_create_team_profile(team)
 
     resp = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
@@ -623,7 +643,9 @@ def test_post_accepts_valid_text_answer_and_finalizes(client):
     tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
 
     resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey), {"q_text": "hello"}, follow=True
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_text": "hello"},
+        follow=True,
     )
     assert resp.status_code == 200
     answer = SurveyAnswer.objects.get(survey=survey, team=team)
@@ -635,7 +657,9 @@ def test_post_accepts_valid_text_answer_and_finalizes(client):
 def test_post_rejects_scale_out_of_range(client):
     tournament, _league, team, survey, profile = _setup(SCALE_QUESTION)
 
-    resp = client.post(_team_survey_url(tournament, team, profile.access_token, survey), {"q_scale": "99"})
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey), {"q_scale": "99"}
+    )
     assert resp.status_code == 400
     assert b"between 1 and 5" in resp.content
 
@@ -644,7 +668,9 @@ def test_post_accepts_scale_in_range(client):
     tournament, _league, team, survey, profile = _setup(SCALE_QUESTION)
 
     resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey), {"q_scale": "3"}, follow=True
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_scale": "3"},
+        follow=True,
     )
     assert resp.status_code == 200
     answer = SurveyAnswer.objects.get(survey=survey, team=team)
@@ -677,7 +703,9 @@ def test_post_accepts_valid_select_option(client):
 def test_explanation_only_question_needs_no_answer(client):
     tournament, _league, team, survey, profile = _setup(EXPLANATION_QUESTION)
 
-    resp = client.post(_team_survey_url(tournament, team, profile.access_token, survey), {}, follow=True)
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey), {}, follow=True
+    )
     assert resp.status_code == 200
     answer = SurveyAnswer.objects.get(survey=survey, team=team)
     assert answer.fixed is True
@@ -824,7 +852,9 @@ def test_final_submit_succeeds_once_file_already_uploaded(client, settings, tmp_
     assert answer.submitted_at is not None
 
 
-def test_post_replaces_existing_file_on_reupload(client, settings, tmp_path, django_capture_on_commit_callbacks):
+def test_post_replaces_existing_file_on_reupload(
+    client, settings, tmp_path, django_capture_on_commit_callbacks
+):
     settings.MEDIA_ROOT = tmp_path
     tournament, _league, team, survey, profile = _setup(FILE_QUESTION)
     url = _team_survey_url(tournament, team, profile.access_token, survey)
@@ -851,7 +881,9 @@ def test_post_replaces_existing_file_on_reupload(client, settings, tmp_path, dja
 
 
 def test_second_submission_blocked_when_fixed_and_no_reedit(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"allow_reedit": False})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"allow_reedit": False}
+    )
     url = _team_survey_url(tournament, team, profile.access_token, survey)
     client.post(url, {"q_text": "first answer"}, follow=True)
 
@@ -862,7 +894,9 @@ def test_second_submission_blocked_when_fixed_and_no_reedit(client):
 
 
 def test_get_is_read_only_after_fixed_lock(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"allow_reedit": False})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"allow_reedit": False}
+    )
     url = _team_survey_url(tournament, team, profile.access_token, survey)
     client.post(url, {"q_text": "first answer"}, follow=True)
 
@@ -873,7 +907,9 @@ def test_get_is_read_only_after_fixed_lock(client):
 
 
 def test_second_submission_allowed_when_reedit_enabled(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"allow_reedit": True})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"allow_reedit": True}
+    )
     url = _team_survey_url(tournament, team, profile.access_token, survey)
     client.post(url, {"q_text": "first answer"}, follow=True)
 
@@ -885,7 +921,9 @@ def test_second_submission_allowed_when_reedit_enabled(client):
 
 
 def test_host_can_resubmit_past_the_lock(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"allow_reedit": False})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"allow_reedit": False}
+    )
     url = _team_survey_url(tournament, team, profile.access_token, survey)
     client.post(url, {"q_text": "first answer"}, follow=True)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
@@ -929,7 +967,9 @@ def test_post_past_deadline_allowed_for_host(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey), {"q_text": "short"}, follow=True
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_text": "short"},
+        follow=True,
     )
     assert resp.status_code == 200
     answer = SurveyAnswer.objects.get(survey=survey, team=team)
@@ -943,7 +983,8 @@ def test_post_past_deadline_allowed_for_host(client):
 
 def test_portal_home_hides_card_for_survey_not_yet_open(client):
     tournament, _league, team, survey, profile = _setup(
-        INPUT_QUESTION, survey_kwargs={"name": "Future Survey", "opens_at": timezone.now() + timedelta(days=1)}
+        INPUT_QUESTION,
+        survey_kwargs={"name": "Future Survey", "opens_at": timezone.now() + timedelta(days=1)},
     )
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
@@ -955,7 +996,9 @@ def test_portal_home_hides_card_for_survey_not_yet_open(client):
 
 
 def test_portal_home_shows_open_survey_link_and_badge(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"name": "Kickoff Survey"})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"name": "Kickoff Survey"}
+    )
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -966,8 +1009,12 @@ def test_portal_home_shows_open_survey_link_and_badge(client):
 
 
 def test_portal_home_shows_answered_badge_after_submission(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"name": "Kickoff Survey"})
-    client.post(_team_survey_url(tournament, team, profile.access_token, survey), {"q_text": "done"})
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"name": "Kickoff Survey"}
+    )
+    client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey), {"q_text": "done"}
+    )
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1000,7 +1047,9 @@ def test_portal_home_hides_survey_from_other_tournament(client):
 
 
 def test_portal_home_hides_disabled_survey(client):
-    tournament, _league, team, _survey, profile = _setup(INPUT_QUESTION, survey_kwargs={"name": "Off Survey", "enabled": False})
+    tournament, _league, team, _survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"name": "Off Survey", "enabled": False}
+    )
 
     resp = client.get(_portal_home_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
@@ -1027,7 +1076,9 @@ def test_portal_home_shows_multiple_surveys():
 # ---------------------------------------------------------------------------
 
 
-def test_deleting_answer_deletes_file_from_storage(settings, tmp_path, django_capture_on_commit_callbacks):
+def test_deleting_answer_deletes_file_from_storage(
+    settings, tmp_path, django_capture_on_commit_callbacks
+):
     settings.MEDIA_ROOT = tmp_path
     survey = SurveyFactory(questions=[FILE_QUESTION])
     answer = SurveyAnswerFactory(survey=survey)

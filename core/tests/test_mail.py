@@ -85,7 +85,9 @@ def _open_url(token):
 
 
 def test_render_template_substitutes_known_vars():
-    out = render_template("Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"})
+    out = render_template(
+        "Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"}
+    )
     assert out == "Hi Foo from IR"
 
 
@@ -391,7 +393,9 @@ def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
     t2 = TeamFactory(league=league, name="Beta")
     from core.tests.factories import OutboundEmailFactory
 
-    OutboundEmailFactory(tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test")
+    OutboundEmailFactory(
+        tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test"
+    )
     OutboundEmailFactory(tournament=tournament, team=t2, subject="Reminder", to_email="b@x.test")
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 

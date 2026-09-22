@@ -127,9 +127,19 @@ class CabinetFile(models.Model):
     def clean(self):
         if bool(self.league_id) == bool(self.team_id):
             raise ValidationError("Set exactly one of league or team, never both or neither.")
-        if self.league_id and self.tournament_id and self.league.tournament_id != self.tournament_id:
-            raise ValidationError({"league": "League must belong to the same tournament as the file."})
-        if self.team_id and self.tournament_id and self.team.league.tournament_id != self.tournament_id:
+        if (
+            self.league_id
+            and self.tournament_id
+            and self.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError(
+                {"league": "League must belong to the same tournament as the file."}
+            )
+        if (
+            self.team_id
+            and self.tournament_id
+            and self.team.league.tournament_id != self.tournament_id
+        ):
             raise ValidationError({"team": "Team must belong to the same tournament as the file."})
 
 
@@ -366,9 +376,7 @@ class TeamCabinetDownloadView(TeamPortalMixin, View):
 
     def get(self, request, *args, **kwargs):
         cabinet_file = get_object_or_404(
-            CabinetFile.objects.filter(
-                Q(team=self.team) | Q(league__tournament=self.tournament)
-            ),
+            CabinetFile.objects.filter(Q(team=self.team) | Q(league__tournament=self.tournament)),
             pk=kwargs["file_pk"],
         )
         try:

@@ -190,10 +190,16 @@ def validate_blocks_shape(blocks):
             if qtype == "select":
                 options = question.get("options")
                 if not isinstance(options, list) or not options:
-                    errors.append(f"{qprefix}: 'select' questions require a non-empty 'options' array.")
+                    errors.append(
+                        f"{qprefix}: 'select' questions require a non-empty 'options' array."
+                    )
                 else:
                     for k, option in enumerate(options):
-                        if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
+                        if (
+                            not isinstance(option, dict)
+                            or not option.get("key")
+                            or not option.get("label")
+                        ):
                             errors.append(
                                 f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'."
                             )
@@ -239,8 +245,14 @@ class RescueDocumentConfig(models.Model):
         super().save(*args, **kwargs)
 
     def clean(self):
-        if self.league_id and self.tournament_id and self.league.tournament_id != self.tournament_id:
-            raise ValidationError({"league": "League must belong to the same tournament as the config."})
+        if (
+            self.league_id
+            and self.tournament_id
+            and self.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError(
+                {"league": "League must belong to the same tournament as the config."}
+            )
         errors = validate_blocks_shape(self.blocks)
         if errors:
             raise ValidationError({"blocks": errors})
@@ -258,7 +270,9 @@ class RescueTeamDocument(models.Model):
     enabled = models.BooleanField(default=True)
     public = models.BooleanField(default=False)
     deadline = models.DateTimeField(null=True, blank=True)
-    penalty_percent = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
+    penalty_percent = models.PositiveSmallIntegerField(
+        default=0, validators=[MaxValueValidator(100)]
+    )
     answers = models.JSONField(default=dict)
 
     def __str__(self):
@@ -319,7 +333,9 @@ def _delete_rescue_document_file(sender, instance, **kwargs):
         try:
             storage.delete(name)
         except Exception:
-            logger.warning("Failed to delete rescue document file %r from storage", name, exc_info=True)
+            logger.warning(
+                "Failed to delete rescue document file %r from storage", name, exc_info=True
+            )
 
     transaction.on_commit(_delete_file)
 
@@ -350,7 +366,9 @@ class RescueDocumentAnswerImage(models.Model):
     accumulation is the documented source behaviour for every upload
     surface in this app, see ``RescueDocumentFile``'s docstring)."""
 
-    document = models.ForeignKey(RescueTeamDocument, on_delete=models.CASCADE, related_name="answer_images")
+    document = models.ForeignKey(
+        RescueTeamDocument, on_delete=models.CASCADE, related_name="answer_images"
+    )
     question_id = models.CharField(max_length=64)
     file = models.ImageField(upload_to=rescue_document_answer_image_path)
     uploaded_at = models.DateTimeField(auto_now_add=True)
@@ -370,10 +388,11 @@ def _delete_rescue_document_answer_image(sender, instance, **kwargs):
         try:
             storage.delete(name)
         except Exception:
-            logger.warning("Failed to delete rescue document answer image %r from storage", name, exc_info=True)
+            logger.warning(
+                "Failed to delete rescue document answer image %r from storage", name, exc_info=True
+            )
 
     transaction.on_commit(_delete_file)
-
 
 
 class RescueDocumentReviewer(models.Model):
@@ -572,7 +591,9 @@ class RescueDocumentConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateVi
         if form.is_valid():
             form.save()
             messages.success(request, "Document config saved.")
-            return redirect("rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev)
+            return redirect(
+                "rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev
+            )
         return render(request, self.template_name, self._context(league, config, form))
 
     def _context(self, league, config, form):
@@ -641,7 +662,9 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             f"Could not update {team.name}: "
             + "; ".join(e for errs in form.errors.values() for e in errs),
         )
-        return render(request, self.template_name, self._context(error_team_pk=team.pk, error_form=form))
+        return render(
+            request, self.template_name, self._context(error_team_pk=team.pk, error_form=form)
+        )
 
     def _list_url(self):
         url = reverse("rescue:document_config_teams", kwargs={"slug": self.tournament.slug})
@@ -669,15 +692,17 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         selected_league = (self.request.GET.get("league") or "").strip()
         q = (self.request.GET.get("q") or "").strip()
 
-        teams = Team.objects.filter(league__in=leagues).select_related("league").order_by(
-            "league__order", "league__name", "name"
+        teams = (
+            Team.objects.filter(league__in=leagues)
+            .select_related("league")
+            .order_by("league__order", "league__name", "name")
         )
 
         documents_by_team = {
             d.profile.team_id: d
-            for d in RescueTeamDocument.objects.filter(profile__team__league__in=leagues).select_related(
-                "profile"
-            )
+            for d in RescueTeamDocument.objects.filter(
+                profile__team__league__in=leagues
+            ).select_related("profile")
         }
         rows = []
         for team in teams:
@@ -685,7 +710,9 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             if error_team_pk == team.pk:
                 form = error_form
             else:
-                form = self._row_form(RescueTeamDocumentForm, team, document or RescueTeamDocument(profile_id=None))
+                form = self._row_form(
+                    RescueTeamDocumentForm, team, document or RescueTeamDocument(profile_id=None)
+                )
             rows.append(
                 {
                     "team": team,
@@ -758,7 +785,9 @@ def _validate_answers(config, document, request):
             if qtype in DOCUMENT_FILE_QUESTION_TYPES:
                 upload = request.FILES.get(qid)
                 if upload is not None:
-                    file_form = RescueDocumentFileUploadForm(files={"file": upload}, question_type=qtype)
+                    file_form = RescueDocumentFileUploadForm(
+                        files={"file": upload}, question_type=qtype
+                    )
                     if file_form.is_valid():
                         file_uploads[qid] = file_form.cleaned_data["file"]
                     else:
@@ -943,4 +972,3 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
             document=document, question_id=question_id, file=form.cleaned_data["file"]
         )
         return JsonResponse({"url": image.file.url})
-
