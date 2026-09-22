@@ -1,9 +1,4 @@
-"""Greedy auto-placement of a stage's unscheduled matches onto venues and referees.
-
-``check_venue_slot`` / ``check_team_availability`` / ``check_referee_eligibility`` are
-the reusable slot-check primitives; ``autoplace_stage`` persists, ``predict_autoplace``
-dry-runs the same algorithm. DST inside a venue window resolves via zoneinfo defaults.
-"""
+"""Greedy auto-placement of a stage's unscheduled matches onto venues and referees."""
 
 from __future__ import annotations
 
@@ -35,27 +30,11 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from core.models import User, Venue
 
-__all__ = [
-    "AutoplaceReport",
-    "InsufficientRefereesDetail",
-    "PlannedPlacement",
-    "SchedulingState",
-    "SlotCheckResult",
-    "Unplaced",
-    "UnplacedReason",
-    "autoplace_stage",
-    "check_referee_eligibility",
-    "check_team_availability",
-    "check_venue_slot",
-    "effective_match_duration",
-    "predict_autoplace",
-]
-
 Interval = tuple[datetime.datetime, datetime.datetime]
 
 
 def effective_match_duration(match: Match) -> datetime.timedelta:
-    """``match.duration`` or the tournament template default (also used by MatchReferee.clean)."""
+    """``match.duration`` or the tournament template default."""
     if match.duration is not None:
         return match.duration
     return match.stage.league.tournament.schedule_template.default_match_duration
@@ -101,106 +80,32 @@ class AutoplaceReport:
 class SchedulingState:
     """Tournament-wide occupancy snapshot, mutated in memory as matches are placed."""
 
-    tournament: object
-    template: object
-    tz: zoneinfo.ZoneInfo
-    eligible_venues: list[tuple[object, list[int], list[Interval]]]
+    template: ScheduleTemplate
+    eligible_venues: list[tuple[Venue, list[Interval]]]
     venue_occupancy: dict[int, list[Interval]]
     team_occupancy: dict[int, list[Interval]]
     ref_occupancy: dict[int, list[Interval]]
     ref_match_count: dict[int, int]
-    active_referees: list
+    active_referees: list[Referee]
     ref_eligible_league_ids: dict[int, set[int]]
     ref_availability: dict[int, list[Interval]]
     ref_team_conflicts: dict[int, set[int]]
 
-    def add_placement(self, *, match, start, end, venue, referee_ids) -> None:
-        self.venue_occupancy.setdefault(venue.id, []).append((start, end))
+    def add_placement(self, placement: PlannedPlacement) -> None:
+        match, venue = placement.match, placement.venue
+        span = (placement.start, placement.start + effective_match_duration(match))
+        self.venue_occupancy.setdefault(venue.id, []).append(span)
         for tid in (match.home_team_id, match.away_team_id):
             if tid is not None:
-                self.team_occupancy.setdefault(tid, []).append((start, end))
-        for ref_id in referee_ids:
-            self.ref_occupancy.setdefault(ref_id, []).append((start, end))
-            self.ref_match_count[ref_id] = self.ref_match_count.get(ref_id, 0) + 1
-
-
-@dataclass(frozen=True)
-class SlotCheckResult:
-    """``reason`` is a short code (not prose) so UI callers can map it to text."""
-
-    ok: bool
-    reason: str | None = None
+                self.team_occupancy.setdefault(tid, []).append(span)
+        for ref, _role in placement.assignments:
+            self.ref_occupancy.setdefault(ref.id, []).append(span)
+            self.ref_match_count[ref.id] = self.ref_match_count.get(ref.id, 0) + 1
 
 
 def _overlaps(start, end, intervals, pad=datetime.timedelta(0)):
     """True if ``[start, end)`` collides with any interval once ``pad`` is added on both sides."""
     return any(not (end + pad <= s or start >= e + pad) for s, e in intervals)
-
-
-def check_venue_slot(
-    *,
-    match_duration: datetime.timedelta,
-    match_league_id: int,
-    venue_league_ids: list[int],
-    start: datetime.datetime,
-    availability_windows: list[Interval],
-    venue_occupancy: list[Interval],
-    break_between_matches: datetime.timedelta,
-) -> SlotCheckResult:
-    """League filter (empty = universal), inside a window, and no overlap incl. break."""
-    if venue_league_ids and match_league_id not in venue_league_ids:
-        return SlotCheckResult(ok=False, reason="league_mismatch")
-    end = start + match_duration
-    if not any(ws <= start and end <= we for ws, we in availability_windows):
-        return SlotCheckResult(ok=False, reason="outside_window")
-    if _overlaps(start, end, venue_occupancy, break_between_matches):
-        return SlotCheckResult(ok=False, reason="venue_occupied")
-    return SlotCheckResult(ok=True)
-
-
-def check_team_availability(
-    *,
-    match_duration: datetime.timedelta,
-    start: datetime.datetime,
-    home_team_occupancy: list[Interval],
-    away_team_occupancy: list[Interval],
-) -> SlotCheckResult:
-    """Team overlap uses the bare game interval, without the venue break."""
-    end = start + match_duration
-    if _overlaps(start, end, home_team_occupancy):
-        return SlotCheckResult(ok=False, reason="home_team_overlap")
-    if _overlaps(start, end, away_team_occupancy):
-        return SlotCheckResult(ok=False, reason="away_team_overlap")
-    return SlotCheckResult(ok=True)
-
-
-def check_referee_eligibility(
-    *,
-    referee: Referee,
-    match: Match,
-    start: datetime.datetime,
-    match_duration: datetime.timedelta,
-    ref_occupancy: list[Interval],
-) -> SlotCheckResult:
-    """DB-backed mirror of ``MatchReferee.clean`` (minus the branches callers guarantee).
-
-    Reason codes: ``inactive``, ``league_not_eligible``, ``no_availability``,
-    ``team_conflict``, ``double_booked``. ``_ref_eligible_for_slot`` is the
-    preloaded in-memory twin; keep them in step.
-    """
-    if not referee.active:
-        return SlotCheckResult(ok=False, reason="inactive")
-    if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
-        return SlotCheckResult(ok=False, reason="league_not_eligible")
-    end = start + match_duration
-    if not referee.availability.filter(starts_at__lte=start, ends_at__gte=end).exists():
-        return SlotCheckResult(ok=False, reason="no_availability")
-    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
-    if team_ids and referee.conflicts.filter(team_id__in=team_ids).exists():
-        return SlotCheckResult(ok=False, reason="team_conflict")
-    if _overlaps(start, end, ref_occupancy):
-        return SlotCheckResult(ok=False, reason="double_booked")
-    return SlotCheckResult(ok=True)
 
 
 def _ref_eligible_for_slot(
@@ -211,6 +116,7 @@ def _ref_eligible_for_slot(
     match_duration: datetime.timedelta,
     state: SchedulingState,
 ) -> bool:
+    """In-memory mirror of ``MatchReferee.clean``; keep the two in step."""
     if not ref.active:
         return False
     if match.stage.league_id not in state.ref_eligible_league_ids.get(ref.id, set()):
@@ -255,10 +161,6 @@ def _earliest_valid_start(
     return None
 
 
-def _window_to_aware(date, time_of_day, tz):
-    return datetime.datetime.combine(date, time_of_day, tzinfo=tz)
-
-
 def _by_key(rows, key, value):
     out: dict = {}
     for row in rows:
@@ -272,15 +174,18 @@ def _build_preload(stage):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_venues = []
-    for v in tournament.venues.prefetch_related("leagues", "availability"):
-        league_ids = [lg.id for lg in v.leagues.all()]
+    for venue in tournament.venues.prefetch_related("leagues", "availability"):
+        league_ids = [lg.id for lg in venue.leagues.all()]
         if league_ids and stage.league_id not in league_ids:
             continue
         windows = [
-            (_window_to_aware(va.date, va.starts_at, tz), _window_to_aware(va.date, va.ends_at, tz))
-            for va in v.availability.all()
+            (
+                datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
+                datetime.datetime.combine(va.date, va.ends_at, tzinfo=tz),
+            )
+            for va in venue.availability.all()
         ]
-        eligible_venues.append((v, league_ids, windows))
+        eligible_venues.append((venue, windows))
 
     venue_occupancy: dict[int, list[Interval]] = {}
     team_occupancy: dict[int, list[Interval]] = {}
@@ -318,9 +223,7 @@ def _build_preload(stage):
         lambda r: r["team_id"],
     )
     return SchedulingState(
-        tournament=tournament,
         template=tournament.schedule_template,
-        tz=tz,
         eligible_venues=eligible_venues,
         venue_occupancy=venue_occupancy,
         team_occupancy=team_occupancy,
@@ -339,14 +242,14 @@ def _build_preload(stage):
     )
 
 
-def _iter_candidates_for_match(match, state: SchedulingState):
+def _candidates_for_match(match, state: SchedulingState):
     """``(start, venue)`` candidates across eligible venues, earliest first."""
     duration = effective_match_duration(match)
     team_combined = state.team_occupancy.get(match.home_team_id, []) + state.team_occupancy.get(
         match.away_team_id, []
     )
     candidates = []
-    for venue, _league_ids, windows in state.eligible_venues:
+    for venue, windows in state.eligible_venues:
         for ws, we in windows:
             start = _earliest_valid_start(
                 window_start=ws,
@@ -394,23 +297,13 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     ]
 
 
-def _place_match(match, start, venue, assignments, state: SchedulingState):
-    match.scheduled_start = start
-    match.venue = venue
+def _place_match(placement: PlannedPlacement) -> None:
+    match = placement.match
+    match.scheduled_start = placement.start
+    match.venue = placement.venue
     match.save(update_fields=["scheduled_start", "venue"])
     MatchReferee.objects.bulk_create(
-        [MatchReferee(match=match, referee=ref, role=role) for ref, role in assignments]
-    )
-    _note_placement(match, start, venue, assignments, state)
-
-
-def _note_placement(match, start, venue, assignments, state):
-    state.add_placement(
-        match=match,
-        start=start,
-        end=start + effective_match_duration(match),
-        venue=venue,
-        referee_ids=[ref.id for ref, _role in assignments],
+        [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
     )
 
 
@@ -418,7 +311,7 @@ def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unp
     """Decide one match without mutating state or the DB."""
     if match.home_team_id is None or match.away_team_id is None:
         return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
-    candidates = _iter_candidates_for_match(match, state)
+    candidates = _candidates_for_match(match, state)
     if not candidates:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
     start, venue = candidates[0]
@@ -465,15 +358,31 @@ def _fill(stage, *, n_referees_per_match, mode, persist) -> AutoplaceReport:
             )
             report.unplaced.append(outcome)
             continue
-        place = _place_match if persist else _note_placement
-        place(match, outcome.start, outcome.venue, outcome.assignments, state)
+        if persist:
+            _place_match(outcome)
+        state.add_placement(outcome)
         report.placed.append(outcome)
         report.placed_count += 1
     return report
 
 
+def _lock_tournament_rows(stage) -> None:
+    Stage.objects.select_for_update().filter(pk=stage.pk).first()
+    list(Match.objects.select_for_update().filter(stage=stage).order_by("pk"))
+    tournament = stage.league.tournament
+    list(
+        VenueAvailability.objects.select_for_update()
+        .filter(venue__tournament=tournament)
+        .order_by("pk")
+    )
+    list(
+        RefereeAvailability.objects.select_for_update()
+        .filter(referee__tournament=tournament)
+        .order_by("pk")
+    )
+
+
 def _run(stage, *, n_referees_per_match, mode, persist, actor) -> AutoplaceReport:
-    """Persisting runs hold Stage / Match / availability locks in one transaction."""
     log = logger.info if persist else logger.debug
     log(
         "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s persist=%s",
@@ -487,19 +396,7 @@ def _run(stage, *, n_referees_per_match, mode, persist, actor) -> AutoplaceRepor
     kwargs = dict(n_referees_per_match=n_referees_per_match, mode=mode, persist=persist)
     if persist:
         with transaction.atomic(), actor_context(actor):
-            Stage.objects.select_for_update().filter(pk=stage.pk).first()
-            list(Match.objects.select_for_update().filter(stage=stage).order_by("pk"))
-            tournament = stage.league.tournament
-            list(
-                VenueAvailability.objects.select_for_update()
-                .filter(venue__tournament=tournament)
-                .order_by("pk")
-            )
-            list(
-                RefereeAvailability.objects.select_for_update()
-                .filter(referee__tournament=tournament)
-                .order_by("pk")
-            )
+            _lock_tournament_rows(stage)
             report = _fill(stage, **kwargs)
     else:
         report = _fill(stage, **kwargs)
