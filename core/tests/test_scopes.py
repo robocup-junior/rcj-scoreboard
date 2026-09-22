@@ -80,7 +80,7 @@ class TestTournamentsVisibleTo:
         class FakeToken:
             pass
 
-        with pytest.raises(NotImplementedError, match="#32"):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
             scopes.tournaments_visible_to(FakeToken())
 
     def test_region_admin_and_member_of_same_tournament_appears_once(self, private):
@@ -137,7 +137,7 @@ class TestTournamentsEditableBy:
         class FakeToken:
             pass
 
-        with pytest.raises(NotImplementedError, match="#32"):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
             scopes.tournaments_editable_by(FakeToken())
 
     def test_region_admin_and_member_of_same_tournament_appears_once(self, private):
@@ -217,7 +217,7 @@ class TestCanEditTournament:
         class FakeToken:
             pass
 
-        with pytest.raises(NotImplementedError, match="#32"):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
             scopes.can_edit_tournament(FakeToken(), private)
 
 
@@ -321,7 +321,7 @@ class TestCanManageMembers:
         class FakeToken:
             pass
 
-        with pytest.raises(NotImplementedError, match="#32"):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
             scopes.can_manage_members(FakeToken(), private)
 
 
@@ -365,7 +365,7 @@ class TestCanCreateTournamentInRegion:
         class FakeToken:
             pass
 
-        with pytest.raises(NotImplementedError, match="#32"):
+        with pytest.raises(NotImplementedError, match="Unsupported principal"):
             scopes.can_create_tournament_in_region(FakeToken(), region)
 
     def test_inactive_superuser_no(self):
