@@ -1,15 +1,9 @@
-# DEV ONLY. This compose file is for local development.
-#
-# Do NOT use it as a production deploy: it hardcodes a dev SECRET_KEY,
-# enables DEBUG, uses throwaway Postgres creds (rcj/rcj/rcj), mounts
-# the working tree, and runs `manage.py runserver`. The production
-# stack lives in docker-compose.portainer.yml (issue #37).
+# DEV ONLY: dev secret, DEBUG, throwaway DB creds, runserver.
+# Production uses docker-compose.portainer.yml.
 
 services:
   web:
     build: .
-    # The image's CMD is the production gunicorn server; dev wants
-    # autoreload against the bind-mounted tree instead.
     command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
     volumes:
       - .:/app

@@ -14,7 +14,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
     Venue,
-    _wrong_tournament,
+    _leagues_error,
 )
 
 User = get_user_model()
@@ -68,10 +68,7 @@ class RegionModelAdmin(admin.ModelAdmin):
 
     @admin.display(description="Countries")
     def country_list(self, obj):
-        codes = obj.country_codes
-        if not codes:
-            return "\u2014"
-        return ", ".join(str(c) for c in codes)
+        return ", ".join(str(c) for c in obj.country_codes) or "\u2014"
 
 
 @admin.register(RegionAdmin)
@@ -147,17 +144,13 @@ class TeamModelAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("league", "name", "country", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
-        (
-            "Mentor / members (member-only)",
-            {"fields": ("mentor_name", "mentor_email", "members")},
-        ),
+        ("Mentor / members (member-only)", {"fields": ("mentor_name", "mentor_email", "members")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
     )
 
 
 class _VenueAdminForm(forms.ModelForm):
-    """Enforces Venue.leagues within the venue's tournament; the picker
-    narrowing in the admin is UX only."""
+    """The load-bearing leagues check; the picker narrowing below is UX only."""
 
     class Meta:
         model = Venue
@@ -167,18 +160,9 @@ class _VenueAdminForm(forms.ModelForm):
         cleaned = super().clean()
         tournament = cleaned.get("tournament")
         leagues = cleaned.get("leagues")
-        if tournament and leagues:
-            wrong = _wrong_tournament(leagues, tournament.pk)
-            if wrong:
-                names = ", ".join(lg.name for lg in wrong)
-                raise forms.ValidationError(
-                    {
-                        "leagues": (
-                            "All selected leagues must belong to the venue's "
-                            f"tournament. Wrong tournament: {names}."
-                        )
-                    }
-                )
+        error = tournament and leagues and _leagues_error(leagues, tournament.pk, "selected")
+        if error:
+            raise forms.ValidationError({"leagues": error})
         return cleaned
 
 
@@ -194,12 +178,9 @@ class VenueModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        if db_field.name == "leagues":
-            venue_id = request.resolver_match.kwargs.get("object_id")
-            if venue_id:
-                venue = Venue.objects.filter(pk=venue_id).first()
-                if venue is not None:
-                    kwargs["queryset"] = League.objects.filter(tournament_id=venue.tournament_id)
+        venue_id = request.resolver_match.kwargs.get("object_id")
+        if db_field.name == "leagues" and venue_id:
+            kwargs["queryset"] = League.objects.filter(tournament__venues=venue_id)
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 

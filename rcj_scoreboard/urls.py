@@ -1,5 +1,3 @@
-"""Root URL configuration."""
-
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -20,7 +18,6 @@ urlpatterns = [
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
     path("", include("core.urls")),
-    # Referee-app deep links: fallback landing page + OS verification files.
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),
     path(

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from auditlog.registry import auditlog
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
@@ -23,10 +24,9 @@ def validate_timezone(value):
 
 
 class UserManager(BaseUserManager):
-    """Email is the identifier; the whole address (not just the domain) is lowercased."""
-
     @classmethod
     def normalize_email(cls, email):
+        # Lowercase the whole address, not just the domain as Django does.
         return super().normalize_email(email).lower()
 
     def _create_user_object(self, email, password, **extra_fields):
@@ -78,8 +78,6 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractUser):
-    """Email-login user; ``username`` is kept but optional."""
-
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
@@ -90,12 +88,7 @@ class User(AbstractUser):
     objects = UserManager()
 
     class Meta(AbstractUser.Meta):
-        constraints = [
-            models.UniqueConstraint(
-                Lower("email"),
-                name="core_user_email_ci_uniq",
-            ),
-        ]
+        constraints = [models.UniqueConstraint(Lower("email"), name="core_user_email_ci_uniq")]
 
     def save(self, *args, **kwargs):
         if self.email:
@@ -127,9 +120,8 @@ class RegionAdmin(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "region"],
-                name="core_regionadmin_user_region_uniq",
-            ),
+                fields=["user", "region"], name="core_regionadmin_user_region_uniq"
+            )
         ]
 
     def __str__(self):
@@ -212,8 +204,7 @@ class TournamentMembership(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "tournament"],
-                name="core_tournamentmembership_user_tournament_uniq",
+                fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
                 condition=models.Q(role__in=["host", "editor"]),
@@ -227,7 +218,7 @@ class TournamentMembership(models.Model):
 
 @dataclass(frozen=True)
 class LeagueScoring:
-    """Effective points scheme for a league; duck-types as a Tournament for scoring code."""
+    """Duck-types as a Tournament for scoring code."""
 
     points_win: int
     points_draw: int
@@ -240,12 +231,7 @@ class League(models.Model):
     name = models.CharField(max_length=100)
     abbrev = models.CharField(
         max_length=10,
-        validators=[
-            RegexValidator(
-                r"^[A-Z0-9]+$",
-                "Use uppercase letters and digits only.",
-            )
-        ],
+        validators=[RegexValidator(r"^[A-Z0-9]+$", "Use uppercase letters and digits only.")],
         help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
     )
     order = models.PositiveIntegerField()
@@ -254,8 +240,7 @@ class League(models.Model):
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
     bye_home_goals = models.PositiveSmallIntegerField(
-        default=10,
-        help_text="Goals credited to the present team in a bye win (away gets 0).",
+        default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -263,17 +248,13 @@ class League(models.Model):
         ordering = ["tournament", "order", "name"]
         constraints = [
             models.UniqueConstraint(
-                "tournament",
-                Upper("abbrev"),
-                name="core_league_tournament_abbrev_ci_uniq",
+                "tournament", Upper("abbrev"), name="core_league_tournament_abbrev_ci_uniq"
             ),
             models.UniqueConstraint(
-                fields=["tournament", "name"],
-                name="core_league_tournament_name_uniq",
+                fields=["tournament", "name"], name="core_league_tournament_name_uniq"
             ),
             models.UniqueConstraint(
-                fields=["tournament", "order"],
-                name="core_league_tournament_order_uniq",
+                fields=["tournament", "order"], name="core_league_tournament_order_uniq"
             ),
         ]
 
@@ -305,26 +286,20 @@ class Stage(models.Model):
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField()
     league_app = models.CharField(
-        max_length=32,
-        help_text="Which per-league app owns this stage's config (e.g. 'soccer').",
+        max_length=32, help_text="Which per-league app owns this stage's config (e.g. 'soccer')."
     )
     stage_type = models.CharField(
         max_length=32,
         help_text="Interpreted by league_app. Soccer: round_robin | swiss | single_elim.",
     )
-    status = models.CharField(
-        max_length=10,
-        choices=Status.choices,
-        default=Status.DRAFT,
-    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["league", "order"]
         constraints = [
             models.UniqueConstraint(
-                fields=["league", "order"],
-                name="core_stage_league_order_uniq",
+                fields=["league", "order"], name="core_stage_league_order_uniq"
             ),
             models.CheckConstraint(
                 condition=models.Q(status__in=["draft", "open", "complete"]),
@@ -332,10 +307,7 @@ class Stage(models.Model):
             ),
         ]
         indexes = [
-            models.Index(
-                fields=["league_app", "stage_type"],
-                name="core_stage_app_type_idx",
-            ),
+            models.Index(fields=["league_app", "stage_type"], name="core_stage_app_type_idx")
         ]
 
     def __str__(self):
@@ -359,10 +331,7 @@ class Team(models.Model):
     class Meta:
         ordering = ["league", "name", "id"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["league", "name"],
-                name="core_team_league_name_uniq",
-            ),
+            models.UniqueConstraint(fields=["league", "name"], name="core_team_league_name_uniq"),
             models.UniqueConstraint(
                 fields=["league", "start_number"],
                 condition=models.Q(start_number__isnull=False),
@@ -375,10 +344,19 @@ class Team(models.Model):
 
 
 def _wrong_tournament(rows, tournament_id):
-    """Rows (queryset or iterable) whose ``tournament_id`` differs, sorted by name."""
+    """Rows (queryset or iterable) outside ``tournament_id``, sorted by name."""
     if hasattr(rows, "exclude"):
         return list(rows.exclude(tournament_id=tournament_id).order_by("name"))
     return sorted((r for r in rows if r.tournament_id != tournament_id), key=lambda r: r.name)
+
+
+def _leagues_error(leagues, tournament_id, verb):
+    """Error text for ``leagues`` outside the venue's tournament, or None."""
+    wrong = _wrong_tournament(leagues, tournament_id)
+    if not wrong:
+        return None
+    names = ", ".join(lg.name for lg in wrong)
+    return f"All {verb} leagues must belong to the venue's tournament. Wrong tournament: {names}."
 
 
 class Venue(models.Model):
@@ -387,22 +365,12 @@ class Venue(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
     name = models.CharField(
         max_length=120,
-        validators=[
-            RegexValidator(
-                r"\d",
-                "Venue name must contain a number.",
-            )
-        ],
+        validators=[RegexValidator(r"\d", "Venue name must contain a number.")],
         help_text="Must contain a number, e.g. 'Field 1'.",
     )
     short_name = models.CharField(
         max_length=20,
-        validators=[
-            RegexValidator(
-                r"\d",
-                "Venue short name must contain a number.",
-            )
-        ],
+        validators=[RegexValidator(r"\d", "Venue short name must contain a number.")],
         help_text="Must contain a number, e.g. 'F1'.",
     )
     leagues = models.ManyToManyField(
@@ -417,30 +385,21 @@ class Venue(models.Model):
         ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "name"],
-                name="core_venue_tournament_name_uniq",
-            ),
+                fields=["tournament", "name"], name="core_venue_tournament_name_uniq"
+            )
         ]
 
     def __str__(self):
         return self.name
 
     def clean(self):
-        """Linked leagues must share the venue's tournament (the M2M signal covers manager writes)."""
+        # Catches links written past the m2m_changed guard (raw SQL, old data).
         super().clean()
         if self.tournament_id is None or self.pk is None:
             return
-        wrong = _wrong_tournament(self.leagues.all(), self.tournament_id)
-        if wrong:
-            names = ", ".join(lg.name for lg in wrong)
-            raise ValidationError(
-                {
-                    "leagues": (
-                        "All linked leagues must belong to the venue's "
-                        f"tournament. Wrong tournament: {names}."
-                    )
-                }
-            )
+        error = _leagues_error(self.leagues.all(), self.tournament_id, "linked")
+        if error:
+            raise ValidationError({"leagues": error})
 
 
 class StageEntry(models.Model):
@@ -464,8 +423,7 @@ class StageEntry(models.Model):
         ordering = ["stage", "group", "seed", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["stage", "team"],
-                name="core_stageentry_stage_team_uniq",
+                fields=["stage", "team"], name="core_stageentry_stage_team_uniq"
             ),
             models.CheckConstraint(
                 condition=models.Q(status__in=["active", "withdrawn", "advanced", "eliminated"]),
@@ -479,12 +437,7 @@ class StageEntry(models.Model):
                 name="core_stageentry_frozen_gte_entered",
             ),
         ]
-        indexes = [
-            models.Index(
-                fields=["stage", "group"],
-                name="core_stageentry_group_idx",
-            ),
-        ]
+        indexes = [models.Index(fields=["stage", "group"], name="core_stageentry_group_idx")]
 
     def __str__(self):
         return f"{self.team} @ {self.stage} ({self.get_status_display()})"
@@ -502,7 +455,6 @@ class StageEntry(models.Model):
 
 @receiver(m2m_changed, sender=Venue.leagues.through)
 def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
-    """Refuse cross-tournament ``venue.leagues.add`` / ``league.venues.add``."""
     if action != "pre_add" or not pk_set:
         return
     if reverse:
@@ -520,26 +472,18 @@ def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse,
 class StageRound(models.Model):
     """One round of a Swiss stage; created by the fixture generator only."""
 
-    stage = models.ForeignKey(
-        Stage,
-        on_delete=models.CASCADE,
-        related_name="stage_rounds",
-    )
-    index = models.PositiveIntegerField(
-        help_text="1-based round index within the stage.",
-    )
+    stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="stage_rounds")
+    index = models.PositiveIntegerField(help_text="1-based round index within the stage.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["stage", "index"]
         constraints = [
             models.UniqueConstraint(
-                fields=["stage", "index"],
-                name="core_stageround_stage_index_uniq",
+                fields=["stage", "index"], name="core_stageround_stage_index_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(index__gte=1),
-                name="core_stageround_index_positive",
+                condition=models.Q(index__gte=1), name="core_stageround_index_positive"
             ),
         ]
 
@@ -557,9 +501,7 @@ class PendingToast(models.Model):
         ERROR = "error", "Error"
 
     recipient = models.ForeignKey(
-        "core.User",
-        on_delete=models.CASCADE,
-        related_name="pending_toasts",
+        "core.User", on_delete=models.CASCADE, related_name="pending_toasts"
     )
     level = models.CharField(max_length=16, choices=Level.choices)
     text = models.TextField()
@@ -572,7 +514,7 @@ class PendingToast(models.Model):
             models.CheckConstraint(
                 condition=models.Q(level__in=["info", "success", "warning", "error"]),
                 name="core_pendingtoast_level_in_choices",
-            ),
+            )
         ]
 
     def __str__(self):
@@ -581,8 +523,6 @@ class PendingToast(models.Model):
             f"created={self.created_at:%Y-%m-%d %H:%M})"
         )
 
-
-from auditlog.registry import auditlog  # noqa: E402
 
 for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
     auditlog.register(_model)

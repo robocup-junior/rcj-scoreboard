@@ -22,24 +22,24 @@ from soccer.models import (
 
 
 class FrozenOneToOneMixin:
-    """Make `frozen_field` (a OneToOne target) read-only on the change form:
-    moving it would collide with the other row's config or strand the old one."""
+    """Read-only OneToOne target on change: moving it collides with or strands a config row."""
 
     frozen_field = ""
 
     def get_readonly_fields(self, request, obj=None):
-        base = list(super().get_readonly_fields(request, obj))
-        if obj is not None and self.frozen_field not in base:
-            base.append(self.frozen_field)
-        return tuple(base)
+        readonly = tuple(super().get_readonly_fields(request, obj))
+        if obj is None or self.frozen_field in readonly:
+            return readonly
+        return (*readonly, self.frozen_field)
 
 
 class HostOnlyFieldMixin:
-    """Gate a free-text field (`host_only_field`) to superusers and hosts of the
-    row's tournament. On the add form no tournament is bound yet, so any host
-    membership shows the field and `save_model` re-checks against the resolved
-    tournament and blanks it. On change the field was stripped from the form, so
-    the DB value passes through untouched."""
+    """Show `host_only_field` only to superusers and hosts of the row's tournament.
+
+    The add form has no tournament yet, so any host membership shows the field and
+    `save_model` re-checks the resolved tournament. On change the field is absent
+    from the form, so the stored value survives untouched.
+    """
 
     host_only_field = ""
 
@@ -60,9 +60,9 @@ class HostOnlyFieldMixin:
 
     def get_fields(self, request, obj=None):
         fields = list(super().get_fields(request, obj))
-        if not self._user_can_see(request, obj):
-            fields = [f for f in fields if f != self.host_only_field]
-        return fields
+        if self._user_can_see(request, obj):
+            return fields
+        return [f for f in fields if f != self.host_only_field]
 
     def save_model(self, request, obj, form, change):
         if not change and not self._user_can_see(request, obj):
@@ -236,9 +236,7 @@ class LeagueInspectionProfileAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 
 
 @admin.register(Robot)
-class RobotAdmin(admin.ModelAdmin):
-    """The feature UI never deletes robots; surplus rows are removed here."""
-
+class RobotAdmin(admin.ModelAdmin):  # the only place surplus robots can be deleted
     list_display = ("team", "number", "name", "created_at")
     list_filter = ("team__league__tournament",)
     list_select_related = ("team",)

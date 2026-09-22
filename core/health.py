@@ -14,16 +14,13 @@ def healthz(request):
             cursor.execute("SELECT 1")
             cursor.fetchone()
     except Exception:
-        # Log the cause for operators; keep the body generic.
         logger.exception("healthz: database check failed")
         return JsonResponse({"status": "unhealthy", "database": "error"}, status=503)
     return JsonResponse({"status": "ok"})
 
 
 class HealthCheckMiddleware:
-    """Answer /healthz/ before ALLOWED_HOSTS validation: the in-container probe
-    sends a loopback Host that production settings deliberately reject.
-    Must be first in MIDDLEWARE."""
+    """Answers before ALLOWED_HOSTS validation, which rejects the probe's loopback Host."""
 
     def __init__(self, get_response):
         self.get_response = get_response

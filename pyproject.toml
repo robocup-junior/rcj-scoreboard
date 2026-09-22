@@ -34,60 +34,35 @@ package = false
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
-# --reuse-db only. Coverage (--cov) runs in CI via the workflow step,
-# not here: baking --cov into addopts slows local runs and silently
-# disables --pdb / -s unless you remember --no-cov.
+# No --cov here: CI adds it, and in addopts it slows local runs and breaks --pdb.
 addopts = "--reuse-db"
 python_files = ["test_*.py"]
-testpaths = [
-    "tests",
-    "core/tests",
-    "soccer/tests",
-]
+testpaths = ["tests", "core/tests", "soccer/tests"]
 filterwarnings = [
     "error",
-    # WhiteNoise warns when STATIC_ROOT doesn't exist yet; that only
-    # happens after `collectstatic`, which is a prod concern (#37).
+    # STATIC_ROOT only exists after collectstatic.
     "ignore:No directory at.*staticfiles.*:UserWarning",
 ]
 
 [tool.pytest_env]
-# Set BEFORE rcj_scoreboard.settings is imported so the production-safety
-# tripwires (SECRET_KEY / ALLOWED_HOSTS dev-sentinel checks) don't fire.
-# pytest-env overwrites any matching values in the dev's shell — which
-# is what the tripwires are meant to catch in production. `testserver`
-# is django.test.Client's default host; loopback hosts are rejected.
-#
-# Django-level test overrides (PASSWORD_HASHERS, EMAIL_BACKEND, etc.)
-# belong in a new rcj_scoreboard/test_settings.py pointed at via
-# DJANGO_SETTINGS_MODULE. Not needed yet — no consumers.
+# Applied before settings import so the production-safety tripwires pass.
 DJANGO_SECRET_KEY = "pytest-not-a-real-secret-key"
 ALLOWED_HOSTS = "testserver"
-# Tests render templates without a collectstatic run; the WhiteNoise
-# manifest backend would raise on every {% static %}. Pinned here (not
-# left to the not-DEBUG default) because CI runs the suite with DEBUG
-# unset -> False.
+# CI runs with DEBUG unset, which would otherwise select the manifest backend.
 USE_MANIFEST_STATIC = "0"
 
 [tool.coverage.run]
 source = ["core", "soccer", "rcj_scoreboard"]
 omit = [
-    # Parent spec §14: "No coverage on migrations, admin config."
     "*/migrations/*",
     "*/admin.py",
-    # Config / entry-points that don't run in tests. settings.py
-    # measures import-time tripwire branches; wsgi/asgi never execute.
     "rcj_scoreboard/settings.py",
     "rcj_scoreboard/wsgi.py",
     "rcj_scoreboard/asgi.py",
-    # Test modules — measuring them is tautological (they run iff they
-    # exist) and inflates the product-code total.
     "*/tests/*",
 ]
 
 [tool.coverage.report]
-# Threshold wired at zero per issue #2 acceptance ("raised later").
-# A later issue flipping this to e.g. `70` is then a one-line change.
 fail_under = 0
 
 [tool.ruff]
@@ -99,8 +74,5 @@ extend-exclude = ["migrations"]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "DJ", "RUF"]
 ignore = [
     "E501",
-    # RUF012: Django uses mutable class attrs by convention (Meta.constraints,
-    # Meta.ordering, ModelAdmin.list_display, prepopulated_fields, etc.).
-    # Annotating these with ClassVar would break Django's metaclass introspection.
-    "RUF012",
+    "RUF012",  # Django's mutable class attrs (Meta, ModelAdmin) are idiomatic
 ]
