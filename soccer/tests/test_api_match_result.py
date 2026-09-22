@@ -7,6 +7,7 @@ from django.db.models import F
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory, UserFactory
+from soccer.api import reconcile
 from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
 from soccer.models import Match, ResultSubmission
@@ -534,7 +535,7 @@ def test_reconciliation_crash_still_returns_success(submit, modules, monkeypatch
     def crash(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
+    monkeypatch.setattr(reconcile, "reconcile_actual_modules", crash)
     resp = submit(actual_modules=_modules_report())
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
