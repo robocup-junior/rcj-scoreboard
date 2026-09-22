@@ -1,12 +1,4 @@
-"""Tests for StageEntry management views (issue #14).
-
-Covers the full CRUD surface (list / create / update / delete),
-withdraw/activate status flips, bulk copy from league, unfreeze, the
-freeze-gate across mutating views, the permission matrix, URL-
-tampering 404s, and the auditlog deviations documented in
-``docs/superpowers/specs/2026-04-19-stageentry-management-design.md``
-(§6.6 bulk_create bypass; §6.7 per-row save loop for unfreeze).
-"""
+"""StageEntry list / CRUD / withdraw / bulk copy / unfreeze views."""
 
 import datetime
 
@@ -15,528 +7,205 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import StageEntry, TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    StageEntryFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from core.models import StageEntry, StageRound
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.views import stage_entry as stage_entry_views
+from soccer.fixtures import generate_round_robin, generate_swiss_round
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-
-# ---------------------------------------------------------------------------
-# URL helpers
-# ---------------------------------------------------------------------------
+FROZEN = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
 
 
-def _list_url(stage):
-    return reverse(
-        "tournament:entry_list",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
+def _url(name, stage, entry=None):
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    if entry is not None:
+        kwargs["eid"] = entry.pk
+    return reverse(f"tournament:{name}", kwargs=kwargs)
 
 
-def _create_url(stage):
-    return reverse(
-        "tournament:entry_create",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
+def _messages(response):
+    return [m.message for m in response.context["messages"]]
 
 
-def _edit_url(entry):
-    return reverse(
-        "tournament:entry_edit",
-        kwargs={
-            "slug": entry.stage.league.tournament.slug,
-            "abbrev": entry.stage.league.abbrev,
-            "pk": entry.stage.pk,
-            "eid": entry.pk,
-        },
-    )
-
-
-def _delete_url(entry):
-    return reverse(
-        "tournament:entry_delete",
-        kwargs={
-            "slug": entry.stage.league.tournament.slug,
-            "abbrev": entry.stage.league.abbrev,
-            "pk": entry.stage.pk,
-            "eid": entry.pk,
-        },
-    )
-
-
-def _withdraw_url(entry):
-    return reverse(
-        "tournament:entry_withdraw",
-        kwargs={
-            "slug": entry.stage.league.tournament.slug,
-            "abbrev": entry.stage.league.abbrev,
-            "pk": entry.stage.pk,
-            "eid": entry.pk,
-        },
-    )
-
-
-def _activate_url(entry):
-    return reverse(
-        "tournament:entry_activate",
-        kwargs={
-            "slug": entry.stage.league.tournament.slug,
-            "abbrev": entry.stage.league.abbrev,
-            "pk": entry.stage.pk,
-            "eid": entry.pk,
-        },
-    )
-
-
-def _copy_url(stage):
-    return reverse(
-        "tournament:entry_copy_from_league",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
-def _unfreeze_url(stage):
-    return reverse(
-        "tournament:stage_unfreeze",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
-
-
-def _entries_log_entries(entry, action=None):
+def _entry_log(entry, action):
     ct = ContentType.objects.get_for_model(StageEntry)
-    qs = LogEntry.objects.filter(content_type=ct, object_pk=str(entry.pk))
-    if action is not None:
-        qs = qs.filter(action=action)
-    return qs
+    return LogEntry.objects.filter(content_type=ct, object_pk=str(entry.pk), action=action)
 
 
-# ---------------------------------------------------------------------------
-# List view
-# ---------------------------------------------------------------------------
+@pytest.fixture
+def entry(stage):
+    return StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name="Entered"))
 
 
-def test_list_public_tournament_visible_to_anon(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league, name="Visible Team")
-    StageEntryFactory(stage=stage, team=team)
-
-    response = client.get(_list_url(stage))
-    assert response.status_code == 200
-    assert b"Visible Team" in response.content
+@pytest.fixture
+def frozen_entry(stage):
+    return StageEntryFactory(stage=stage, frozen_at=FROZEN)
 
 
-def test_list_private_tournament_404s_for_anon(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    assert client.get(_list_url(stage)).status_code == 404
+# --- permissions / scoping --------------------------------------------------
 
 
-def test_list_shows_host_chrome_for_host(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    client.force_login(_make_host(t))
-    response = client.get(_list_url(stage))
-    assert response.status_code == 200
-    assert b"Add team" in response.content
-    assert b"Copy all teams" in response.content
+@pytest.mark.parametrize(
+    ("name", "method", "per_entry"),
+    [
+        ("entry_create", "get", False),
+        ("entry_edit", "get", True),
+        ("entry_delete", "get", True),
+        ("entry_withdraw", "post", True),
+        ("entry_activate", "post", True),
+        ("entry_copy_from_league", "post", False),
+        ("stage_unfreeze", "get", False),
+        ("stage_unfreeze", "post", False),
+    ],
+)
+def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
+    url = _url(name, entry.stage, entry if per_entry else None)
+    assert_access(client_for, url, method=method, anon="login", viewer=403, editor=403)
+    entry.refresh_from_db()
+    assert entry.status == StageEntry.Status.ACTIVE
 
 
-def test_list_hides_host_chrome_for_editor(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    client.force_login(_make_editor(t))
-    response = client.get(_list_url(stage))
-    assert response.status_code == 200
-    assert b"Add team" not in response.content
-    assert b"Copy all teams" not in response.content
+def test_list_visibility(client_for, entry):
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, editor=200)
 
 
-def test_list_404s_on_cross_league_stage_pk(client):
-    t = TournamentFactory(is_public=True)
-    league_a = LeagueFactory(tournament=t, abbrev="IR")
-    league_b = LeagueFactory(tournament=t, abbrev="VIS")
-    stage_in_b = StageFactory(league=league_b)
-    # URL uses league_a's abbrev but stage_in_b's pk → 404
+@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
+def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
+    body = client_for(role).get(_url("entry_list", entry.stage)).content
+    assert b"Entered" in body
+    assert (b"Add team" in body) is chrome
+    assert (b"Copy all teams" in body) is chrome
+
+
+def test_stage_of_another_league_404s(client, public_tournament, league):
+    foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
         "tournament:entry_list",
-        kwargs={"slug": t.slug, "abbrev": league_a.abbrev, "pk": stage_in_b.pk},
+        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "pk": foreign.pk},
     )
     assert client.get(url).status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# Create view
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "method"),
+    [
+        ("entry_edit", "get"),
+        ("entry_delete", "post"),
+        ("entry_withdraw", "post"),
+        ("entry_activate", "post"),
+    ],
+)
+def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
+    other_stage = StageFactory(league=league)
+    assert getattr(host_client, method)(_url(name, other_stage, entry)).status_code == 404
+    entry.refresh_from_db()
+    assert entry.status == StageEntry.Status.ACTIVE
 
 
-def test_create_host_post_creates_entry(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    client.force_login(_make_host(t))
-
-    response = client.post(_create_url(stage), {"team": team.pk, "group": "", "seed": ""})
-    assert response.status_code == 302
-    assert response.url == _list_url(stage)
-    assert StageEntry.objects.filter(stage=stage, team=team).exists()
-
-
-def test_create_editor_returns_403(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    client.force_login(_make_editor(t))
-
-    response = client.post(_create_url(stage), {"team": team.pk})
-    assert response.status_code == 403
+@pytest.mark.parametrize("name", ["entry_create", "entry_edit"])
+@pytest.mark.parametrize("method", ["put", "patch", "delete"])
+def test_form_views_reject_non_post_mutations(host_client, entry, name, method):
+    # ProcessFormView.put delegates to post, which would skip the freeze gate.
+    url = _url(name, entry.stage, entry if name == "entry_edit" else None)
+    team = TeamFactory(league=entry.stage.league)
+    response = getattr(host_client, method)(
+        url, data=f"team={team.pk}&group=9&seed=9", content_type="application/x-www-form-urlencoded"
+    )
+    assert response.status_code == 405
+    entry.refresh_from_db()
+    assert entry.group != 9
+    assert StageEntry.objects.count() == 1
 
 
-def test_create_cross_league_team_fails(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    other_league = LeagueFactory(tournament=t, abbrev="VIS")
-    stage = StageFactory(league=league)
-    outside_team = TeamFactory(league=other_league)
-    client.force_login(_make_host(t))
+# --- create / edit / delete ------------------------------------------------
 
-    response = client.post(_create_url(stage), {"team": outside_team.pk})
-    # Team is not in the form queryset → field-level rejection, 200.
+
+def test_create_adds_entry_and_is_audited(host_client, stage):
+    team = TeamFactory(league=stage.league)
+    response = host_client.post(_url("entry_create", stage), {"team": team.pk})
+    assert response.url == _url("entry_list", stage)
+    created = StageEntry.objects.get(stage=stage, team=team)
+    assert _entry_log(created, LogEntry.Action.CREATE).count() == 1
+
+
+@pytest.mark.parametrize("case", ["other_league", "already_entered"])
+def test_create_rejects_ineligible_team(host_client, entry, case):
+    stage = entry.stage
+    if case == "already_entered":
+        team = entry.team
+    else:
+        team = TeamFactory(league=LeagueFactory(tournament=stage.league.tournament))
+    response = host_client.post(_url("entry_create", stage), {"team": team.pk})
     assert response.status_code == 200
-    assert not StageEntry.objects.filter(stage=stage, team=outside_team).exists()
+    assert StageEntry.objects.count() == 1
 
 
-def test_create_duplicate_team_is_rejected(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    StageEntryFactory(stage=stage, team=team)
-    client.force_login(_make_host(t))
-
-    response = client.post(_create_url(stage), {"team": team.pk})
-    assert response.status_code == 200  # form re-renders
-    assert StageEntry.objects.filter(stage=stage, team=team).count() == 1
-
-
-# ---------------------------------------------------------------------------
-# Update view
-# ---------------------------------------------------------------------------
-
-
-def test_update_host_edits_group_and_seed(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    entry = StageEntryFactory(stage=stage, team=team)
-    client.force_login(_make_host(t))
-
-    response = client.post(_edit_url(entry), {"group": "3", "seed": "5"})
+def test_edit_changes_group_and_seed_but_not_team(host_client, entry):
+    other_team = TeamFactory(league=entry.stage.league)
+    data = {"team": other_team.pk, "group": "3", "seed": "5"}
+    response = host_client.post(_url("entry_edit", entry.stage, entry), data)
     assert response.status_code == 302
     entry.refresh_from_db()
-    assert entry.group == 3
-    assert entry.seed == 5
+    assert (entry.group, entry.seed, entry.team.name) == (3, 5, "Entered")
 
 
-def test_update_url_tampering_cross_stage_404(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage_a = StageFactory(league=league)
-    stage_b = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    entry_in_a = StageEntryFactory(stage=stage_a, team=team)
-    # URL references stage_b.pk but entry is in stage_a → 404
-    url = reverse(
-        "tournament:entry_edit",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": stage_b.pk,
-            "eid": entry_in_a.pk,
-        },
-    )
-    client.force_login(_make_host(t))
-    assert client.get(url).status_code == 404
+@pytest.mark.parametrize("name", ["entry_create", "entry_edit"])
+def test_form_views_redirect_on_a_frozen_stage(host_client, frozen_entry, name):
+    stage = frozen_entry.stage
+    url = _url(name, stage, frozen_entry if name == "entry_edit" else None)
+    assert host_client.get(url).url == _url("entry_list", stage)
 
 
-def test_update_cannot_change_team(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    t1 = TeamFactory(league=league, name="Original")
-    t2 = TeamFactory(league=league, name="Swapped")
-    entry = StageEntryFactory(stage=stage, team=t1)
-    client.force_login(_make_host(t))
-
-    response = client.post(_edit_url(entry), {"team": t2.pk, "group": "", "seed": ""})
-    # team is not a form field on update; the POST value is silently
-    # ignored and the entry keeps its original team.
-    assert response.status_code == 302
-    entry.refresh_from_db()
-    assert entry.team_id == t1.pk
-
-
-# ---------------------------------------------------------------------------
-# Delete view
-# ---------------------------------------------------------------------------
-
-
-def test_delete_host_pre_freeze_removes_entry(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    client.force_login(_make_host(t))
-
-    response = client.post(_delete_url(entry))
-    assert response.status_code == 302
+def test_delete_removes_entry(host_client, entry):
+    assert host_client.post(_url("entry_delete", entry.stage, entry)).status_code == 302
     assert not StageEntry.objects.filter(pk=entry.pk).exists()
 
 
-def test_delete_post_on_frozen_stage_renders_error(client):
-    """Pin the refusal to the exact delete-path message, not the
-    generic "Withdraw" word that the delete template always carries
-    in its static warning banner."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    frozen_entry = StageEntryFactory(
-        stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    )
-    client.force_login(_make_host(t))
-
-    response = client.post(_delete_url(frozen_entry))
+def test_delete_refused_on_a_frozen_stage(host_client, frozen_entry):
+    response = host_client.post(_url("entry_delete", frozen_entry.stage, frozen_entry))
     assert response.status_code == 200
-    # Assert via the context value so the test fails loudly if the
-    # tailored refusal branch is removed (the template's static
-    # warning already contains "Withdraw").
-    assert response.context["delete_error"] is not None
+    # The static warning always says "Withdraw"; pin the tailored refusal instead.
     assert "Hard delete is unavailable" in response.context["delete_error"]
     assert StageEntry.objects.filter(pk=frozen_entry.pk).exists()
 
 
-def test_delete_raw_http_delete_returns_405(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    client.force_login(_make_host(t))
-
-    response = client.delete(_delete_url(entry))
-    assert response.status_code == 405
+def test_delete_rejects_http_delete(host_client, entry):
+    assert host_client.delete(_url("entry_delete", entry.stage, entry)).status_code == 405
     assert StageEntry.objects.filter(pk=entry.pk).exists()
 
 
-def test_create_rejects_non_post_mutation_methods(client):
-    """``CreateView``'s default ``ProcessFormView.put`` delegates to
-    ``post`` — without ``http_method_names`` a host with a CSRF token
-    could mutate via PUT and bypass the freeze-gate ``get``/``post``
-    hooks entirely."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    client.force_login(_make_host(t))
-
-    for method in ("put", "patch", "delete"):
-        response = getattr(client, method)(
-            _create_url(stage),
-            data=f"team={team.pk}",
-            content_type="application/x-www-form-urlencoded",
-        )
-        assert response.status_code == 405, f"{method.upper()} should be 405"
-    assert not StageEntry.objects.filter(stage=stage, team=team).exists()
+# --- withdraw / activate ----------------------------------------------------
 
 
-def test_update_rejects_non_post_mutation_methods(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    entry = StageEntryFactory(stage=stage, team=team, group=1, seed=1)
-    client.force_login(_make_host(t))
-
-    for method in ("put", "patch", "delete"):
-        response = getattr(client, method)(
-            _edit_url(entry),
-            data="group=9&seed=9",
-            content_type="application/x-www-form-urlencoded",
-        )
-        assert response.status_code == 405, f"{method.upper()} should be 405"
+@pytest.mark.parametrize(
+    ("name", "start", "end"),
+    [
+        ("entry_withdraw", StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN),
+        ("entry_activate", StageEntry.Status.WITHDRAWN, StageEntry.Status.ACTIVE),
+        # Pipeline-owned statuses are never overwritten from the UI.
+        ("entry_withdraw", StageEntry.Status.ADVANCED, StageEntry.Status.ADVANCED),
+    ],
+)
+def test_status_flip(host_client, stage, name, start, end):
+    entry = StageEntryFactory(stage=stage, status=start)
+    assert host_client.post(_url(name, stage, entry)).status_code == 302
     entry.refresh_from_db()
-    assert entry.group == 1
-    assert entry.seed == 1
+    assert entry.status == end
 
 
-# ---------------------------------------------------------------------------
-# Withdraw / Activate
-# ---------------------------------------------------------------------------
+def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
+    host_client.post(_url("entry_withdraw", frozen_entry.stage, frozen_entry))
+    frozen_entry.refresh_from_db()
+    assert frozen_entry.status == StageEntry.Status.WITHDRAWN
+    last_update = _entry_log(frozen_entry, LogEntry.Action.UPDATE).order_by("-pk").first()
+    assert "status" in last_update.changes
 
 
-def test_withdraw_flips_active_entry_to_withdrawn(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    assert entry.status == StageEntry.Status.ACTIVE
-    client.force_login(_make_host(t))
-
-    response = client.post(_withdraw_url(entry))
-    assert response.status_code == 302
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.WITHDRAWN
-
-
-def test_activate_flips_withdrawn_entry_back_to_active(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
-    client.force_login(_make_host(t))
-
-    response = client.post(_activate_url(entry))
-    assert response.status_code == 302
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
-def test_withdraw_refuses_advanced_entry(client):
-    """Pipeline-owned statuses must not be overridable through the UI."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage, status=StageEntry.Status.ADVANCED)
-    client.force_login(_make_host(t))
-
-    response = client.post(_withdraw_url(entry))
-    assert response.status_code == 302
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ADVANCED  # unchanged
-
-
-def test_withdraw_works_post_freeze(client):
-    """Withdraw is the designed escape hatch — must work once frozen."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(
-        stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    )
-    client.force_login(_make_host(t))
-
-    response = client.post(_withdraw_url(entry))
-    assert response.status_code == 302
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.WITHDRAWN
-
-
-def test_withdraw_url_tampering_cross_stage_404(client):
-    """POSTing withdraw with a valid stage pk but an ``eid`` that
-    belongs to a different stage must 404 and leave the outside
-    entry untouched — regression guard against a future refactor
-    that switches ``stage.entries.get`` for ``StageEntry.objects.get``.
-    """
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage_a = StageFactory(league=league)
-    stage_b = StageFactory(league=league)
-    outside_entry = StageEntryFactory(stage=stage_b)
-    client.force_login(_make_host(t))
-
-    url = reverse(
-        "tournament:entry_withdraw",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": stage_a.pk,  # wrong stage
-            "eid": outside_entry.pk,
-        },
-    )
-    assert client.post(url).status_code == 404
-    outside_entry.refresh_from_db()
-    assert outside_entry.status == StageEntry.Status.ACTIVE  # untouched
-
-
-def test_activate_url_tampering_cross_stage_404(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage_a = StageFactory(league=league)
-    stage_b = StageFactory(league=league)
-    outside_entry = StageEntryFactory(stage=stage_b, status=StageEntry.Status.WITHDRAWN)
-    client.force_login(_make_host(t))
-
-    url = reverse(
-        "tournament:entry_activate",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": stage_a.pk,
-            "eid": outside_entry.pk,
-        },
-    )
-    assert client.post(url).status_code == 404
-    outside_entry.refresh_from_db()
-    assert outside_entry.status == StageEntry.Status.WITHDRAWN  # untouched
-
-
-def test_status_flip_takes_the_stage_lock(client, monkeypatch):
-    """The lock protocol (``Stage → StageEntry``) is the load-bearing
-    correctness invariant for this module. If a future refactor
-    accidentally drops ``_lock_stage_for_write`` from
-    ``_flip_entry_status``, this test fails loudly — otherwise the
-    behavioural tests stay green and the silent regression lands.
-    """
-    from core.views import stage_entry as stage_entry_views
-
+def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
     calls = []
     original = stage_entry_views._lock_stage_for_write
 
@@ -545,651 +214,163 @@ def test_status_flip_takes_the_stage_lock(client, monkeypatch):
         return original(stage)
 
     monkeypatch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    client.force_login(_make_host(t))
-
-    client.post(_withdraw_url(entry))
-    assert calls == [stage.pk], "withdraw did not lock the stage row"
+    host_client.post(_url("entry_withdraw", entry.stage, entry))
+    assert calls == [entry.stage.pk]
 
 
-# ---------------------------------------------------------------------------
-# Bulk copy from league
-# ---------------------------------------------------------------------------
+# --- bulk copy -------------------------------------------------------------
 
 
-def test_bulk_copy_creates_one_entry_per_league_team(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    for i in range(4):
-        TeamFactory(league=league, name=f"Team {i}")
-    client.force_login(_make_host(t))
-
-    response = client.post(_copy_url(stage))
-    assert response.status_code == 302
+def test_bulk_copy_enters_missing_teams_idempotently_without_audit(host_client, entry):
+    stage = entry.stage
+    for _ in range(3):
+        TeamFactory(league=stage.league)
+    ct = ContentType.objects.get_for_model(StageEntry)
+    logs_before = LogEntry.objects.filter(content_type=ct).count()
+    assert host_client.post(_url("entry_copy_from_league", stage)).status_code == 302
     assert stage.entries.count() == 4
+    host_client.post(_url("entry_copy_from_league", stage))
+    assert stage.entries.count() == 4
+    # bulk_create deliberately skips auditlog.
+    assert LogEntry.objects.filter(content_type=ct).count() == logs_before
 
 
-def test_bulk_copy_is_idempotent(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    for i in range(3):
-        TeamFactory(league=league, name=f"Team {i}")
-    client.force_login(_make_host(t))
-
-    client.post(_copy_url(stage))
-    assert stage.entries.count() == 3
-    # Second call is a no-op — still 3 entries, no duplicate.
-    client.post(_copy_url(stage))
-    assert stage.entries.count() == 3
+def test_bulk_copy_blocked_on_a_frozen_stage(host_client, frozen_entry):
+    TeamFactory(league=frozen_entry.stage.league)
+    host_client.post(_url("entry_copy_from_league", frozen_entry.stage))
+    assert frozen_entry.stage.entries.count() == 1
 
 
-def test_bulk_copy_skips_already_entered_teams(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    t1 = TeamFactory(league=league)
-    t2 = TeamFactory(league=league)
-    StageEntryFactory(stage=stage, team=t1)  # already entered
-    client.force_login(_make_host(t))
-
-    response = client.post(_copy_url(stage))
-    assert response.status_code == 302
-    assert stage.entries.count() == 2
-    assert stage.entries.filter(team=t2).exists()
-
-
-def test_bulk_copy_blocked_on_frozen_stage(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    StageEntryFactory(stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC))
-    TeamFactory(league=league)  # eligible but should not be copied
-    client.force_login(_make_host(t))
-
-    before = stage.entries.count()
-    response = client.post(_copy_url(stage))
-    assert response.status_code == 302
-    assert stage.entries.count() == before
-
-
-def test_bulk_create_ignore_conflicts_swallows_duplicate_team():
-    """Direct unit test of the safety net the bulk-copy view relies on.
-
-    Round-1 review flagged that ``bulk_copy`` previously could raise
-    ``IntegrityError`` under a create-vs-bulk race. Round-1 fix added
-    ``ignore_conflicts=True`` to ``bulk_create``. A view-level test
-    cannot drive that race in a single-process pytest (SQLite has no
-    real row lock; there is no second connection to race), so we
-    exercise the safety net directly: feed ``bulk_create`` a list that
-    contains a deliberate duplicate and assert it silently drops the
-    conflicting row instead of raising.
-
-    This is the assertion that would catch a regression if someone
-    ever removed ``ignore_conflicts=True`` from ``StageEntryBulkCopyView``.
-    """
-    league = LeagueFactory()
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-
-    # Pre-existing entry — the "racing manual create" in the scenario.
-    StageEntryFactory(stage=stage, team=team)
-    assert stage.entries.count() == 1
-
-    # Now attempt to bulk-insert an entry for the SAME (stage, team)
-    # pair. Without ``ignore_conflicts=True`` this raises IntegrityError
-    # on the ``core_stageentry_stage_team_uniq`` unique constraint.
-    duplicate = StageEntry(stage=stage, team=team)
-    StageEntry.objects.bulk_create([duplicate], ignore_conflicts=True)
-
-    # Silently dropped — no 500, still exactly one entry.
-    assert stage.entries.count() == 1
-
-
-def test_bulk_copy_view_passes_ignore_conflicts_true(client, monkeypatch):
-    """The view is responsible for enabling the safety net we just
-    unit-tested. A future refactor that drops ``ignore_conflicts=True``
-    from ``StageEntryBulkCopyView`` would regress under a
-    create-vs-bulk race — this test fails fast if that happens.
-    """
+def test_bulk_copy_ignores_conflicts(host_client, stage, monkeypatch):
+    # Safety net for a racing manual create where the stage lock is weaker (SQLite).
     recorded = {}
     original = StageEntry.objects.bulk_create
 
     def spy(entries, **kwargs):
-        recorded["ignore_conflicts"] = kwargs.get("ignore_conflicts")
+        recorded.update(kwargs)
         return original(entries, **kwargs)
 
     monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    TeamFactory(league=league)
-    client.force_login(_make_host(t))
-
-    client.post(_copy_url(stage))
+    TeamFactory(league=stage.league)
+    host_client.post(_url("entry_copy_from_league", stage))
     assert recorded.get("ignore_conflicts") is True
 
 
-# ---------------------------------------------------------------------------
-# Freeze gate on mutating views
-# ---------------------------------------------------------------------------
+# --- unfreeze --------------------------------------------------------------
 
 
-def test_create_get_on_frozen_stage_redirects(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    StageEntryFactory(stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC))
-    client.force_login(_make_host(t))
-
-    response = client.get(_create_url(stage))
-    assert response.status_code == 302
-    assert response.url == _list_url(stage)
-
-
-def test_update_get_on_frozen_stage_redirects(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(
-        stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    )
-    client.force_login(_make_host(t))
-
-    response = client.get(_edit_url(entry))
-    assert response.status_code == 302
-    assert response.url == _list_url(stage)
-
-
-# ---------------------------------------------------------------------------
-# Unfreeze
-# ---------------------------------------------------------------------------
-
-
-def test_unfreeze_clears_frozen_at_on_all_entries(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    frozen = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    e1 = StageEntryFactory(stage=stage, frozen_at=frozen)
-    e2 = StageEntryFactory(stage=stage, frozen_at=frozen)
-    client.force_login(_make_host(t))
-
-    response = client.post(_unfreeze_url(stage))
-    assert response.status_code == 302
-    e1.refresh_from_db()
-    e2.refresh_from_db()
-    assert e1.frozen_at is None
-    assert e2.frozen_at is None
-
-
-def test_unfreeze_get_renders_confirmation_and_does_not_mutate(client):
-    """GET on the unfreeze URL must render the confirmation template
-    and leave ``frozen_at`` untouched. This is the guardrail against
-    an accidental click causing fixture regeneration."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    frozen = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    entry = StageEntryFactory(stage=stage, frozen_at=frozen)
-    client.force_login(_make_host(t))
-
-    response = client.get(_unfreeze_url(stage))
-    assert response.status_code == 200
+def test_unfreeze_get_confirms_without_mutating(host_client, stage):
+    SoccerStageConfigFactory(stage=stage, rr_legs=1)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_round_robin(stage)
+    response = host_client.get(_url("stage_unfreeze", stage))
     assert b"destructive" in response.content
     assert b"Yes, unfreeze" in response.content
-    entry.refresh_from_db()
-    assert entry.frozen_at is not None  # GET is safe — no mutation
+    assert b"6 match" in response.content
+    assert stage.entries.filter(frozen_at__isnull=False).count() == 4
 
 
-def test_unfreeze_on_unfrozen_stage_is_noop(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    StageEntryFactory(stage=stage)  # not frozen
-    client.force_login(_make_host(t))
-
-    response = client.post(_unfreeze_url(stage), follow=True)
-    assert response.status_code == 200
-    # Assert the specific banner so the "noop" behaviour is observable;
-    # otherwise a test passing on 302 alone couldn't distinguish
-    # "nothing to unfreeze" from the full-success branch.
-    banners = [m.message for m in response.context["messages"]]
-    assert any("Nothing to unfreeze" in b for b in banners), banners
+def test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, host, stage):
+    entries = [StageEntryFactory(stage=stage, frozen_at=FROZEN) for _ in range(2)]
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert any("Unfroze 2 entry/entries." in m for m in _messages(response))
+    for entry in entries:
+        entry.refresh_from_db()
+        assert entry.frozen_at is None
+        (log,) = _entry_log(entry, LogEntry.Action.UPDATE)
+        assert log.actor == host
+        old_value, new_value = log.changes_dict["frozen_at"]
+        assert new_value in (None, "None")
+        assert old_value not in (None, "None")
 
 
-def test_unfreeze_on_empty_stage_is_noop(client):
-    """Edge case: direct URL post on a stage that has no entries at
-    all should still be safe — no exception, no audit noise."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    client.force_login(_make_host(t))
-
-    response = client.post(_unfreeze_url(stage), follow=True)
-    assert response.status_code == 200
-    banners = [m.message for m in response.context["messages"]]
-    assert any("Nothing to unfreeze" in b for b in banners), banners
-
-
-def test_unfreeze_editor_returns_403(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    StageEntryFactory(stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC))
-    client.force_login(_make_editor(t))
-
-    response = client.post(_unfreeze_url(stage))
-    assert response.status_code == 403
+def test_unfreeze_deletes_matches_and_rounds(host_client, league):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_swiss_round(stage)
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not StageRound.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+    assert any("4" in m and "2 match" in m for m in _messages(response))
 
 
-# ---------------------------------------------------------------------------
-# Permissions (anonymous + editor on mutating endpoints)
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("with_entry", [True, False])
+def test_unfreeze_with_nothing_frozen_is_a_noop(host_client, stage, with_entry):
+    if with_entry:
+        StageEntryFactory(stage=stage)
+    response = host_client.post(_url("stage_unfreeze", stage), follow=True)
+    assert any("Nothing to unfreeze" in m for m in _messages(response))
 
 
-def test_anonymous_post_on_create_redirects_to_login(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-
-    response = client.post(_create_url(stage))
-    # PublicOrMemberMixin is upstream → role-guard sends anonymous to login.
-    assert response.status_code in (302, 403)
+# --- list buttons ----------------------------------------------------------
 
 
-def test_editor_cannot_withdraw(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    client.force_login(_make_editor(t))
-
-    assert client.post(_withdraw_url(entry)).status_code == 403
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
-def test_editor_can_view_list(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    client.force_login(_make_editor(t))
-    assert client.get(_list_url(stage)).status_code == 200
-
-
-# ---------------------------------------------------------------------------
-# Auditlog coverage (§6.6 bulk bypass, §6.7 per-row save on unfreeze)
-# ---------------------------------------------------------------------------
-
-
-def test_create_view_emits_one_auditlog_create(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    team = TeamFactory(league=league)
-    client.force_login(_make_host(t))
-
-    client.post(_create_url(stage), {"team": team.pk, "group": "", "seed": ""})
-    entry = StageEntry.objects.get(stage=stage, team=team)
-    assert _entries_log_entries(entry, action=LogEntry.Action.CREATE).count() == 1
-
-
-def test_withdraw_emits_auditlog_update(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    entry = StageEntryFactory(stage=stage)
-    client.force_login(_make_host(t))
-
-    client.post(_withdraw_url(entry))
-    updates = _entries_log_entries(entry, action=LogEntry.Action.UPDATE)
-    assert updates.count() >= 1
-    # The most recent update carries the status change.
-    last = updates.order_by("-pk").first()
-    assert "status" in last.changes
-
-
-def test_bulk_copy_bypasses_auditlog(client):
-    """Deliberate deviation §6.6 — ``bulk_create`` skips auditlog's
-    post_save hook. Documented in the view docstring."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    for _i in range(3):
-        TeamFactory(league=league)
-    client.force_login(_make_host(t))
-
-    ct = ContentType.objects.get_for_model(StageEntry)
-    before = LogEntry.objects.filter(content_type=ct).count()
-    client.post(_copy_url(stage))
-    after = LogEntry.objects.filter(content_type=ct).count()
-    # Zero StageEntry log entries added by the bulk create.
-    assert after == before
-
-
-def test_unfreeze_emits_one_auditlog_update_per_entry(client):
-    """Assert not only the per-row count but also the shape of each
-    ``LogEntry``: the acting user, and the ``frozen_at`` change
-    tuple with the new value being ``None``. If auditlog registration
-    ever regresses for ``StageEntry``, the count check alone could
-    pass with zero-information rows; the actor+change assertions
-    give the test teeth."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    stage = StageFactory(league=league)
-    frozen = datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-    e1 = StageEntryFactory(stage=stage, frozen_at=frozen)
-    e2 = StageEntryFactory(stage=stage, frozen_at=frozen)
-    host = _make_host(t)
-    client.force_login(host)
-
-    ct = ContentType.objects.get_for_model(StageEntry)
-    before = LogEntry.objects.filter(content_type=ct).count()
-    client.post(_unfreeze_url(stage))
-    after = LogEntry.objects.filter(content_type=ct).count()
-    assert after - before == 2
-
-    for entry in (e1, e2):
-        updates = _entries_log_entries(entry, action=LogEntry.Action.UPDATE)
-        last = updates.order_by("-pk").first()
-        assert last is not None
-        # Actor must be the logged-in host — confirms the auditlog
-        # middleware captured the request's user, not an anonymous
-        # side-channel.
-        assert last.actor == host
-        # ``changes`` is stored as a JSON string or dict depending on
-        # django-auditlog version; normalise.
-        changes = last.changes_dict if hasattr(last, "changes_dict") else last.changes
-        assert "frozen_at" in changes
-        old_value, new_value = changes["frozen_at"]
-        assert new_value in (None, "None")  # auditlog renders None either way
-        assert old_value not in (None, "None")  # the previous frozen_at was set
-
-
-# ---------------------------------------------------------------------------
-# Populate from source button
-# ---------------------------------------------------------------------------
-
-
-def _target_with_source(*, tournament, league, source_stage, se_bracket_size=4):
-    target = StageFactory(
-        stage_type=STAGE_TYPE_SINGLE_ELIM,
-        league=league,
-        order=source_stage.order + 1,
-    )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source_stage)
-    target.refresh_from_db()
+@pytest.fixture
+def se_target(public_tournament, league):
+    """A single-elim stage seeded from an earlier stage, with no matches yet."""
+    source = StageFactory(league=league, name="Source Groups", order=1)
+    target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
     return target
 
 
-class TestPopulateFromSourceButton:
-    def test_button_visible_for_host_on_se_target_with_source(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t, abbrev="IR")
-        source = StageFactory(league=league, order=1)
-        target = _target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_host(t))
-
-        resp = client.get(_list_url(target))
-
-        assert resp.status_code == 200
-        assert b"Populate from" in resp.content
-        assert source.name.encode() in resp.content
-
-    def test_button_hidden_when_seed_source_missing(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
-        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        client.force_login(_make_host(t))
-
-        resp = client.get(_list_url(target))
-
-        assert resp.status_code == 200
-        assert b"Populate from" not in resp.content
-
-    def test_button_hidden_when_target_is_rr(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = StageFactory(league=league, order=2)  # default RR
-        SoccerStageConfigFactory(stage=target, rr_legs=1)
-        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
-        client.force_login(_make_host(t))
-
-        resp = client.get(_list_url(target))
-
-        assert resp.status_code == 200
-        assert b"Populate from" not in resp.content
-
-    def test_button_hidden_when_target_has_matches(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _target_with_source(tournament=t, league=league, source_stage=source)
-        MatchFactory(stage=target)
-        client.force_login(_make_host(t))
-
-        resp = client.get(_list_url(target))
-
-        assert resp.status_code == 200
-        assert b"Populate from" not in resp.content
-
-    def test_button_hidden_for_non_host(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_editor(t))
-
-        resp = client.get(_list_url(target))
-
-        assert resp.status_code == 200
-        assert b"Populate from" not in resp.content
+def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target):
+    body = client_for("host").get(_url("entry_list", se_target)).content
+    assert b"Populate from" in body
+    assert b"Source Groups" in body
 
 
-class TestGenerateFixturesCTA:
-    def test_host_sees_generate_fixtures_button_when_entries_exist(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        resp = client.get(_list_url(stage))
-        assert resp.status_code == 200
-        url = reverse(
-            "tournament:stage_generate_fixtures_confirm",
-            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        assert url.encode() in resp.content
-        # Copy assertion — the button label.
-        assert b"Generate fixtures" in resp.content
-
-    def test_cta_hidden_when_stage_frozen(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
-        # Freeze one entry to flip `is_frozen` on the list view.
-        StageEntryFactory(
-            stage=stage, frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC)
-        )
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        resp = client.get(_list_url(stage))
-        assert b"Generate fixtures" not in resp.content
-
-    def test_cta_hidden_for_editor(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.EDITOR,
-        )
-        client.force_login(user)
-        resp = client.get(_list_url(stage))
-        assert b"Generate fixtures" not in resp.content
-
-    def test_cta_hidden_when_no_entries(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
-        # No entries.
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        resp = client.get(_list_url(stage))
-        assert b"Generate fixtures" not in resp.content
+def _no_seed_source(stage):
+    SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
 
 
-class TestUnfreezeDeletesMatches:
-    def test_unfreeze_deletes_matches_and_stage_rounds(self, client):
-        from django.urls import reverse
+def _make_round_robin(stage):
+    type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
+    SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
 
-        from core.models import StageRound
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            TournamentFactory,
-        )
-        from soccer.fixtures import generate_swiss_round
-        from soccer.models import STAGE_TYPE_SWISS, Match
-        from soccer.tests.factories import SoccerStageConfigFactory
 
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-        SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        generate_swiss_round(stage)
-        assert Match.objects.filter(stage=stage).count() == 2
-        assert StageRound.objects.filter(stage=stage).count() == 1
+def _add_match(stage):
+    MatchFactory(stage=stage)
 
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        url = reverse(
-            "tournament:stage_unfreeze",
-            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        resp = client.post(url, follow=True)
-        assert resp.status_code == 200
-        # Matches deleted, StageRound rows deleted, frozen_at cleared.
-        assert Match.objects.filter(stage=stage).count() == 0
-        assert StageRound.objects.filter(stage=stage).count() == 0
-        assert stage.entries.filter(frozen_at__isnull=False).count() == 0
-        # Flash mentions both counts.
-        msgs = [m.message for m in resp.context["messages"]]
-        assert any("4" in m and "2 match" in m for m in msgs), msgs
 
-    def test_unfreeze_with_zero_matches_still_clears_frozen_at(self, client):
-        """Frozen entries + no matches (e.g. manually frozen via admin)
-        still unfreeze. Preserves the existing behavior.
-        """
-        import datetime
+@pytest.mark.parametrize(
+    ("role", "tweak"),
+    [
+        ("host", _no_seed_source),
+        ("host", _make_round_robin),
+        ("host", _add_match),
+        ("editor", None),
+    ],
+)
+def test_populate_button_hidden(client_for, se_target, role, tweak):
+    if tweak:
+        tweak(se_target)
+    body = client_for(role).get(_url("entry_list", se_target)).content
+    assert b"Populate from" not in body
 
-        from django.urls import reverse
 
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            TournamentFactory,
-        )
-
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type="round_robin")
-        entry = StageEntryFactory(
-            stage=stage,
-            frozen_at=datetime.datetime(2099, 4, 19, tzinfo=datetime.UTC),
-        )
-
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        url = reverse(
-            "tournament:stage_unfreeze",
-            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        resp = client.post(url, follow=True)
-        assert resp.status_code == 200
-        entry.refresh_from_db()
-        assert entry.frozen_at is None
-
-    def test_unfreeze_confirm_page_shows_match_count(self, client):
-        from django.urls import reverse
-
-        from core.tests.factories import (
-            LeagueFactory,
-            StageEntryFactory,
-            StageFactory,
-            TournamentFactory,
-        )
-        from soccer.fixtures import generate_round_robin
-        from soccer.models import STAGE_TYPE_ROUND_ROBIN
-        from soccer.tests.factories import SoccerStageConfigFactory
-
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        for _ in range(4):
-            StageEntryFactory(stage=stage)
-        generate_round_robin(stage)
-
-        user = UserFactory()
-        TournamentMembershipFactory(
-            user=user,
-            tournament=t,
-            role=TournamentMembership.Role.HOST,
-        )
-        client.force_login(user)
-        url = reverse(
-            "tournament:stage_unfreeze",
-            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": stage.pk},
-        )
-        resp = client.get(url)
-        assert b"6 match" in resp.content
+@pytest.mark.parametrize(
+    ("role", "entries", "frozen", "shown"),
+    [
+        ("host", 4, False, True),
+        ("host", 1, True, False),
+        ("editor", 4, False, False),
+        ("host", 0, False, False),
+    ],
+)
+def test_generate_fixtures_button(
+    client_for, public_tournament, league, role, entries, frozen, shown
+):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+    for _ in range(entries):
+        StageEntryFactory(stage=stage, frozen_at=FROZEN if frozen else None)
+    body = client_for(role).get(_url("entry_list", stage)).content
+    assert (b"Generate fixtures" in body) is shown
+    if shown:
+        assert _url("stage_generate_fixtures_confirm", stage).encode() in body
