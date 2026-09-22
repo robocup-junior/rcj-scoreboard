@@ -1,3 +1,6 @@
+// Robot photo upload: downscale/re-encode the chosen image in the browser
+// (max 1920px edge, JPEG 0.8) before POSTing, falling back to the original
+// file whenever that fails or does not shrink it.
 (() => {
   "use strict";
 
@@ -7,12 +10,7 @@
   function hasSupport() {
     const canvas = document.createElement("canvas");
     return Boolean(
-      window.File &&
-        window.Blob &&
-        window.FormData &&
-        window.URL &&
-        canvas.getContext &&
-        canvas.toBlob
+      window.File && window.Blob && window.FormData && window.URL && canvas.getContext && canvas.toBlob
     );
   }
 
@@ -63,10 +61,7 @@
   function canvasToBlob(canvas) {
     return new Promise((resolve, reject) => {
       canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error("Could not encode image"));
-        },
+        (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode image"))),
         "image/jpeg",
         JPEG_QUALITY
       );
@@ -92,21 +87,14 @@
 
     const blob = await canvasToBlob(canvas);
     if (blob.size >= file.size) return file;
-    return new File([blob], jpgName(file), {
-      type: "image/jpeg",
-      lastModified: Date.now(),
-    });
+    return new File([blob], jpgName(file), { type: "image/jpeg", lastModified: Date.now() });
   }
 
   async function submitEnhanced(form, file) {
     const formData = new FormData(form);
     formData.set("image", file, file.name);
-    // redirect: "manual" stops fetch from silently following the view's 302.
-    // Auto-following would issue a hidden GET that renders the page and drains
-    // the queued Django flash messages before the user's real navigation, so
-    // the success/error toast would never show. The upload view always
-    // redirects back to this same robot page, so reloading re-runs that GET
-    // with the messages still queued.
+    // redirect: "manual" keeps fetch from following the view's 302, which would
+    // drain the queued flash messages before the reload below renders them.
     await fetch(form.action, {
       method: "POST",
       body: formData,
@@ -134,11 +122,7 @@
       } catch (_error) {
         uploadFile = file;
       }
-
-      setStatus(
-        form,
-        uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…"
-      );
+      setStatus(form, uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
 
       try {
         await submitEnhanced(form, uploadFile);
