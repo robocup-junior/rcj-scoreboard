@@ -3,22 +3,29 @@ from django import forms
 from core.models import Team
 
 
-class TeamForm(forms.ModelForm):
-    """Create or edit a team (same shape for both).
+class PinnedParentUniqueMixin:
+    """Run unique checks with the view-pinned parent FK in scope.
 
-    ``league`` is passed by the view as a constructor kwarg, not as
-    a form field: a hidden field would be tamperable via devtools,
-    and view-level assignment is the authoritative boundary. Pinning
-    league on ``self.instance`` at ``__init__`` time — before any
-    validation runs — lets Django's stock ``validate_unique`` include
-    ``(league, name)`` and ``(league, start_number)`` in its checks,
-    so collisions surface as field-level form errors instead of
-    IntegrityError at save-time.
-
-    Views must pass ``league=...``. UpdateView also passes it even
-    though ``instance`` already carries a league — re-assigning the
-    same FK is a no-op and keeps the view layer uniform.
+    The parent (``pinned_field``) is set on ``self.instance`` by the view,
+    not exposed as a form field (a hidden field would be tamperable), so
+    Django's default exclusions would skip the ``(parent, name)``-style
+    constraints and let duplicates reach the DB as an IntegrityError.
     """
+
+    pinned_field: str
+
+    def validate_unique(self):
+        exclude = self._get_validation_exclusions()
+        exclude.discard(self.pinned_field)
+        for check in (self.instance.validate_unique, self.instance.validate_constraints):
+            try:
+                check(exclude=exclude)
+            except forms.ValidationError as e:
+                self._update_errors(e)
+
+
+class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
+    pinned_field = "league"
 
     class Meta:
         model = Team
@@ -40,37 +47,9 @@ class TeamForm(forms.ModelForm):
         if league is not None:
             self.instance.league = league
 
-    def validate_unique(self):
-        # ``league`` is pinned on ``self.instance`` by ``__init__``,
-        # but Django's default exclusion logic
-        # (``BaseModelForm._get_validation_exclusions``) excludes any
-        # field not present in ``self.fields`` — which would drop
-        # ``league`` from the exclusion-aware unique checks and
-        # disable the ``(league, name)`` /
-        # ``(league, start_number)`` uniqueness constraints at form
-        # time. Re-run validation with ``league`` back in scope so
-        # those constraints surface as form errors instead of
-        # IntegrityError at save-time.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("league")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-
 
 class TeamImportUploadForm(forms.Form):
-    """CSV upload for bulk team import.
-
-    Plain Form (not ModelForm) — the preview/confirm flow writes Team
-    rows itself; this form only validates the upload. The row-count
-    cap is enforced in core.csv_import.parse_teams_csv, not here, since
-    the form has no parse step.
-    """
+    """Validates the upload only; the row cap is enforced by ``parse_teams_csv``."""
 
     csv_file = forms.FileField(
         label="CSV file",

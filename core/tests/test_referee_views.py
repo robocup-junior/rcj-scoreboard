@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone as dj_timezone
 
 from core.models import TournamentMembership
+from core.nav import append_next
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -830,4 +831,4 @@ def test_form_cancel_link_carries_next(client):
         {"next": back},
     )
     cancel = reverse("tournament:referee_list", kwargs={"slug": t.slug})
-    assert f"{cancel}?next={back}".encode() in response.content
+    assert append_next(cancel, back).encode() in response.content

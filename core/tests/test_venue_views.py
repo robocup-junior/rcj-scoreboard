@@ -7,6 +7,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
+from core.nav import append_next
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -743,4 +744,4 @@ def test_form_cancel_link_carries_next(client):
         {"next": back},
     )
     cancel = reverse("tournament:venue_list", kwargs={"slug": t.slug, "abbrev": "IR"})
-    assert f"{cancel}?next={back}".encode() in response.content
+    assert append_next(cancel, back).encode() in response.content

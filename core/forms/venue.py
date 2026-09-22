@@ -1,20 +1,18 @@
 from django import forms
 
+from core.forms.team import PinnedParentUniqueMixin
 from core.models import Venue
-from soccer.models import (
-    VenueAvailability,
-)
+from soccer.models import VenueAvailability
 
 
-class VenueForm(forms.ModelForm):
-    """Create or edit a venue.
+class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
+    """On create, pins the venue to ``league`` (and its tournament).
 
-    ``leagues`` is not a form field; the view pins it on create and
-    leaves it untouched on edit. ``tournament`` is pinned from
-    ``league.tournament`` at ``__init__`` so ``validate_unique`` can
-    check the ``(tournament, name)`` constraint and surface collisions
-    as form errors rather than IntegrityError at save-time.
+    Edits leave ``tournament`` and ``leagues`` alone so admin-made
+    multi-league venues survive a per-league edit.
     """
+
+    pinned_field = "tournament"
 
     class Meta:
         model = Venue
@@ -22,41 +20,19 @@ class VenueForm(forms.ModelForm):
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
-        # Only pin the tournament on create. On edit the venue already
-        # carries its tournament FK; rewriting it would silently hijack
-        # a cross-tournament venue into the wrong tournament.
-        if league is not None and self.instance.pk is None:
+        self._new_in_league = league if self.instance.pk is None else None
+        if self._new_in_league is not None:
             self.instance.tournament = league.tournament
 
-    def validate_unique(self):
-        # The ``(tournament, name)`` UniqueConstraint is a multi-field
-        # constraint that Django routes to NON_FIELD_ERRORS (``__all__``)
-        # rather than to a named field. Surface it as a non-field error
-        # via the standard ``validate_constraints`` path. Mirrors
-        # ``TeamForm.validate_unique``: discard the FK-pinned exclusion
-        # so the constraint is checked, then let Django's machinery
-        # route the error.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("tournament")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
+    def save(self, commit=True):
+        venue = super().save(commit=commit)
+        if commit and self._new_in_league is not None:
+            venue.leagues.set([self._new_in_league])
+        return venue
 
 
 class VenueAvailabilityForm(forms.ModelForm):
-    """Create or edit one availability window.
-
-    Emits a non-blocking warning (not a ``ValidationError``) when
-    ``date`` falls outside the tournament's
-    ``start_date..end_date``. The view iterates ``form.warnings``
-    after a successful save and pushes each message into Django's
-    messages framework at WARNING level; save still succeeds.
-    """
+    """A date outside the tournament range is a non-blocking entry in ``warnings``."""
 
     class Meta:
         model = VenueAvailability
@@ -75,20 +51,17 @@ class VenueAvailabilityForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        self.warnings = []  # Re-validation must start fresh.
+        self.warnings = []
         starts_at = cleaned.get("starts_at")
         ends_at = cleaned.get("ends_at")
         if starts_at and ends_at and ends_at <= starts_at:
             raise forms.ValidationError({"ends_at": "End time must be after start time."})
         date = cleaned.get("date")
-        if date:
-            t = self._tournament
-            if date < t.start_date or date > t.end_date:
-                self.warnings.append(
-                    f"Date {date.isoformat()} is outside the "
-                    f"tournament window "
-                    f"({t.start_date.isoformat()} - "
-                    f"{t.end_date.isoformat()}). The window will "
-                    "still be saved."
-                )
+        t = self._tournament
+        if date and not (t.start_date <= date <= t.end_date):
+            self.warnings.append(
+                f"Date {date.isoformat()} is outside the tournament window "
+                f"({t.start_date.isoformat()} - {t.end_date.isoformat()}). "
+                "The window will still be saved."
+            )
         return cleaned

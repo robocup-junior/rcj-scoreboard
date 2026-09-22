@@ -1,330 +1,139 @@
-"""HTML class-based views for Venue + VenueAvailability CRUD (#13).
+"""Venue + VenueAvailability views. Reads are public-or-member; mutations are host-only.
 
-Read views use ``PublicOrMemberMixin``; all mutating views use
-``HostRequiredMixin`` (editors are scorekeeper-only).
-
-Every view composes ``LeagueScopedMixin`` to resolve
-``self.league`` from the ``<abbrev>`` URL kwarg. Venue-scoped
-views additionally compose ``_VenueScopedMixin`` to resolve
-``self.get_venue()`` from the ``<pk>`` kwarg.
-
-Venues are scoped through both the league's M2M and a
-``tournament_id`` filter: universal (empty-M2M) venues are invisible
-here; multi-league venues appear under every linked league; corrupt
-cross-tournament M2M rows are excluded by the tournament_id check.
+Venues are reached through the URL league's M2M *and* filtered by tournament,
+so universal (no-league) venues stay hidden and a corrupt cross-tournament
+M2M row cannot leak a foreign venue.
 """
 
-from django.contrib import messages
-from django.db import IntegrityError, transaction
-from django.db.models import Count
-from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
-from django.views.generic import ListView, TemplateView
-from django.views.generic.edit import CreateView, DeleteView, UpdateView
+from functools import cached_property
 
+from django.contrib import messages
+from django.db.models import Count
+from django.shortcuts import get_object_or_404
+from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView, UpdateView
+
+from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.venue import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Venue
 from core.nav import NextUrlMixin, safe_next_url
-from core.scopes import can_edit_tournament
 
 
 class _VenueScopedMixin(LeagueScopedMixin):
-    """Adds ``self.get_venue()`` resolving the venue from ``<pk>``.
+    def league_venues(self):
+        return self.league.venues.filter(tournament_id=self.tournament.pk)
 
-    Scopes through ``self.league.venues`` AND requires
-    ``Venue.tournament_id == self.tournament.pk``. Both checks are
-    required: the M2M alone would let a corrupt cross-tournament row
-    leak a venue from another tournament; universal (empty-M2M) venues
-    are invisible here; multi-league venues appear under every linked
-    league within the same tournament.
+    @cached_property
+    def venue(self) -> Venue:
+        return get_object_or_404(self.league_venues(), pk=self.kwargs["pk"])
 
-    Does NOT override dispatch, matching ``LeagueScopedMixin``'s
-    contract.
-    """
-
-    venue_url_kwarg = "pk"
-
-    def get_venue(self) -> Venue:
-        if not hasattr(self, "_venue_cache"):
-            self._venue_cache = get_object_or_404(
-                self.league.venues.filter(tournament_id=self.tournament.pk),
-                pk=self.kwargs[self.venue_url_kwarg],
-            )
-        return self._venue_cache
+    def venue_detail_url(self) -> str:
+        return self.url("tournament:venue_detail", pk=self.venue.pk)
 
 
-class VenueListView(NextUrlMixin, PublicOrMemberMixin, LeagueScopedMixin, ListView):
-    """Per-league venue list. Host-only chrome gated on ``can_edit``."""
-
+class VenueListView(NextUrlMixin, PublicOrMemberMixin, _VenueScopedMixin, ListView):
     template_name = "venue/list.html"
     context_object_name = "venues"
 
     def get_queryset(self):
-        return self.league.venues.filter(tournament_id=self.tournament.pk).annotate(
-            availability_count=Count("availability")
-        )
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        return ctx
+        return self.league_venues().annotate(availability_count=Count("availability"))
 
 
 class VenueDetailView(NextUrlMixin, PublicOrMemberMixin, _VenueScopedMixin, TemplateView):
-    """Venue metadata + its availability list. Host-only add/edit/
-    delete chrome is template-gated on ``can_edit``."""
-
     template_name = "venue/detail.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        venue = self.get_venue()
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["venue"] = venue
-        ctx["availability"] = venue.availability.order_by("date", "starts_at")
-        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
+        ctx["venue"] = self.venue
+        ctx["availability"] = self.venue.availability.order_by("date", "starts_at")
         return ctx
 
 
-class VenueCreateView(NextUrlMixin, HostRequiredMixin, LeagueScopedMixin, CreateView):
-    """Create a new venue pinned to the URL league.
-
-    ``validate_unique`` catches the common (tournament, name)
-    collision before save; concurrent inserts that both pass
-    validation hit IntegrityError at commit and are converted into
-    a non-field form error. After save, ``venue.leagues`` is set to
-    ``[url_league]`` inside the same atomic block; universal and
-    multi-league venues are admin-only.
-    """
-
+class _VenueFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, HostRequiredMixin):
     form_class = VenueForm
-    template_name = "venue/form.html"
+    integrity_error_message = (
+        "A venue with this name already exists in this tournament. Try a different name."
+    )
 
     def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.league
-        return kwargs
+        return {**super().get_form_kwargs(), "league": self.league}
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["form_title"] = f"New venue in {self.league.abbrev}"
-        ctx["submit_label"] = "Create"
-        return ctx
-
-    def form_valid(self, form):
-        try:
-            with transaction.atomic():
-                self.object = form.save()
-                self.object.leagues.set([self.league])
-        except IntegrityError:
-            form.add_error(
-                None,
-                "A venue with this name already exists in this tournament. Try a different name.",
-            )
-            return self.form_invalid(form)
-        # Creating a venue is an INTERMEDIATE step of the guided round-trip:
-        # the venue still has no availability windows, so when ``next`` is
-        # present, send the host to the venue detail page (carrying ``next``)
-        # to add a window rather than jumping back early. No ``next`` -> the
-        # original venue-list redirect.
-        next_url = self.get_next_url()
-        if next_url:
-            return redirect(
-                self.with_next(
-                    reverse(
-                        "tournament:venue_detail",
-                        kwargs={
-                            "slug": self.tournament.slug,
-                            "abbrev": self.league.abbrev,
-                            "pk": self.object.pk,
-                        },
-                    )
-                )
-            )
-        return redirect(
-            "tournament:venue_list",
-            slug=self.tournament.slug,
-            abbrev=self.league.abbrev,
-        )
+    def get_cancel_url(self):
+        return self.with_next(self.url("tournament:venue_list"))
 
 
-class VenueUpdateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, UpdateView):
-    """Edit a venue. Host-only.
+class VenueCreateView(_VenueFormMixin, _VenueScopedMixin, CreateView):
+    submit_label = "Create"
 
-    ``venue.leagues`` is intentionally NOT re-assigned here so
-    admin-created multi-league venues survive a per-league edit
-    unchanged.
-    """
-
-    form_class = VenueForm
-    template_name = "venue/form.html"
-    pk_url_kwarg = "pk"
-
-    def get_object(self, queryset=None):
-        return self.get_venue()
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["league"] = self.league
-        return kwargs
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["form_title"] = f"Edit venue: {self.object.name}"
-        ctx["submit_label"] = "Save"
-        return ctx
+    def get_form_title(self):
+        return f"New venue in {self.league.abbrev}"
 
     def get_success_url(self):
-        # Carry ``next`` onto the detail redirect so editing an existing
-        # venue mid-fix keeps the host in the auto-place round-trip.
-        return self.with_next(
-            reverse(
-                "tournament:venue_detail",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "abbrev": self.league.abbrev,
-                    "pk": self.object.pk,
-                },
-            )
-        )
-
-    def form_valid(self, form):
-        try:
-            with transaction.atomic():
-                return super().form_valid(form)
-        except IntegrityError:
-            form.add_error(
-                None,
-                "A venue with this name already exists in this tournament. Try a different name.",
-            )
-            return self.form_invalid(form)
+        # Mid round-trip, the new venue still needs a window: go to its detail page.
+        if self.get_next_url():
+            return self.with_next(self.url("tournament:venue_detail", pk=self.object.pk))
+        return self.url("tournament:venue_list")
 
 
-class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
-    """Delete a venue. Host-only. Single-button confirmation.
-
-    ``VenueAvailability`` rows CASCADE. HTTP ``DELETE`` is stripped
-    from ``http_method_names`` so a CSRF-bearing host cannot bypass
-    the confirmation page with a raw DELETE request.
-    """
-
-    http_method_names = ["get", "post", "head", "options"]
-    template_name = "venue/delete.html"
-    pk_url_kwarg = "pk"
-    context_object_name = "venue"
-
+class VenueUpdateView(_VenueFormMixin, _VenueScopedMixin, UpdateView):
     def get_object(self, queryset=None):
-        return self.get_venue()
+        return self.venue
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["availability_count"] = self.object.availability.count()
-        return ctx
+    def get_form_title(self):
+        return f"Edit venue: {self.object.name}"
 
     def get_success_url(self):
-        return reverse(
-            "tournament:venue_list",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-            },
-        )
+        return self.with_next(self.venue_detail_url())
 
 
-class AvailabilityCreateView(NextUrlMixin, HostRequiredMixin, _VenueScopedMixin, CreateView):
-    """Create one availability window for the scoped venue.
+class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, ConfirmDeleteView):
+    def get_object(self, queryset=None):
+        return self.venue
 
-    On successful save, any non-blocking warnings collected by the
-    form are pushed into Django's messages framework at WARNING
-    level. The redirect target (venue detail) renders them via the
-    messages include in ``templates/base.html``. The save still
-    succeeds — warnings are informational, not errors.
-    """
-
-    form_class = VenueAvailabilityForm
-    template_name = "venue/availability_form.html"
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["venue"] = self.get_venue()
-        return kwargs
+    def get_success_url(self):
+        return self.url("tournament:venue_list")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["venue"] = self.get_venue()
-        ctx["form_title"] = f"New window for {self.get_venue().name}"
-        ctx["submit_label"] = "Create"
+        windows = self.object.availability.count()
+        if windows:
+            warning = (
+                f"This venue has {windows} availability window(s); "
+                "they will be removed along with the venue."
+            )
+        else:
+            warning = "This venue has no availability windows."
+        ctx.update(
+            confirm_heading=f"Delete venue: {self.object.name}",
+            confirm_warning=warning,
+            submit_label="Delete venue",
+        )
         return ctx
 
-    def form_valid(self, form):
-        self.object = form.save()
-        for warning in form.warnings:
-            messages.warning(self.request, warning)
-        # Adding a window is the TERMINAL step that satisfies the venue
-        # precondition: consume ``next`` and jump straight back when it is
-        # present (and same-host). Otherwise fall back to the venue detail.
-        next_url = safe_next_url(self.request)
-        if next_url:
-            return redirect(next_url)
-        return redirect(
-            "tournament:venue_detail",
-            slug=self.tournament.slug,
-            abbrev=self.league.abbrev,
-            pk=self.get_venue().pk,
-        )
 
-
-class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
-    """Edit one availability window. Host-only.
-
-    Scoped queryset is ``self.get_venue().availability.all()`` so a
-    cross-venue ``aid`` tampering attempt 404s instead of editing
-    the wrong row. Warning-surfacing mirrors AvailabilityCreateView.
-    """
-
-    form_class = VenueAvailabilityForm
-    template_name = "venue/availability_form.html"
+class _AvailabilityMixin(HostRequiredMixin, _VenueScopedMixin):
     pk_url_kwarg = "aid"
     context_object_name = "window"
 
     def get_queryset(self):
-        return self.get_venue().availability.all()
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["venue"] = self.get_venue()
-        return kwargs
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["venue"] = self.get_venue()
-        ctx["form_title"] = f"Edit window on {self.object.date}"
-        ctx["submit_label"] = "Save"
-        return ctx
+        return self.venue.availability.all()
 
     def get_success_url(self):
-        return reverse(
-            "tournament:venue_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-                "pk": self.get_venue().pk,
-            },
-        )
+        return self.venue_detail_url()
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(venue=self.venue, **kwargs)
+
+
+class _AvailabilityFormMixin(FormPageMixin, _AvailabilityMixin):
+    form_class = VenueAvailabilityForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "venue": self.venue}
+
+    def get_cancel_url(self):
+        return self.venue_detail_url()
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -333,37 +142,35 @@ class AvailabilityUpdateView(HostRequiredMixin, _VenueScopedMixin, UpdateView):
         return response
 
 
-# --- Availability CRUD ---
+class AvailabilityCreateView(NextUrlMixin, _AvailabilityFormMixin, CreateView):
+    submit_label = "Create"
 
+    def get_form_title(self):
+        return f"New window for {self.venue.name}"
 
-class AvailabilityDeleteView(HostRequiredMixin, _VenueScopedMixin, DeleteView):
-    """Delete one availability window. Host-only. Single-button.
-
-    HTTP DELETE is stripped so a CSRF-bearing host cannot bypass the
-    confirmation page with a raw DELETE request.
-    """
-
-    http_method_names = ["get", "post", "head", "options"]
-    template_name = "venue/availability_delete.html"
-    pk_url_kwarg = "aid"
-    context_object_name = "window"
-
-    def get_queryset(self):
-        return self.get_venue().availability.all()
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["venue"] = self.get_venue()
-        return ctx
+    def get_cancel_url(self):
+        return self.with_next(self.venue_detail_url())
 
     def get_success_url(self):
-        return reverse(
-            "tournament:venue_detail",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-                "pk": self.get_venue().pk,
-            },
+        # Adding a window completes the round-trip: consume ``next``.
+        return safe_next_url(self.request) or self.venue_detail_url()
+
+
+class AvailabilityUpdateView(_AvailabilityFormMixin, UpdateView):
+    def get_form_title(self):
+        return f"Edit window on {self.object.date}"
+
+
+class AvailabilityDeleteView(_AvailabilityMixin, ConfirmDeleteView):
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        window = self.object
+        ctx.update(
+            confirm_heading=(
+                f"Delete availability window on {window.date:%Y-%m-%d} "
+                f"({window.starts_at:%H:%M}-{window.ends_at:%H:%M})"
+            ),
+            confirm_warning="The venue will lose this window of availability.",
+            submit_label="Delete window",
         )
+        return ctx
