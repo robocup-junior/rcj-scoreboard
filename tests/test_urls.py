@@ -1,5 +1,9 @@
 import pytest
+from django.apps import apps
 from django.urls import get_resolver
+
+from core.apps import CoreConfig
+from soccer.apps import SoccerConfig
 
 
 @pytest.mark.django_db
@@ -12,3 +16,8 @@ def test_root_mounts_and_namespaces_registered():
     prefixes = {str(p.pattern) for p in resolver.url_patterns}
     assert {"admin/", "api/v1/soccer/", "accounts/", "t/<slug:slug>/", ""} <= prefixes
     assert {"soccer_api", "accounts", "core", "tournament"} <= set(resolver.namespace_dict)
+
+
+def test_apps_use_their_own_appconfig_classes():
+    assert isinstance(apps.get_app_config("core"), CoreConfig)
+    assert isinstance(apps.get_app_config("soccer"), SoccerConfig)
