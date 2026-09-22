@@ -141,7 +141,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
   .main { grid-column: 1; }
-  .topbar .crumbs, .topbar .kbar { display: none; }
+  .topbar .crumbs { display: none; }
   .app.nav-ready .nav-toggle { display: inline-flex; }
   .sidebar {
     position: fixed;
@@ -205,29 +205,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .crumbs .sep { color: var(--line-2); }
 .crumbs .cur { color: var(--ink); }
 .topbar-spacer { flex: 1; }
-.kbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  padding: 5px 10px;
-  border-radius: 6px;
-  color: var(--mute);
-  font-family: 'Geist Mono', monospace;
-  font-size: 12px;
-  min-width: 220px;
-  cursor: pointer;
-}
-.kbar .kbd {
-  border: 1px solid var(--line-2);
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  color: var(--ink-2);
-  background: var(--surface);
-  font-family: 'Geist Mono', monospace;
-}
 .avatar {
   width: 26px;
   height: 26px;
@@ -347,29 +324,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .main-head .sub a:hover { color: var(--ink); }
 .main-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .meta-row { display: flex; gap: 8px; padding: 0 28px 14px; align-items: center; flex-wrap: wrap; }
-.page { padding: 22px 28px 80px; max-width: 1280px; }
 .messages-wrap { padding: 14px 28px 0; display: flex; flex-direction: column; gap: 8px; }
 .messages-wrap .alert { margin: 0; }
 
-/* Pills and identifier badges */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: 'Geist Mono', monospace;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--line-2);
-  color: var(--ink-2);
-  background: var(--surface);
-}
-.pill.ok { color: var(--ok); border-color: rgba(21,128,61,.3); background: var(--ok-soft); }
-.pill.accent { color: var(--accent); border-color: rgba(242,98,35,.3); background: var(--accent-soft); }
-.pill.mute { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
-.pill.warn { color: var(--warn); border-color: rgba(138,90,0,.3); background: var(--warn-soft); }
-.pill.danger { color: var(--danger); border-color: rgba(77,11,24,.3); background: var(--danger-soft); }
-.pill.big { font-size: 12px; padding: 3px 10px; }
 .lg-code {
   font-family: 'Geist Mono', monospace;
   font-weight: 700;
@@ -529,37 +486,6 @@ main .table:not(.table-borderless) {
 .alert-warning { background: var(--warn-soft); border-color: rgba(138, 90, 0, 0.35); color: var(--ink-2); }
 .alert-danger, .alert-error { background: var(--danger-soft); border-color: rgba(77, 11, 24, 0.35); color: var(--ink-2); }
 
-/* Precondition list */
-.precond-list { list-style: none; margin: 0; padding: 0; }
-.precond-list .precond {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.precond-list .precond:last-child { border-bottom: none; }
-.precond-list .precond::before {
-  content: "";
-  display: inline-block;
-  flex: 0 0 14px;
-  height: 14px;
-  border-radius: 50%;
-  position: relative;
-  top: 2px;
-}
-.precond-list .precond .label { color: var(--ink); font-weight: 500; }
-.precond-list .precond .muted { color: var(--ink-2); }
-.precond-list .precond-ok::before { background: var(--ok-soft); border: 1px solid var(--ok); box-shadow: inset 0 0 0 3px var(--ok-soft); }
-.precond-list .precond-fail::before {
-  background: var(--danger-soft);
-  border: 1px solid var(--danger);
-  box-shadow: inset 0 0 0 3px var(--danger-soft);
-}
-.precond-list .precond-fail .label { color: var(--danger); }
-.precond-list .precond-fail .muted { color: var(--ink); }
 
 /* Standings preview */
 .standings-preview { list-style: none; margin: 0; padding: 0; }
@@ -1397,7 +1323,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   }
   .table.standings .st-rank { font-weight: 600; color: var(--mute); min-width: 1.4em; }
   .table.standings .st-team { flex: 1; min-width: 0; font-weight: 500; }
-  .table.standings .st-team .pill { display: none; }
   .table.standings .st-pts { font-weight: 700; }
   .table.standings .st-pts::after { content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px; }
   .table.standings .st-stat { display: none; }
