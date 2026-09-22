@@ -6,34 +6,20 @@
 
   var INTERACTIVE = "a, button, input, select, textarea, label, [role='button']";
 
-  function rowFor(target) {
-    if (target.closest(INTERACTIVE)) return null;
-    return target.closest("tr[data-href]");
-  }
-
-  function navigate(href, newTab) {
+  function follow(e, newTab) {
+    if (e.target.closest(INTERACTIVE)) return;
+    var row = e.target.closest("tr[data-href]");
+    var href = row && row.getAttribute("data-href");
+    if (!href) return;
+    e.preventDefault();
     if (newTab) window.open(href, "_blank", "noopener");
     else window.location.assign(href);
   }
 
   document.addEventListener("click", function (e) {
-    if (e.defaultPrevented || e.button !== 0) return;
-    var row = rowFor(e.target);
-    if (!row) return;
-    var href = row.getAttribute("data-href");
-    if (!href) return;
-    e.preventDefault();
-    navigate(href, e.metaKey || e.ctrlKey || e.shiftKey);
+    if (!e.defaultPrevented && e.button === 0) follow(e, e.metaKey || e.ctrlKey || e.shiftKey);
   });
-
   document.addEventListener("auxclick", function (e) {
-    if (e.button !== 1) return;
-    var row = rowFor(e.target);
-    if (!row) return;
-    var href = row.getAttribute("data-href");
-    if (href) {
-      e.preventDefault();
-      navigate(href, true);
-    }
+    if (e.button === 1) follow(e, true);
   });
 })();
