@@ -25,6 +25,7 @@ from core.models import (
 )
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
+from .dto import parse_duration
 from .plan import Action
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 
@@ -47,13 +48,6 @@ def _parse_dt(value, tzname):
     if not value:
         return None
     return datetime.datetime.fromisoformat(value).replace(tzinfo=zoneinfo.ZoneInfo(tzname))
-
-
-def _parse_duration(value):
-    if not value:
-        return None
-    hours, minutes, seconds = (int(x) for x in value.split(":"))
-    return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
 
 
 def _catigoal_number(match_external_ref):
@@ -145,12 +139,10 @@ def _resolve_tournament(plan, params, actor, cat_slug):
     if tournament.timezone != pt.timezone:
         tournament.timezone = pt.timezone  # fixtures below are parsed with it
         update_fields.append("timezone")
-    cat = dict((tournament.external_ref or {}).get("catigoal", {}))
-    if cat != {**cat, **cat_ref}:
-        tournament.external_ref = {
-            **(tournament.external_ref or {}),
-            "catigoal": {**cat, **cat_ref},
-        }
+    external_ref = tournament.external_ref or {}
+    merged = {**external_ref.get("catigoal", {}), **cat_ref}
+    if merged != external_ref.get("catigoal"):
+        tournament.external_ref = {**external_ref, "catigoal": merged}
         update_fields.append("external_ref")
     if update_fields:
         tournament.save(update_fields=update_fields)
@@ -293,26 +285,22 @@ def commit_plan(plan, params, *, actor):
         )
 
     new_objs = []
-    n_create = n_skip = n_update = 0
+    counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
     now = djtz.now()
     for pm in plan.matches:
         if pm.action == Action.SKIP:
-            n_skip += 1
+            counts[Action.SKIP] += 1
             continue
         stage = stage_by_key[pm.stage_key]
         completed = pm.status == Match.Status.COMPLETED
         fixture = dict(
-            home_team=team_by_cid.get(pm.home_team_cid) if pm.home_team_cid else None,
-            away_team=team_by_cid.get(pm.away_team_cid) if pm.away_team_cid else None,
+            home_team=team_by_cid.get(pm.home_team_cid),
+            away_team=team_by_cid.get(pm.away_team_cid),
             scheduled_start=_parse_dt(pm.scheduled_start, tournament.timezone),
-            duration=_parse_duration(pm.duration),
+            duration=parse_duration(pm.duration),
             venue=venue_by_name.get(pm.venue_name),
             group=pm.group,
-            stage_round=(
-                round_by_stage_idx.get((stage.pk, pm.stage_round_index))
-                if pm.stage_round_index
-                else None
-            ),
+            stage_round=round_by_stage_idx.get((stage.pk, pm.stage_round_index)),
         )
         # Model invariants (not the DB) require reporter fields on completed rows.
         result = dict(
@@ -324,13 +312,8 @@ def commit_plan(plan, params, *, actor):
             reported_by=actor if completed else None,
             reported_at=now if completed else None,
         )
-        ext = {
-            "catigoal": {
-                "slug": cat_slug,
-                "number": pm.sequence,
-                "last_published": pm.last_published,
-            }
-        }
+        ref = {"slug": cat_slug, "number": pm.sequence, "last_published": pm.last_published}
+        ext = {"catigoal": ref}
         if pm.action == Action.UPDATE:
             # Lock the row: live scoring writes via the match CAS path, not the tournament lock.
             obj = (
@@ -338,7 +321,7 @@ def commit_plan(plan, params, *, actor):
             )
             if obj is None:
                 # Moved into a stage rename adoption could not resolve; never duplicate it.
-                n_skip += 1
+                counts[Action.SKIP] += 1
                 continue
             obj.external_ref = ext
             # A result played here is ours: only an unplayed fixture takes the feed's fields.
@@ -349,7 +332,7 @@ def commit_plan(plan, params, *, actor):
                     for name, value in result.items():
                         setattr(obj, name, value)
             obj.save()
-            n_update += 1
+            counts[Action.UPDATE] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
@@ -366,14 +349,14 @@ def commit_plan(plan, params, *, actor):
                 **result,
             )
         )
-        n_create += 1
+        counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
 
     _sync_match_referees(plan, stage_by_key, referee_by_name)
 
     return ImportResult(
-        created={"matches": n_create},
-        updated={"matches": n_update},
-        skipped={"matches": n_skip},
+        created={"matches": counts[Action.CREATE]},
+        updated={"matches": counts[Action.UPDATE]},
+        skipped={"matches": counts[Action.SKIP]},
         tournament_slug=tournament.slug,
     )

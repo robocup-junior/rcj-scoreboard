@@ -68,7 +68,7 @@ class TestTeams:
 
 class TestMatches:
     def test_two_team_match_is_a_scheduled_fixture_with_referees(self):
-        matches, _, _ = _matches("RCJI25")
+        matches, _ = _matches("RCJI25")
         first = {(m.league_abbrev, m.sequence): m for m in matches}[("OPEN", 1)]
         assert first.status == "scheduled"
         assert (first.home_goals, first.away_goals) == (None, None)
@@ -77,18 +77,19 @@ class TestMatches:
         assert first.referees == (("Fabian", "Weller"), ("Paulo", "Torda"), ("Daniel", "Vellone"))
 
     def test_bye_is_a_canonical_win_and_placeholders_are_dropped(self):
-        matches, dropped, _ = _matches("RCJI25", points_win=3)
+        matches, warnings = _matches("RCJI25", points_win=3)
         bye = next(m for m in matches if m.is_bye)
         assert (bye.status, bye.away_team_cid) == ("completed", None)
         assert (bye.home_goals, bye.away_goals, bye.home_points, bye.away_points) == (10, 0, 3, 0)
-        assert {154, 166, 178} <= set(dropped)
+        dropped = " ".join(message for kind, message in warnings if kind == "placeholder_dropped")
+        assert all(f"Match {number} " in dropped for number in (154, 166, 178))
         assert all(m.home_team_cid or m.away_team_cid for m in matches)
         stage_keys = {s.key for s in plan_stages(feed("RCJI25"))}
         assert all(m.stage_key in stage_keys for m in matches)
 
     @pytest.mark.parametrize("import_scores", [False, True])
     def test_scores_import_only_when_opted_in(self, import_scores):
-        matches, _, warnings = _matches("RCJE26", import_scores=import_scores)
+        matches, warnings = _matches("RCJE26", import_scores=import_scores)
         played = [m for m in matches if not m.is_bye]
         already_scored = [w for w in warnings if w[0] == "already_scored"]
         if not import_scores:
@@ -117,7 +118,7 @@ class TestMatches:
             dataclasses.replace(m, goals1=2, goals2=2) if m is target else m
             for m in fixture.matches
         ]
-        matches, _, warnings = plan_matches(
+        matches, warnings = plan_matches(
             dataclasses.replace(fixture, matches=tied),
             stages,
             ImportParams(region_slug="x", import_scores=True),

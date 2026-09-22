@@ -16,7 +16,6 @@ from soccer.catigoal.stages import (
     SWISS,
     UNKNOWN,
     classify_stage,
-    finals_leg,
     group_name_to_int,
 )
 from soccer.tests.catigoal_fixtures import SLUGS, feed, load_payload
@@ -145,13 +144,9 @@ def test_classify_stage(expected, names):
     assert {name: classify_stage(name) for name in names} == dict.fromkeys(names, expected)
 
 
-@pytest.mark.parametrize(
-    "group_name, group, leg",
-    [("Group 2", 2, None), (" 1. Set", None, 1), (" 2. Set", None, 2), (None, None, None)],
-)
-def test_group_and_finals_leg_parsing(group_name, group, leg):
+@pytest.mark.parametrize("group_name, group", [("Group 2", 2), (" 1. Set", None), (None, None)])
+def test_group_name_to_int(group_name, group):
     assert group_name_to_int(group_name) == group
-    assert finals_leg(group_name) == leg
 
 
 def test_plan_summary_counts_by_type_and_action():

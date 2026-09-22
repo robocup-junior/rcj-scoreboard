@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from .client import CatigoalError
 
 
+def parse_duration(value):
+    """``"H:MM:SS"`` -> timedelta (None when empty)."""
+    if not value:
+        return None
+    hours, minutes, seconds = (int(x) for x in value.split(":"))
+    return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
+
+
 def _validate_values(mp):
     """Reject bad timezone/start/duration values here so the committer cannot 500 on them."""
     tz = mp.get("tournament_publishing_timezone")
@@ -16,21 +24,17 @@ def _validate_values(mp):
         except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
             raise CatigoalError(f"Feed timezone {tz!r} is not a valid IANA zone.") from exc
     for m in mp.get("matches", []):
-        start = m.get("start")
-        if start:
+        for field, parse in (
+            ("start", datetime.datetime.fromisoformat),
+            ("duration", parse_duration),
+        ):
+            value = m.get(field)
             try:
-                datetime.datetime.fromisoformat(start)
+                if value:
+                    parse(value)
             except (ValueError, TypeError) as exc:
                 raise CatigoalError(
-                    f"Match {m.get('number')} has an invalid start {start!r}."
-                ) from exc
-        duration = m.get("duration")
-        if duration:
-            try:
-                _hours, _minutes, _seconds = (int(x) for x in str(duration).split(":"))
-            except (ValueError, TypeError) as exc:
-                raise CatigoalError(
-                    f"Match {m.get('number')} has an invalid duration {duration!r}."
+                    f"Match {m.get('number')} has an invalid {field} {value!r}."
                 ) from exc
 
 
@@ -38,7 +42,6 @@ def _validate_values(mp):
 class TournamentMeta:
     slug: str
     name: str
-    abbrev: str
     timezone: str | None  # None when the feed omits it (host supplies)
     header_type: str
     source_url: str
@@ -70,8 +73,6 @@ class MatchDTO:
     pitch: str | None
     goals1: int | None
     goals2: int | None
-    points1: int | None
-    points2: int | None
     team1_id: int | None
     team2_id: int | None
     referees: tuple  # (first_name, last_name) tuples
@@ -102,7 +103,6 @@ def _parse_feed(raw):
     meta = TournamentMeta(
         slug=raw.slug,
         name=mp.get("tournament_name", raw.slug),
-        abbrev=mp.get("tournament_abbrev", raw.slug),
         timezone=mp.get("tournament_publishing_timezone"),
         header_type=mp.get("tournament_header_type", ""),
         source_url=f"{raw.base_url}/rest/v1/{raw.slug}/",
@@ -138,8 +138,6 @@ def _parse_feed(raw):
                 pitch=m.get("pitch"),
                 goals1=m.get("goals1"),
                 goals2=m.get("goals2"),
-                points1=m.get("points1"),
-                points2=m.get("points2"),
                 team1_id=team1.get("id"),
                 team2_id=team2.get("id"),
                 referees=tuple((r["first_name"], r["last_name"]) for r in m.get("referees", [])),

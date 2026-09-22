@@ -64,24 +64,16 @@
       <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr>
-            <th>Team</th>
-            <th>Status</th>
-            <th>Robots</th>
-          </tr>
+          <tr><th>Team</th><th>Status</th><th>Robots</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
             <tr>
               <td>{{ row.team.name }}</td>
               <td>
-                {% if row.status == "ok" %}
-                  <span class="pill ok">✓ Cleared</span>
-                {% elif row.status == "failed" %}
-                  <span class="pill danger">✕ Failed</span>
-                {% else %}
-                  <span class="pill mute">• Pending</span>
-                {% endif %}
+                {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
+                {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
+                {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
               <td>
                 {% for robot in row.robots %}

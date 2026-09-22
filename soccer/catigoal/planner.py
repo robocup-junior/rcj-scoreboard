@@ -47,55 +47,29 @@ def plan_stages(feed):
         planned = []
         for kind, members in _runs(lg.stage_names):
             raws = [raw for _, raw, _ in members]
-            common = dict(
-                action=Action.CREATE,
-                league_abbrev=lg.abbrev,
-                order=members[0][0],
-                source_stages=raws,
-            )
+            rounds = sorted(rnd for _, _, rnd in members if rnd is not None)
             if kind == SWISS:
-                rounds = sorted(r for _, _, r in members)
-                planned.append(
-                    PlannedStage(
-                        name="Swiss",
-                        stage_type=SWISS,
-                        swiss_rounds=max(rounds),
-                        stage_round_indexes=rounds,
-                        **common,
-                    )
-                )
+                shape = dict(name="Swiss", swiss_rounds=max(rounds), stage_round_indexes=rounds)
             elif kind == _RR_ROUNDS:
-                planned.append(
-                    PlannedStage(
-                        name="Group Phase",
-                        stage_type=ROUND_ROBIN,
-                        rr_legs=1,
-                        n_groups=1,
-                        stage_round_indexes=sorted(r for _, _, r in members),
-                        **common,
-                    )
-                )
+                kind = ROUND_ROBIN
+                shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)
             elif kind == ROUND_ROBIN:
-                groups = {
-                    g
-                    for g in (group_name_to_int(m.group_name) for m in by_pair[(lg.name, raws[0])])
-                    if g is not None
-                }
-                planned.append(
-                    PlannedStage(
-                        name=raws[0],
-                        stage_type=ROUND_ROBIN,
-                        rr_legs=1,
-                        n_groups=len(groups) or 1,
-                        **common,
-                    )
-                )
+                groups = {group_name_to_int(m.group_name) for m in by_pair[(lg.name, raws[0])]}
+                shape = dict(name=raws[0], rr_legs=1, n_groups=len(groups - {None}) or 1)
             elif kind == SINGLE_ELIM:
-                planned.append(
-                    PlannedStage(name=raws[0], stage_type=SINGLE_ELIM, se_bracket_size=2, **common)
+                shape = dict(name=raws[0], se_bracket_size=2)
+            else:
+                continue
+            planned.append(
+                PlannedStage(
+                    action=Action.CREATE,
+                    league_abbrev=lg.abbrev,
+                    stage_type=kind,
+                    order=len(planned) + 1,
+                    source_stages=raws,
+                    **shape,
                 )
-        for order, stage in enumerate(planned, 1):
-            stage.order = order
+            )
         out.extend(planned)
     return out
 
@@ -140,13 +114,13 @@ def _stage_index(stages):
 
 
 def plan_matches(feed, stages, params):
-    """``(matches, dropped_numbers, [(warning_kind, message)])``.
+    """``(matches, [(warning_kind, message)])``.
 
     Matches in skipped/unknown stages and both-null bracket placeholders are excluded.
     """
     abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
     idx = _stage_index(stages)
-    matches, dropped, warnings = [], [], []
+    matches, warnings = [], []
 
     for m in feed.matches:
         abbrev = abbrev_of.get(m.league_name, m.league_name)
@@ -155,7 +129,8 @@ def plan_matches(feed, stages, params):
             continue
         stage, rnd = entry
         if m.team1_id is None and m.team2_id is None:
-            dropped.append(m.number)
+            message = f"Match {m.number} has no teams assigned (empty bracket slot); dropped."
+            warnings.append(("placeholder_dropped", message))
             continue
 
         base = dict(
@@ -174,17 +149,8 @@ def plan_matches(feed, stages, params):
             referees=m.referees,
         )
         if m.team2_id is None:
-            matches.append(
-                PlannedMatch(
-                    is_bye=True,
-                    status="completed",
-                    home_goals=10,
-                    away_goals=0,
-                    home_points=params.points_win,
-                    away_points=0,
-                    **base,
-                )
-            )
+            bye = dict(home_goals=10, away_goals=0, home_points=params.points_win, away_points=0)
+            matches.append(PlannedMatch(is_bye=True, status="completed", **bye, **base))
             continue
 
         scored = m.goals1 is not None and m.goals2 is not None
@@ -192,14 +158,12 @@ def plan_matches(feed, stages, params):
         if params.import_scores and scored:
             if stage.stage_type == SINGLE_ELIM and m.goals1 == m.goals2:
                 # The model forbids a tied knockout; import as a fixture to score here.
-                warnings.append(
-                    (
-                        "score_not_imported",
-                        f"Match {m.number} is a tied single-elim result "
-                        f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
-                        f"so it was imported as a scheduled fixture to score here.",
-                    )
+                message = (
+                    f"Match {m.number} is a tied single-elim result "
+                    f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
+                    f"so it was imported as a scheduled fixture to score here."
                 )
+                warnings.append(("score_not_imported", message))
             else:
                 hp, ap = _points_for(m.goals1, m.goals2, params)
                 result = dict(
@@ -210,15 +174,13 @@ def plan_matches(feed, stages, params):
                     away_points=ap,
                 )
         elif scored:
-            warnings.append(
-                (
-                    "already_scored",
-                    f"Match {m.number} already has a score on CatiGoal; "
-                    f"imported as scheduled (this app owns the result).",
-                )
+            message = (
+                f"Match {m.number} already has a score on CatiGoal; "
+                f"imported as scheduled (this app owns the result)."
             )
+            warnings.append(("already_scored", message))
         matches.append(PlannedMatch(is_bye=False, already_scored=scored, **base, **result))
-    return matches, dropped, warnings
+    return matches, warnings
 
 
 def _date_range(feed):
@@ -296,14 +258,9 @@ def build_plan(feed, params, snapshot):
         action = Action.SKIP if p in snapshot.venue_pk_by_name else Action.CREATE
         plan.venues.append(PlannedVenue(action=action, name=p, short_name=p[:20]))
 
-    matches, dropped, mwarnings = plan_matches(feed, plan.stages, params)
-    for num in dropped:
-        plan.warn(
-            "placeholder_dropped",
-            f"Match {num} has no teams assigned (empty bracket slot); dropped.",
-        )
-    for kind, msg in mwarnings:
-        plan.warn(kind, msg)
+    matches, match_warnings = plan_matches(feed, plan.stages, params)
+    for kind, message in match_warnings:
+        plan.warn(kind, message)
     for m in matches:
         prev = snapshot.match_lastpub_by_seq.get(m.sequence)
         if prev is None:
@@ -335,10 +292,9 @@ def build_plan(feed, params, snapshot):
     for first, last in sorted(refnames):
         plan.referees.append(PlannedReferee(action=Action.CREATE, first_name=first, last_name=last))
 
-    known_pairs = {(s.league_abbrev, raw) for s in plan.stages for raw in s.source_stages}
     for lg in feed.leagues:
         for raw in lg.stage_names:
-            if classify_stage(raw)[0] == UNKNOWN and (lg.abbrev, raw) not in known_pairs:
+            if classify_stage(raw)[0] == UNKNOWN:
                 plan.warn(
                     "unknown_stage",
                     f"League {lg.abbrev}: stage {raw!r} did not classify; "

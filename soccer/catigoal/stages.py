@@ -40,16 +40,7 @@ def classify_stage(name):
     return UNKNOWN, None
 
 
-def _leading_int(pattern, value):
-    m = re.match(pattern, value.strip(), re.I) if value else None
-    return int(m.group(1)) if m else None
-
-
 def group_name_to_int(group_name):
     """'Group 2' -> 2; finals legs (' 1. Set') and None -> None."""
-    return _leading_int(r"group\s*(\d+)$", group_name)
-
-
-def finals_leg(group_name):
-    """' 1. Set' -> 1; else None."""
-    return _leading_int(r"(\d+)\.\s*set$", group_name)
+    m = re.match(r"group\s*(\d+)$", group_name.strip(), re.I) if group_name else None
+    return int(m.group(1)) if m else None
