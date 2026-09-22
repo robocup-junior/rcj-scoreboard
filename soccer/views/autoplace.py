@@ -93,7 +93,7 @@ class AutoplacePlan(ActionPlan):
 
 
 @dataclass
-class AutoplaceReport:
+class _AutoplaceReport:
     placed_count: int = 0
     unplaced: list[dict] = field(default_factory=list)
 
@@ -250,7 +250,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         except ValueError as exc:
             return self.render_error(str(exc))
         self.stash_report(
-            AutoplaceReport(
+            _AutoplaceReport(
                 placed_count=result.placed_count,
                 unplaced=[
                     {
@@ -273,4 +273,4 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
 class StageAutoplaceReportView(StageReportView):
     template_name = "stage/autoplace_report.html"
     session_key_prefix = "autoplace_report_"
-    report_class = AutoplaceReport
+    report_class = _AutoplaceReport
