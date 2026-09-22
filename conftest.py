@@ -1,10 +1,5 @@
-"""Shared fixtures. ``db`` and ``client`` come from pytest-django.
-
-The tournament fixtures build one private tournament with a league and a
-draft round-robin stage; role fixtures give a logged-in client for each
-seat in the permission matrix (host / editor / viewer / region admin /
-superuser). Factories are imported lazily because they touch app models.
-"""
+"""Shared fixtures: one private tournament with a league and a draft stage, plus a
+logged-in client per permission seat. Factories are imported lazily (they touch models)."""
 
 import pytest
 
@@ -65,29 +60,25 @@ def stage(league):
     return StageFactory(league=league, name="Round 1", stage_type="round_robin")
 
 
-def _member(tournament, role):
-    from core.tests.factories import TournamentMembershipFactory, UserFactory
-
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
-    return user
-
-
 @pytest.fixture
 def host(tournament):
-    return _member(tournament, "host")
+    from tests.helpers import make_caller
+
+    return make_caller("host", tournament)
 
 
 @pytest.fixture
 def editor(tournament):
-    return _member(tournament, "editor")
+    from tests.helpers import make_caller
+
+    return make_caller("editor", tournament)
 
 
 @pytest.fixture
 def region_admin(tournament):
-    from core.tests.factories import RegionAdminFactory
+    from tests.helpers import make_caller
 
-    return RegionAdminFactory(region=tournament.region).user
+    return make_caller("region_admin", tournament)
 
 
 @pytest.fixture
@@ -119,27 +110,16 @@ def region_admin_client(client, region_admin):
 def client_for(client, tournament):
     """``client_for("host")`` -> a fresh client logged in as that role on ``tournament``.
 
-    Roles: ``anon``, ``viewer`` (authenticated non-member), ``editor``, ``host``,
-    ``region_admin``, ``superuser``.
+    Roles are ``tests.helpers.CALLER_KINDS``; ``anon`` stays logged out.
     """
     from django.test import Client
 
-    from core.tests.factories import RegionAdminFactory, UserFactory
+    from tests.helpers import make_caller
 
     def make(role):
-        c = Client()
-        if role == "anon":
-            return c
-        if role in ("host", "editor"):
-            c.force_login(_member(tournament, role))
-        elif role == "viewer":
-            c.force_login(UserFactory())
-        elif role == "region_admin":
-            c.force_login(RegionAdminFactory(region=tournament.region).user)
-        elif role == "superuser":
-            c.force_login(UserFactory(is_superuser=True, is_staff=True))
-        else:
-            raise ValueError(role)
-        return c
+        new_client = Client()
+        if role != "anon":
+            new_client.force_login(make_caller(role, tournament))
+        return new_client
 
     return make

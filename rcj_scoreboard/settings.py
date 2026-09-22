@@ -22,8 +22,7 @@ DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=_DEV_ALLOWED_HOSTS)
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
-# Opt-in, not derived from DEBUG: trusting X-Forwarded-Proto is a spoofing
-# vector unless the proxy always sets/strips it.
+# Opt-in: trusting X-Forwarded-Proto is spoofable unless the proxy always sets/strips it.
 if env.bool("USE_X_FORWARDED_PROTO", default=False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
@@ -42,8 +41,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    # First: answers the container healthcheck before CommonMiddleware can
-    # reject its loopback Host header (production ALLOWED_HOSTS excludes it).
+    # First, so the probe's loopback Host is answered before host validation.
     "core.health.HealthCheckMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -79,11 +77,7 @@ TEMPLATES = [
 
 FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
 
-WSGI_APPLICATION = "rcj_scoreboard.wsgi.application"
-
-DATABASES = {
-    "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-}
+DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
 
 AUTH_USER_MODEL = "core.User"
 
@@ -94,8 +88,6 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
-# Auth: passwordless magic links (django-sesame); the login view binds each
-# token to the originating browser session.
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
     "sesame.backends.ModelBackend",
@@ -104,8 +96,6 @@ SESAME_MAX_AGE = 3600
 SESAME_ONE_TIME = True
 SESAME_TOKEN_NAME = "token"
 
-# DB-backed sessions so invalidation works; 14-day sliding window.
-SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_AGE = 14 * 24 * 3600
 SESSION_SAVE_EVERY_REQUEST = True
 
@@ -115,26 +105,20 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
-LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
-USE_I18N = True
-USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
-# Robot inspection photos. Served by Django only in DEBUG; in production
-# MEDIA_ROOT must be a mounted volume or photos vanish on redeploy.
+# Production MEDIA_ROOT must be a mounted volume or photos vanish on redeploy.
 MEDIA_URL = "media/"
 MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {
-        # The manifest backend raises on {% static %} without a prior
-        # collectstatic, so it is an explicit switch: CI runs tests with
-        # DEBUG=False and pins USE_MANIFEST_STATIC=0 via pytest_env.
+        # The manifest backend needs collectstatic, so tests (DEBUG=False in CI) opt out.
         "BACKEND": (
             "whitenoise.storage.CompressedManifestStaticFilesStorage"
             if env.bool("USE_MANIFEST_STATIC", default=not DEBUG)
@@ -143,7 +127,6 @@ STORAGES = {
     },
 }
 
-# Logging: JSON lines to stdout in production, plain lines in dev.
 LOG_JSON = env.bool("LOG_JSON", default=not DEBUG)
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
@@ -171,8 +154,7 @@ LOGGING = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Email. The RoboCup relay needs auth; set exactly one of EMAIL_USE_SSL
-# (implicit TLS, 465) / EMAIL_USE_TLS (STARTTLS, 587).
+# Set at most one of EMAIL_USE_SSL (465) / EMAIL_USE_TLS (587).
 EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
 EMAIL_HOST = env("EMAIL_HOST", default="")
 EMAIL_PORT = env.int("EMAIL_PORT", default=1025)
@@ -181,7 +163,6 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 
-# Referee app identity (deep links, store URL, capability-token lifetime).
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(
     "REFEREE_APP_STORE_URL",
@@ -198,25 +179,23 @@ REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjref
 if not DEBUG:
     if SECRET_KEY == _DEV_SECRET_KEY:
         raise ImproperlyConfigured(
-            "DJANGO_SECRET_KEY is unset or still the dev default "
-            f"({_DEV_SECRET_KEY!r}). Set a real secret for DEBUG=False."
+            f"DJANGO_SECRET_KEY is unset or still the dev default ({_DEV_SECRET_KEY!r}). "
+            "Set a real secret for DEBUG=False."
         )
     if "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
             "ALLOWED_HOSTS=['*'] is not acceptable for DEBUG=False. "
             "Specify the real hostnames the app will serve."
         )
-    _loopback_hosts = [h for h in ALLOWED_HOSTS if is_loopback_host(h)]
-    if _loopback_hosts:
+    if _loopback := [h for h in ALLOWED_HOSTS if is_loopback_host(h)]:
         raise ImproperlyConfigured(
-            f"ALLOWED_HOSTS still contains loopback/localhost host(s) "
-            f"{_loopback_hosts!r}. Remove them for DEBUG=False."
+            f"ALLOWED_HOSTS still contains loopback/localhost host(s) {_loopback!r}. "
+            "Remove them for DEBUG=False."
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
-    # Redirect http->https and advertise HSTS, but only by default when the
-    # proxy's X-Forwarded-Proto is trusted; otherwise request.is_secure() is
-    # always False and SECURE_SSL_REDIRECT would loop forever.
+    # Default on only behind a trusted proxy; otherwise is_secure() is always False and
+    # SECURE_SSL_REDIRECT would loop forever.
     _proxy_proto_trusted = "SECURE_PROXY_SSL_HEADER" in globals()
     SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=_proxy_proto_trusted)
     SECURE_HSTS_SECONDS = env.int(

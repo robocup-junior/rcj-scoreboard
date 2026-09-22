@@ -1,16 +1,8 @@
-"""View mixins that scope a request to a tournament / league / stage and gate access.
+"""Tournament / league / stage scoping and access gates for views.
 
-Access checks run visibility -> authentication -> role. A private tournament
-must be indistinguishable from a nonexistent one, so the visibility check
-comes first and answers 404 (never 403 or a login redirect). Keep these
-mixins leftmost in a view's bases; a ``LoginRequiredMixin`` to their left
-would redirect before the visibility check and leak slug existence.
-
-Scoped mixins expose the resolved rows as cached properties
-(``self.tournament`` / ``self.league`` / ``self.stage``), build URLs with
-``self.url(name, **extra)`` (the scope kwargs are filled in) and inject the
-rows plus lazy ``can_edit`` / ``can_enter_results`` flags into the template
-context.
+Checks run visibility -> login -> role, so a private tournament 404s exactly like a
+missing one. Keep these mixins leftmost: a ``LoginRequiredMixin`` to their left would
+redirect first and leak slug existence.
 """
 
 from functools import cached_property
@@ -37,7 +29,6 @@ class TournamentScopedMixin:
         return get_object_or_404(Tournament, slug=self.kwargs.get(self.tournament_url_kwarg))
 
     def ensure_visible(self, request) -> None:
-        """404 unless the caller may see the tournament (private slugs never leak)."""
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
             raise Http404
 
@@ -45,11 +36,11 @@ class TournamentScopedMixin:
         return {"slug": self.tournament.slug}
 
     def url(self, name: str, **kwargs) -> str:
-        """``reverse(name)`` with the scope kwargs (slug / abbrev / pk) pre-filled."""
+        """``reverse(name)`` with the scope kwargs pre-filled."""
         return reverse(name, kwargs={**self.url_kwargs(), **kwargs})
 
     def scope_context(self) -> dict:
-        """Scoped rows plus lazy permission flags; only evaluated if a template reads them."""
+        """Scoped rows plus permission flags that only query if a template reads them."""
         user = self.request.user
         return {
             "tournament": self.tournament,
@@ -101,7 +92,7 @@ class StageScopedMixin(LeagueScopedMixin):
 
 
 class PublicOrMemberMixin(TournamentScopedMixin):
-    """Allow anyone who can see the tournament; deny with 404."""
+    """Anyone who can see the tournament."""
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
@@ -109,7 +100,7 @@ class PublicOrMemberMixin(TournamentScopedMixin):
 
 
 class RoleRequiredMixin(TournamentScopedMixin):
-    """Visibility -> login -> ``has_required_role``; subclasses supply the role test."""
+    """Subclasses supply ``has_required_role``."""
 
     def has_required_role(self, user, tournament) -> bool:
         raise NotImplementedError
@@ -124,28 +115,22 @@ class RoleRequiredMixin(TournamentScopedMixin):
 
 
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
-    """Any authenticated caller who can see the tournament."""
-
     def has_required_role(self, user, tournament) -> bool:
         return True
 
 
 class EditorRequiredMixin(RoleRequiredMixin):
-    """Callers who may enter results (site / region admin, host, editor)."""
-
     def has_required_role(self, user, tournament) -> bool:
         return can_enter_results(user, tournament)
 
 
 class HostRequiredMixin(RoleRequiredMixin):
-    """Callers who may edit tournament configuration (site / region admin, host)."""
-
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
 
 
 class RegionAdminRequiredMixin(LoginRequiredMixin):
-    """Login plus admin of at least one region (or superuser). For tournament creation."""
+    """Superusers and admins of at least one region (tournament creation)."""
 
     def dispatch(self, request, *args, **kwargs):
         user = request.user
