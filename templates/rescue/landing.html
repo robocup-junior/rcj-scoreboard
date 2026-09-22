@@ -40,6 +40,11 @@
     <div class="rescue-common-card-title">Documents</div>
     <div class="rescue-common-card-desc">Configure per-league document submissions, assign reviewers, and track status.</div>
   </a>
+  <a class="rescue-common-card" href="{% url 'rescue:survey_list' slug=tournament.slug %}">
+    <div class="rescue-common-card-icon">&#128203;</div>
+    <div class="rescue-common-card-title">Surveys</div>
+    <div class="rescue-common-card-desc">Questionnaires targeted at leagues or teams, answered from their portal.</div>
+  </a>
 </div>
 
 <div class="rescue-section-label">&#127942; Leagues</div>
@@ -52,9 +57,11 @@
           {% if league.rescue_stage_cards %}
             {% for card in league.rescue_stage_cards %}
               {% if card.is_run_stage %}
-                <a class="rescue-pill-btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
-                  {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Maps
-                </a>
+                {% if card.has_maps %}
+                  <a class="rescue-pill-btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
+                    {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Maps
+                  </a>
+                {% endif %}
                 <a class="rescue-pill-btn accent" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
                   {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Runs
                 </a>

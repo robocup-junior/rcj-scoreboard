@@ -1,18 +1,15 @@
 """Judge-facing scoring UI for Rescue Simulation runs.
 
-Rescue Simulation is listed as a first-class stage type
-(``rescue.constants.RESCUE_STAGE_TYPE_SIMULATION``) but, as of this
-module, has **no** map/run wiring anywhere else in this port:
-``rescue.models.RUN_STAGE_TYPES`` (and every gate built on it --
-``rescue.views._require_run_stage``, ``rescue.forms.RescueRunForm``) only
-recognises Line/Maze. Extending that shared gate is out of this task's
-scope (models.py/forms.py/views.py are off-limits per the CMS-port
-migration plan's isolation protocol for this slice), so this module
-defines its own narrow, parallel stage gate (:func:`_require_simulation_stage`)
-instead of reaching into the shared one. Wiring up Simulation *map*/*run*
-creation (schedule generator, map editor) is a separate, follow-on task --
-this view only edits an *existing* ``RescueRun`` row, exactly like
-``rescue.views.RescueRunEditView`` does for Line/Maze today.
+Rescue Simulation is a first-class stage type
+(``rescue.constants.RESCUE_STAGE_TYPE_SIMULATION``) and a full run stage:
+``rescue.models.RUN_STAGE_TYPES`` includes it, so the schedule
+generator, ``RescueRunForm``, the run overview and ranking all work for
+it. It owns no maps -- ``rescue.models.MAP_STAGE_TYPES`` is Line/Maze
+only, matching ``models/simRun.js``, which carries no ``map`` field --
+so this module keeps its own narrow stage gate
+(:func:`_require_simulation_stage`) rather than the shared run-stage
+one. This view only edits an *existing* ``RescueRun`` row, exactly like
+``rescue.views.RescueRunEditView`` does for Line/Maze.
 
 Scoring path finding (verified by reading both files in full this
 session, not assumed):

@@ -140,14 +140,17 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
         return ctx
 
     def _stage_cards(self, league):
-        """One card row per Rescue stage: run-stages get Maps + Runs pills,
-        other stage types get a single Open pill."""
+        """One card row per Rescue stage: run-stages get a Runs pill (plus a
+        Maps pill when the stage type actually owns maps -- Simulation is a
+        run stage with no map concept, see ``MAP_STAGE_TYPES``), other stage
+        types get a single Open pill."""
         cards = []
         for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"):
             cards.append(
                 {
                     "stage": stage,
                     "is_run_stage": _is_run_stage(stage),
+                    "has_maps": _is_map_stage(stage),
                     "type_label": RESCUE_STAGE_TYPE_LABELS.get(stage.stage_type, stage.stage_type),
                 }
             )

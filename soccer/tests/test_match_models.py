@@ -1104,22 +1104,33 @@ class TestMatchAutoPointsFor:
 
 
 @pytest.mark.django_db
-def test_league_scoring_inherits_tournament_when_unset():
-    t = TournamentFactory(points_win=5, points_draw=2, points_loss=1)
-    league = LeagueFactory(tournament=t)  # no per-league overrides
+def test_league_scoring_falls_back_to_soccer_defaults_when_unset():
+    """Soccer scoring lives on the League (tournament-level points were
+    dropped when ``League.league_type`` landed). A row with NULL points --
+    only reachable by bypassing LeagueForm/admin, which both require them
+    for soccer leagues -- must still yield the canonical 3/1/0 rather than
+    crashing or scoring everything zero."""
+    league = LeagueFactory(points_win=None, points_draw=None, points_loss=None)
     s = league.scoring()
-    assert (s.points_win, s.points_draw, s.points_loss) == (5, 2, 1)
+    assert (s.points_win, s.points_draw, s.points_loss) == (3, 1, 0)
     assert s.bye_home_goals == 10  # field default
 
 
 @pytest.mark.django_db
-def test_league_scoring_overrides_take_precedence():
-    t = TournamentFactory(points_win=5, points_loss=0)
-    league = LeagueFactory(tournament=t, points_win=9, bye_home_goals=4)
+def test_league_scoring_uses_its_own_values():
+    league = LeagueFactory(points_win=9, points_draw=4, points_loss=2, bye_home_goals=4)
     s = league.scoring()
-    assert s.points_win == 9  # league override
-    assert s.points_loss == t.points_loss  # still inherited
+    assert (s.points_win, s.points_draw, s.points_loss) == (9, 4, 2)
     assert s.bye_home_goals == 4
+
+
+@pytest.mark.django_db
+def test_league_scoring_rejects_non_soccer_leagues():
+    league = LeagueFactory(
+        league_type="rescue", points_win=None, points_draw=None, points_loss=None
+    )
+    with pytest.raises(ValueError):
+        league.scoring()
 
 
 @pytest.mark.django_db

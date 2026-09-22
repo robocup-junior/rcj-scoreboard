@@ -686,7 +686,7 @@ def test_placeholder_match_with_null_team_does_not_contribute():
 
 @pytest.mark.django_db
 def test_wdl_uses_goals_when_points_scheme_does_not_distinguish():
-    """If Tournament.points_win is 0 (or any scheme where win/loss
+    """If League.points_win is 0 (or any scheme where win/loss
     points collapse), a regular 1:0 completed match still folds as
     W/L because W/D/L uses GOALS first and POINTS only as a tiebreak.
     A points-only classifier would call it a draw — that's wrong."""
@@ -697,12 +697,12 @@ def test_wdl_uses_goals_when_points_scheme_does_not_distinguish():
         StageEntryFactory(stage=stage, team=team)
 
     # Degenerate scheme: every result awards zero points. The model
-    # allows it (PositiveSmallIntegerField + default 3/1/0).
-    t = stage.league.tournament
-    t.points_win = 0
-    t.points_draw = 0
-    t.points_loss = 0
-    t.save()
+    # allows it (PositiveSmallIntegerField, form default 3/1/0).
+    league = stage.league
+    league.points_win = 0
+    league.points_draw = 0
+    league.points_loss = 0
+    league.save()
 
     _complete(MatchFactory(stage=stage, home_team=a, away_team=b), 1, 0)
 
