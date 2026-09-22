@@ -109,8 +109,12 @@ class RefereeForm(forms.ModelForm):
         if not email:
             self.instance.user = None
         else:
-            self.instance.user = self._linked_user or get_user_model().objects.create_user(
-                email=email
+            # Re-check: the address may have signed up since clean() ran.
+            users = get_user_model().objects
+            self.instance.user = (
+                self._linked_user
+                or users.filter(email__iexact=email).first()
+                or users.create_user(email=email)
             )
         return super().save(commit=commit)
 

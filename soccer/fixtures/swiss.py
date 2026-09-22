@@ -99,6 +99,11 @@ def _active_ranked(stage):
     )
     ranked = [row.team for row in standings.compute(stage) if row.team.pk in active_team_ids]
     ranked_ids = {team.pk for team in ranked}
+    if len(ranked_ids) != len(ranked):
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: standings returned duplicate team ids "
+            f"for active entries ({[team.pk for team in ranked]}); aborting round generation."
+        )
     if ranked_ids != active_team_ids:
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: active-entry set disagrees with "
