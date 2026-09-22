@@ -58,12 +58,8 @@ omit = [
     "*/admin.py",
     "rcj_scoreboard/settings.py",
     "rcj_scoreboard/wsgi.py",
-    "rcj_scoreboard/asgi.py",
     "*/tests/*",
 ]
-
-[tool.coverage.report]
-fail_under = 0
 
 [tool.ruff]
 line-length = 100

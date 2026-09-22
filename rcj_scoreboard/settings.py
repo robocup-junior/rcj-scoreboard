@@ -100,8 +100,6 @@ SESAME_MAX_AGE = 3600
 SESAME_ONE_TIME = True
 SESAME_TOKEN_NAME = "token"
 
-# DB-backed so sessions can be invalidated.
-SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_AGE = 14 * 24 * 3600
 SESSION_SAVE_EVERY_REQUEST = True
 
@@ -111,10 +109,7 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
-LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
-USE_I18N = True
-USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

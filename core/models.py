@@ -343,20 +343,18 @@ class Team(models.Model):
         return self.name
 
 
-def _wrong_tournament(rows, tournament_id):
-    """Rows (queryset or iterable) outside ``tournament_id``, sorted by name."""
-    if hasattr(rows, "exclude"):
-        return list(rows.exclude(tournament_id=tournament_id).order_by("name"))
-    return sorted((r for r in rows if r.tournament_id != tournament_id), key=lambda r: r.name)
+def _names_outside(rows, tournament_id) -> str:
+    """Sorted, comma-joined names of queryset ``rows`` outside ``tournament_id``."""
+    outside = rows.exclude(tournament_id=tournament_id).order_by("name")
+    return ", ".join(outside.values_list("name", flat=True))
 
 
-def _leagues_error(leagues, tournament_id, verb):
-    """Error text for ``leagues`` outside the venue's tournament, or None."""
-    wrong = _wrong_tournament(leagues, tournament_id)
-    if not wrong:
-        return None
-    names = ", ".join(lg.name for lg in wrong)
-    return f"All {verb} leagues must belong to the venue's tournament. Wrong tournament: {names}."
+def _leagues_error(leagues, tournament_id, verb) -> str:
+    """Error text for ``leagues`` outside the venue's tournament ("" when all fit)."""
+    names = _names_outside(leagues, tournament_id)
+    return names and (
+        f"All {verb} leagues must belong to the venue's tournament. Wrong tournament: {names}."
+    )
 
 
 class Venue(models.Model):
@@ -463,9 +461,8 @@ def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse,
         return
     else:
         candidates = League.objects.filter(pk__in=pk_set)
-    wrong = _wrong_tournament(candidates, instance.tournament_id)
-    if wrong:
-        names = ", ".join(r.name for r in wrong)
+    names = _names_outside(candidates, instance.tournament_id)
+    if names:
         raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
 
 
