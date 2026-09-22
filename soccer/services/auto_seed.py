@@ -1,10 +1,8 @@
 """Seed a single-elim stage's entries from the source stage's standings (no fixtures)."""
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from django.db import transaction
 from django.utils import timezone
@@ -16,10 +14,6 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 
 logger = logging.getLogger(__name__)
 
-if TYPE_CHECKING:
-    from core.models import User
-    from soccer.standings import Row
-
 _SOURCE_STATUSES = [StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN]
 
 
@@ -30,7 +24,7 @@ class AutoSeedError(Exception):
 class AutoSeedTieAtCut(AutoSeedError):
     """The fallback decided qualification at the cut; the host must confirm."""
 
-    def __init__(self, tied_teams: list[Team], cut_position: int, source_rows: list[Row]):
+    def __init__(self, tied_teams: list[Team], cut_position: int, source_rows: list[standings.Row]):
         self.tied_teams = tied_teams
         self.cut_position = cut_position
         self.source_rows = source_rows
@@ -70,13 +64,8 @@ def _detect_cut_tie(rows, *, n):
     key = _sporting_key(rows[n - 1])
     if key != _sporting_key(rows[n]):
         return []
-    lo = n - 1
-    while lo > 0 and _sporting_key(rows[lo - 1]) == key:
-        lo -= 1
-    hi = n
-    while hi + 1 < len(rows) and _sporting_key(rows[hi + 1]) == key:
-        hi += 1
-    run = rows[lo : hi + 1]
+    # Ranked rows with an equal sporting key are always contiguous.
+    run = [r for r in rows if _sporting_key(r) == key]
     if not any(r.resolved_by_fallback for r in run):
         return []
     return [r.team for r in run]
@@ -86,7 +75,7 @@ def auto_seed_from_source(
     target_stage: Stage,
     *,
     confirm_cut: ConfirmedCutSnapshot | None = None,
-    actor: User | None = None,
+    actor=None,
 ) -> AutoSeedResult:
     """Replace ``target_stage``'s entries with the source's top-N by standings.
 
@@ -109,10 +98,10 @@ def auto_seed_from_source(
         _lock_source(source)
 
         rows = standings.compute(source)
+        # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
         if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
             raise AutoSeedError(
-                "standings.compute() returned rows out of rank order "
-                "(expected 1..N, got something else). Auto-seed refuses "
+                "standings.compute() returned rows out of rank order; auto-seed refuses "
                 "to seed a bracket from an unordered standings list."
             )
         n, a = config.se_bracket_size, len(rows)
@@ -138,9 +127,7 @@ def auto_seed_from_source(
                 raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(target, rows[:n])
-        locked_config = SoccerStageConfig.objects.select_for_update().get(pk=config.pk)
-        locked_config.auto_seeded_at = timezone.now()
-        locked_config.save(update_fields=["auto_seeded_at"])
+        SoccerStageConfig.objects.filter(pk=config.pk).update(auto_seeded_at=timezone.now())
         logger.info(
             "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
             target.pk,
@@ -215,11 +202,8 @@ def _lock_source(source):
     """Lock the rows standings.compute() reads: entries, matches and (pk-ordered) teams."""
     list(source.entries.select_for_update().filter(status__in=_SOURCE_STATUSES))
     list(Match.objects.select_for_update().filter(stage=source))
-    team_ids = list(
-        source.entries.filter(status__in=_SOURCE_STATUSES).values_list("team_id", flat=True)
-    )
-    if team_ids:
-        list(Team.objects.select_for_update().filter(pk__in=team_ids).order_by("pk"))
+    team_ids = source.entries.filter(status__in=_SOURCE_STATUSES).values_list("team_id", flat=True)
+    list(Team.objects.select_for_update().filter(pk__in=list(team_ids)).order_by("pk"))
 
 
 def _replace_target_entries(target, top_rows):

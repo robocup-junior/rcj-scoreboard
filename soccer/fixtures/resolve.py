@@ -1,7 +1,5 @@
 """Propagate a feeder match's winner / loser into dependent placeholder slots."""
 
-from __future__ import annotations
-
 import logging
 
 from django.db import transaction
@@ -13,7 +11,7 @@ from soccer.models import Match
 
 logger = logging.getLogger(__name__)
 
-# Must match the literals emitted by soccer/fixtures/single_elim.py.
+# Must match the placeholders emitted by single_elim._bracket_plan.
 _WINNER_PREFIX = "Winner of "
 _RUNNERUP_PREFIX = "Runner-up of "
 
@@ -45,9 +43,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
             "Match validation via a bulk-update path."
         )
 
-    winner_tok = f"{_WINNER_PREFIX}{match.code}"
-    runnerup_tok = f"{_RUNNERUP_PREFIX}{match.code}"
-    slot_for = {winner_tok: winner, runnerup_tok: loser}
+    slot_for = {f"{_WINNER_PREFIX}{match.code}": winner, f"{_RUNNERUP_PREFIX}{match.code}": loser}
 
     with actor_context(actor):
         deps = (

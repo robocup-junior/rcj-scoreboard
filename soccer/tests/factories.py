@@ -1,4 +1,4 @@
-"""factory-boy factories for soccer models."""
+"""factory-boy factories and builders for soccer models."""
 
 import datetime
 
@@ -25,11 +25,7 @@ from soccer.models import (
 
 
 class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
-    """Builds a ``SoccerStageConfig`` whose type-specific fields match
-    the stage's ``stage_type``. Defaults: ``rr_legs=1`` for RR,
-    ``swiss_rounds=3`` for Swiss, ``se_bracket_size=4`` for SE. Callers
-    can override any field; if caller overrides to a non-soccer
-    ``stage_type`` the DB CheckConstraint will refuse the insert."""
+    """Sets the type field matching ``stage.stage_type`` (RR 1 leg, Swiss 3 rounds, SE size 4)."""
 
     class Meta:
         model = "soccer.SoccerStageConfig"
@@ -50,9 +46,7 @@ class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
 
 
 class VenueAvailabilityFactory(factory.django.DjangoModelFactory):
-    """Builds a ``VenueAvailability`` inside the venue's tournament
-    window so tests that do not care about dates never accidentally
-    trip the outside-range warning."""
+    """A window inside the venue's tournament dates, so the outside-range warning stays quiet."""
 
     class Meta:
         model = "soccer.VenueAvailability"
@@ -64,19 +58,7 @@ class VenueAvailabilityFactory(factory.django.DjangoModelFactory):
 
 
 class MatchFactory(factory.django.DjangoModelFactory):
-    """Builds a valid ``scheduled`` Match.
-
-    Defaults:
-    - teams are pinned to the stage's league (matches the stage/team
-      league invariant enforced elsewhere);
-    - ``sequence`` is drawn from a factory-boy sequence shared across
-      factory instances — callers that need an explicit code or to
-      test the (stage, sequence) unique constraint should pass
-      ``sequence=`` explicitly;
-    - leaves result fields null so the row is a valid ``scheduled``
-      match. Tests that need completed/forfeited states should drive
-      the transition explicitly.
-    """
+    """A valid ``scheduled`` Match between two fresh teams of the stage's league."""
 
     class Meta:
         model = "soccer.Match"
@@ -89,9 +71,6 @@ class MatchFactory(factory.django.DjangoModelFactory):
 
 
 class RefereeFactory(factory.django.DjangoModelFactory):
-    """Builds a ``Referee`` scoped to a freshly-created tournament. Override
-    ``tournament=`` to pin multiple referees to the same tournament."""
-
     class Meta:
         model = "soccer.Referee"
 
@@ -101,11 +80,7 @@ class RefereeFactory(factory.django.DjangoModelFactory):
 
 
 class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
-    """Builds a window inside the referee's tournament so factory-built
-    rows don't trip the outside-range soft reject. Default window:
-    09:00-12:00 in the tournament's timezone on ``start_date``.
-    Callers that test the outside-range path should pass
-    ``starts_at=`` and ``ends_at=`` explicitly."""
+    """09:00-12:00 on the tournament's start date, in the tournament's timezone."""
 
     class Meta:
         model = "soccer.RefereeAvailability"
@@ -127,10 +102,6 @@ class RefereeAvailabilityFactory(factory.django.DjangoModelFactory):
 
 
 class RefereeLeagueEligibilityFactory(factory.django.DjangoModelFactory):
-    """Creates an eligibility pointing at a fresh League that's pinned
-    to the referee's tournament so the cross-tournament invariant in
-    clean() passes by default."""
-
     class Meta:
         model = "soccer.RefereeLeagueEligibility"
 
@@ -139,9 +110,6 @@ class RefereeLeagueEligibilityFactory(factory.django.DjangoModelFactory):
 
 
 class RefereeTeamConflictFactory(factory.django.DjangoModelFactory):
-    """Creates a conflict whose team lives in a fresh League in the
-    referee's tournament so the cross-tournament invariant holds."""
-
     class Meta:
         model = "soccer.RefereeTeamConflict"
 
@@ -152,22 +120,10 @@ class RefereeTeamConflictFactory(factory.django.DjangoModelFactory):
 
 
 class MatchRefereeFactory(factory.django.DjangoModelFactory):
-    """Builds a ``MatchReferee`` that passes ``clean()`` by default.
+    """A ``MatchReferee`` that passes ``clean()`` whichever of ``match`` / ``referee`` is given.
 
-    Resolves to a valid row regardless of whether the caller overrode
-    ``match=``, ``referee=``, neither, or both. The dependency graph
-    (availability window + league eligibility) is wired in
-    :meth:`_create` AFTER the declarative attributes resolve, so the
-    happy path is symmetric: overriding ``match=`` doesn't break
-    the wiring, and neither does overriding ``referee=`` — closes the
-    asymmetry that codex flagged across two review rounds.
-
-    Tests exercising failure branches should either construct
-    ``MatchReferee(match=..., referee=...)`` directly or pass an
-    explicit pair whose deps violate the branch under test before the
-    factory sees them (the ``_create`` hook is idempotent — it only
-    creates the rows when a covering window or eligibility row does
-    NOT already exist).
+    ``_create`` adds a covering availability window and league eligibility only when
+    none exists, so tests can pre-seed a failing shape.
     """
 
     class Meta:
@@ -197,15 +153,11 @@ class MatchRefereeFactory(factory.django.DjangoModelFactory):
         match = kwargs.get("match")
         referee = kwargs.get("referee")
         if match is not None and referee is not None and match.scheduled_start is not None:
-            # ``is not None`` rather than truthiness — ``timedelta(0)``
-            # is falsy; mirrors the clean() fix (commit 7474713).
+            # ``is not None``: ``timedelta(0)`` is falsy.
             eff_duration = (
                 match.duration if match.duration is not None else datetime.timedelta(minutes=25)
             )
             match_end = match.scheduled_start + eff_duration
-            # Idempotent: only create the dep rows when no covering
-            # window / eligibility exists, so callers pre-seeding a
-            # specific branch-failure shape aren't overwritten.
             if not RefereeAvailability.objects.filter(
                 referee=referee,
                 starts_at__lte=match.scheduled_start,
@@ -234,37 +186,13 @@ class ScheduleTemplateFactory(factory.django.DjangoModelFactory):
 
 
 def make_swiss_stage_with_completed_round_1(*, name_prefix="T", n_entries=4, public=True):
-    """Build a Swiss stage with round 1 already complete (every match
-    COMPLETED) and return ``(tournament, league, stage, teams)``.
+    """Swiss stage whose round 1 is fully completed; ``(tournament, league, stage, teams)``.
 
-    Use this from any test that needs the next-round CTA / generator
-    to be unblocked. ``_swiss_stage(with_round_1=True)`` only seeds
-    an empty StageRound row, which no longer counts as a complete
-    previous round (see commit 50e6697); callers that want a
-    "ready-to-pair-round-2" fixture should reach for this helper
-    instead.
-
-    Pairing scheme: teams are paired off in input order, with the
-    lower-index team winning each match 2-1. Bye rows are not
-    created (callers needing odd-N can drop one entry post-hoc, or
-    extend this helper).
-
-    Lives in ``soccer.tests.factories`` rather than a per-app helper
-    so both ``core/tests/`` (next-round confirm view) and
-    ``soccer/tests/`` (Progress CTA visibility) can import a single
-    canonical fixture function.
+    Teams pair off in input order and the lower-index team wins 2-1; no bye rows.
     """
     from django.utils import timezone
 
-    from core.models import StageEntry  # noqa: F401  -- used via StageEntryFactory below
-    from core.tests.factories import (
-        LeagueFactory,
-        StageEntryFactory,
-        StageFactory,
-        StageRoundFactory,
-        TournamentFactory,
-        UserFactory,
-    )
+    from core.tests.factories import StageEntryFactory, StageRoundFactory, UserFactory
 
     tournament = TournamentFactory(is_public=public)
     league = LeagueFactory(tournament=tournament)
@@ -323,3 +251,29 @@ class InspectionFactory(factory.django.DjangoModelFactory):
     robot = factory.SubFactory(RobotFactory)
     inspection_date = factory.LazyFunction(datetime.date.today)
     result = Inspection.Result.PASS
+
+
+def make_soccer_stage(stage_type=STAGE_TYPE_ROUND_ROBIN, *, entries=0, league=None, **config):
+    """``(stage, entries)``: a stage with its config and ``entries`` active entries seeded 1..n."""
+    from core.tests.factories import StageEntryFactory
+
+    stage = StageFactory(stage_type=stage_type, **({"league": league} if league else {}))
+    SoccerStageConfigFactory(stage=stage, **config)
+    return stage, [StageEntryFactory(stage=stage, seed=seed) for seed in range(1, entries + 1)]
+
+
+def report_match(match, home_goals=None, away_goals=None, *, status=None, reporter=None, **fields):
+    """Save ``match`` as reported (completed unless ``status`` says otherwise) and refresh it."""
+    from django.utils import timezone
+
+    from core.tests.factories import UserFactory
+
+    match.status = status or Match.Status.COMPLETED
+    match.home_goals, match.away_goals = home_goals, away_goals
+    for name, value in fields.items():
+        setattr(match, name, value)
+    match.reported_by = reporter or UserFactory()
+    match.reported_at = timezone.now()
+    match.save()
+    match.refresh_from_db()
+    return match

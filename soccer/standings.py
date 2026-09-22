@@ -1,6 +1,7 @@
 """Standings: points -> goal difference -> head-to-head (recursive) -> deterministic fallback."""
 
 from dataclasses import dataclass
+from itertools import groupby
 
 from core.models import Stage, StageEntry, Team
 from soccer.models import Match, SoccerStageConfig
@@ -89,50 +90,39 @@ def _fold_match_stats(rows, matches):
         if m._eff_skip:
             continue
         if m.is_bye:
-            row = rows.get(m.home_team_id)
-            if row is not None:
-                row.played += 1
-                row.won += 1
-                row.goals_for += m._eff_home_goals
-                row.points += m._eff_home_points
+            if m.home_team_id in rows:
+                _credit(rows[m.home_team_id], m._eff_home_goals, 0, m._eff_home_points, 1)
             continue
         if m.home_team_id is None or m.away_team_id is None:
             continue  # placeholder row; _index_h2h skips it too
         by_points = m.status != Match.Status.COMPLETED
-        sides = (
-            (
-                rows.get(m.home_team_id),
-                m._eff_home_goals,
-                m._eff_away_goals,
-                m._eff_home_points,
-                m._eff_away_points,
-            ),
-            (
-                rows.get(m.away_team_id),
-                m._eff_away_goals,
-                m._eff_home_goals,
-                m._eff_away_points,
-                m._eff_home_points,
-            ),
-        )
-        for row, own_g, opp_g, own_p, opp_p in sides:
-            if row is None:
+        home = (m._eff_home_goals, m._eff_home_points)
+        away = (m._eff_away_goals, m._eff_away_points)
+        for team_id, (own_g, own_p), (opp_g, opp_p) in (
+            (m.home_team_id, home, away),
+            (m.away_team_id, away, home),
+        ):
+            if team_id not in rows:
                 continue
-            row.played += 1
-            row.goals_for += own_g
-            row.goals_against += opp_g
-            row.points += own_p
-            outcome = (
-                _sign(own_p, opp_p) if by_points else (_sign(own_g, opp_g) or _sign(own_p, opp_p))
-            )
-            if outcome > 0:
-                row.won += 1
-            elif outcome < 0:
-                row.lost += 1
-            else:
-                row.drawn += 1
+            outcome = _sign(own_p, opp_p)
+            if not by_points:
+                outcome = _sign(own_g, opp_g) or outcome
+            _credit(rows[team_id], own_g, opp_g, own_p, outcome)
     for row in rows.values():
         row.goal_diff = row.goals_for - row.goals_against
+
+
+def _credit(row, goals_for, goals_against, points, outcome):
+    row.played += 1
+    row.goals_for += goals_for
+    row.goals_against += goals_against
+    row.points += points
+    if outcome > 0:
+        row.won += 1
+    elif outcome < 0:
+        row.lost += 1
+    else:
+        row.drawn += 1
 
 
 def _sign(a, b):
@@ -219,18 +209,7 @@ def _fallback_key(r):
 
 
 def _group_consecutive(rows, key):
-    group: list[Row] = []
-    current = object()
-    for row in rows:
-        k = key(row)
-        if k != current:
-            if group:
-                yield group
-            group, current = [row], k
-        else:
-            group.append(row)
-    if group:
-        yield group
+    return [list(group) for _, group in groupby(rows, key=key)]
 
 
 def _num_qualifiers(stage):
