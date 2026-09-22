@@ -11,9 +11,7 @@ from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 class Match(models.Model):
     """A fixture that carries its own result; byes are ``is_bye=True`` rows.
 
-    ``save()`` normalises the row (bye shape, auto points, code), validates the
-    state machine and per-status invariants, and bumps ``version`` on update.
-    Bulk paths (``.update()``, ``bulk_create``) bypass all of this on purpose.
+    ``save()`` normalises, validates and bumps ``version``; bulk paths bypass this on purpose.
     """
 
     class Status(models.TextChoices):
@@ -23,9 +21,7 @@ class Match(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         WITHDRAWN_FORFEIT = "withdrawn_forfeit", "Withdrawn forfeit"
 
-    #: Statuses that carry a sporting result.
     REPORTED_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED, Status.WITHDRAWN_FORFEIT})
-    #: Every status other than ``scheduled``.
     TERMINAL_STATUSES = REPORTED_STATUSES | {Status.CANCELLED}
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="matches")
@@ -188,25 +184,12 @@ class Match(models.Model):
     # Same-status saves are always allowed so comment/schedule edits pass.
     _ALLOWED_NEXT_STATUS = {
         Status.SCHEDULED: frozenset(Status.values),
-        Status.COMPLETED: frozenset({Status.COMPLETED}),
-        Status.FORFEITED: frozenset({Status.FORFEITED}),
-        Status.WITHDRAWN_FORFEIT: frozenset({Status.WITHDRAWN_FORFEIT}),
-        Status.CANCELLED: frozenset({Status.CANCELLED}),
+        **{status: frozenset({status}) for status in TERMINAL_STATUSES},
     }
 
+    _RESULT_FIELDS = ("home_goals", "away_goals", "home_points", "away_points")
     # Columns save() may auto-fill; joined onto any caller-supplied update_fields.
-    _AUTOFILL_FIELDS = frozenset(
-        {
-            "code",
-            "status",
-            "home_goals",
-            "away_goals",
-            "home_points",
-            "away_points",
-            "version",
-            "updated_at",
-        }
-    )
+    _AUTOFILL_FIELDS = frozenset({"code", "status", "version", "updated_at", *_RESULT_FIELDS})
 
     def __str__(self):
         return self.code or f"Match #{self.pk or '?'}"
@@ -241,6 +224,15 @@ class Match(models.Model):
             return (scheme.points_loss, scheme.points_win)
         return (scheme.points_draw, scheme.points_draw)
 
+    @staticmethod
+    def _bye_shape(scheme):
+        return {
+            "home_goals": scheme.bye_home_goals,
+            "away_goals": 0,
+            "home_points": scheme.points_win,
+            "away_points": 0,
+        }
+
     def _generate_code(self):
         base = f"{self.stage.league.abbrev}#{self.stage.order}:{self.sequence:02d}"
         return f"{base}:BYE" if self.is_bye else base
@@ -252,14 +244,9 @@ class Match(models.Model):
         scheme = self.stage.league.scoring()
         if self.is_bye:
             self.status = self.Status.COMPLETED
-            if self.home_goals is None:
-                self.home_goals = scheme.bye_home_goals
-            if self.away_goals is None:
-                self.away_goals = 0
-            if self.home_points is None:
-                self.home_points = scheme.points_win
-            if self.away_points is None:
-                self.away_points = 0
+            for field, value in self._bye_shape(scheme).items():
+                if getattr(self, field) is None:
+                    setattr(self, field, value)
         elif (
             self.status == self.Status.COMPLETED
             and self.home_goals is not None
@@ -304,22 +291,12 @@ class Match(models.Model):
         else:
             self._record_status_shape_errors(err)
 
-        if self.stage_id is not None:
-            try:
-                stage = self.stage
-            except Stage.DoesNotExist:
-                stage = None
-            if stage is not None:
-                self._record_fk_errors(err, stage)
-                self._record_stage_round_errors(err, stage)
-                self._record_code_uniqueness(err, stage)
+        stage = _fetch_related(self, "stage")
+        if stage is not None:
+            self._record_fk_errors(err, stage)
+            self._record_stage_round_errors(err, stage)
+            self._record_code_uniqueness(err, stage)
         return errors
-
-    def _has_any_result_field(self):
-        return any(
-            v is not None
-            for v in (self.home_goals, self.away_goals, self.home_points, self.away_points)
-        )
 
     def _record_reporter_errors(self, err, label):
         if self.reported_by_id is None:
@@ -330,7 +307,7 @@ class Match(models.Model):
     def _record_status_shape_errors(self, err):
         st = self.status
         if st in (self.Status.SCHEDULED, self.Status.CANCELLED):
-            if self._has_any_result_field():
+            if any(getattr(self, field) is not None for field in self._RESULT_FIELDS):
                 err("__all__", f"{st} matches must carry no goals or points.")
             return
 
@@ -380,7 +357,6 @@ class Match(models.Model):
     def _record_bye_errors(self, err):
         if self.stage_id is None:
             return
-        scheme = self.stage.league.scoring()
         if self.status != self.Status.COMPLETED:
             err("is_bye", "is_bye=True requires status=completed.")
         if self.pk is not None and self.match_referees.exists():
@@ -397,34 +373,20 @@ class Match(models.Model):
             err("home_placeholder", "Byes must have empty home_placeholder.")
         if self.away_placeholder:
             err("away_placeholder", "Byes must have empty away_placeholder.")
-        if self.home_goals != scheme.bye_home_goals:
-            err("home_goals", f"Byes must have home_goals={scheme.bye_home_goals}.")
-        if self.away_goals != 0:
-            err("away_goals", "Byes must have away_goals=0.")
-        if self.home_points != scheme.points_win:
-            err("home_points", f"Byes must have home_points={scheme.points_win}.")
-        if self.away_points != 0:
-            err("away_points", "Byes must have away_points=0.")
+        for field, want in self._bye_shape(self.stage.league.scoring()).items():
+            if getattr(self, field) != want:
+                err(field, f"Byes must have {field}={want}.")
 
     def _record_fk_errors(self, err, stage):
         if self.home_team_id is not None and self.home_team_id == self.away_team_id:
             err("__all__", "home_team and away_team must be different teams.")
         for side in ("home_team", "away_team"):
-            if getattr(self, f"{side}_id") is None:
-                continue
-            try:
-                team = getattr(self, side)
-            except Team.DoesNotExist:
-                continue
-            if team.league_id != stage.league_id:
+            team = _fetch_related(self, side)
+            if team is not None and team.league_id != stage.league_id:
                 err(side, f"{side} must belong to the stage's league.")
-        if self.venue_id is not None:
-            try:
-                venue = self.venue
-            except Venue.DoesNotExist:
-                venue = None
-            if venue is not None and venue.tournament_id != stage.league.tournament_id:
-                err("venue", "venue must belong to the stage's tournament.")
+        venue = _fetch_related(self, "venue")
+        if venue is not None and venue.tournament_id != stage.league.tournament_id:
+            err("venue", "venue must belong to the stage's tournament.")
 
     def _record_stage_round_errors(self, err, stage):
         is_swiss = stage.stage_type == STAGE_TYPE_SWISS
@@ -436,12 +398,9 @@ class Match(models.Model):
                 f"stage_round must be null for stage_type={stage.stage_type!r}; "
                 "only Swiss populates it.",
             )
-        elif self.stage_round_id is not None:
-            try:
-                round_ = self.stage_round
-            except models.ObjectDoesNotExist:
-                return
-            if round_.stage_id != self.stage_id:
+        else:
+            round_ = _fetch_related(self, "stage_round")
+            if round_ is not None and round_.stage_id != self.stage_id:
                 err("stage_round", "stage_round must belong to the same stage as the match.")
 
     def _record_code_uniqueness(self, err, stage):
@@ -454,3 +413,13 @@ class Match(models.Model):
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
             err("code", f"Match code {code!r} already exists in this tournament.")
+
+
+def _fetch_related(instance, name):
+    """The related object behind FK ``name``, or ``None`` when unset or dangling."""
+    if getattr(instance, f"{name}_id") is None:
+        return None
+    try:
+        return getattr(instance, name)
+    except models.ObjectDoesNotExist:
+        return None

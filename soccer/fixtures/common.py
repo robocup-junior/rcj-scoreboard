@@ -6,7 +6,7 @@ from auditlog.context import set_actor
 from django.db.models import F
 from django.utils import timezone
 
-from core.models import StageEntry
+from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
     _SOCCER_TYPE_FIELD,
@@ -28,33 +28,39 @@ def actor_context(actor):
     return nullcontext() if actor is None else set_actor(actor)
 
 
-def assert_stage_type(stage, stage_type):
-    if stage.stage_type != stage_type:
+def lock_stage(stage, stage_type, *, supported=None):
+    """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
+
+    ``of=("self",)``: PostgreSQL refuses FOR UPDATE on the nullable side of an outer join,
+    and host roster-edit views take the same Stage lock.
+    """
+    locked = (
+        Stage.objects.select_for_update(of=("self",))
+        .select_related("league__tournament")
+        .get(pk=stage.pk)
+    )
+    if locked.stage_type != stage_type:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r} is not a {_TYPE_LABEL[stage_type]} stage "
-            f"(stage_type={stage.stage_type!r})."
+            f"Stage {locked.name!r} is not a {_TYPE_LABEL[stage_type]} stage "
+            f"(stage_type={locked.stage_type!r})."
         )
-
-
-def assert_config(stage, stage_type, *, supported=None):
-    """Return the stage's SoccerStageConfig; its type field must be set (and in ``supported``)."""
-    config = getattr(stage, "soccer_config", None)
+    config = getattr(locked, "soccer_config", None)
     if config is None:
-        raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
+        raise FixtureGenerationError(f"Stage {locked.name!r} has no SoccerStageConfig.")
     field = _SOCCER_TYPE_FIELD[stage_type]
     value = getattr(config, field)
     if value is None:
         raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {stage.name!r} has no {field} value despite "
+            f"SoccerStageConfig for stage {locked.name!r} has no {field} value despite "
             f"stage_type={stage_type} — the row bypassed clean() (check for a stray "
             f".update() on this row)."
         )
     if supported is not None and value not in supported:
         raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {stage.name!r} has {field}={value}, "
+            f"SoccerStageConfig for stage {locked.name!r} has {field}={value}, "
             f"not in {sorted(supported)}."
         )
-    return config
+    return locked, config
 
 
 def assert_no_existing_matches(stage):
@@ -75,7 +81,6 @@ def active_entries_by_seed(stage, *, group_first=False, for_update=False):
 
 
 def freeze_active_entries(stage):
-    """Stamp ``frozen_at`` on active entries that are not frozen yet."""
     stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True).update(
         frozen_at=timezone.now()
     )
