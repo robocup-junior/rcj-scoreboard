@@ -16,67 +16,48 @@
 
 <noscript>
   <div class="alert alert-warning">
-    This page needs JavaScript for inline entry. Open each match via its
-    match code page to submit a result.
+    This page needs JavaScript for inline entry. Open each match via its match code page to submit a result.
   </div>
 </noscript>
 
 <div class="mre-toolbar">
-  <form method="get" class="mre-toolbar-group" role="search" aria-label="Filter matches"
-        style="display:contents">
-    <div class="mre-toolbar-group">
+  <form method="get" class="mre-toolbar-group" role="search" aria-label="Filter matches" style="display:contents">
+    <label class="mre-toolbar-group">
       <span class="mre-toolbar-label">League</span>
-      <label>
-        <span class="visually-hidden">League</span>
-        <select name="league" class="form-select form-select-sm" onchange="this.form.submit()">
-          <option value="">All</option>
-          {% for lg in leagues %}
-            <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>
-              {{ lg.abbrev }} — {{ lg.name }}
-            </option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
+      <select name="league" class="form-select form-select-sm" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for lg in leagues %}
+          <option value="{{ lg.abbrev }}" {% if lg.abbrev == filter_league %}selected{% endif %}>{{ lg.abbrev }} — {{ lg.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
 
-    <div class="mre-toolbar-group">
+    <label class="mre-toolbar-group">
       <span class="mre-toolbar-label">Venue</span>
-      <label>
-        <span class="visually-hidden">Venue</span>
-        <select name="venue" class="form-select form-select-sm" onchange="this.form.submit()">
-          <option value="">All</option>
-          {% for v in venues %}
-            <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>
-              {{ v.name }}
-            </option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
+      <select name="venue" class="form-select form-select-sm" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for v in venues %}
+          <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>{{ v.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
 
     <div class="mre-toolbar-group">
       <span class="mre-toolbar-label">Date</span>
-      <input type="date" name="date" class="form-control form-control-sm"
-             value="{% if filter_date != 'all' %}{{ filter_date }}{% endif %}"
-             aria-label="Date">
+      <input type="date" name="date" class="form-control form-control-sm" aria-label="Date"
+             value="{% if filter_date != 'all' %}{{ filter_date }}{% endif %}">
       <button type="submit" class="btn btn-sm btn-secondary">Filter</button>
       <button type="submit" name="date" value="all" class="btn btn-sm btn-link">All dates</button>
-      {% if active_filters %}
-        <a href="{% url 'soccer:results_entry' slug=tournament.slug %}"
-           class="btn btn-sm btn-link">Clear</a>
-      {% endif %}
+      {% if active_filters %}<a href="{% url 'soccer:results_entry' slug=tournament.slug %}" class="btn btn-sm btn-link">Clear</a>{% endif %}
     </div>
   </form>
 
   <div class="mre-toolbar-spacer"></div>
 
-  <form method="post"
-        action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}"
-        class="mre-jump">
+  <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump">
     {% csrf_token %}
     <span class="mre-jump-prefix">Jump</span>
-    <input id="mre-jump-code" name="code" autocomplete="off"
-           type="text" placeholder="L030#1:01" aria-label="Match code">
+    <input id="mre-jump-code" name="code" autocomplete="off" type="text" placeholder="L030#1:01" aria-label="Match code">
     <button type="submit">Open</button>
   </form>
 </div>
@@ -108,64 +89,26 @@
             {% csrf_token %}
             <div class="mre-team mre-team-home">{{ m.home_team.name }}{% if m.home_inspection and m.home_inspection != "ok" %}<span class="inspection-marker inspection-{{ m.home_inspection }}" title="Home robots not cleared for this match day ({{ m.home_inspection }})" aria-label="Home robots {{ m.home_inspection }}">⚠</span>{% endif %}</div>
             <div class="mre-score">
-              <div class="match-stepper">
-                <button type="button" class="js-stepper-dec" aria-label="Decrement home goals">−</button>
-                <input type="number" inputmode="numeric" min="0" name="home_goals"
-                       class="match-stepper-input" placeholder="0" required
-                       aria-label="Home goals for {{ m.home_team.name }}">
-                <button type="button" class="js-stepper-inc" aria-label="Increment home goals">+</button>
-              </div>
+              {% include "soccer/_match_results_entry_stepper.html" with side="home" label="Home" team=m.home_team %}
               <span class="mre-colon">:</span>
-              <div class="match-stepper">
-                <button type="button" class="js-stepper-dec" aria-label="Decrement away goals">−</button>
-                <input type="number" inputmode="numeric" min="0" name="away_goals"
-                       class="match-stepper-input" placeholder="0" required
-                       aria-label="Away goals for {{ m.away_team.name }}">
-                <button type="button" class="js-stepper-inc" aria-label="Increment away goals">+</button>
-              </div>
+              {% include "soccer/_match_results_entry_stepper.html" with side="away" label="Away" team=m.away_team %}
             </div>
             <div class="mre-team mre-team-away">{{ m.away_team.name }}{% if m.away_inspection and m.away_inspection != "ok" %}<span class="inspection-marker inspection-{{ m.away_inspection }}" title="Away robots not cleared for this match day ({{ m.away_inspection }})" aria-label="Away robots {{ m.away_inspection }}">⚠</span>{% endif %}</div>
             <input type="hidden" name="version" value="{{ m.version }}">
             <button type="submit" class="btn btn-primary mre-save">Save</button>
 
-            <div class="mre-meta">
-              <span class="lg-code">{{ m.code }}</span>
-              <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
-              <span class="mre-meta-sep">·</span>
-              <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
-              <span class="mre-meta-sep">·</span>
-              <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
-              {% comment %}
-                Submits the sibling refapp-<code> form declared after the grid
-                via the HTML `form` attribute: a nested form here would be
-                invalid markup, and the row form itself is owned by the JS
-                submit handler.
-              {% endcomment %}
-              <button type="submit" form="refapp-{{ m.code }}" class="mre-refapp-link">
-                Referee app <span aria-hidden="true">↗</span>
-              </button>
-            </div>
+            {% include "soccer/_match_results_entry_meta.html" %}
 
             <div class="mre-status" role="status"></div>
           </form>
         {% else %}
           <div class="mre-row is-locked">
             <div class="mre-team mre-team-home">{{ m.home_placeholder|default:"—" }}</div>
-            <div class="mre-score">
-              <span class="mre-colon" aria-hidden="true">—</span>
-            </div>
+            <div class="mre-score"><span class="mre-colon" aria-hidden="true">—</span></div>
             <div class="mre-team mre-team-away">{{ m.away_placeholder|default:"—" }}</div>
             <span></span>
 
-            <div class="mre-meta">
-              <span class="lg-code">{{ m.code }}</span>
-              <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
-              <span class="mre-meta-sep">·</span>
-              <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
-              <span class="mre-meta-sep">·</span>
-              <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
-              <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>
-            </div>
+            {% include "soccer/_match_results_entry_meta.html" %}
           </div>
         {% endif %}
       {% endfor %}
@@ -194,11 +137,8 @@
   {% endif %}
 </section>
 
-{% comment %}
-  Referee-app mint forms for each scheduled row. Kept out of .mre-rows so they
-  don't sit between two .mre-row elements and break the adjacent-row dividers;
-  the in-row buttons target them by id via their HTML `form` attribute.
-{% endcomment %}
+{# Referee-app mint forms, kept outside .mre-rows (and outside the JS-owned row forms); #}
+{# the in-row buttons submit them through their `form` attribute. #}
 {% for group in time_groups %}{% for m in group.matches %}{% if m.is_submittable %}
   <form id="refapp-{{ m.code }}" method="post" hidden
         action="{% url 'soccer:match_referee_app' slug=tournament.slug code=m.code %}">

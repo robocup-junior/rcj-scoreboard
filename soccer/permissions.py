@@ -8,8 +8,7 @@ def can_edit_match(user_or_token, match) -> bool:
     """Tournament editors, plus an active referee assigned to *this* match."""
     if can_enter_results(user_or_token, match.stage.league.tournament):
         return True
-    # is_active (not is_authenticated, which stays True for deactivated accounts)
-    # so a banned account and AnonymousUser both fail closed.
+    # is_active, not is_authenticated (True for deactivated accounts): both fail closed.
     if not getattr(user_or_token, "is_active", False):
         return False
     return MatchReferee.objects.filter(

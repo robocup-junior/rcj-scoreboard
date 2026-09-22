@@ -10,10 +10,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
-from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.generic import View
 
@@ -29,19 +27,21 @@ from soccer.assignments import (
 from soccer.forms import MatchResultForm
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
-from soccer.services.match_reopen import reopen_match
+from soccer.services.match_reopen import REOPENABLE_STATUSES, reopen_match
 from soccer.services.match_writes import (
+    cleared_payload,
     commit_match_result_cas,
     completion_payload,
     parse_version,
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
 )
+from soccer.views.referee_app import no_store
 
 logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
-REOPENABLE_STATUSES = frozenset({Match.Status.COMPLETED, Match.Status.FORFEITED})
+RESOLUTIONS = frozenset({"manual", "keep_mine", "use_theirs"})
 
 
 def _raw_user_submission(post):
@@ -55,8 +55,8 @@ def _raw_user_submission(post):
     }
 
 
-class MatchEditAccessMixin(EditorRequiredMixin):
-    """Tournament editors OR a referee assigned to *this* match (``can_edit_match``)."""
+class MatchMixin:
+    """``get_match()`` for the ``code`` URL kwarg, scoped to ``self.tournament``."""
 
     match_select_related = ("stage__league__tournament",)
 
@@ -69,22 +69,27 @@ class MatchEditAccessMixin(EditorRequiredMixin):
             )
         return self._match_cache
 
+    def edit_url(self, match):
+        return self.url("soccer:match_edit", code=match.code)
+
+    def dashboard(self, warning=None):
+        if warning:
+            messages.warning(self.request, warning)
+        return redirect(self.url("tournament:dashboard"))
+
+
+class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
+    """Tournament editors OR a referee assigned to *this* match (``can_edit_match``)."""
+
     def ensure_visible(self, request):
-        # An assigned referee usually has no TournamentMembership, so a private
-        # tournament would 404 before the role check ever ran; grant them visibility
-        # of the one match they officiate. Everyone else keeps the leak-free 404.
+        # An assigned referee usually has no membership, so a private tournament would
+        # 404 before the role check; they may see the one match they officiate.
         if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
             return
         super().ensure_visible(request)
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_match(user, self.get_match())
-
-    def edit_url(self, match):
-        return self.url("soccer:match_edit", code=match.code)
-
-    def dashboard(self):
-        return redirect(self.url("tournament:dashboard"))
 
 
 class MatchEditView(MatchEditAccessMixin, View):
@@ -102,7 +107,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         context = self.get_context_data(
             match=match,
             form=MatchResultForm(instance=match),
-            can_reopen=match.status in REOPENABLE_STATUSES and is_host,
+            can_reopen=is_host and match.status in REOPENABLE_STATUSES,
             can_assign=is_host and match.status == Match.Status.SCHEDULED,
         )
         if context["can_assign"]:
@@ -121,34 +126,27 @@ class MatchEditView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        submitted_version = parse_version(request.POST)
-        stale = submitted_version != match.version
+        stale = parse_version(request.POST) != match.version
 
-        # Terminal rows are never writable, whatever the resolution flag says: a
-        # forged keep_mine could otherwise bump version via cancelled->cancelled.
+        # Checked before the resolution flag: a forged keep_mine must not bump the
+        # version of a terminal row via cancelled->cancelled.
         if match.status in TERMINAL_STATUSES:
             if stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
-            messages.warning(
-                request,
+            return self.dashboard(
                 f"{match.code} is {match.get_status_display()!s}. A host "
-                f"must reopen it before a new result can be entered.",
+                f"must reopen it before a new result can be entered."
             )
-            return self.dashboard()
 
         resolution = request.POST.get("resolution", "manual")
-        if resolution not in {"manual", "keep_mine", "use_theirs"}:
-            logger.warning(
-                "Unknown resolution value %r on MatchEditView POST; treating as manual.",
-                resolution,
-            )
+        if resolution not in RESOLUTIONS:
+            logger.warning("Unknown resolution %r on MatchEditView POST; using manual.", resolution)
             resolution = "manual"
         if resolution == "use_theirs":
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            # The conflict page re-posts the user's values; skip the status-choice filter
-            # (valid pre-conflict, maybe illegal now) and let shadow validation decide.
+            # The re-posted status may be illegal now; shadow validation decides instead.
             form = MatchResultForm(request.POST, instance=match, strict_choices=False)
             if not form.is_valid():
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
@@ -174,14 +172,6 @@ class MatchEditView(MatchEditAccessMixin, View):
         context = self.get_context_data(
             match=current,
             form=form,
-            current_values={
-                "status": current.get_status_display(),
-                "home_goals": current.home_goals,
-                "away_goals": current.away_goals,
-                "home_points": current.home_points,
-                "away_points": current.away_points,
-                "comment": current.comment,
-            },
             user_submission=user_submission,
             other_editor=other_editor,
             other_timestamp=other_timestamp,
@@ -192,9 +182,9 @@ class MatchEditView(MatchEditAccessMixin, View):
         payload = self._build_payload(form.cleaned_data, match, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
-            for fld, msgs in model_errors.items():
-                for msg in msgs:
-                    form.add_error(fld if fld in form.fields else None, msg)
+            for field, errors in model_errors.items():
+                for error in errors:
+                    form.add_error(field if field in form.fields else None, error)
             return self._render_form(request, match, form)
         if not commit_match_result_cas(
             match=match,
@@ -203,21 +193,19 @@ class MatchEditView(MatchEditAccessMixin, View):
             actor=request.user,
         ):
             return self._render_conflict(request, match, form.cleaned_data)
-        if resolve_downstream_placeholders_best_effort(
+        if not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version
         ):
-            messages.success(request, f"Result saved for {match.code}.")
-        else:
-            messages.warning(
-                request,
+            return self.dashboard(
                 f"Result saved, but downstream bracket propagation failed for "
-                f"{match.code}. Please contact the host.",
+                f"{match.code}. Please contact the host."
             )
+        messages.success(request, f"Result saved for {match.code}.")
         return self.dashboard()
 
-    def _last_editor_info(self, match, current_user):
-        """``(who, when)`` for the conflict banner: latest audit actor, else the reporter
-        (unless that is the viewer), else a generic label."""
+    @staticmethod
+    def _last_editor_info(match, current_user):
+        """``(who, when)``: latest audit actor, else the reporter (unless it is the viewer)."""
         entry = (
             LogEntry.objects.filter(
                 content_type=ContentType.objects.get_for_model(Match), object_pk=str(match.pk)
@@ -232,28 +220,14 @@ class MatchEditView(MatchEditAccessMixin, View):
             return match.reported_by.email, match.updated_at
         return "another editor", match.updated_at
 
-    def _build_payload(self, cleaned, match, user):
-        """CAS payload for the submitted status; a hand-entered result clears referee-app
-        confirmations, mirroring ``reopen_match``."""
+    @staticmethod
+    def _build_payload(cleaned, match, user):
+        """A hand-entered result clears referee-app confirmations, like ``reopen_match``."""
         status = cleaned["status"]
-        hg, ag, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
+        home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
         if status == Match.Status.COMPLETED:
-            return completion_payload(match, hg, ag, comment, user)
-        now = timezone.now()
-        payload = {
-            "status": status,
-            "home_goals": hg,
-            "away_goals": ag,
-            "comment": comment,
-            "home_confirmed": False,
-            "away_confirmed": False,
-            "home_points": None,
-            "away_points": None,
-            "reported_by": None,
-            "reported_at": None,
-            "version": F("version") + 1,
-            "updated_at": now,
-        }
+            return completion_payload(match, home, away, comment, user)
+        payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)
         if status == Match.Status.FORFEITED:
             win = match.stage.league.scoring().points_win
             home_forfeits = cleaned["forfeit_side"] == "home"
@@ -261,7 +235,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 home_points=0 if home_forfeits else win,
                 away_points=win if home_forfeits else 0,
                 reported_by=user,
-                reported_at=now,
+                reported_at=payload["updated_at"],
             )
         return payload
 
@@ -274,12 +248,12 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        if match.status != Match.Status.SCHEDULED:
+        if match.status == Match.Status.SCHEDULED:
+            self.change(request, match)
+        else:
             messages.error(
                 request, "Referee assignments can only be changed for scheduled matches."
             )
-        else:
-            self.change(request, match)
         return redirect(self.edit_url(match))
 
     def change(self, request, match):
@@ -311,22 +285,18 @@ class MatchRefereeRemoveView(_RefereeAssignmentView):
             messages.success(request, "Referee unassigned.")
 
 
+# The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
-class MatchReopenView(HostRequiredMixin, View):
-    """GET confirms, POST reopens (``soccer:match_reopen_confirm`` / ``soccer:match_reopen``).
+class MatchReopenView(MatchMixin, HostRequiredMixin, View):
+    """GET confirms (``match_reopen_confirm``), POST reopens (``match_reopen``)."""
 
-    ``non_atomic_requests`` because the reopen service opens a ``durable`` transaction,
-    which would raise under ``ATOMIC_REQUESTS``.
-    """
-
-    def get_match(self) -> Match:
-        return get_object_or_404(
-            Match.objects.select_related(
-                "stage__league__tournament", "home_team", "away_team", "venue", "reported_by"
-            ),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
+    match_select_related = (
+        "stage__league__tournament",
+        "home_team",
+        "away_team",
+        "venue",
+        "reported_by",
+    )
 
     def _render_confirm(self, request, match, *, conflict=False):
         return render(
@@ -336,17 +306,12 @@ class MatchReopenView(HostRequiredMixin, View):
             status=409 if conflict else 200,
         )
 
-    def _dashboard_with_warning(self, request, text):
-        messages.warning(request, text)
-        return redirect(self.url("tournament:dashboard"))
-
     def get(self, request, *args, **kwargs):
         match = self.get_match()
         if match.status not in REOPENABLE_STATUSES:
-            return self._dashboard_with_warning(
-                request,
+            return self.dashboard(
                 f"Only completed or forfeited matches can be reopened. "
-                f"{match.code} is currently {match.get_status_display()}.",
+                f"{match.code} is currently {match.get_status_display()}."
             )
         return self._render_confirm(request, match)
 
@@ -356,24 +321,22 @@ class MatchReopenView(HostRequiredMixin, View):
         if submitted_version is None:
             return self._render_confirm(request, match, conflict=True)
         outcome = reopen_match(match=match, actor=request.user, submitted_version=submitted_version)
-        if outcome.ok:
-            messages.success(request, f"Match {match.code} reopened.")
-            if outcome.toast_queued:
-                messages.info(request, "Editor notified.")
-            if outcome.propagation_failed:
-                messages.warning(
-                    request,
-                    f"Downstream bracket propagation failed for {match.code}. "
-                    f"Please check dependent matches.",
-                )
-            return redirect(self.url("tournament:dashboard"))
         if outcome.reason == "terminal_mismatch":
-            return self._dashboard_with_warning(
-                request, f"{match.code} is {match.get_status_display()} and cannot be reopened."
+            return self.dashboard(
+                f"{match.code} is {match.get_status_display()} and cannot be reopened."
             )
         if outcome.reason == "version_mismatch":
             return self._render_confirm(request, match, conflict=True)
-        raise RuntimeError(f"Unknown ReopenOutcome.reason: {outcome.reason!r}")
+        messages.success(request, f"Match {match.code} reopened.")
+        if outcome.toast_queued:
+            messages.info(request, "Editor notified.")
+        if outcome.propagation_failed:
+            messages.warning(
+                request,
+                f"Downstream bracket propagation failed for {match.code}. "
+                f"Please check dependent matches.",
+            )
+        return self.dashboard()
 
 
 class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
@@ -387,17 +350,11 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
         _token, raw = MatchCapabilityToken.mint(
             match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
         )
-        # Reverse the route so the link keeps its trailing slash: a CommonMiddleware 301
-        # would log the token and drop the no-store/no-referrer headers.
+        # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
+        # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
         # iOS suppresses Universal Links tapped from the same domain, so the primary
         # button uses the custom scheme (accepted trade-off: schemes are not domain-verified).
         app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
-        resp = render(
-            request,
-            "soccer/referee_app_handoff.html",
-            {"app_link": app_link, "app_deeplink": app_deeplink, "match": match},
-        )
-        resp["Cache-Control"] = "no-store"
-        resp["Referrer-Policy"] = "no-referrer"
-        return resp
+        context = {"app_link": app_link, "app_deeplink": app_deeplink, "match": match}
+        return no_store(render(request, "soccer/referee_app_handoff.html", context))

@@ -1,7 +1,3 @@
-"""Match-result edit form."""
-
-from __future__ import annotations
-
 from django import forms
 
 from soccer.models import Match
@@ -19,11 +15,10 @@ class _NumericStepperWidget(forms.NumberInput):
 
 
 class MatchResultForm(forms.ModelForm):
-    """Validates a result submission; the view builds the CAS payload from ``cleaned_data``.
+    """Validation only: the view writes ``cleaned_data`` via a version-checked ``update()``.
 
-    ``save()`` is unsupported (the write is a version-checked ``update()``), and the
-    ModelForm ``_post_clean`` is skipped so the instance stays unmutated and model
-    invariants run against the full CAS payload instead of the bare form data.
+    ``_post_clean`` is skipped so the instance stays unmutated; model invariants run
+    against the full CAS payload (``shadow_validate_match_payload``) instead.
     """
 
     forfeit_side = forms.ChoiceField(
@@ -47,12 +42,11 @@ class MatchResultForm(forms.ModelForm):
 
     def __init__(self, *args, strict_choices=True, **kwargs):
         super().__init__(*args, **kwargs)
-        instance: Match = self.instance
-        if strict_choices:
-            allowed = Match.allowed_next_statuses(instance.status)
-        else:
-            # keep_mine retry: the state machine is enforced by shadow validation instead.
-            allowed = set(Match.Status)
+        instance = self.instance
+        # A keep_mine retry leaves the state machine to shadow validation.
+        allowed = (
+            Match.allowed_next_statuses(instance.status) if strict_choices else set(Match.Status)
+        )
         allowed -= {Match.Status.WITHDRAWN_FORFEIT}
         self.fields["status"].choices = [(s.value, s.label) for s in Match.Status if s in allowed]
         self.fields["home_goals"].required = False
@@ -63,10 +57,7 @@ class MatchResultForm(forms.ModelForm):
         pass
 
     def save(self, commit=True):
-        raise NotImplementedError(
-            "MatchResultForm does not support save(); the view runs a "
-            "compare-and-swap via Match.objects.filter(pk, version=v).update()."
-        )
+        raise NotImplementedError("MatchResultForm is written by a compare-and-swap update().")
 
     def clean(self):
         cleaned = super().clean()

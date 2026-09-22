@@ -1,5 +1,3 @@
-"""Cross-table orchestration services."""
-
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedResult,

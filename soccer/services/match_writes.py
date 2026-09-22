@@ -1,4 +1,4 @@
-"""Shared primitives for every match-result write path (edit form, grid JSON, referee API, reopen)."""
+"""Primitives shared by every match-result write path (edit form, grid, referee API, reopen)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import logging
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
+from django.http import JsonResponse
 from django.utils import timezone
 
 from core.models import Stage
@@ -17,7 +18,7 @@ from soccer.models import Match
 
 logger = logging.getLogger(__name__)
 
-# Fields snapshotted around every CAS write to build the auditlog diff.
+# Snapshotted around every CAS write: ``update()`` skips the auditlog signal.
 MATCH_RESULT_AUDIT_FIELDS = (
     "status",
     "home_goals",
@@ -36,17 +37,18 @@ MATCH_RESULT_AUDIT_FIELDS = (
 # PostgreSQL int4 upper bound: larger binds fail at the driver, so clamp before any query.
 MAX_INT4 = 2_147_483_647
 
+# CAS guard for the grid and the referee API, which may only complete a playable match.
+SCHEDULED_WITH_TEAMS = {
+    "status": Match.Status.SCHEDULED,
+    "home_team__isnull": False,
+    "away_team__isnull": False,
+}
+
 
 def resolve_downstream_placeholders_best_effort(
     match, *, actor, expected_feeder_version: int
 ) -> bool:
-    """Propagate a committed result to dependent bracket rows; False only on an exception.
-
-    Runs in its own atomic block after the caller's CAS has committed. The feeder is
-    re-read under ``select_for_update`` and propagation is skipped (not failed) when
-    its version has moved past ``expected_feeder_version``: a newer write already owns
-    the downstream state and must not be overwritten from our stale snapshot.
-    """
+    """Propagate a committed result to dependent bracket rows; False only on an exception."""
     try:
         with transaction.atomic():
             try:
@@ -54,10 +56,10 @@ def resolve_downstream_placeholders_best_effort(
             except Match.DoesNotExist:
                 logger.exception("Feeder match pk=%s disappeared before propagation.", match.pk)
                 return False
+            # A newer write already owns the downstream state; skipping is not a failure.
             if fresh.version != expected_feeder_version:
                 logger.info(
-                    "Feeder match %s version moved %s→%s after our write; "
-                    "skipping propagation — the newer write owns downstream state.",
+                    "Feeder match %s version moved %s→%s; skipping propagation.",
                     match.code,
                     expected_feeder_version,
                     fresh.version,
@@ -66,8 +68,7 @@ def resolve_downstream_placeholders_best_effort(
             resolve_downstream_placeholders(fresh, actor=actor)
     except Exception:
         logger.exception(
-            "Downstream placeholder resolution failed for feeder %s; "
-            "feeder write stood, dependent matches not updated.",
+            "Downstream placeholder resolution failed for feeder %s; feeder write stood.",
             match.code,
         )
         return False
@@ -75,10 +76,9 @@ def resolve_downstream_placeholders_best_effort(
 
 
 def shadow_validate_match_payload(match, payload):
-    """Apply ``payload`` to a copy of ``match`` and return ``Match._validation_errors()``.
+    """``Match._validation_errors()`` for ``payload`` applied to a copy of ``match``.
 
-    ``QuerySet.update()`` bypasses ``save()``; this restores the model invariants
-    without mutating the caller's instance (which the auditlog diff still needs).
+    ``update()`` bypasses ``save()``; the caller's instance stays untouched for the audit diff.
     """
     shadow = copy.copy(match)
     for key, value in payload.items():
@@ -87,55 +87,76 @@ def shadow_validate_match_payload(match, payload):
     return shadow._validation_errors()
 
 
-def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
-    """Optimistic-lock ``UPDATE ... WHERE pk AND version = submitted_version``.
+def snapshot(match):
+    return {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
 
-    On success ``match`` is refreshed in place, an explicit auditlog UPDATE entry is
-    written (``update()`` skips the signal) and True is returned. A miss returns False
-    and leaves ``match`` untouched. ``extra_filters`` narrow the WHERE clause (e.g. the
-    grid requires ``status=SCHEDULED`` and both teams resolved).
-    """
-    pre_cas = {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
+
+def log_result_change(match, before, actor, **extra):
+    """Explicit auditlog UPDATE for the fields that moved since ``before``."""
+    changes = {
+        f: [str(before[f]), str(getattr(match, f))]
+        for f in MATCH_RESULT_AUDIT_FIELDS
+        if before[f] != getattr(match, f)
+    }
+    LogEntry.objects.log_create(
+        match, action=LogEntry.Action.UPDATE, actor=actor, changes=changes, **extra
+    )
+
+
+def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
+    """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True."""
+    before = snapshot(match)
     filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
     with transaction.atomic():
-        # Serialise with stage-level destructive operations (unfreeze, fixture
-        # generation) that take the same lock; otherwise a concurrent unfreeze
-        # could wipe the row between the CAS and the editor's "Saved" response.
+        # Same lock as stage-level destructive operations (unfreeze, fixture generation),
+        # so they cannot wipe the row between the CAS and the "Saved" response.
         Stage.objects.select_for_update().filter(pk=match.stage_id).get()
         if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
-        changes = {
-            f: [str(pre_cas[f]), str(getattr(match, f))]
-            for f in MATCH_RESULT_AUDIT_FIELDS
-            if pre_cas[f] != getattr(match, f)
-        }
-        LogEntry.objects.log_create(
-            match, action=LogEntry.Action.UPDATE, actor=actor, changes=changes
-        )
+        log_result_change(match, before, actor)
     return True
+
+
+def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
+    """CAS payload moving to ``status`` with every result field (and confirmation) cleared."""
+    return {
+        "status": status,
+        "home_goals": None,
+        "away_goals": None,
+        "home_points": None,
+        "away_points": None,
+        "comment": "",
+        "home_confirmed": False,
+        "away_confirmed": False,
+        "reported_by": None,
+        "reported_at": None,
+        "version": F("version") + 1,
+        "updated_at": timezone.now(),
+        **overrides,
+    }
 
 
 def completion_payload(
     match, home_goals, away_goals, comment, reporter, *, home_confirmed=False, away_confirmed=False
 ):
     """CAS payload completing ``match`` with a score; points follow the league's scheme."""
-    hp, ap = Match.auto_points_for(home_goals, away_goals, match.stage.league.scoring())
-    now = timezone.now()
-    return {
-        "status": Match.Status.COMPLETED,
-        "home_goals": home_goals,
-        "away_goals": away_goals,
-        "home_points": hp,
-        "away_points": ap,
-        "comment": comment,
-        "home_confirmed": home_confirmed,
-        "away_confirmed": away_confirmed,
-        "reported_by": reporter,
-        "reported_at": now,
-        "version": F("version") + 1,
-        "updated_at": now,
-    }
+    home_points, away_points = Match.auto_points_for(
+        home_goals, away_goals, match.stage.league.scoring()
+    )
+    payload = cleared_payload(
+        Match.Status.COMPLETED,
+        home_goals=home_goals,
+        away_goals=away_goals,
+        home_points=home_points,
+        away_points=away_points,
+        comment=comment,
+        home_confirmed=home_confirmed,
+        away_confirmed=away_confirmed,
+        reported_by=reporter,
+    )
+    payload["reported_at"] = payload["updated_at"]
+    return payload
 
 
 def current_state(match):
@@ -148,25 +169,42 @@ def current_state(match):
     }
 
 
-def coerce_nonneg_int(value, field, errors):
-    """Parse a non-negative int4; on failure record a field error and return None.
+def invalid_response(errors):
+    return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
 
-    Stricter than ``int()``: rejects bools, floats, signs, whitespace and exponents.
-    """
+
+def result_body(match, propagation_failed, *, confirmations=False):
+    """The 200 body of a JSON result submit (the referee API also echoes confirmations)."""
+    body = {
+        "ok": True,
+        "code": match.code,
+        "home_goals": match.home_goals,
+        "away_goals": match.away_goals,
+        "home_points": match.home_points,
+        "away_points": match.away_points,
+    }
+    if confirmations:
+        body.update(home_confirmed=match.home_confirmed, away_confirmed=match.away_confirmed)
+    body.update(version=match.version, propagation_failed=propagation_failed)
+    return body
+
+
+def coerce_nonneg_int(value, field, errors):
+    """A non-negative int4, else None with a field error; rejects bools, floats and signs."""
     if value is None or value == "":
         errors[field] = ["required"]
         return None
     if isinstance(value, int) and not isinstance(value, bool):
-        n = value
+        number = value
     elif isinstance(value, str) and value.isdecimal():
-        n = int(value)
+        number = int(value)
     else:
         errors[field] = ["must be a non-negative integer"]
         return None
-    if n < 0 or n > MAX_INT4:
+    if not 0 <= number <= MAX_INT4:
         errors[field] = ["must be a non-negative integer in range"]
         return None
-    return n
+    return number
 
 
 def parse_version(post) -> int | None:
@@ -179,7 +217,7 @@ def parse_version(post) -> int | None:
 
 
 def parse_json_body(request):
-    """Decode a JSON (or form-encoded) POST into a mapping; None when malformed."""
+    """A JSON (or form-encoded) POST as a mapping; None when malformed."""
     if request.content_type != "application/json":
         return request.POST
     try:
@@ -190,10 +228,9 @@ def parse_json_body(request):
 
 
 def parse_score_fields(body, errors):
-    """``(home_goals, away_goals, version, comment)`` off a result body, filling ``errors``.
+    """``(home_goals, away_goals, version, comment)``, filling ``errors``.
 
-    ``comment`` is optional: only ``None``/absent becomes ``""``; a falsy non-string
-    (``False``, ``0``, ``[]``) is an error, never coerced.
+    Only a missing/``None`` comment becomes ``""``; a falsy non-string is an error.
     """
     home = coerce_nonneg_int(body.get("home_goals"), "home_goals", errors)
     away = coerce_nonneg_int(body.get("away_goals"), "away_goals", errors)
