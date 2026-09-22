@@ -1,9 +1,4 @@
-{% comment %}
-Shared back-link for the guided "no dead-end" navigation round-trip.
-Renders only when ``next_url`` is set (a host-validated same-site URL,
-see core.nav.safe_next_url). The label is intentionally neutral ("Back")
-so it reads correctly regardless of where the round-trip started.
-{% endcomment %}
+{# Neutral "Back" link for the validated next round-trip (core.nav.safe_next_url). #}
 {% if next_url %}
   <p class="mb-3">
     <a class="link-secondary" href="{{ next_url }}">&larr; Back</a>
