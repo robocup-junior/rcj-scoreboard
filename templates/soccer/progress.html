@@ -17,19 +17,10 @@
 
 {% block tournament_actions %}
   {% if next_round_actionable %}
-    <a class="btn btn-primary"
-       href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      Generate next round
-    </a>
+    <a class="btn btn-primary" href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next round</a>
   {% endif %}
-  <a class="btn"
-     href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-    Standings
-  </a>
-  <a class="btn"
-     href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-    Refresh
-  </a>
+  <a class="btn" href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
+  <a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Refresh</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -59,12 +50,8 @@
         <table class="table table-sm progress-table" aria-label="{{ title }} progress">
           <thead>
             <tr>
-              <th scope="col">Match</th>
-              <th scope="col">Teams</th>
-              <th scope="col">Status / result</th>
-              <th scope="col">Kickoff</th>
-              <th scope="col">Venue</th>
-              <th scope="col">Referees</th>
+              <th scope="col">Match</th><th scope="col">Teams</th><th scope="col">Status / result</th>
+              <th scope="col">Kickoff</th><th scope="col">Venue</th><th scope="col">Referees</th>
               <th scope="col" class="progress-action-head">Action</th>
             </tr>
           </thead>
@@ -81,41 +68,20 @@
                 </td>
                 <td class="progress-status-result" data-label="Status / result">
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
-                  <span class="progress-result mono">
-                    {% if r.result_label %}
-                      {{ r.result_label }}
-                    {% else %}
-                      <span class="progress-missing">—</span>
-                    {% endif %}
-                  </span>
+                  <span class="progress-result mono">{% if r.result_label %}{{ r.result_label }}{% else %}<span class="progress-missing">—</span>{% endif %}</span>
                 </td>
                 <td class="progress-nowrap" data-label="Kickoff">
-                  {% if r.scheduled_start %}
-                    {% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}
-                  {% else %}
-                    <span class="progress-missing">No kickoff</span>
-                  {% endif %}
+                  {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="progress-missing">No kickoff</span>{% endif %}
                 </td>
                 <td data-label="Venue">
-                  {% if r.venue_name %}
-                    <span class="mono">{{ r.venue_name }}</span>
-                  {% else %}
-                    <span class="progress-missing">No venue</span>
-                  {% endif %}
+                  {% if r.venue_name %}<span class="mono">{{ r.venue_name }}</span>{% else %}<span class="progress-missing">No venue</span>{% endif %}
                 </td>
                 <td data-label="Referees">
-                  {% if r.referee_initials %}
-                    <span class="mono">{{ r.referee_initials }}</span>
-                  {% else %}
-                    <span class="progress-missing">No refs</span>
-                  {% endif %}
+                  {% if r.referee_initials %}<span class="mono">{{ r.referee_initials }}</span>{% else %}<span class="progress-missing">No refs</span>{% endif %}
                 </td>
                 <td class="progress-action" data-label="Action">
-                  <a class="btn btn-sm"
-                     href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
-                     aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">
-                    Open
-                  </a>
+                  <a class="btn btn-sm" href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
+                     aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">Open</a>
                 </td>
               </tr>
             {% endfor %}
