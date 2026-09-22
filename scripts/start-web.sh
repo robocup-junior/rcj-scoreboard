@@ -23,7 +23,7 @@ for i in $(seq 1 15); do
     break
   fi
   if [ "$i" -eq 15 ]; then
-    echo "ERROR: Database at ${DB_WAIT_HOST}:${DB_WAIT_PORT} not reachable after 30s" >&2
+    echo "ERROR: Database at ${DB_WAIT_HOST}:${DB_WAIT_PORT} not reachable after 15 attempts" >&2
     exit 1
   fi
   echo "Waiting for database at ${DB_WAIT_HOST}:${DB_WAIT_PORT} (attempt $i/15)..." >&2
