@@ -18,11 +18,23 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Ma
 logger = logging.getLogger(__name__)
 
 
+def round_bucket(label: str) -> str:
+    """Round kind of an SE match label: ``QF3 -> QF``, ``R16:3 -> R16``, ``F -> F``."""
+    if label.startswith(("QF", "SF")):
+        return label[:2]
+    if label.startswith("R") and ":" in label:
+        return label.split(":", 1)[0]
+    return label
+
+
 def generate_single_elim(stage, *, actor=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(
-            stage, STAGE_TYPE_SINGLE_ELIM, supported=SUPPORTED_SE_BRACKET_SIZES
+            stage,
+            STAGE_TYPE_SINGLE_ELIM,
+            supported=SUPPORTED_SE_BRACKET_SIZES,
+            lock_parents=("league", "league__tournament"),
         )
         assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.

@@ -138,9 +138,9 @@ def test_refuses_to_regenerate_over_existing_matches(stage_type):
 
 
 @all_types
-def test_stage_lock_targets_only_self(stage_type):
+def test_stage_lock_names_explicit_targets(stage_type):
     """A bare FOR UPDATE across a nullable outer join 500s on PostgreSQL; SQLite has no
-    FOR UPDATE at all, so spy on the lock query's target instead."""
+    FOR UPDATE at all, so spy on the lock query's targets instead."""
     stage, _ = make_soccer_stage(stage_type, entries=4)
     captured = []
     real_get = QuerySet.get
@@ -153,7 +153,12 @@ def test_stage_lock_targets_only_self(stage_type):
     with mock.patch.object(QuerySet, "get", spy_get):
         generate_fixtures(stage)
     assert captured
-    assert all(of == ("self",) for of in captured), captured
+    expected = {
+        STAGE_TYPE_ROUND_ROBIN: ("self",),
+        STAGE_TYPE_SINGLE_ELIM: ("self", "league", "league__tournament"),
+        STAGE_TYPE_SWISS: ("self", "league"),
+    }[stage_type]
+    assert all(of == expected for of in captured), captured
 
 
 @all_types

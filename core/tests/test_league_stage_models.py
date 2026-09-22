@@ -48,8 +48,9 @@ def test_stage_defaults_to_draft_and_accepts_free_form_app_and_type():
     assert (stage.status, stage.league_app, stage.stage_type) == ("draft", "rescue", "heats")
 
 
-def test_stages_order_by_league_then_order():
-    league_a, league_b = LeagueFactory(), LeagueFactory()
+def test_stages_order_by_league_then_order(tournament):
+    league_a = LeagueFactory(tournament=tournament, order=1)
+    league_b = LeagueFactory(tournament=tournament, order=2)
     a2 = StageFactory(league=league_a, order=2)
     b1 = StageFactory(league=league_b, order=1)
     a1 = StageFactory(league=league_a, order=1)

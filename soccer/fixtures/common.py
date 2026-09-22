@@ -28,14 +28,14 @@ def actor_context(actor):
     return nullcontext() if actor is None else set_actor(actor)
 
 
-def lock_stage(stage, stage_type, *, supported=None):
+def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
     """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
 
-    ``of=("self",)``: PostgreSQL refuses FOR UPDATE on the nullable side of an outer join,
-    and host roster-edit views take the same Stage lock.
+    Lock targets are explicit via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable
+    side of an outer join. ``lock_parents`` also locks the named inner-joined ancestors.
     """
     locked = (
-        Stage.objects.select_for_update(of=("self",))
+        Stage.objects.select_for_update(of=("self", *lock_parents))
         .select_related("league__tournament")
         .get(pk=stage.pk)
     )

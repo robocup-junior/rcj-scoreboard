@@ -27,7 +27,7 @@ _DFS_PAIR_CALL_LIMIT = 100_000
 def generate_swiss_round(stage, *, actor=None) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
-        stage, config = lock_stage(stage, STAGE_TYPE_SWISS)
+        stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
         next_index = _next_round_index(stage, config)
         _assert_previous_round_complete(stage, next_index)
         n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
