@@ -3,7 +3,7 @@
 import pytest
 from django.contrib.auth import get_user_model
 
-from core.forms import RefereeForm
+from core.forms.referee import RefereeForm
 from core.tests.factories import TournamentFactory, UserFactory
 from soccer.tests.factories import RefereeFactory
 

@@ -16,7 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import FormView
 
-from core.forms import CatigoalImportForm
+from core.forms.catigoal import CatigoalImportForm
 from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
 from core.models import Region
 from core.scopes import can_create_tournament_in_region

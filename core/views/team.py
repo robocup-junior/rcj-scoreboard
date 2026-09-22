@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import TeamForm
+from core.forms.team import TeamForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Team
 from core.scopes import can_edit_tournament, can_enter_results

@@ -1,6 +1,6 @@
 import pytest
 
-from core.forms import CatigoalImportForm
+from core.forms.catigoal import CatigoalImportForm
 from core.models import RegionAdmin
 from core.tests.factories import RegionFactory, UserFactory
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.forms import LeagueForm
+from core.forms.tournament import LeagueForm
 from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db

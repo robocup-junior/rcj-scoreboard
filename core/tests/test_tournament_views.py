@@ -278,7 +278,7 @@ class TestTournamentCreateView:
         """
         from django.db import IntegrityError
 
-        from core.forms import TournamentCreateForm
+        from core.forms.tournament import TournamentCreateForm
 
         user = UserFactory()
         region = RegionFactory()
@@ -443,7 +443,7 @@ class TestTournamentUpdateView:
         """
         from django.db import IntegrityError
 
-        from core.forms import TournamentUpdateForm
+        from core.forms.tournament import TournamentUpdateForm
 
         t = TournamentFactory(is_public=False)
         user = UserFactory()

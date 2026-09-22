@@ -22,7 +22,7 @@ from django.urls import reverse
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import VenueAvailabilityForm, VenueForm
+from core.forms.venue import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Venue
 from core.nav import NextUrlMixin, safe_next_url

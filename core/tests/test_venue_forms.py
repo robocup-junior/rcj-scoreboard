@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core.forms import VenueAvailabilityForm, VenueForm
+from core.forms.venue import VenueAvailabilityForm, VenueForm
 from core.tests.factories import LeagueFactory, VenueFactory
 
 pytestmark = pytest.mark.django_db

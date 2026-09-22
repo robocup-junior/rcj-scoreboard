@@ -22,7 +22,7 @@ from django.urls import reverse
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import RefereeAvailabilityForm, RefereeForm
+from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.mixins import (
     HostRequiredMixin,
     LoginRequiredVisibleMixin,

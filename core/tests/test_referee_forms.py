@@ -6,7 +6,7 @@ import zoneinfo
 import pytest
 from django.utils import timezone as dj_timezone
 
-from core.forms import RefereeAvailabilityForm, RefereeForm
+from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import (

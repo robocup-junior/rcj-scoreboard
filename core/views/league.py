@@ -18,7 +18,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import LeagueForm, StageForm
+from core.forms.tournament import LeagueForm, StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Stage, StageEntry, StageRound, Tournament
 from core.scopes import can_edit_tournament

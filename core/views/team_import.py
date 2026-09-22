@@ -19,7 +19,7 @@ from django.views import View
 from django.views.generic.edit import FormView
 
 from core.csv_import import parse_teams_csv
-from core.forms import TeamImportUploadForm
+from core.forms.team import TeamImportUploadForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 

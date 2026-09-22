@@ -27,7 +27,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
-from core.forms import StageEntryForm
+from core.forms.tournament import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry
 from core.scopes import can_edit_tournament

@@ -9,7 +9,7 @@ checkbox/radio input — single or grouped — gets ``form-check-input``.
 import pytest
 from django import forms
 
-from core.forms import RefereeForm
+from core.forms.referee import RefereeForm
 from core.forms_rendering import RcjBoundField
 from core.tests.factories import LeagueFactory, TournamentFactory
 

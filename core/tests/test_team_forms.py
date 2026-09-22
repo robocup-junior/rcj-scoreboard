@@ -3,7 +3,7 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from core.forms import TeamForm, TeamImportUploadForm
+from core.forms.team import TeamForm, TeamImportUploadForm
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db

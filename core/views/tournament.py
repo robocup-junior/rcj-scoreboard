@@ -24,7 +24,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 from django.views.generic.edit import DeleteView, FormView, UpdateView
 
-from core.forms import TournamentCreateForm, TournamentUpdateForm
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
