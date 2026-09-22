@@ -323,3 +323,13 @@ class InspectionFactory(factory.django.DjangoModelFactory):
     robot = factory.SubFactory(RobotFactory)
     inspection_date = factory.LazyFunction(datetime.date.today)
     result = Inspection.Result.PASS
+
+
+class RobotPhotoFactory(factory.django.DjangoModelFactory):
+    """Writes a real 10x10 PNG, so point ``settings.MEDIA_ROOT`` at a tmp dir first."""
+
+    class Meta:
+        model = "soccer.RobotPhoto"
+
+    robot = factory.SubFactory(RobotFactory)
+    image = factory.django.ImageField(filename="robot.png", format="PNG", width=10, height=10)
