@@ -1,40 +1,12 @@
-"""Host-initiated manual referee assignment.
-
-Unlike the auto-placer (which goes through the strict ``MatchReferee.clean()``), this
-path enforces only the hard structural guards and reports availability / eligibility /
-team-conflict problems as non-blocking warnings.
-"""
+"""Manual referee assignment: hard structural guards only; ``clean()`` rules become warnings."""
 
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
 from django.db.models import F
 
-from soccer.models import (
-    MatchReferee,
-    Referee,
-    RefereeAvailability,
-    RefereeLeagueEligibility,
-    RefereeTeamConflict,
-)
-from soccer.scheduling import effective_match_duration
-
-
-def _has_covering_window(referee, match) -> bool:
-    end = match.scheduled_start + effective_match_duration(match)
-    return RefereeAvailability.objects.filter(
-        referee=referee, starts_at__lte=match.scheduled_start, ends_at__gte=end
-    ).exists()
-
-
-def _conflicted_sides(referee, match) -> list[str]:
-    team_ids = {"home": match.home_team_id, "away": match.away_team_id}
-    conflicted = set(
-        RefereeTeamConflict.objects.filter(
-            referee=referee, team_id__in=[tid for tid in team_ids.values() if tid is not None]
-        ).values_list("team_id", flat=True)
-    )
-    return [side for side, tid in team_ids.items() if tid in conflicted]
+from soccer.models import MatchReferee, Referee
+from soccer.models.referee import has_covering_availability, team_conflict_message
 
 
 def assignment_warnings(match, referee) -> list[str]:
@@ -42,20 +14,17 @@ def assignment_warnings(match, referee) -> list[str]:
     warnings: list[str] = []
     if match.scheduled_start is None:
         warnings.append("Match is not scheduled yet — availability can't be checked.")
-    elif not _has_covering_window(referee, match):
+    elif not has_covering_availability(referee, match):
         warnings.append("No availability window covering this match slot.")
-    if not RefereeLeagueEligibility.objects.filter(
-        referee=referee, league_id=match.stage.league_id
-    ).exists():
+    if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
         warnings.append(f"Referee is not marked eligible for {match.stage.league.name}.")
-    if sides := _conflicted_sides(referee, match):
-        suffix = "s" if len(sides) > 1 else ""
-        warnings.append(f"Referee has a conflict with the {' and '.join(sides)} team{suffix}.")
+    if conflict := team_conflict_message(referee, match):
+        warnings.append(conflict)
     return warnings
 
 
 class AssignmentError(Exception):
-    """A manual assignment violated a hard structural guard."""
+    pass
 
 
 def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchReferee:

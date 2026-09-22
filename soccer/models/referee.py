@@ -115,12 +115,8 @@ class RefereeAvailability(models.Model):
             tz = zoneinfo.ZoneInfo(t.timezone)
         except zoneinfo.ZoneInfoNotFoundError as exc:
             raise ValidationError(
-                {
-                    "__all__": (
-                        f"Tournament timezone {t.timezone!r} is not a valid "
-                        f"IANA zone; cannot evaluate availability window."
-                    )
-                }
+                f"Tournament timezone {t.timezone!r} is not a valid "
+                "IANA zone; cannot evaluate availability window."
             ) from exc
         window_start = datetime.datetime.combine(t.start_date, datetime.time(0, 0), tzinfo=tz)
         window_end = datetime.datetime.combine(
@@ -129,11 +125,8 @@ class RefereeAvailability(models.Model):
         if self.ends_at <= window_start or self.starts_at >= window_end:
             raise ValidationError(
                 {
-                    "starts_at": (
-                        "Availability window is fully outside the tournament's "
-                        f"date range [{t.start_date} .. {t.end_date}] "
-                        f"({t.timezone})."
-                    )
+                    "starts_at": "Availability window is fully outside the tournament's "
+                    f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
                 }
             )
 
@@ -170,11 +163,9 @@ class RefereeLeagueEligibility(models.Model):
         if self.league.tournament_id != self.referee.tournament_id:
             raise ValidationError(
                 {
-                    "league": (
-                        "League must belong to the referee's tournament "
-                        f"(referee tournament={self.referee.tournament_id}, "
-                        f"league tournament={self.league.tournament_id})."
-                    )
+                    "league": "League must belong to the referee's tournament "
+                    f"(referee tournament={self.referee.tournament_id}, "
+                    f"league tournament={self.league.tournament_id})."
                 }
             )
 
@@ -214,23 +205,17 @@ class RefereeTeamConflict(models.Model):
         if self.team.league.tournament_id != self.referee.tournament_id:
             raise ValidationError(
                 {
-                    "team": (
-                        "Team must belong to a league in the referee's "
-                        f"tournament (referee tournament="
-                        f"{self.referee.tournament_id}, team tournament="
-                        f"{self.team.league.tournament_id})."
-                    )
+                    "team": "Team must belong to a league in the referee's tournament "
+                    f"(referee tournament={self.referee.tournament_id}, "
+                    f"team tournament={self.team.league.tournament_id})."
                 }
             )
 
 
 class MatchReferee(models.Model):
-    """Referee <-> Match assignment with a role.
+    """``clean()`` also runs from ``save()`` and the M2M ``pre_add`` signal.
 
-    ``clean()`` (also run from ``save()`` and the M2M ``pre_add`` signal) requires an
-    aware ``scheduled_start``, a non-bye match, an active referee in the same
-    tournament with a covering availability window, league eligibility, and no
-    team conflict. ``soccer.scheduling.check_referee_eligibility`` mirrors these.
+    ``soccer.scheduling._ref_eligible_for_slot`` mirrors its rules.
     """
 
     class Role(models.TextChoices):
@@ -287,85 +272,76 @@ class MatchReferee(models.Model):
         super().clean()
         if self.match_id is None or self.referee_id is None:
             return
-        from soccer.scheduling import effective_match_duration
-
         match, referee = self.match, self.referee
-
         if match.scheduled_start is None:
             raise ValidationError(
                 {
-                    "match": (
-                        "Match must be scheduled (scheduled_start set) "
-                        "before a referee can be assigned."
-                    )
+                    "match": "Match must be scheduled (scheduled_start set) before a referee can be assigned."
                 }
             )
         if dj_timezone.is_naive(match.scheduled_start):
             raise ValidationError(
                 {
-                    "match": (
-                        "Match scheduled_start must be a timezone-aware "
-                        "datetime before a referee can be assigned."
-                    )
+                    "match": "Match scheduled_start must be a timezone-aware datetime "
+                    "before a referee can be assigned."
                 }
             )
         if match.is_bye:
             raise ValidationError({"match": "Cannot assign a referee to a bye match."})
         if not referee.active:
             raise ValidationError({"referee": "Referee is not active and cannot be assigned."})
-
         match_tournament_id = match.stage.league.tournament_id
         if match_tournament_id != referee.tournament_id:
             raise ValidationError(
                 {
-                    "referee": (
-                        "Referee and match must belong to the same tournament "
-                        f"(referee tournament={referee.tournament_id}, "
-                        f"match tournament={match_tournament_id})."
-                    )
+                    "referee": "Referee and match must belong to the same tournament "
+                    f"(referee tournament={referee.tournament_id}, "
+                    f"match tournament={match_tournament_id})."
                 }
             )
+        if not has_covering_availability(referee, match):
+            from soccer.scheduling import effective_match_duration
 
-        match_end = match.scheduled_start + effective_match_duration(match)
-        if not RefereeAvailability.objects.filter(
-            referee=referee, starts_at__lte=match.scheduled_start, ends_at__gte=match_end
-        ).exists():
+            end = match.scheduled_start + effective_match_duration(match)
             raise ValidationError(
                 {
-                    "referee": (
-                        "Referee has no availability window covering this match "
-                        f"[{match.scheduled_start} .. {match_end}]."
-                    )
+                    "referee": "Referee has no availability window covering this match "
+                    f"[{match.scheduled_start} .. {end}]."
                 }
             )
-
-        if not RefereeLeagueEligibility.objects.filter(
-            referee=referee, league_id=match.stage.league_id
-        ).exists():
+        if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
             raise ValidationError(
                 {
-                    "referee": (
-                        f"Referee is not eligible to officiate this league ({match.stage.league})."
-                    )
+                    "referee": f"Referee is not eligible to officiate this league ({match.stage.league})."
                 }
             )
+        if message := team_conflict_message(referee, match):
+            raise ValidationError({"referee": message})
 
-        team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
-        conflicted = set(
-            RefereeTeamConflict.objects.filter(referee=referee, team_id__in=team_ids).values_list(
-                "team_id", flat=True
-            )
-        )
-        if conflicted:
-            sides = [
-                s
-                for s, tid in (("home", match.home_team_id), ("away", match.away_team_id))
-                if tid in conflicted
-            ]
-            suffix = "s" if len(sides) > 1 else ""
-            raise ValidationError(
-                {"referee": f"Referee has a conflict with the {' and '.join(sides)} team{suffix}."}
-            )
+
+def has_covering_availability(referee, match) -> bool:
+    """True if one availability window spans the whole (scheduled) match."""
+    from soccer.scheduling import effective_match_duration
+
+    end = match.scheduled_start + effective_match_duration(match)
+    return referee.availability.filter(
+        starts_at__lte=match.scheduled_start, ends_at__gte=end
+    ).exists()
+
+
+def team_conflict_message(referee, match) -> str | None:
+    """Names every conflicted side, so a host doesn't fix one and then discover the other."""
+    sides = {"home": match.home_team_id, "away": match.away_team_id}
+    conflicted = set(
+        referee.conflicts.filter(
+            team_id__in=[tid for tid in sides.values() if tid is not None]
+        ).values_list("team_id", flat=True)
+    )
+    names = [side for side, tid in sides.items() if tid in conflicted]
+    if not names:
+        return None
+    suffix = "s" if len(names) > 1 else ""
+    return f"Referee has a conflict with the {' and '.join(names)} team{suffix}."
 
 
 @receiver(m2m_changed, sender=MatchReferee)
