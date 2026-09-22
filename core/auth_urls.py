@@ -1,4 +1,4 @@
-"""URLs for the magic-link auth flow (§10.1). Mounted at /accounts/."""
+"""Magic-link auth URLs, mounted at /accounts/."""
 
 from django.urls import path
 
