@@ -1,99 +1,128 @@
 import datetime as dt
 
 import pytest
+from django.db import IntegrityError
 from django.test import RequestFactory
+from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
 from soccer.api.auth import authenticate_capability_token
-from soccer.models import MatchCapabilityToken
+from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
+from soccer.models import ResultSubmission
 from soccer.tests.factories import MatchFactory
+from soccer.tests.referee_api_helpers import mint_editor_token
 
 pytestmark = pytest.mark.django_db
 
 
-def _editor_token():
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=league),
-        away_team=TeamFactory(league=league),
+@pytest.fixture
+def minted():
+    return mint_editor_token(MatchFactory())
+
+
+def _auth(header):
+    return authenticate_capability_token(RequestFactory().get("/", HTTP_AUTHORIZATION=header))
+
+
+def test_mint_stores_only_the_secret_hash(minted):
+    token, raw, _ = minted
+    selector, _, secret = raw.partition(".")
+    assert token.selector == selector
+    assert token.verifier_hash != secret
+    assert token.verify_secret(secret) is True
+    assert token.verify_secret("wrong") is False
+    assert token.is_live() is True
+
+
+def test_result_submission_unique_per_token_and_key(minted):
+    token = minted[0]
+    ResultSubmission.objects.create(
+        token=token, idempotency_key="k1", request_hash="h", response_status=200, response_body={}
     )
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    token, raw = MatchCapabilityToken.mint(
-        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
-    )
-    return token, raw, editor
+    with pytest.raises(IntegrityError):
+        ResultSubmission.objects.create(
+            token=token,
+            idempotency_key="k1",
+            request_hash="h2",
+            response_status=200,
+            response_body={},
+        )
 
 
-def _req(raw):
-    return RequestFactory().get("/", HTTP_AUTHORIZATION=f"Bearer {raw}")
+def test_valid_token_authenticates(minted):
+    token, raw, _ = minted
+    assert _auth(f"Bearer {raw}").pk == token.pk
 
 
-def test_valid_token_authenticates():
-    token, raw, _ = _editor_token()
-    assert authenticate_capability_token(_req(raw)).pk == token.pk
+def test_consumed_token_still_authenticates(minted):
+    # Replays re-authenticate to fetch the stored reply; single-use is enforced by the view.
+    token, raw, _ = minted
+    token.consumed_at = timezone.now()
+    token.save(update_fields=["consumed_at"])
+    assert _auth(f"Bearer {raw}") is not None
 
 
 @pytest.mark.parametrize("header", ["", "Bearer ", "Bearer nodothere", "Token x.y"])
-def test_malformed_headers_return_none(header):
-    assert (
-        authenticate_capability_token(RequestFactory().get("/", HTTP_AUTHORIZATION=header)) is None
-    )
+def test_malformed_headers_fail(header):
+    assert _auth(header) is None
 
 
-def test_wrong_secret_returns_none():
-    _token, raw, _ = _editor_token()
-    selector = raw.split(".")[0]
-    assert authenticate_capability_token(_req(f"{selector}.wrongsecret")) is None
+def test_wrong_secret_fails(minted):
+    selector = minted[1].split(".")[0]
+    assert _auth(f"Bearer {selector}.wrongsecret") is None
 
 
-def test_revoked_membership_after_mint_returns_none():
-    _token, raw, editor = _editor_token()
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("expires_at", timezone.now() - dt.timedelta(minutes=1)),
+        ("revoked_at", timezone.now()),
+    ],
+)
+def test_expired_or_revoked_token_fails(minted, field, value):
+    token, raw, _ = minted
+    setattr(token, field, value)
+    token.save(update_fields=[field])
+    assert token.is_live() is False
+    assert _auth(f"Bearer {raw}") is None
+
+
+def test_minter_losing_edit_rights_fails(minted):
+    _token, raw, editor = minted
     TournamentMembership.objects.filter(user=editor).delete()
-    assert authenticate_capability_token(_req(raw)) is None
+    assert _auth(f"Bearer {raw}") is None
 
 
-def test_inactive_user_returns_none():
-    _token, raw, editor = _editor_token()
+def test_deactivated_minter_fails(minted):
+    _token, raw, editor = minted
     editor.is_active = False
     editor.save(update_fields=["is_active"])
-    assert authenticate_capability_token(_req(raw)) is None
+    assert _auth(f"Bearer {raw}") is None
 
 
-def test_consumed_token_still_authenticates():
-    # A consumed token must STILL pass auth: an idempotent replay of the same
-    # submission re-authenticates and returns the stored response. Single-use is
-    # enforced downstream (in the result view), not by failing auth here.
-    token, raw, _ = _editor_token()
-    token.consumed_at = token.expires_at
-    token.save(update_fields=["consumed_at"])
-    assert authenticate_capability_token(_req(raw)) is not None
+ENDPOINTS = [
+    ("get", "soccer_api:match_detail", MatchDetailAPIView),
+    ("post", "soccer_api:match_result", MatchResultAPIView),
+]
 
 
-def test_expired_token_returns_none():
-    # Spec §9: expired tokens fail auth (exercise is_live() via the authenticator).
-    token, raw, _ = _editor_token()
-    token.expires_at = token.expires_at - dt.timedelta(hours=4)
-    token.save(update_fields=["expires_at"])
-    assert authenticate_capability_token(_req(raw)) is None
+@pytest.mark.parametrize("method, url_name, _view", ENDPOINTS)
+def test_missing_token_is_401(client, method, url_name, _view):
+    resp = getattr(client, method)(reverse(url_name), content_type="application/json")
+    assert resp.status_code == 401
+    assert resp.json() == {"ok": False, "reason": "unauthorized"}
 
 
-def test_revoked_token_returns_none():
-    # Spec §9: revoked tokens fail auth.
-    token, raw, _ = _editor_token()
-    token.revoked_at = token.expires_at
-    token.save(update_fields=["revoked_at"])
-    assert authenticate_capability_token(_req(raw)) is None
+@pytest.mark.parametrize("method, url_name, view", ENDPOINTS)
+def test_rate_limited_is_429(client, monkeypatch, method, url_name, view):
+    original = getattr(view, method)
+
+    def limited(self, request, *args, **kwargs):
+        request.limited = True
+        return original(self, request, *args, **kwargs)
+
+    monkeypatch.setattr(view, method, limited)
+    resp = getattr(client, method)(reverse(url_name), content_type="application/json")
+    assert resp.status_code == 429
+    assert resp.json() == {"ok": False, "reason": "rate_limited"}

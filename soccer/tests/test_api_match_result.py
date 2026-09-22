@@ -1,1275 +1,542 @@
-# soccer/tests/test_api_match_result.py
 import datetime as dt
 import logging
 
 import pytest
+from auditlog.models import LogEntry
 from django.db.models import F
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
-from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from core.tests.factories import TeamFactory, UserFactory
+from soccer.api import views as api_views
+from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
+from soccer.models import Match, ResultSubmission
 from soccer.tests.factories import (
     LeagueInspectionProfileFactory,
     MatchFactory,
     ModuleFactory,
     RobotFactory,
 )
+from soccer.tests.referee_api_helpers import mint_editor_token
 
 pytestmark = pytest.mark.django_db
 
-URL = None  # resolved per test via reverse
+OLD_MAC, OTHER_MAC, NEW_MAC = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EF:01"
 
 
-def _setup():
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=league),
-        away_team=TeamFactory(league=league),
-        status=Match.Status.SCHEDULED,
-    )
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    token, raw = MatchCapabilityToken.mint(
-        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
-    )
-    return match, token, raw, editor
+@pytest.fixture
+def match():
+    return MatchFactory()
 
 
-def _post(client, raw, body):
-    return client.post(
-        reverse("soccer_api:match_result"),
-        data=body,
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {raw}",
-    )
+@pytest.fixture
+def minted(match):
+    return mint_editor_token(match)
 
 
-def _api_log_reasons(caplog):
-    return [record.reason for record in caplog.records if record.name == "soccer.api.views"]
+@pytest.fixture
+def token(minted):
+    return minted[0]
 
 
-def test_happy_path_completes_match(client):
-    match, token, raw, editor = _setup()
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["ok"] is True and body["home_goals"] == 2
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-    assert match.reported_by_id == editor.pk
-    token.refresh_from_db()
-    assert token.consumed_at is not None
+@pytest.fixture
+def editor(minted):
+    return minted[2]
 
 
-def test_replay_same_key_returns_original_200(client):
-    match, token, raw, _ = _setup()
-    body = {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"}
-    first = _post(client, raw, body)
-    second = _post(client, raw, body)
-    assert second.status_code == 200
-    assert second.json() == first.json()
-    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
+@pytest.fixture
+def submit(client, match, minted):
+    """POST a 2:1 result under key ``k1`` at the match's in-memory version; kwargs override."""
 
-
-def test_same_key_different_payload_is_409_reuse(client):
-    match, _token, raw, _ = _setup()
-    _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 5, "away_goals": 5, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
-
-
-def test_temporary_hotfix_accepts_stale_version_while_scheduled(client):
-    match, token, raw, editor = _setup()
-    original_version = match.version
-    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["ok"] is True
-    assert body["version"] == original_version + 2
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-    assert match.home_goals == 1
-    assert match.away_goals == 0
-    assert match.reported_by_id == editor.pk
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-
-
-def test_temporary_hotfix_preserves_conflict_after_team_reassignment(client):
-    match, _token, raw, _editor = _setup()
-    original_version = match.version
-    replacement = TeamFactory(league=match.stage.league)
-    match.home_team = replacement
-    match.save(update_fields=["home_team"])
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 1, "away_goals": 0, "version": original_version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "conflict"
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-    assert match.home_goals is None
-    assert match.away_goals is None
-    assert match.home_team_id == replacement.pk
-
-
-def test_host_completed_first_is_terminal(client):
-    match, _token, raw, _editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=3, away_goals=3, reported_by=UserFactory()
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "terminal"
-
-
-def test_recognize_own_committed_write_after_lost_response(client):
-    # Simulate: CAS already committed our result, but the ResultSubmission
-    # row was never written (crash). A retry must return 200, not 409.
-    match, _token, raw, editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=editor
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-
-
-def test_missing_idempotency_key_is_422(client):
-    match, _token, raw, _ = _setup()
-    resp = _post(client, raw, {"home_goals": 1, "away_goals": 0, "version": match.version})
-    assert resp.status_code == 422
-    assert "idempotency_key" in resp.json()["errors"]
-
-
-def test_new_key_after_success_on_consumed_token_is_refused(client):
-    # After a successful submit the token is consumed; a NEW idempotency key
-    # with the same score must be refused (single-use), not accepted as a
-    # second 200 "replay" recording another ResultSubmission. The spent token is
-    # caught by the pre-CAS consumed-gate -> 409 "consumed".
-    match, token, raw, _ = _setup()
-    first = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert first.status_code == 200
-    match.refresh_from_db()
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "consumed"
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-
-
-def test_spent_token_cannot_overwrite_reopened_match(client):
-    # P1 (Codex PR review): a consumed token must not win the CAS after the match
-    # is reopened to SCHEDULED. A fresh idempotency_key at the reopened version
-    # must be refused BEFORE the write, leaving the reopened row untouched.
-    match, token, raw, _editor = _setup()
-    _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    # Host reopens the match: back to SCHEDULED, goals cleared, version bumped.
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.SCHEDULED,
-        home_goals=None,
-        away_goals=None,
-        home_points=None,
-        away_points=None,
-        version=F("version") + 1,
-    )
-    match.refresh_from_db()
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 5, "away_goals": 0, "version": match.version, "idempotency_key": "k2"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "consumed"
-    match.refresh_from_db()
-    # The reopened row was NOT overwritten by the spent token.
-    assert match.status == Match.Status.SCHEDULED
-    assert match.home_goals is None and match.away_goals is None
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-
-
-def test_recognize_own_write_reruns_propagation(client, monkeypatch):
-    # Crash recovery: our token committed the CAS but never finalized, so the
-    # match is COMPLETED, consumed_at is still None, and no ResultSubmission
-    # exists. The retry must RE-RUN propagation (not hardcode False).
-    import soccer.api.views as api_views
-
-    match, token, raw, editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=editor
-    )
-    monkeypatch.setattr(
-        api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 200
-    # propagation_failed reflects the (patched) resolver return, proving it ran.
-    assert resp.json()["propagation_failed"] is True
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-
-
-def test_recovery_does_not_claim_host_completion(client):
-    # The match was completed by a DIFFERENT user (a Host, by hand) while the
-    # token was never consumed. recognize-own-write must NOT fire (reporter
-    # differs) — the referee's late write is terminal, never claiming the Host's.
-    match, _token, raw, _ = _setup()
-    host = UserFactory()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=host
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "terminal"
-
-
-def test_no_token_is_401(client):
-    # Spec §9: 401 on both GET and POST when unauthenticated.
-    resp = client.post(reverse("soccer_api:match_result"), data={}, content_type="application/json")
-    assert resp.status_code == 401
-    assert resp.json()["reason"] == "unauthorized"
-
-
-def test_result_rate_limited(client, monkeypatch):
-    # Mirror the GET 429 test: inject request.limited=True before the real post.
-    from soccer.api.views import MatchResultAPIView
-
-    original_post = MatchResultAPIView.post
-
-    def post_with_limited(self, request, *args, **kwargs):
-        request.limited = True
-        return original_post(self, request, *args, **kwargs)
-
-    monkeypatch.setattr(MatchResultAPIView, "post", post_with_limited)
-    resp = client.post(reverse("soccer_api:match_result"), data={}, content_type="application/json")
-    assert resp.status_code == 429
-    assert resp.json()["reason"] == "rate_limited"
-
-
-def test_cas_miss_same_key_different_payload_is_reuse(client, monkeypatch):
-    # A concurrent same-key request with a DIFFERENT payload: the winner records
-    # the key between our top-of-handler lookup and the CAS-miss re-check. The
-    # re-check must repeat the hash comparison and return 409 reuse, not a 200.
-    import soccer.api.views as api_views
-    from soccer.api.views import _request_hash
-
-    match, token, raw, _ = _setup()
-
-    def fake_cas(*args, **kwargs):
-        # Simulate the concurrent winner inserting the row with a DIFFERENT hash.
-        ResultSubmission.objects.create(
-            token=token,
-            idempotency_key="k1",
-            request_hash=_request_hash(9, 9, ""),
-            response_status=200,
-            response_body={"ok": True},
-        )
-        return False  # our CAS misses
-
-    monkeypatch.setattr(api_views, "commit_match_result_cas", fake_cas)
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
-
-
-def test_new_key_on_db_consumed_token_does_not_double_record(client):
-    # Token already consumed in the DB with one ResultSubmission (single-use).
-    # A new key with the same score must be refused (terminal), never a second
-    # ResultSubmission — even though the in-memory token would look unconsumed.
-    match, token, raw, editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=editor
-    )
-    token.consumed_at = token.expires_at
-    token.save(update_fields=["consumed_at"])
-    ResultSubmission.objects.create(
-        token=token,
-        idempotency_key="k1",
-        request_hash="x",
-        response_status=200,
-        response_body={"ok": True},
-    )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k2"},
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "consumed"
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-
-
-def test_happy_path_records_auditlog_actor(client):
-    # Spec §9: the auditlog actor for the write is token.created_by.
-    from auditlog.models import LogEntry
-
-    match, _token, raw, editor = _setup()
-    _post(
-        client,
-        raw,
-        {"home_goals": 1, "away_goals": 0, "version": match.version, "idempotency_key": "k1"},
-    )
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
-    assert entry is not None
-    assert entry.actor_id == editor.pk
-
-
-@pytest.mark.parametrize("bad_comment", [False, 0, [], {}])
-def test_falsey_nonstring_comment_is_422(client, bad_comment):
-    # A falsey non-string comment must be rejected, not coerced to "" and
-    # committed (which would also collide with a genuinely-empty comment hash).
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 1,
-            "away_goals": 0,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "comment": bad_comment,
-        },
-    )
-    assert resp.status_code == 422
-    assert "comment" in resp.json()["errors"]
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-
-
-def test_confirmations_accepted_and_stored(client):
-    # Both teams agreed: the two booleans are accepted, persisted on the Match,
-    # and reflected back in the success body.
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {
+    def send(**fields):
+        body = {
             "home_goals": 2,
             "away_goals": 1,
             "version": match.version,
             "idempotency_key": "k1",
-            "home_confirmed": True,
-            "away_confirmed": True,
-        },
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["home_confirmed"] is True
-    assert body["away_confirmed"] is True
-    match.refresh_from_db()
-    assert match.home_confirmed is True
-    assert match.away_confirmed is True
-
-
-def test_confirmations_absent_default_false(client):
-    # Existing clients send no confirmation fields: both default to False and are
-    # surfaced as False in the response.
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["home_confirmed"] is False
-    assert body["away_confirmed"] is False
-    match.refresh_from_db()
-    assert match.home_confirmed is False
-    assert match.away_confirmed is False
-
-
-def test_one_team_confirmed(client):
-    # A disagreeing team is submitted unconfirmed; the other is confirmed.
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 3,
-            "away_goals": 0,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-            "away_confirmed": False,
-        },
-    )
-    assert resp.status_code == 200
-    match.refresh_from_db()
-    assert match.home_confirmed is True
-    assert match.away_confirmed is False
-
-
-@pytest.mark.parametrize("field", ["home_confirmed", "away_confirmed"])
-@pytest.mark.parametrize("bad_value", [0, 1, "true", "false", [], {}])
-def test_nonbool_confirmation_is_422(client, field, bad_value):
-    # Strict bool: anything that is not a JSON true/false is rejected, and the
-    # match is left untouched (no commit).
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 1,
-            "away_goals": 0,
-            "version": match.version,
-            "idempotency_key": "k1",
-            field: bad_value,
-        },
-    )
-    assert resp.status_code == 422
-    assert field in resp.json()["errors"]
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-
-
-def test_identical_retry_with_confirmations_replays(client):
-    # Same key, same flags -> the stored 200 is replayed, no second row.
-    match, token, raw, _ = _setup()
-    body = {
-        "home_goals": 2,
-        "away_goals": 1,
-        "version": match.version,
-        "idempotency_key": "k1",
-        "home_confirmed": True,
-        "away_confirmed": False,
-    }
-    first = _post(client, raw, body)
-    second = _post(client, raw, body)
-    assert second.status_code == 200
-    assert second.json() == first.json()
-    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
-
-
-def test_same_key_different_confirmation_is_409_reuse(client):
-    # Confirmations are part of the request hash: a same-key resubmit that flips a
-    # confirmation flag is a key reuse, not a replay.
-    match, _token, raw, _ = _setup()
-    _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-            "away_confirmed": True,
-        },
-    )
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-            "away_confirmed": False,
-        },
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
-
-
-def test_request_hash_unchanged_when_actual_modules_absent():
-    from soccer.api.views import _request_hash
-
-    current = _request_hash(2, 1, "", False, False)
-    explicit_absent = _request_hash(
-        2,
-        1,
-        "",
-        False,
-        False,
-        actual_modules_present=False,
-        actual_modules={"home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}]},
-    )
-    assert explicit_absent == current
-
-
-def test_same_key_different_actual_modules_is_409_reuse(client):
-    match, _token, raw, _ = _setup()
-    body = {
-        "home_goals": 2,
-        "away_goals": 1,
-        "version": match.version,
-        "idempotency_key": "k1",
-        "actual_modules": {
-            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
-            "away": [],
-        },
-    }
-    first = _post(client, raw, body)
-    assert first.status_code == 200
-
-    changed = body | {
-        "actual_modules": {
-            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:02", "connected": True}],
-            "away": [],
+            **fields,
         }
-    }
-    resp = _post(client, raw, changed)
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
+        return client.post(
+            reverse("soccer_api:match_result"),
+            data=body,
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
+        )
+
+    return send
 
 
-def test_malformed_actual_modules_does_not_reject_score(client):
-    match, _token, raw, _ = _setup()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {"home": [{"robot": "one", "mac": [], "connected": "yes"}]},
-        },
+def _complete(match, reporter, **fields):
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=reporter, **fields
     )
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is True
+
+
+def _store(token, request_hash, body=None, key="k1"):
+    return ResultSubmission.objects.create(
+        token=token,
+        idempotency_key=key,
+        request_hash=request_hash,
+        response_status=200,
+        response_body=body or {"ok": True},
+    )
+
+
+def _modules_report(mac=NEW_MAC):
+    return {"home": [{"robot": 1, "mac": mac, "connected": True}], "away": []}
+
+
+# -- validation ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "fields, error_key",
+    [
+        ({"idempotency_key": None}, "idempotency_key"),
+        ({"idempotency_key": "   "}, "idempotency_key"),
+        ({"home_goals": -1}, "home_goals"),
+        ({"away_goals": True}, "away_goals"),
+        ({"version": "1.0"}, "version"),
+        *(({"comment": bad}, "comment") for bad in (False, 0, [], {}, "a\x00b")),
+        *(
+            ({field: bad}, field)
+            for field in ("home_confirmed", "away_confirmed")
+            for bad in (0, 1, "true", "false", [], {})
+        ),
+    ],
+)
+def test_invalid_body_is_422_and_leaves_match_untouched(submit, match, fields, error_key):
+    resp = submit(**fields)
+    assert resp.status_code == 422
+    body = resp.json()
+    assert (body["ok"], body["reason"]) == (False, "invalid")
+    assert error_key in body["errors"]
     match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
+    assert match.status == Match.Status.SCHEDULED
 
 
-def test_retry_of_pre_deploy_actual_modules_submission_replays(client):
-    from soccer.api.views import _request_hash
+def test_non_object_json_body_is_422(client, minted):
+    resp = client.post(
+        reverse("soccer_api:match_result"),
+        data="[1, 2]",
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
+    )
+    assert resp.status_code == 422
+    assert resp.json()["errors"] == {"__all__": ["malformed body"]}
 
-    match, token, raw, _ = _setup()
-    stored_hash = _request_hash(2, 1, "", False, False)
-    stored_body = {
+
+# -- happy path and replays --------------------------------------------------------
+
+
+def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
+    resp = submit()
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert resp.json() == {
         "ok": True,
         "code": match.code,
         "home_goals": 2,
         "away_goals": 1,
-        "home_points": 3,
-        "away_points": 0,
+        "home_points": match.home_points,
+        "away_points": match.away_points,
         "home_confirmed": False,
         "away_confirmed": False,
-        "version": match.version + 1,
+        "version": match.version,
         "propagation_failed": False,
     }
-    ResultSubmission.objects.create(
-        token=token,
-        idempotency_key="k1",
-        request_hash=stored_hash,
-        response_status=200,
-        response_body=stored_body,
-    )
-
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EE:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    assert resp.json() == stored_body
-    assert ResultSubmission.objects.filter(token=token, idempotency_key="k1").count() == 1
-
-
-def _inspection_match_with_modules():
-    tournament = TournamentFactory()
-    league = LeagueFactory(tournament=tournament)
-    LeagueInspectionProfileFactory(league=league, robots_per_team=2)
-    stage = StageFactory(league=league)
-    home = TeamFactory(league=league)
-    away = TeamFactory(league=league)
-    match = MatchFactory(stage=stage, home_team=home, away_team=away, status=Match.Status.SCHEDULED)
-    home_robot = RobotFactory(team=home, number=1)
-    away_robot = RobotFactory(team=away, number=1)
-    home_module = ModuleFactory(
-        tournament=tournament,
-        robot=home_robot,
-        mac_address="AA:BB:CC:DD:EE:01",
-    )
-    away_module = ModuleFactory(
-        tournament=tournament,
-        robot=away_robot,
-        mac_address="AA:BB:CC:DD:EE:02",
-    )
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    _token, raw = MatchCapabilityToken.mint(
-        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
-    )
-    return match, raw, home_module, away_module
-
-
-def test_actual_modules_updates_existing_comm_module_after_score_commit(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
-
-
-def test_actual_modules_reconciles_on_temporary_stale_version_acceptance(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    original_version = match.version
-    Match.objects.filter(pk=match.pk).update(version=original_version + 1)
-
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": original_version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
-
-
-def test_actual_modules_caps_rows_per_side_without_dropping_score(client, caplog):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    cap = 32
-    accepted_mac = "AA:BB:CC:DD:EF:01"
-    overflow_mac = "AA:BB:CC:DD:EF:02"
-    home_rows = [
-        {"robot": 1, "mac": accepted_mac, "connected": True},
-        *({"robot": 1, "mac": accepted_mac, "connected": True} for _ in range(cap - 1)),
-        {"robot": 1, "mac": overflow_mac, "connected": True},
-        {"robot": "one", "mac": [], "connected": "yes"},
-    ]
-
-    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
-        resp = _post(
-            client,
-            raw,
-            {
-                "home_goals": 2,
-                "away_goals": 1,
-                "version": match.version,
-                "idempotency_key": "k1",
-                "actual_modules": {
-                    "home": home_rows,
-                    "away": [],
-                },
-            },
-        )
-
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == accepted_mac
-    reasons = _api_log_reasons(caplog)
-    assert reasons.count("skipped_too_many_rows") == 1
-    overflow_logs = [
-        record
-        for record in caplog.records
-        if getattr(record, "reason", None) == "skipped_too_many_rows"
-    ]
-    assert [getattr(record, "side", None) for record in overflow_logs] == ["home"]
-    assert "skipped_malformed_row" not in reasons
-
-
-def test_actual_modules_skips_stale_report_when_later_played_match_already_submitted(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    later_match = MatchFactory(
-        stage=match.stage,
-        home_team=match.home_team,
-        away_team=TeamFactory(league=match.stage.league),
-        sequence=match.sequence + 1,
-        scheduled_start=(match.scheduled_start + dt.timedelta(hours=1))
-        if match.scheduled_start
-        else None,
-        status=Match.Status.SCHEDULED,
-    )
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor,
-        tournament=match.stage.league.tournament,
-        role=TournamentMembership.Role.EDITOR,
-    )
-    later_token, _later_raw = MatchCapabilityToken.mint(
-        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
-    )
-    ResultSubmission.objects.create(
-        token=later_token,
-        idempotency_key="later",
-        request_hash="later-hash",
-        response_status=200,
-        response_body={"ok": True},
-    )
-
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_actual_modules_skips_stale_report_for_later_scheduled_match(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    current_start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
-    match.sequence = 10
-    match.code = ""
-    match.scheduled_start = current_start
-    match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
-    later_match = MatchFactory(
-        stage=match.stage,
-        home_team=match.home_team,
-        away_team=TeamFactory(league=match.stage.league),
-        sequence=1,
-        scheduled_start=current_start + dt.timedelta(hours=1),
-        status=Match.Status.SCHEDULED,
-    )
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor,
-        tournament=match.stage.league.tournament,
-        role=TournamentMembership.Role.EDITOR,
-    )
-    later_token, _later_raw = MatchCapabilityToken.mint(
-        match=later_match, created_by=editor, ttl=dt.timedelta(hours=3)
-    )
-    ResultSubmission.objects.create(
-        token=later_token,
-        idempotency_key="later-scheduled",
-        request_hash="later-scheduled-hash",
-        response_status=200,
-        response_body={"ok": True},
-    )
-
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_actual_modules_invalid_mac_logs_invalid_reason(client, caplog):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-
-    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
-        resp = _post(
-            client,
-            raw,
-            {
-                "home_goals": 2,
-                "away_goals": 1,
-                "version": match.version,
-                "idempotency_key": "k1",
-                "actual_modules": {
-                    "home": [{"robot": 1, "mac": "not-a-mac", "connected": True}],
-                    "away": [],
-                },
-            },
-        )
-
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-    reasons = _api_log_reasons(caplog)
-    assert "skipped_invalid_mac" in reasons
-    assert "skipped_save_error" not in reasons
-
-
-def test_actual_modules_missing_robot_takes_precedence_over_bad_mac(client, caplog):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-
-    with caplog.at_level(logging.INFO, logger="soccer.api.views"):
-        resp = _post(
-            client,
-            raw,
-            {
-                "home_goals": 2,
-                "away_goals": 1,
-                "version": match.version,
-                "idempotency_key": "k1",
-                "actual_modules": {
-                    "home": [
-                        {"robot": 2, "mac": "", "connected": True},
-                        {"robot": 2, "mac": "not-a-mac", "connected": False},
-                    ],
-                    "away": [],
-                },
-            },
-        )
-
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-    reasons = _api_log_reasons(caplog)
-    assert reasons.count("skipped_missing_robot") == 2
-    assert "skipped_empty_mac" not in reasons
-    assert "skipped_invalid_mac" not in reasons
-
-
-def test_actual_modules_empty_mac_does_not_clear_existing_module(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "", "connected": False}],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_actual_modules_duplicate_mac_is_nonfatal_skip(client):
-    match, raw, home_module, away_module = _inspection_match_with_modules()
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": away_module.mac_address, "connected": True}],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    away_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-    assert away_module.mac_address == "AA:BB:CC:DD:EE:02"
-
-
-def test_actual_modules_replay_does_not_reconcile_new_body(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    body = {
-        "home_goals": 2,
-        "away_goals": 1,
-        "version": match.version,
-        "idempotency_key": "k1",
-        "actual_modules": {
-            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-            "away": [],
-        },
-    }
-    first = _post(client, raw, body)
-    assert first.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EF:01"
-
-    # Simulate an operator fixing the module after the first accepted write.
-    home_module.mac_address = "AA:BB:CC:DD:EF:02"
-    home_module.save(update_fields=["mac_address", "updated_at"])
-
-    replay = _post(client, raw, body)
-    assert replay.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EF:02"
-
-
-def test_actual_modules_record_race_rechecks_hash_before_reconcile(client, monkeypatch):
-    import soccer.api.views as api_views
-
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-
-    def record_mismatched_modules(self, token, idem, req_hash, status, out):
-        other_modules = {
-            "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True}],
-            "away": [],
-        }
-        other_hash = api_views._request_hash(
-            2,
-            1,
-            "",
-            False,
-            False,
-            actual_modules_present=True,
-            actual_modules=other_modules,
-        )
-        prior = ResultSubmission.objects.create(
-            token=token,
-            idempotency_key=idem,
-            request_hash=other_hash,
-            response_status=200,
-            response_body={"ok": True, "winner": "other"},
-        )
-        return prior.response_status, prior.response_body, prior
-
-    monkeypatch.setattr(api_views.MatchResultAPIView, "_record", record_mismatched_modules)
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "idempotency_key_reused"
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_actual_modules_missing_and_ambiguous_modules_are_nonfatal(client):
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-    # Robot 2 exists because the profile fields two robots, but it has no module.
-    RobotFactory(team=match.home_team, number=2)
-    ModuleFactory(
-        tournament=match.stage.league.tournament,
-        robot=home_module.robot,
-        mac_address="AA:BB:CC:DD:EE:03",
-    )
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [
-                    {"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True},
-                    {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
-                    {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
-                ],
-                "away": [],
-            },
-        },
-    )
-    assert resp.status_code == 200
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_actual_modules_reconciliation_exception_still_returns_success(client, monkeypatch):
-    import soccer.api.views as api_views
-
-    match, raw, home_module, _away_module = _inspection_match_with_modules()
-
-    def crash(*args, **kwargs):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "AA:BB:CC:DD:EF:01", "connected": True}],
-                "away": [],
-            },
-        },
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-    home_module.refresh_from_db()
-    assert home_module.mac_address == "AA:BB:CC:DD:EE:01"
-
-
-def test_recovery_rejects_mismatched_confirmation(client):
-    # Crash recovery, but the retry flips a confirmation flag (different payload,
-    # same idempotency key). Because the flags are part of the request hash, the
-    # "recognize our own write" predicate must NOT claim this as a replay — it is
-    # a different submission, so the already-COMPLETED match is terminal.
-    match, token, raw, editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED,
-        home_goals=2,
-        away_goals=1,
-        reported_by=editor,
-        home_confirmed=False,
-        away_confirmed=False,
-    )
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-        },
-    )
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "terminal"
-    assert ResultSubmission.objects.filter(token=token).count() == 0
+    assert match.status == Match.Status.COMPLETED
+    assert match.reported_by_id == editor.pk
+    assert (match.home_confirmed, match.away_confirmed) == (False, False)
     token.refresh_from_db()
-    assert token.consumed_at is None
+    assert token.consumed_at is not None
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
+    assert entry.actor_id == editor.pk
 
 
-def test_recovery_accepts_matching_confirmation(client):
-    # Genuine idempotent retry of a committed-but-unrecorded write: the flags
-    # match, so recovery fires and the recovered body reflects the stored
-    # confirmations (read off the row, not the request).
-    match, token, raw, editor = _setup()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED,
-        home_goals=2,
-        away_goals=1,
-        reported_by=editor,
-        home_confirmed=True,
-        away_confirmed=False,
-    )
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-            "away_confirmed": False,
-        },
-    )
+@pytest.mark.parametrize("home, away", [(True, True), (True, False)])
+def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
+    resp = submit(home_confirmed=home, away_confirmed=away)
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["home_confirmed"] is True
-    assert body["away_confirmed"] is False
+    assert (resp.json()["home_confirmed"], resp.json()["away_confirmed"]) == (home, away)
+    match.refresh_from_db()
+    assert (match.home_confirmed, match.away_confirmed) == (home, away)
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
+    assert entry.changes_dict["home_confirmed"] == ["False", "True"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
+def test_same_key_replay_returns_the_stored_response(submit, token, extra):
+    first = submit(**extra)
+    second = submit(**extra)
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ({}, {"home_goals": 5, "away_goals": 5}),
+        (
+            {"home_confirmed": True, "away_confirmed": True},
+            {"home_confirmed": True, "away_confirmed": False},
+        ),
+        ({"actual_modules": _modules_report(OLD_MAC)}, {"actual_modules": _modules_report()}),
+    ],
+)
+def test_same_key_different_payload_is_409_reuse(submit, first, second):
+    assert submit(**first).status_code == 200
+    resp = submit(**second)
+    assert resp.status_code == 409
+    assert resp.json() == {"ok": False, "reason": "idempotency_key_reused"}
+
+
+@pytest.mark.parametrize(
+    "stored_hash, extra, replayed",
+    [
+        (_legacy_request_hash(2, 1, ""), {}, True),
+        (_legacy_request_hash(2, 1, ""), {"home_confirmed": True}, False),
+        (_request_hash(2, 1, "", False, False), {"actual_modules": _modules_report()}, True),
+    ],
+)
+def test_historical_hash_shapes(submit, token, stored_hash, extra, replayed):
+    stored = _store(token, stored_hash, {"ok": True, "stored": True})
+    resp = submit(**extra)
+    if replayed:
+        assert resp.status_code == 200
+        assert resp.json() == stored.response_body
+    else:
+        assert resp.status_code == 409
+        assert resp.json()["reason"] == "idempotency_key_reused"
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_request_hash_ignores_modules_unless_present():
+    modules = _modules_report()
+    assert _request_hash(2, 1, "", actual_modules=modules) == _request_hash(2, 1, "")
+
+
+# -- single use ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+def test_new_key_on_a_consumed_token_is_409_consumed(submit, match, token, reopen):
+    assert submit().status_code == 200
+    if reopen:
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.SCHEDULED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+            version=F("version") + 1,
+        )
+    match.refresh_from_db()
+    resp = submit(home_goals=5, away_goals=0, idempotency_key="k2")
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "consumed"
+    assert resp.json()["current"]["status"] == match.status
+    match.refresh_from_db()
+    assert match.home_goals == (None if reopen else 2)
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_record_consumes_once_and_replays_under_the_lock(token):
+    view = MatchResultAPIView()
+    request_hash = _request_hash(2, 1, "")
+
+    status, body, first = view._record(token, "k1", request_hash, 200, {"n": 1})
+    assert (status, body, first.idempotency_key) == (200, {"n": 1}, "k1")
+    status, body, replay = view._record(token, "k1", request_hash, 200, {"n": 2})
+    assert (status, body, replay) == (200, {"n": 1}, first)
+    assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+# -- CAS misses and recovery -------------------------------------------------------
+
+
+def test_stale_version_accepted_after_bookkeeping_only_bump(submit, match, token, editor):
+    original = match.version
+    Match.objects.filter(pk=match.pk).update(version=original + 1)
+    resp = submit(home_goals=1, away_goals=0)
+    assert resp.status_code == 200
+    assert resp.json()["version"] == original + 2
+    match.refresh_from_db()
+    assert (match.status, match.home_goals, match.reported_by_id) == (
+        Match.Status.COMPLETED,
+        1,
+        editor.pk,
+    )
     token.refresh_from_db()
     assert token.consumed_at is not None
 
 
-def test_confirmations_recorded_in_auditlog(client):
-    # The confirmation flags are written via QuerySet.update(), so they only
-    # reach the audit diff if listed in MATCH_RESULT_AUDIT_FIELDS. A submit that
-    # flips home_confirmed must show up in the LogEntry change-set.
-    from auditlog.models import LogEntry
-
-    match, _token, raw, _ = _setup()
-    _post(
-        client,
-        raw,
-        {
-            "home_goals": 1,
-            "away_goals": 0,
+def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
+    stale_version = match.version
+    replacement = TeamFactory(league=match.stage.league)
+    match.home_team = replacement
+    match.save(update_fields=["home_team"])
+    resp = submit(version=stale_version)
+    assert resp.status_code == 409
+    match.refresh_from_db()
+    assert resp.json() == {
+        "ok": False,
+        "reason": "conflict",
+        "current": {
+            "status": "scheduled",
+            "home_goals": None,
+            "away_goals": None,
             "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
         },
-    )
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).order_by("-id").first()
-    assert entry is not None
-    assert entry.changes_dict["home_confirmed"] == ["False", "True"]
+    }
+    assert match.home_team_id == replacement.pk
 
 
-def test_legacy_hash_retry_replays(client):
-    # A ResultSubmission written before the confirmation fields existed stored a
-    # hash over (home, away, comment) only. A confirmation-free retry of the
-    # same key after the upgrade must still replay it, not return 409 — the new
-    # default-False fields would otherwise change the hash shape.
-    from soccer.api.views import _legacy_request_hash
+@pytest.mark.parametrize(
+    "goals, own_write, stored_confirmed, request_confirmed",
+    [
+        ((3, 3), False, False, False),
+        ((2, 1), False, False, False),
+        ((2, 1), True, False, True),
+    ],
+    ids=["other-result", "other-reporter", "confirmation-mismatch"],
+)
+def test_completed_elsewhere_is_409_terminal(
+    submit, match, token, editor, goals, own_write, stored_confirmed, request_confirmed
+):
+    reporter = editor if own_write else UserFactory()
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED,
+        home_goals=goals[0],
+        away_goals=goals[1],
+        reported_by=reporter,
+        home_confirmed=stored_confirmed,
+    )
+    resp = submit(home_confirmed=request_confirmed)
+    assert resp.status_code == 409
+    assert resp.json() == {
+        "ok": False,
+        "reason": "terminal",
+        "current": {
+            "status": "completed",
+            "home_goals": goals[0],
+            "away_goals": goals[1],
+            "version": match.version,
+            "reported_by": reporter.pk,
+        },
+    }
+    assert not ResultSubmission.objects.filter(token=token).exists()
+    token.refresh_from_db()
+    assert token.consumed_at is None
 
-    match, token, raw, _ = _setup()
-    stored_body = {"ok": True, "code": match.code, "home_goals": 2, "away_goals": 1}
-    ResultSubmission.objects.create(
-        token=token,
-        idempotency_key="k1",
-        request_hash=_legacy_request_hash(2, 1, ""),
-        response_status=200,
-        response_body=stored_body,
+
+def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, editor, monkeypatch):
+    _complete(match, editor, home_confirmed=True)
+    monkeypatch.setattr(
+        api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
     )
-    resp = _post(
-        client,
-        raw,
-        {"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
-    )
+    resp = submit(home_confirmed=True, away_confirmed=False)
     assert resp.status_code == 200
-    assert resp.json() == stored_body
+    body = resp.json()
+    assert (body["home_confirmed"], body["away_confirmed"]) == (True, False)
+    assert body["propagation_failed"] is True
+    token.refresh_from_db()
+    assert token.consumed_at is not None
 
 
-def test_legacy_hash_retry_with_confirmation_is_409(client):
-    # Back-compat must not swallow NEW information: a retry of a legacy row that
-    # now carries a confirmation flag is a different submission -> 409 reuse.
-    from soccer.api.views import _legacy_request_hash
+def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypatch):
+    def lose_to_different_payload(**kwargs):
+        _store(token, _request_hash(9, 9, ""))
+        return False
 
-    match, token, raw, _ = _setup()
-    ResultSubmission.objects.create(
-        token=token,
-        idempotency_key="k1",
-        request_hash=_legacy_request_hash(2, 1, ""),
-        response_status=200,
-        response_body={"ok": True},
-    )
-    resp = _post(
-        client,
-        raw,
-        {
-            "home_goals": 2,
-            "away_goals": 1,
-            "version": match.version,
-            "idempotency_key": "k1",
-            "home_confirmed": True,
-        },
-    )
+    monkeypatch.setattr(api_views, "commit_match_result_cas", lose_to_different_payload)
+    resp = submit(home_goals=1, away_goals=0)
     assert resp.status_code == 409
     assert resp.json()["reason"] == "idempotency_key_reused"
 
 
-def test_record_lock_branches(client):
-    # Direct unit test of _record's row-locked branches:
-    #   1st call  -> consumes token + stores the row, returns (200, body1, row)
-    #   same key  -> returns the STORED body1/row (replay under the lock), no 2nd row
-    #   diff key  -> None (single-use refusal on a consumed token), no 2nd row
-    from soccer.api.views import MatchResultAPIView, _request_hash
+# -- actual_modules reconciliation ---------------------------------------------------
 
-    _match, token, _raw, _editor = _setup()
-    view = MatchResultAPIView()
-    h = _request_hash(2, 1, "")
 
-    first = view._record(token, "k1", h, 200, {"ok": True, "n": 1})
-    assert first[:2] == (200, {"ok": True, "n": 1})
-    assert isinstance(first[2], ResultSubmission)
-    assert first[2].token == token
-    assert first[2].idempotency_key == "k1"
+@pytest.fixture
+def modules(match):
+    """Profile fielding two robots; robot 1 on each side has one comm module."""
+    tournament = match.stage.league.tournament
+    LeagueInspectionProfileFactory(league=match.stage.league, robots_per_team=2)
+    home = ModuleFactory(
+        tournament=tournament,
+        robot=RobotFactory(team=match.home_team, number=1),
+        mac_address=OLD_MAC,
+    )
+    away = ModuleFactory(
+        tournament=tournament,
+        robot=RobotFactory(team=match.away_team, number=1),
+        mac_address=OTHER_MAC,
+    )
+    return home, away
 
-    replay = view._record(token, "k1", h, 200, {"ok": True, "n": 2})
-    assert replay[:2] == (200, {"ok": True, "n": 1})  # stored body, not the new one
-    assert isinstance(replay[2], ResultSubmission)
-    assert replay[2].token == token
-    assert replay[2].idempotency_key == "k1"
-    stored = ResultSubmission.objects.get(token=token, idempotency_key="k1")
-    assert first[2] == stored
-    assert replay[2] == stored
 
-    refused = view._record(token, "k2", h, 200, {"ok": True, "n": 3})
-    assert refused is None  # different key on a consumed token
+@pytest.fixture
+def reasons(caplog):
+    caplog.set_level(logging.INFO, logger="soccer.api.views")
 
-    assert ResultSubmission.objects.filter(token=token).count() == 1
+    def collect():
+        return [r.reason for r in caplog.records if r.name == "soccer.api.views"]
+
+    return collect
+
+
+@pytest.mark.parametrize("stale_version", [False, True])
+def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons, stale_version):
+    if stale_version:
+        Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
+    resp = submit(actual_modules=_modules_report())
+    assert resp.status_code == 200
+    modules[0].refresh_from_db()
+    assert modules[0].mac_address == NEW_MAC
+    assert "applied" in reasons()
+
+
+@pytest.mark.parametrize(
+    "home_rows, expected, absent",
+    [
+        ([{"robot": "one", "mac": [], "connected": "yes"}], ["skipped_malformed_row"], []),
+        ([{"robot": 1, "mac": "not-a-mac", "connected": True}], ["skipped_invalid_mac"], []),
+        ([{"robot": 1, "mac": "", "connected": False}], ["skipped_empty_mac"], []),
+        ([{"robot": 1, "mac": OTHER_MAC, "connected": True}], ["skipped_duplicate_mac"], []),
+        ([{"robot": 1, "mac": OLD_MAC, "connected": True}], ["skipped_unchanged"], []),
+        (
+            [
+                {"robot": 2, "mac": "", "connected": True},
+                {"robot": 2, "mac": "not-a-mac", "connected": False},
+            ],
+            ["skipped_missing_robot", "skipped_missing_robot"],
+            ["skipped_empty_mac", "skipped_invalid_mac"],
+        ),
+    ],
+)
+def test_bad_rows_are_skipped_without_failing_the_score(
+    submit, match, modules, reasons, home_rows, expected, absent
+):
+    resp = submit(actual_modules={"home": home_rows, "away": []})
+    assert resp.status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+    home, away = modules
+    home.refresh_from_db()
+    away.refresh_from_db()
+    assert (home.mac_address, away.mac_address) == (OLD_MAC, OTHER_MAC)
+    logged = reasons()
+    assert [r for r in logged if r in expected] == expected
+    assert not set(absent) & set(logged)
+    assert "skipped_save_error" not in logged
+
+
+def test_missing_ambiguous_and_unfielded_modules_are_skipped(submit, match, modules, reasons):
+    home = modules[0]
+    RobotFactory(team=match.home_team, number=2)
+    ModuleFactory(tournament=home.tournament, robot=home.robot, mac_address="AA:BB:CC:DD:EE:03")
+    resp = submit(
+        actual_modules={
+            "home": [
+                {"robot": 1, "mac": NEW_MAC, "connected": True},
+                {"robot": 2, "mac": "AA:BB:CC:DD:EF:02", "connected": False},
+                {"robot": 3, "mac": "AA:BB:CC:DD:EF:03", "connected": False},
+            ],
+            "away": [],
+        }
+    )
+    assert resp.status_code == 200
+    home.refresh_from_db()
+    assert home.mac_address == OLD_MAC
+    assert reasons()[-3:] == [
+        "skipped_ambiguous_module",
+        "skipped_no_module",
+        "skipped_unfielded_robot",
+    ]
+
+
+def test_rows_beyond_the_per_side_cap_are_dropped(submit, match, modules, reasons, caplog):
+    accepted = {"robot": 1, "mac": NEW_MAC, "connected": True}
+    home_rows = [
+        *([accepted] * 32),
+        {"robot": 1, "mac": "AA:BB:CC:DD:EF:02", "connected": True},
+        {"robot": "one", "mac": [], "connected": "yes"},
+    ]
+    resp = submit(actual_modules={"home": home_rows, "away": []})
+    assert resp.status_code == 200
+    modules[0].refresh_from_db()
+    assert modules[0].mac_address == NEW_MAC
+    logged = reasons()
+    assert logged.count("skipped_too_many_rows") == 1
+    assert "skipped_malformed_row" not in logged
+    overflow = [r for r in caplog.records if getattr(r, "reason", None) == "skipped_too_many_rows"]
+    assert overflow[0].side == "home"
+
+
+@pytest.mark.parametrize("later_by", ["sequence", "scheduled_start"])
+def test_report_older_than_a_later_submitted_match_is_skipped(
+    submit, match, modules, reasons, later_by
+):
+    later = {"sequence": match.sequence + 1, "scheduled_start": match.scheduled_start}
+    if later_by == "scheduled_start":
+        start = dt.datetime(2026, 1, 1, 10, 0, tzinfo=dt.UTC)
+        match.sequence, match.code, match.scheduled_start = 10, "", start
+        match.save(update_fields=["sequence", "code", "scheduled_start", "updated_at"])
+        later = {"sequence": 1, "scheduled_start": start + dt.timedelta(hours=1)}
+    later_match = MatchFactory(
+        stage=match.stage,
+        home_team=match.home_team,
+        away_team=TeamFactory(league=match.stage.league),
+        **later,
+    )
+    _store(mint_editor_token(later_match)[0], "later-hash", key="later")
+
+    resp = submit(actual_modules=_modules_report())
+    assert resp.status_code == 200
+    modules[0].refresh_from_db()
+    assert modules[0].mac_address == OLD_MAC
+    assert "skipped_stale_report" in reasons()
+
+
+def test_replay_does_not_reconcile_again(submit, modules):
+    home = modules[0]
+    assert submit(actual_modules=_modules_report()).status_code == 200
+    home.mac_address = "AA:BB:CC:DD:EF:02"
+    home.save(update_fields=["mac_address", "updated_at"])
+    assert submit(actual_modules=_modules_report()).status_code == 200
+    home.refresh_from_db()
+    assert home.mac_address == "AA:BB:CC:DD:EF:02"
+
+
+def test_record_race_rechecks_the_hash_before_reconciling(submit, modules, monkeypatch):
+    def record_other_payload(self, token, idem, req_hash, status, out):
+        other_hash = _request_hash(
+            2,
+            1,
+            "",
+            actual_modules_present=True,
+            actual_modules=_modules_report("AA:BB:CC:DD:EF:02"),
+        )
+        prior = _store(token, other_hash, {"ok": True, "winner": "other"}, key=idem)
+        return prior.response_status, prior.response_body, prior
+
+    monkeypatch.setattr(MatchResultAPIView, "_record", record_other_payload)
+    resp = submit(actual_modules=_modules_report())
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "idempotency_key_reused"
+    modules[0].refresh_from_db()
+    assert modules[0].mac_address == OLD_MAC
+
+
+def test_reconciliation_crash_still_returns_success(submit, modules, monkeypatch):
+    def crash(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api_views, "_reconcile_actual_modules", crash)
+    resp = submit(actual_modules=_modules_report())
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    modules[0].refresh_from_db()
+    assert modules[0].mac_address == OLD_MAC
