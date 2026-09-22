@@ -1,10 +1,4 @@
-"""Cross-table soccer orchestration services.
-
-This package holds services that sit above the table-shape code in
-``core/`` and the pairing/bracket algorithms in ``soccer/fixtures/``.
-
-See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
-"""
+"""Cross-table orchestration services."""
 
 from soccer.services.auto_seed import (
     AutoSeedError,

@@ -2,9 +2,7 @@
 
 import datetime
 
-from django.core.validators import (
-    MinValueValidator,
-)
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -13,16 +11,7 @@ from core.models import Tournament
 
 
 class VenueAvailability(models.Model):
-    """One availability window for a venue on a specific date.
-
-    Multiple windows per (venue, date) are allowed (e.g. a morning/
-    afternoon split around a lunch break). ``starts_at`` and
-    ``ends_at`` are naive times interpreted in
-    ``venue.tournament.timezone`` on the associated ``date`` (parent
-    spec §11). Cross-midnight windows are rejected by
-    ``ends_at > starts_at``; real cross-midnight cases split into two
-    rows on adjacent dates.
-    """
+    """Naive times on ``date``, interpreted in the tournament's timezone; several per day allowed."""
 
     venue = models.ForeignKey(
         "core.Venue",
@@ -54,21 +43,10 @@ class VenueAvailability(models.Model):
 
 
 class ScheduleTemplate(models.Model):
-    """Per-tournament scheduling defaults, auto-created with Tournament.
-
-    ``tournament.schedule_template`` is expected to always exist —
-    materialised by ``_ensure_schedule_template`` on Tournament creation
-    and by the data-migration back-fill for pre-existing tournaments.
-    The ``DEFAULT_*`` class attributes are the single source of truth
-    shared with future resolvers (#41 league overrides, #26
-    auto-placement) and the :func:`soccer.scheduling.effective_match_duration`
-    resolver consumed by :meth:`MatchReferee.clean` (spec §5.2).
-    """
+    """Per-tournament scheduling defaults, auto-created with the Tournament."""
 
     DEFAULT_MATCH_DURATION = datetime.timedelta(minutes=25)
     DEFAULT_BREAK = datetime.timedelta(minutes=5)
-    # ``break_between_matches`` is allowed to be zero (back-to-back
-    # slots), so its minimum differs from ``default_match_duration``.
     MIN_MATCH_DURATION = datetime.timedelta(seconds=1)
     MIN_BREAK = datetime.timedelta(0)
 
@@ -96,10 +74,6 @@ class ScheduleTemplate(models.Model):
     class Meta:
         verbose_name = "schedule template"
         verbose_name_plural = "schedule templates"
-        # DB-level defence so direct ORM writes (``save()``,
-        # ``QuerySet.update``, ``bulk_create``) cannot bypass the
-        # MinValueValidator and persist nonsense durations that the
-        # scheduling generator (#26) would then trip over.
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),
@@ -121,13 +95,7 @@ class ScheduleTemplate(models.Model):
     dispatch_uid="soccer.create_schedule_template",
 )
 def _ensure_schedule_template(sender, instance, created, raw=False, **kwargs):
-    """Auto-create a ``ScheduleTemplate`` for a new Tournament.
-
-    Skip on ``raw=True`` so ``loaddata`` fixtures can carry their own
-    template row without the defaults insert clobbering values or
-    tripping the OneToOne unique constraint. ``get_or_create`` keeps
-    the signal idempotent against the data-migration back-fill.
-    """
+    """Skipped for ``loaddata`` (``raw``) so fixtures may carry their own template row."""
     if raw or not created:
         return
     ScheduleTemplate.objects.get_or_create(tournament=instance)
