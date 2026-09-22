@@ -1,142 +1,97 @@
-import datetime
-
 import pytest
-from django.utils import timezone
 
 from soccer import assignments
 from soccer.models import MatchReferee
-from soccer.tests.factories import (
-    MatchFactory,
-    RefereeAvailabilityFactory,
-    RefereeFactory,
-    RefereeLeagueEligibilityFactory,
-    RefereeTeamConflictFactory,
-    StageFactory,
-    TournamentFactory,
-)
+from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
+from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+
+pytestmark = pytest.mark.django_db
 
 
-def _wire_match(tournament=None):
-    """A scheduled match plus a referee in the same tournament."""
-    stage = StageFactory()
-    tournament = stage.league.tournament
-    start = timezone.now().replace(second=0, microsecond=0) + datetime.timedelta(days=1)
-    match = MatchFactory(stage=stage, scheduled_start=start)
-    referee = RefereeFactory(tournament=tournament)
-    return match, referee
+@pytest.fixture
+def match(stage):
+    return scheduled_match(stage)
 
 
-@pytest.mark.django_db
-def test_warnings_flags_missing_window_and_league():
-    match, referee = _wire_match()
-    # No availability window, no league eligibility, no conflicts.
-    warnings = assignments.assignment_warnings(match, referee)
-    assert any("availability window" in w for w in warnings)
-    assert any("eligible" in w for w in warnings)
+@pytest.fixture
+def bare_ref(tournament):
+    """No availability, eligibility or conflicts."""
+    return RefereeFactory(tournament=tournament)
 
 
-@pytest.mark.django_db
-def test_warnings_empty_when_fully_eligible():
-    match, referee = _wire_match()
-    RefereeLeagueEligibilityFactory(referee=referee, league=match.stage.league)
-    RefereeAvailabilityFactory(
-        referee=referee,
-        starts_at=match.scheduled_start - datetime.timedelta(hours=1),
-        ends_at=match.scheduled_start + datetime.timedelta(hours=2),
-    )
-    assert assignments.assignment_warnings(match, referee) == []
+def test_warnings_empty_when_fully_eligible(match):
+    assert assignments.assignment_warnings(match, eligible_referee(match.stage.league)) == []
 
 
-@pytest.mark.django_db
-def test_warnings_reports_team_conflict():
-    match, referee = _wire_match()
-    RefereeLeagueEligibilityFactory(referee=referee, league=match.stage.league)
-    RefereeAvailabilityFactory(
-        referee=referee,
-        starts_at=match.scheduled_start - datetime.timedelta(hours=1),
-        ends_at=match.scheduled_start + datetime.timedelta(hours=2),
-    )
-    RefereeTeamConflictFactory(referee=referee, team=match.home_team)
-    warnings = assignments.assignment_warnings(match, referee)
-    assert any("conflict with the home team" in w for w in warnings)
+def test_warnings_flag_missing_window_and_league(match, bare_ref):
+    warnings = assignments.assignment_warnings(match, bare_ref)
+    assert warnings == [
+        "No availability window covering this match slot.",
+        f"Referee is not marked eligible for {match.stage.league.name}.",
+    ]
 
 
-@pytest.mark.django_db
-def test_warnings_reports_unscheduled_match():
-    match, referee = _wire_match()
+def test_warnings_flag_unscheduled_match_and_conflicts(match):
+    ref = eligible_referee(match.stage.league)
+    RefereeTeamConflictFactory(referee=ref, team=match.home_team)
+    RefereeTeamConflictFactory(referee=ref, team=match.away_team)
     match.scheduled_start = None
-    match.save(update_fields=["scheduled_start"])
-    warnings = assignments.assignment_warnings(match, referee)
-    assert any("not scheduled" in w for w in warnings)
+    assert assignments.assignment_warnings(match, ref) == [
+        "Match is not scheduled yet — availability can't be checked.",
+        "Referee has a conflict with the home and away teams.",
+    ]
 
 
-@pytest.mark.django_db
-def test_assign_referee_succeeds_without_any_window():
-    """The core requirement: a window-less referee can still be assigned."""
-    match, referee = _wire_match()
-    mr = assignments.assign_referee(match, referee, role="main")
-    assert mr.pk is not None
+def test_assign_succeeds_without_any_window(match, bare_ref):
+    mr = assignments.assign_referee(match, bare_ref, role="main")
     assert mr.role == "main"
-    assert MatchReferee.objects.filter(match=match, referee=referee).count() == 1
+    assert MatchReferee.objects.filter(match=match, referee=bare_ref).count() == 1
 
 
-@pytest.mark.django_db
-def test_assign_referee_rejects_inactive():
-    match, referee = _wire_match()
-    referee.active = False
-    referee.save(update_fields=["active"])
-    with pytest.raises(assignments.AssignmentError, match="active"):
-        assignments.assign_referee(match, referee)
+def _inactive(match, ref):
+    ref.active = False
+    return ref
 
 
-@pytest.mark.django_db
-def test_assign_referee_rejects_cross_tournament():
-    match, _ = _wire_match()
-    other = RefereeFactory(tournament=TournamentFactory())
-    with pytest.raises(assignments.AssignmentError, match="different tournament"):
-        assignments.assign_referee(match, other)
+def _other_tournament(match, ref):
+    return RefereeFactory()
 
 
-@pytest.mark.django_db
-def test_assign_referee_rejects_duplicate():
-    match, referee = _wire_match()
-    assignments.assign_referee(match, referee)
-    with pytest.raises(assignments.AssignmentError, match="already assigned"):
-        assignments.assign_referee(match, referee)
+def _bye(match, ref):
+    match.is_bye = True
+    return ref
 
 
-@pytest.mark.django_db
-def test_assign_referee_rejects_unknown_role():
-    match, referee = _wire_match()
-    with pytest.raises(assignments.AssignmentError, match="role"):
-        assignments.assign_referee(match, referee, role="umpire")
+def _already_assigned(match, ref):
+    assignments.assign_referee(match, ref)
+    return ref
 
 
-@pytest.mark.django_db
-def test_assign_referee_rejects_bye():
-    match, referee = _wire_match()
-    match.is_bye = True  # in-memory: the guard reads the attribute and raises before any write
-    with pytest.raises(assignments.AssignmentError, match="bye"):
-        assignments.assign_referee(match, referee)
+@pytest.mark.parametrize(
+    "breakage, role, message",
+    [
+        (None, "umpire", "role"),
+        (_inactive, "main", "active"),
+        (_other_tournament, "main", "different tournament"),
+        (_bye, "main", "bye"),
+        (_already_assigned, "main", "already assigned"),
+    ],
+)
+def test_assign_hard_guards(match, bare_ref, breakage, role, message):
+    ref = breakage(match, bare_ref) if breakage else bare_ref
+    with pytest.raises(assignments.AssignmentError, match=message):
+        assignments.assign_referee(match, ref, role=role)
 
 
-@pytest.mark.django_db
-def test_assignable_excludes_inactive_and_already_assigned():
-    match, referee = _wire_match()
-    tournament = match.stage.league.tournament
+def test_assignable_excludes_inactive_and_already_assigned(tournament, match, bare_ref):
     other = RefereeFactory(tournament=tournament)
-    inactive = RefereeFactory(tournament=tournament, active=False)
-    assignments.assign_referee(match, referee)  # now assigned
-    ids = set(assignments.assignable_referees(match).values_list("pk", flat=True))
-    assert other.pk in ids
-    assert referee.pk not in ids  # already assigned
-    assert inactive.pk not in ids  # inactive
+    RefereeFactory(tournament=tournament, active=False)
+    assignments.assign_referee(match, bare_ref)
+    assert list(assignments.assignable_referees(match)) == [other]
 
 
-@pytest.mark.django_db
-def test_remove_referee_deletes_row():
-    match, referee = _wire_match()
-    mr = assignments.assign_referee(match, referee)
+def test_remove_referee_deletes_only_once(match, bare_ref):
+    mr = assignments.assign_referee(match, bare_ref)
     assert assignments.remove_referee(match, mr.pk) is True
-    assert MatchReferee.objects.filter(pk=mr.pk).count() == 0
-    assert assignments.remove_referee(match, mr.pk) is False  # already gone
+    assert not MatchReferee.objects.filter(pk=mr.pk).exists()
+    assert assignments.remove_referee(match, mr.pk) is False
