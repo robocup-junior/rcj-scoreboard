@@ -1,0 +1,14 @@
+<div class="table-wrap">
+  <table class="table table-sm">
+    <thead><tr><th>Match</th><th>Reason</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="mono">{{ row.match_code }}</td>
+          <td>{{ row.reason_label }}</td>
+          <td class="muted">{{ row.detail_text }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -1,38 +1,6 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "stage/action_confirm.html" %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
-  <span class="sep">/</span>
-  <span class="cur">Generate next round</span>
-{% endblock %}
-
-{% block tournament_heading %}
-  <span class="lg-code">{{ league.abbrev }}</span>
-  Generate next round · {{ stage.name }}
-{% endblock %}
-
-{% block tournament_content %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Round summary</div>
-    </div>
-    <dl class="kv">
-      <dt>Stage</dt>
-      <dd>{{ stage.name }} · Swiss</dd>
-      <dt>Current round</dt>
-      <dd>{% if plan.current_round_index %}{{ plan.current_round_index }}{% else %}—{% endif %} of {% if plan.swiss_rounds_max %}{{ plan.swiss_rounds_max }}{% else %}?{% endif %}</dd>
-      <dt>Target round</dt>
-      <dd>{{ plan.target_round_index }}</dd>
-      <dt>Active teams</dt>
-      <dd>{{ plan.active_entry_count }}</dd>
-      <dt>Matches to create</dt>
-      <dd>{{ plan.predicted_match_count }}</dd>
-    </dl>
-  </div>
-
+{% block before_preconditions %}
   {% if plan.bye_recipient_name %}
     <div class="alert alert-info" role="status">
       Odd team count: <strong>{{ plan.bye_recipient_name }}</strong>
@@ -42,9 +10,7 @@
 
   {% if plan.top_standings_has_results %}
     <div class="panel">
-      <div class="panel-head">
-        <div class="panel-title">Top of standings</div>
-      </div>
+      <div class="panel-head"><div class="panel-title">Top of standings</div></div>
       <ol class="standings-preview">
         {% for row in plan.top_standings %}
           <li>
@@ -56,41 +22,4 @@
       </ol>
     </div>
   {% endif %}
-
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Preconditions</div>
-    </div>
-    <ul class="precond-list">
-      {% for p in plan.preconditions %}
-        <li class="precond precond-{{ p.status }}">
-          {# SR-only status word: visual indicator is a coloured circle, conveys nothing without colour. #}
-          <span class="visually-hidden">{{ p.status|upper }}:</span>
-          <span class="label">{{ p.label }}</span>
-          {% if p.detail %}<span class="muted">· {{ p.detail }}</span>{% endif %}
-        </li>
-      {% endfor %}
-    </ul>
-  </div>
-
-  {% if error_message %}
-    <div class="alert alert-danger" role="alert">{{ error_message }}</div>
-  {% endif %}
-
-  <form method="post"
-        action="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-        class="form-actions">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-primary"
-            {% if not plan.can_generate %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>
-      Generate round {{ plan.target_round_index }}
-    </button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      Cancel
-    </a>
-    {% if not plan.can_generate %}
-      <span id="form-actions-help" class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
-    {% endif %}
-  </form>
 {% endblock %}

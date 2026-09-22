@@ -395,21 +395,21 @@ class TestStageAutoplaceConfirmPreview:
 
 class TestPredictPreconditionParity:
     """Lock the contract that every ValueError predict_autoplace can
-    raise corresponds to a precondition row in _build_plan. If they
-    drift, _build_plan would either silently empty the preview or 500
+    raise corresponds to a precondition row in build_plan. If they
+    drift, build_plan would either silently empty the preview or 500
     on GET — both worse than a precondition row that fails loudly.
     """
 
     def test_predict_autoplace_raises_only_on_modelled_preconditions(self):
         """For each ValueError path in predict_autoplace, the
-        corresponding state must produce a fail row in _build_plan
+        corresponding state must produce a fail row in build_plan
         BEFORE predict_autoplace would be called.
 
         Concretely: build the four states predict_autoplace rejects
         and assert the precondition layer catches them first
         (i.e., plan.can_run is False before dry-run runs).
         """
-        from soccer.views.autoplace import _build_plan
+        from soccer.views.autoplace import build_plan
 
         # 1. autoplace_enabled=False
         t = TournamentFactory(is_public=True)
@@ -417,7 +417,7 @@ class TestPredictPreconditionParity:
         t.schedule_template.save()
         league = LeagueFactory(tournament=t)
         stage = _frozen_stage_with_matches(t, league)
-        plan = _build_plan(stage)
+        plan = build_plan(stage)
         assert plan.can_run is False
         assert any(
             p.label == "Auto-placement enabled" and p.status == "fail" for p in plan.preconditions
@@ -427,19 +427,19 @@ class TestPredictPreconditionParity:
         t2 = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
         league2 = LeagueFactory(tournament=t2)
         stage2 = _frozen_stage_with_matches(t2, league2)
-        plan2 = _build_plan(stage2)
+        plan2 = build_plan(stage2)
         assert plan2.can_run is False
         assert any(p.label == "Timezone valid" and p.status == "fail" for p in plan2.preconditions)
 
         # `league_app != soccer` is gated by URL routing (the autoplace
-        # view only mounts for soccer stages); not testable via _build_plan
+        # view only mounts for soccer stages); not testable via build_plan
         # because the function signature presumes a soccer stage.
-        # `n_referees_per_match < 1` is unreachable from _build_plan —
+        # `n_referees_per_match < 1` is unreachable from build_plan —
         # we always call predict_autoplace with the default value of 1.
         # Missing ScheduleTemplate is unreachable in tests because
         # TournamentFactory's post_save signal always creates one;
         # production-only state, covered by the "Schedule template
-        # configured" precondition row in _build_plan.
+        # configured" precondition row in build_plan.
 
 
 class TestStageAutoplacePost:
@@ -766,12 +766,12 @@ class TestAutoplacePreconditionFixLinks:
         the host loops back after adding the missing data."""
         from urllib.parse import quote
 
-        from soccer.views.autoplace import _build_plan
+        from soccer.views.autoplace import build_plan
 
         tournament = TournamentFactory(is_public=True)
         league = LeagueFactory(tournament=tournament, abbrev="IR")
         stage = _frozen_stage_with_matches(tournament, league)
-        plan = _build_plan(stage)
+        plan = build_plan(stage)
         by_label = {p.label: p for p in plan.preconditions}
         confirm = _confirm_url(tournament, league, stage)
         encoded = quote(confirm, safe="")
@@ -783,14 +783,14 @@ class TestAutoplacePreconditionFixLinks:
         """generate-fixtures and tournament-edit don't honor ``next`` yet
         (round-trip extension tracked in #77), so their fix-links must NOT
         promise a round-trip — only the venue/referee links carry ``next``."""
-        from soccer.views.autoplace import _build_plan
+        from soccer.views.autoplace import build_plan
 
         tournament = TournamentFactory(is_public=True, timezone="Not/A/Real/Zone")
         league = LeagueFactory(tournament=tournament, abbrev="IR")
         # A draft (not-frozen, no-matches) stage so "Stage frozen" fails and
         # its fix link is the generate-fixtures URL.
         stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-        by_label = {p.label: p for p in _build_plan(stage).preconditions}
+        by_label = {p.label: p for p in build_plan(stage).preconditions}
         assert "next=" not in (by_label["Stage frozen"].fix_url or "")
         assert "next=" not in (by_label["Timezone valid"].fix_url or "")
 
