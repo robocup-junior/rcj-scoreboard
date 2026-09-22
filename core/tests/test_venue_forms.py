@@ -1,5 +1,3 @@
-"""Tests for VenueForm and VenueAvailabilityForm (#13)."""
-
 import datetime
 
 import pytest
@@ -10,55 +8,27 @@ from core.tests.factories import LeagueFactory, VenueFactory
 pytestmark = pytest.mark.django_db
 
 
-# ---------------------------------------------------------------------------
-# VenueForm
-# ---------------------------------------------------------------------------
-
-
-def test_venue_form_saves_with_tournament_pinned_from_league():
+def test_venue_form_pins_tournament_and_league_on_create():
     league = LeagueFactory()
     form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
     assert form.is_valid(), form.errors
     venue = form.save()
     assert venue.tournament_id == league.tournament_id
+    assert list(venue.leagues.all()) == [league]
 
 
-def test_venue_form_rejects_name_without_a_number():
-    """A venue name must contain at least one digit; a purely
-    alphabetic name is rejected with a ``name`` field error."""
-    league = LeagueFactory()
-    form = VenueForm(data={"name": "Main Hall", "short_name": "MH"}, league=league)
-    assert not form.is_valid()
-    assert "name" in form.errors
+@pytest.mark.parametrize(
+    "name,short_name,bad_field",
+    [("Field 01", "F1", None), ("Main Hall", "MH", "name"), ("Field 01", "FA", "short_name")],
+)
+def test_venue_names_need_a_digit(name, short_name, bad_field):
+    form = VenueForm(data={"name": name, "short_name": short_name}, league=LeagueFactory())
+    assert form.is_valid() == (bad_field is None), form.errors
+    if bad_field:
+        assert bad_field in form.errors
 
 
-def test_venue_form_accepts_name_with_a_number():
-    league = LeagueFactory()
-    form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
-    assert form.is_valid(), form.errors
-
-
-def test_venue_form_rejects_short_name_without_a_number():
-    """A venue short name must also contain at least one digit; a
-    purely alphabetic short name is rejected with a ``short_name``
-    field error even when the full name is valid."""
-    league = LeagueFactory()
-    form = VenueForm(data={"name": "Field 01", "short_name": "FA"}, league=league)
-    assert not form.is_valid()
-    assert "short_name" in form.errors
-
-
-def test_venue_form_accepts_short_name_with_a_number():
-    league = LeagueFactory()
-    form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
-    assert form.is_valid(), form.errors
-
-
-def test_venue_form_duplicate_name_surfaces_as_form_error():
-    """Duplicate ``(tournament, name)`` is reported on the form. The
-    multi-field UniqueConstraint routes to NON_FIELD_ERRORS via
-    Django's standard validation machinery (mirrors TeamForm), so we
-    check `__all__`."""
+def test_venue_form_duplicate_name_is_a_non_field_error():
     league = LeagueFactory()
     VenueFactory(tournament=league.tournament, name="Field 01")
     form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
@@ -66,53 +36,24 @@ def test_venue_form_duplicate_name_surfaces_as_form_error():
     assert form.non_field_errors()
 
 
-# ---------------------------------------------------------------------------
-# VenueAvailabilityForm
-# ---------------------------------------------------------------------------
-
-
-def _inside_range_date(venue):
-    return venue.tournament.start_date
-
-
-def _outside_range_date(venue):
-    return venue.tournament.end_date + datetime.timedelta(days=3)
-
-
-def test_availability_form_inside_range_has_no_warnings():
+@pytest.mark.parametrize("offset_days,warning_count", [(0, 0), (5, 1)])
+def test_availability_form_warns_outside_range_but_stays_valid(offset_days, warning_count):
     venue = VenueFactory()
+    date = venue.tournament.start_date + datetime.timedelta(days=offset_days)
     form = VenueAvailabilityForm(
-        data={
-            "date": _inside_range_date(venue).isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-        venue=venue,
+        data={"date": date.isoformat(), "starts_at": "09:00", "ends_at": "12:00"}, venue=venue
     )
     assert form.is_valid(), form.errors
-    assert form.warnings == []
-
-
-def test_availability_form_outside_range_adds_one_warning_but_is_valid():
-    venue = VenueFactory()
-    form = VenueAvailabilityForm(
-        data={
-            "date": _outside_range_date(venue).isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-        venue=venue,
-    )
-    assert form.is_valid(), form.errors
-    assert len(form.warnings) == 1
-    assert "outside the tournament window" in form.warnings[0]
+    assert len(form.warnings) == warning_count
+    if warning_count:
+        assert "outside the tournament window" in form.warnings[0]
 
 
 def test_availability_form_rejects_ends_at_not_after_starts_at():
     venue = VenueFactory()
     form = VenueAvailabilityForm(
         data={
-            "date": _inside_range_date(venue).isoformat(),
+            "date": venue.tournament.start_date.isoformat(),
             "starts_at": "12:00",
             "ends_at": "12:00",
         },

@@ -1,508 +1,193 @@
-"""Tests for Team list / create / update / delete views (#12).
-
-Import views land in a separate file (test_team_import_views.py).
-"""
+"""Team roster (per-league and tournament-wide) and CRUD views."""
 
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
+from core.models import Team
 from core.tests.factories import (
     LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
 )
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
+BLANK = {
+    "start_number": "",
+    "seed": "",
+    "mentor_name": "",
+    "mentor_email": "",
+    "members": "",
+}
 
-# ---------------------------------------------------------------------------
-# TeamListView
-# ---------------------------------------------------------------------------
 
-
-def _list_url(tournament, league):
+def _url(name, league, **kwargs):
     return reverse(
-        "tournament:team_list",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+        f"tournament:{name}",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, **kwargs},
     )
 
 
-def test_list_view_public_tournament_visible_to_anon(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, name="Visible Team")
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"Visible Team" in response.content
+@pytest.fixture
+def team(league):
+    return TeamFactory(league=league, name="Goner", country="SK", mentor_name="Parent Name")
 
 
-def test_list_view_private_tournament_404s_for_anon(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 404
+def test_list_access_private(client_for, league, team):
+    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, editor=200)
 
 
-def test_list_view_private_visible_to_member(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(user)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
+def test_list_unknown_league_404s(client_for, league):
+    league.abbrev = "BOGUS"
+    assert client_for("host").get(_url("team_list", league)).status_code == 404
 
 
-def test_list_view_hides_mentor_columns_for_anon(client):
-    """Anonymous viewers of a public tournament see name/country but
-    not mentor_name / members."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, mentor_name="Parent Name")
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"Parent Name" not in response.content
+@pytest.mark.parametrize(
+    "role, sees_members, sees_host_chrome",
+    [("anon", False, False), ("editor", True, False), ("host", True, True)],
+)
+def test_list_gates_member_fields_and_host_chrome(
+    client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
+):
+    body = client_for(role).get(_url("team_list", league)).content
+    assert b"Goner" in body
+    assert (b"Parent Name" in body) is sees_members
+    assert (b"New team" in body) is sees_host_chrome
+    assert (b"Import CSV" in body) is sees_host_chrome
 
 
-def test_list_view_shows_mentor_columns_for_member(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, mentor_name="Parent Name")
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(user)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"Parent Name" in response.content
-
-
-def test_list_view_shows_host_chrome_for_host(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"New team" in response.content
-    assert b"Import CSV" in response.content
-
-
-def test_list_view_hides_host_chrome_for_editor(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    editor = UserFactory()
-    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(editor)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"New team" not in response.content
-    assert b"Import CSV" not in response.content
-
-
-def test_list_view_empty_state_for_host(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"No teams yet" in response.content
-
-
-def test_list_view_404s_on_unknown_league_abbrev(client):
-    t = TournamentFactory(is_public=True)
-    LeagueFactory(tournament=t, abbrev="IR")
-    url = reverse(
-        "tournament:team_list",
-        kwargs={"slug": t.slug, "abbrev": "BOGUS"},
-    )
-    response = client.get(url)
-    assert response.status_code == 404
-
-
-def test_list_view_teams_are_alphabetical(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, name="Zed")
-    TeamFactory(league=league, name="Alpha")
-    TeamFactory(league=league, name="Mid")
-    response = client.get(_list_url(t, league))
-    body = response.content.decode()
+def test_list_is_alphabetical_with_empty_state(client_for, league):
+    host = client_for("host")
+    assert b"No teams yet" in host.get(_url("team_list", league)).content
+    for name in ("Zed", "Alpha", "Mid"):
+        TeamFactory(league=league, name=name)
+    body = host.get(_url("team_list", league)).content.decode()
     assert body.index("Alpha") < body.index("Mid") < body.index("Zed")
 
 
-# ---------------------------------------------------------------------------
-# TeamCreateView
-# ---------------------------------------------------------------------------
+def test_list_all_access_and_content(client_for, league):
+    url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
+    assert_access(client_for, url, anon=404, viewer=404, host=200)
+    assert b"No teams yet" in client_for("host").get(url).content
+
+    second = LeagueFactory(tournament=league.tournament, abbrev="LB", name="Second", order=2)
+    league.name, league.order = "First", 1
+    league.save()
+    TeamFactory(league=second, name="Beta")
+    TeamFactory(league=league, name="Alpha")
+    TeamFactory(league=LeagueFactory(tournament=TournamentFactory()), name="Other-team")
+    body = client_for("host").get(url).content.decode()
+    assert body.index("First") < body.index("Second")
+    assert body.index("Alpha") < body.index("Beta")
+    assert "Other-team" not in body
+    # The sidebar's Teams row links here.
+    assert url in client_for("host").get(f"/t/{league.tournament.slug}/").content.decode()
 
 
-def _create_url(tournament, league):
-    return reverse(
-        "tournament:team_create",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client_for("anon").get(url).content
+    assert b"Goner" in body
+    assert b"Parent Name" not in body
+
+
+@pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
+def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
+    kwargs = {} if name == "team_create" else {"pk": team.pk}
+    assert_access(
+        client_for, _url(name, league, **kwargs), anon="login", viewer=403, editor=403, host=200
     )
 
 
-def test_create_view_anon_on_private_404s(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    response = client.get(_create_url(t, league))
-    assert response.status_code == 404
+def test_create_private_tournament_404s_for_anon(client_for, league):
+    assert_access(client_for, _url("team_create", league), anon=404)
 
 
-def test_create_view_anon_on_public_redirects_to_login(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    response = client.get(_create_url(t, league))
-    assert response.status_code == 302
-    assert "/accounts/login" in response.url
-
-
-def test_create_view_editor_gets_403(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    editor = UserFactory()
-    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(editor)
-    response = client.get(_create_url(t, league))
-    assert response.status_code == 403
-
-
-def test_create_view_host_get_returns_form(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.get(_create_url(t, league))
-    assert response.status_code == 200
-    assert b"name" in response.content.lower()
-
-
-def test_create_view_host_post_happy_path_creates_team(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _create_url(t, league),
-        data={
-            "name": "Robonauts",
-            "country": "SK",
-            "start_number": "",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
+def test_create_happy_path(host_client, league):
+    response = host_client.post(
+        _url("team_create", league), {"name": "Robonauts", "country": "SK", **BLANK}
     )
     assert response.status_code == 302
-    assert response.url == _list_url(t, league)
+    assert response.url == _url("team_list", league)
     assert league.teams.filter(name="Robonauts").exists()
 
 
-def test_create_view_duplicate_name_rerenders_with_error(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, name="Existing")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _create_url(t, league),
-        data={
-            "name": "Existing",
-            "country": "SK",
-            "start_number": "",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
-    )
+@pytest.mark.parametrize("field, value", [("name", "Goner"), ("start_number", "7")])
+def test_create_duplicate_caught_by_validate_unique(host_client, league, team, field, value):
+    team.start_number = 7
+    team.save()
+    data = {"name": "Second", "country": "SK", **BLANK, field: value}
+    response = host_client.post(_url("team_create", league), data)
     assert response.status_code == 200
-    assert league.teams.filter(name="Existing").count() == 1
-    # With ``league`` pinned on the form instance at construction time,
-    # the duplicate must be caught by ``validate_unique`` (surfacing
-    # Django's stock "Team with this League and Name already exists"
-    # message) rather than the IntegrityError fallback (which emits
-    # the generic "name or start_number" catch-all message). The
-    # fallback remains as a race-safety net for concurrent inserts.
-    form = response.context["form"]
-    assert not form.is_valid()
-    error_text = " ".join(str(e) for errors in form.errors.values() for e in errors)
-    assert "already exists" in error_text
-    assert "name or start_number" not in error_text
+    assert league.teams.count() == 1
+    # Surfaced by validate_unique, not the IntegrityError race fallback.
+    errors = " ".join(str(e) for errs in response.context["form"].errors.values() for e in errs)
+    assert errors
+    assert "name or start_number" not in errors
 
 
-def test_create_view_duplicate_start_number_rerenders_with_error(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, name="First", start_number=7)
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _create_url(t, league),
-        data={
-            "name": "Second",
-            "country": "SK",
-            "start_number": "7",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
-    )
+def test_create_integrity_race_becomes_form_error(host_client, league, monkeypatch):
+    from django.db import IntegrityError
+
+    def racing_save(self, *args, **kwargs):
+        raise IntegrityError("simulated race")
+
+    monkeypatch.setattr(Team, "save", racing_save)
+    response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
     assert response.status_code == 200
-    assert not league.teams.filter(name="Second").exists()
+    assert "name or start_number" in str(response.context["form"].non_field_errors())
 
 
-# ---------------------------------------------------------------------------
-# TeamUpdateView
-# ---------------------------------------------------------------------------
-
-
-def _edit_url(tournament, league, team):
-    return reverse(
-        "tournament:team_edit",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": team.pk,
-        },
-    )
-
-
-def test_update_view_host_get_returns_form_prefilled(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league, name="Original", country="SK")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.get(_edit_url(t, league, team))
-    assert response.status_code == 200
-    assert b"Original" in response.content
-
-
-def test_update_view_editor_gets_403(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league)
-    editor = UserFactory()
-    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(editor)
-    response = client.get(_edit_url(t, league, team))
-    assert response.status_code == 403
-
-
-def test_update_view_host_post_updates_team(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league, name="Original", country="SK")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _edit_url(t, league, team),
-        data={
-            "name": "Renamed",
-            "country": "US",
-            "start_number": "",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
-    )
-    assert response.status_code == 302
-    team.refresh_from_db()
-    assert team.name == "Renamed"
-    assert team.country.code == "US"
-
-
-def test_update_view_clears_optional_fields_with_blank_values(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
+def test_update_prefills_and_saves(host_client, league):
     team = TeamFactory(
         league=league,
-        name="Alice",
+        name="Original",
         country="SK",
         mentor_name="Old Mentor",
         mentor_email="old@example.test",
         members="Alice Jr; Bob Jr",
     )
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _edit_url(t, league, team),
-        data={
-            "name": "Alice",
-            "country": "SK",
-            "start_number": "",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
-    )
+    url = _url("team_edit", league, pk=team.pk)
+    assert b"Original" in host_client.get(url).content
+    response = host_client.post(url, {"name": "Renamed", "country": "US", **BLANK})
     assert response.status_code == 302
     team.refresh_from_db()
-    assert team.mentor_name == ""
-    assert team.mentor_email == ""
-    assert team.members == ""
+    assert (team.name, team.country.code) == ("Renamed", "US")
+    assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
 
 
-def test_update_view_pk_from_another_league_404s(client):
-    """URL tampering — a pk whose league does not match the URL
-    <abbrev> must 404 instead of editing the wrong team."""
-    t = TournamentFactory(is_public=True)
-    league_a = LeagueFactory(tournament=t, abbrev="AA")
-    league_b = LeagueFactory(tournament=t, abbrev="BB")
-    team_in_b = TeamFactory(league=league_b)
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    # Use league_a's abbrev in the URL but team_in_b's pk.
-    url = reverse(
-        "tournament:team_edit",
-        kwargs={"slug": t.slug, "abbrev": league_a.abbrev, "pk": team_in_b.pk},
-    )
-    response = client.get(url)
-    assert response.status_code == 404
-
-
-def test_update_view_post_collision_rerenders(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    TeamFactory(league=league, name="Taken")
-    team = TeamFactory(league=league, name="Mine")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(
-        _edit_url(t, league, team),
-        data={
-            "name": "Taken",
-            "country": "SK",
-            "start_number": "",
-            "seed": "",
-            "mentor_name": "",
-            "mentor_email": "",
-            "members": "",
-        },
+def test_update_collision_rerenders(host_client, league, team):
+    mine = TeamFactory(league=league, name="Mine")
+    response = host_client.post(
+        _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
     )
     assert response.status_code == 200
-    team.refresh_from_db()
-    assert team.name == "Mine"
+    mine.refresh_from_db()
+    assert mine.name == "Mine"
 
 
-# ---------------------------------------------------------------------------
-# TeamDeleteView
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["team_edit", "team_delete"])
+def test_pk_from_another_league_404s(host_client, league, name):
+    other = TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="BB"))
+    assert host_client.get(_url(name, league, pk=other.pk)).status_code == 404
 
 
-def _delete_url(tournament, league, team):
-    return reverse(
-        "tournament:team_delete",
-        kwargs={
-            "slug": tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": team.pk,
-        },
-    )
-
-
-def test_delete_view_get_shows_confirmation(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league, name="Goner")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.get(_delete_url(t, league, team))
-    assert response.status_code == 200
-    assert b"Goner" in response.content
-
-
-def test_delete_view_editor_gets_403(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league)
-    editor = UserFactory()
-    TournamentMembershipFactory(user=editor, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(editor)
-    response = client.get(_delete_url(t, league, team))
-    assert response.status_code == 403
-
-
-def test_delete_view_host_post_deletes_team(client):
-    from core.models import Team
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league, name="Goner")
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(_delete_url(t, league, team))
+def test_delete_confirms_then_deletes(host_client, league, team):
+    url = _url("team_delete", league, pk=team.pk)
+    assert b"Goner" in host_client.get(url).content
+    assert host_client.delete(url).status_code == 405
+    response = host_client.post(url)
     assert response.status_code == 302
-    assert response.url == _list_url(t, league)
+    assert response.url == _url("team_list", league)
     assert not Team.objects.filter(pk=team.pk).exists()
 
 
-def test_delete_view_blocked_when_team_has_stage_entry(client):
-    """PROTECT via StageEntry.team blocks deletion; the view catches
-    ProtectedError and re-renders with an error message."""
-    from core.models import Team
-    from core.tests.factories import StageEntryFactory, StageFactory
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league, name="Rooted")
-    stage = StageFactory(league=league)
-    StageEntryFactory(stage=stage, team=team)
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.post(_delete_url(t, league, team))
-    # ProtectedError -> re-render confirmation page with error
+def test_delete_blocked_by_stage_entry(host_client, league, team):
+    StageEntryFactory(stage=StageFactory(league=league), team=team)
+    response = host_client.post(_url("team_delete", league, pk=team.pk))
     assert response.status_code == 200
+    assert b"cannot be deleted" in response.content
     assert Team.objects.filter(pk=team.pk).exists()
-    assert b"cannot be deleted" in response.content.lower()
-
-
-def test_delete_view_http_DELETE_is_rejected(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    team = TeamFactory(league=league)
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    response = client.delete(_delete_url(t, league, team))
-    assert response.status_code == 405
-
-
-def test_delete_view_pk_from_another_league_404s(client):
-    t = TournamentFactory(is_public=True)
-    league_a = LeagueFactory(tournament=t, abbrev="AA")
-    league_b = LeagueFactory(tournament=t, abbrev="BB")
-    team_in_b = TeamFactory(league=league_b)
-    host = UserFactory()
-    TournamentMembershipFactory(user=host, tournament=t, role=TournamentMembership.Role.HOST)
-    client.force_login(host)
-    url = reverse(
-        "tournament:team_delete",
-        kwargs={"slug": t.slug, "abbrev": league_a.abbrev, "pk": team_in_b.pk},
-    )
-    response = client.get(url)
-    assert response.status_code == 404
