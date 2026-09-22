@@ -6,18 +6,19 @@ from django.shortcuts import render
 from django.views.generic import View
 
 
+def no_store(response):
+    """Keep a token-bearing page out of caches and Referer headers."""
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 class RefereeAppLandingView(View):
     """Fallback for ``/r/<token>/`` when the app is not installed; never echoes the token."""
 
     def get(self, request, token):
-        resp = render(
-            request,
-            "soccer/referee_app_landing.html",
-            {"store_url": settings.REFEREE_APP_STORE_URL},
-        )
-        resp["Cache-Control"] = "no-store"
-        resp["Referrer-Policy"] = "no-referrer"
-        return resp
+        context = {"store_url": settings.REFEREE_APP_STORE_URL}
+        return no_store(render(request, "soccer/referee_app_landing.html", context))
 
 
 def android_assetlinks(request):

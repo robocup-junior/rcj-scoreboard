@@ -9,96 +9,70 @@
     return m ? decodeURIComponent(m[1]) : "";
   }
 
-  function statusCell(row) {
-    return row.querySelector(".mre-status");
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
-  function clearStatus(cell) {
-    while (cell && cell.firstChild) cell.removeChild(cell.firstChild);
-  }
-
-  function setStatusNodes(row /* , ...nodes */) {
-    var cell = statusCell(row);
+  function setStatus(row, nodes) {
+    var cell = row.querySelector(".mre-status");
     if (!cell) return;
-    clearStatus(cell);
-    for (var i = 1; i < arguments.length; i++) cell.appendChild(arguments[i]);
+    cell.replaceChildren.apply(cell, nodes);
   }
 
   function setStatusError(row, message) {
-    var div = document.createElement("div");
-    div.className = "mre-error";
-    div.textContent = message;
-    setStatusNodes(row, div);
+    setStatus(row, [el("div", "mre-error", message)]);
   }
 
-  function disableRow(row) {
-    row.querySelectorAll("input, button").forEach(function (el) { el.disabled = true; });
-  }
-
-  // Accept only same-origin paths or http(s) URLs; reject javascript:, data:
-  // and scheme-relative ("//evil") values a server bug could hand us.
+  // Same-origin paths or http(s) only: no javascript:, data: or scheme-relative "//evil".
   function isSafeUrl(value) {
-    if (typeof value !== "string" || value === "") return false;
-    if (value.startsWith("//")) return false;
-    if (value.charAt(0) === "/") return true;
-    return /^https?:\/\//i.test(value);
+    if (typeof value !== "string" || value === "" || value.startsWith("//")) return false;
+    return value.charAt(0) === "/" || /^https?:\/\//i.test(value);
   }
 
   function safeUrl(candidate, fallback) {
     if (isSafeUrl(candidate)) return candidate;
-    if (isSafeUrl(fallback)) return fallback;
-    return "#";
+    return isSafeUrl(fallback) ? fallback : "#";
   }
 
   function lockRow(row, message, href, label) {
-    disableRow(row);
-    var text = document.createTextNode(message + " ");
-    var a = document.createElement("a");
-    a.href = safeUrl(href, row.dataset.editUrl);
-    a.textContent = label;
-    setStatusNodes(row, text, a);
-  }
-
-  function buildGhostItem(payload, editUrl) {
-    var li = document.createElement("li");
-    li.className = "mre-ghost-item";
-    var code = document.createElement("span");
-    code.className = "lg-code";
-    code.textContent = payload.code;
-    var score = document.createElement("strong");
-    score.textContent = payload.home_goals + " : " + payload.away_goals;
-    var edit = document.createElement("a");
-    edit.href = safeUrl(editUrl, "#");
-    edit.textContent = "Edit";
-    var countdown = document.createElement("span");
-    countdown.className = "mre-countdown";
-    countdown.textContent = "60s";
-    [code, score, edit, countdown].forEach(function (node, i) {
-      if (i) li.appendChild(document.createTextNode(" "));
-      li.appendChild(node);
-    });
-    if (payload.propagation_failed) {
-      var warn = document.createElement("span");
-      warn.className = "mre-warn";
-      warn.textContent = " ⚠ downstream propagation failed";
-      li.appendChild(warn);
-    }
-    return { li: li, countdown: countdown };
+    row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
+    var link = el("a", "", label);
+    link.href = safeUrl(href, row.dataset.editUrl);
+    setStatus(row, [document.createTextNode(message + " "), link]);
   }
 
   function prependGhost(payload, editUrl) {
     var list = document.getElementById("mre-ghost");
     if (!list) return;
-    var built = buildGhostItem(payload, editUrl);
-    list.insertBefore(built.li, list.firstChild);
+    var li = el("li", "mre-ghost-item");
+    var edit = el("a", "", "Edit");
+    edit.href = safeUrl(editUrl, "#");
+    var countdown = el("span", "mre-countdown", "60s");
+    [
+      el("span", "lg-code", payload.code),
+      el("strong", "", payload.home_goals + " : " + payload.away_goals),
+      edit,
+      countdown,
+    ].forEach(function (node, i) {
+      if (i) li.appendChild(document.createTextNode(" "));
+      li.appendChild(node);
+    });
+    if (payload.propagation_failed) {
+      li.appendChild(el("span", "mre-warn", " ⚠ downstream propagation failed"));
+    }
+    list.insertBefore(li, list.firstChild);
+
     var seconds = 60;
     function remove() {
       clearInterval(tick);
-      if (built.li.parentNode) built.li.parentNode.removeChild(built.li);
+      li.remove();
     }
     var tick = setInterval(function () {
       seconds -= 1;
-      built.countdown.textContent = seconds + "s";
+      countdown.textContent = seconds + "s";
       if (seconds <= 0) remove();
     }, 1000);
     setTimeout(remove, 60000);
@@ -106,60 +80,46 @@
 
   // Drop time-group headers left with no rows beneath them.
   function pruneOrphanGroupHeaders(container) {
-    var headers = container.querySelectorAll(".mre-time-group");
-    for (var i = 0; i < headers.length; i++) {
-      var h = headers[i];
-      var next = h.nextElementSibling;
-      if (!next || next.classList.contains("mre-time-group")) h.parentNode.removeChild(h);
-    }
+    container.querySelectorAll(".mre-time-group").forEach(function (header) {
+      var next = header.nextElementSibling;
+      if (!next || next.classList.contains("mre-time-group")) header.remove();
+    });
   }
 
   // Skip siblings without a number input (group headers, locked rows, empty state).
   function focusNextRow(row) {
-    var next = row.nextElementSibling;
-    while (next) {
-      var input = next.querySelector && next.querySelector('input[type="number"]');
+    for (var next = row.nextElementSibling; next; next = next.nextElementSibling) {
+      var input = next.querySelector('input[type="number"]');
       if (input) {
         input.focus();
         return;
       }
-      next = next.nextElementSibling;
     }
   }
 
   function renderFieldErrors(row, errors) {
-    var cell = statusCell(row);
-    if (!cell) return;
-    clearStatus(cell);
-    Object.keys(errors).forEach(function (field) {
-      var div = document.createElement("div");
-      div.className = "mre-error";
+    var fields = Object.keys(errors);
+    setStatus(row, fields.map(function (field) {
       var msgs = errors[field];
-      div.textContent = field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs));
-      cell.appendChild(div);
-    });
-    var first = Object.keys(errors)[0];
-    if (first) {
-      var input = row.querySelector('[name="' + first + '"]');
-      if (input && typeof input.focus === "function") input.focus();
-    }
+      return el("div", "mre-error", field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs)));
+    }));
+    var input = fields.length && row.querySelector('[name="' + fields[0] + '"]');
+    if (input) input.focus();
   }
 
-  function isObject(v) {
-    return v !== null && typeof v === "object" && !Array.isArray(v);
+  function isObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
   }
 
   function handleResponse(row, status, body) {
     if (!isObject(body)) {
       setStatusError(row, "Unexpected response from server.");
-      return;
-    }
-    if (status === 200 && body.ok === true) {
+    } else if (status === 200 && body.ok === true) {
       var parent = row.parentNode;
       prependGhost(body, row.dataset.editUrl);
       focusNextRow(row);
       if (parent) {
-        parent.removeChild(row);
+        row.remove();
         pruneOrphanGroupHeaders(parent);
       }
     } else if (status === 409 && body.reason === "conflict") {
@@ -186,25 +146,29 @@
       submitButtons.forEach(function (b) { b.disabled = false; });
     }
 
-    var body = JSON.stringify({
-      home_goals: Number(row.querySelector('[name="home_goals"]').value),
-      away_goals: Number(row.querySelector('[name="away_goals"]').value),
-      version: Number(row.querySelector('[name="version"]').value),
-    });
+    function field(name) {
+      return Number(row.querySelector('[name="' + name + '"]').value);
+    }
+
     fetch(row.dataset.submitUrl, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": getCookie("csrftoken"), "Accept": "application/json" },
-      body: body,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCookie("csrftoken"),
+        "Accept": "application/json",
+      },
+      body: JSON.stringify({
+        home_goals: field("home_goals"),
+        away_goals: field("away_goals"),
+        version: field("version"),
+      }),
     })
       .then(function (res) {
-        return res.json().then(function (json) {
-          return { status: res.status, body: json };
-        }).catch(function () {
-          return { status: res.status, body: null };
-        });
+        return res.json()
+          .catch(function () { return null; })
+          .then(function (json) { handleResponse(row, res.status, json); });
       })
-      .then(function (r) { handleResponse(row, r.status, r.body); })
       .catch(function () { setStatusError(row, "Network error — try again."); })
       .finally(release);
   }
@@ -219,25 +183,21 @@
     var rowsContainer = document.querySelector(".mre-rows");
     if (rowsContainer) {
       rowsContainer.addEventListener("keydown", function (event) {
-        if (event.key === "Enter" && event.target && event.target.matches('input[type="number"]')) {
-          var form = event.target.closest("form.mre-row");
-          if (form) {
-            event.preventDefault();
-            form.requestSubmit();
-          }
+        if (event.key !== "Enter" || !event.target.matches('input[type="number"]')) return;
+        var form = event.target.closest("form.mre-row");
+        if (form) {
+          event.preventDefault();
+          form.requestSubmit();
         }
       });
     }
 
     // "/" focuses the jump-to-code input unless the user is already typing somewhere.
     document.addEventListener("keydown", function (event) {
-      if (event.key !== "/") return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      var t = event.target;
-      if (!t) return;
-      var tag = t.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (t.isContentEditable) return;
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      var target = event.target;
+      if (!target || target.isContentEditable) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].indexOf(target.tagName) !== -1) return;
       var jump = document.getElementById("mre-jump-code");
       if (jump) {
         event.preventDefault();

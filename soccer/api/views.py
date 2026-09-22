@@ -1,7 +1,4 @@
-"""JSON views for the referee result API (token-authenticated).
-
-Request/response shapes and status codes are a contract with the Android referee app.
-"""
+"""Token-authenticated referee API; shapes and status codes are a contract with the app."""
 
 import hashlib
 import json
@@ -32,12 +29,15 @@ from soccer.inspection import (
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission, Robot
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import (
+    SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
     completion_payload,
     current_state,
+    invalid_response,
     parse_json_body,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
+    result_body,
     shadow_validate_match_payload,
 )
 
@@ -48,19 +48,14 @@ logger = logging.getLogger(__name__)
 _MISSING = object()
 _MAX_ACTUAL_MODULE_ROWS_PER_SIDE = 32
 _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
-_SCHEDULED_WITH_TEAMS = {
-    "status": Match.Status.SCHEDULED,
-    "home_team__isnull": False,
-    "away_team__isnull": False,
-}
 
 
 def _json(status_code, **body):
     return JsonResponse(body, status=status_code)
 
 
-def _invalid(errors):
-    return _json(422, ok=False, reason="invalid", errors=errors)
+def _sha256_json(payload):
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _request_hash(
@@ -81,13 +76,12 @@ def _request_hash(
     }
     if actual_modules_present:
         payload["actual_modules"] = actual_modules or {"home": [], "away": []}
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+    return _sha256_json(payload)
 
 
 def _legacy_request_hash(home, away, comment):
-    """Hash shape stored before the confirmation fields existed (goals + comment only)."""
-    blob = json.dumps({"home_goals": home, "away_goals": away, "comment": comment}, sort_keys=True)
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    """Hash shape stored before the confirmation fields existed."""
+    return _sha256_json({"home_goals": home, "away_goals": away, "comment": comment})
 
 
 @dataclass
@@ -106,7 +100,7 @@ class _Submission:
 
     @classmethod
     def parse(cls, body):
-        """``(submission, errors)``; ``submission`` is None when ``errors`` is non-empty."""
+        """``(submission, errors)``; ``submission`` is None when there are errors."""
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
         idem = body.get("idempotency_key")
@@ -146,12 +140,11 @@ class _Submission:
         )
 
     def is_compatible_replay(self, prior):
-        """Whether the stored ``prior`` submission is a same-payload replay of this request.
+        """Whether ``prior`` is a same-payload replay, including two historical hash shapes.
 
-        Besides an exact hash match, two historical shapes count: rows hashed before
-        the confirmation fields existed (only when this retry carries no confirmation,
-        so new information is never swallowed), and rows hashed by server code that
-        ignored an already-present ``actual_modules`` key.
+        Rows hashed before the confirmation fields existed match only a confirmation-free
+        retry (new information is never swallowed); rows hashed while ``actual_modules``
+        was ignored match a retry that carries it.
         """
         if prior.request_hash == self.request_hash:
             return True
@@ -164,7 +157,6 @@ class _Submission:
         )
 
     def matches_row(self, match, reporter_id):
-        """Whether ``match`` already holds exactly this result written by ``reporter_id``."""
         return (
             match.status == Match.Status.COMPLETED
             and match.home_goals == self.home
@@ -190,7 +182,7 @@ def _log_skipped_parse(reason, **extra):
 
 
 def _parse_module_row(row):
-    """``(row_dict, None)`` for a well-formed row, else ``(None, extra)`` for the skip log."""
+    """``(row, None)`` for a well-formed row, else ``(None, extra)`` for the skip log."""
     if not isinstance(row, dict):
         return None, {}
     robot, mac, connected = row.get("robot"), row.get("mac"), row.get("connected")
@@ -239,7 +231,7 @@ def _parse_actual_modules(value):
 
 
 def _has_later_team_submission(team, current_match):
-    """Whether a result for a later match of ``team`` was already submitted via the API."""
+    """Whether the API already took a result for a later match of ``team``."""
     m = "token__match__"
     same_stage = Q(**{f"{m}stage": current_match.stage})
     later_in_order = (
@@ -265,7 +257,7 @@ def _has_later_team_submission(team, current_match):
 
 
 def _reconcile_row(team, profile, row):
-    """Apply one reported module row; returns ``(reason, old_mac)`` for the log line."""
+    """Apply one reported module row; ``(reason, old_mac)`` for the log line."""
     number, reported_mac = row["robot"], row["mac"]
     if not 1 <= number <= profile.robots_per_team:
         return "skipped_unfielded_robot", None
@@ -331,10 +323,13 @@ def _reconcile_side_modules(match, side, team, rows):
         )
 
 
+def _side_team(match, side):
+    return getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
+
+
 def _reconcile_actual_modules(match, submission, actual_modules):
     for side in ("home", "away"):
-        team = getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
-        _reconcile_side_modules(match, side, team, actual_modules.get(side, []))
+        _reconcile_side_modules(match, side, _side_team(match, side), actual_modules.get(side, []))
 
 
 def _try_reconcile_actual_modules(match, submission, actual_modules):
@@ -373,10 +368,9 @@ def _match_payload(match):
     tournament = match.stage.league.tournament
     today = tournament_today(tournament)
     payload = {"match_code": match.code}
-    # Every per-side key is always present so the app parses unconditionally;
-    # an unresolved placeholder side reports the empty/"missing" shape.
+    # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
-        team = getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
+        team = _side_team(match, side)
         payload[f"{side}_team"] = team.name if team else None
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
         payload[f"{side}_inspection_status"] = (
@@ -408,8 +402,11 @@ class MatchDetailAPIView(View):
 
 
 def _scheduled_stale_retry_safe(match, submitted_version):
-    """CatiGoal tolerance: a stale version is acceptable while the row is still scheduled
-    and every audited update since only touched bookkeeping fields (not fixture identity)."""
+    """Whether every audited update since ``submitted_version`` only touched bookkeeping.
+
+    CatiGoal refreshes bump the version without changing fixture identity; a stale
+    retry against such a still-scheduled row is safe to accept.
+    """
     entries = LogEntry.objects.filter(
         content_type__app_label="soccer",
         content_type__model="match",
@@ -443,10 +440,10 @@ class MatchResultAPIView(View):
             return _json(401, ok=False, reason="unauthorized")
         body = parse_json_body(request)
         if body is None:
-            return _invalid({"__all__": ["malformed body"]})
+            return invalid_response({"__all__": ["malformed body"]})
         sub, errors = _Submission.parse(body)
         if errors:
-            return _invalid(errors)
+            return invalid_response(errors)
 
         replay = self._replay_response(token, sub)
         if replay is not None:
@@ -471,15 +468,13 @@ class MatchResultAPIView(View):
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
-            return _invalid({k: list(v) for k, v in model_errors.items()})
+            return invalid_response({k: list(v) for k, v in model_errors.items()})
 
         if self._commit(match, payload, sub.version, token):
             response = self._finalize(token, match, sub)
         else:
             response = self._recover_after_cas_miss(token, match, payload, sub)
         return response if response is not None else self._classify_failure(match)
-
-    # -- steps -----------------------------------------------------------------
 
     def _replay_response(self, token, sub):
         """Stored response for a same-key replay; 409 for a same-key different payload."""
@@ -496,18 +491,16 @@ class MatchResultAPIView(View):
             payload=payload,
             submitted_version=version,
             actor=token.created_by,
-            extra_filters=_SCHEDULED_WITH_TEAMS,
+            extra_filters=SCHEDULED_WITH_TEAMS,
         )
 
     def _finalize(self, token, match, sub):
-        """Propagate, consume the token and record the reply; None if the token was
-        consumed concurrently (caller classifies the failure)."""
+        """Propagate, consume the token and record the reply; None if consumed concurrently."""
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=token.created_by, expected_feeder_version=match.version
         )
-        recorded = self._record(
-            token, sub.idem, sub.request_hash, 200, self._success_body(match, propagation_failed)
-        )
+        out = result_body(match, propagation_failed, confirmations=True)
+        recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
         if recorded is None:
             return None
         status, body, submission = recorded
@@ -523,8 +516,6 @@ class MatchResultAPIView(View):
         if replay is not None:
             return replay
 
-        # CatiGoal stale-retry tolerance: a refresh bumped the version but left the
-        # row scheduled and only touched bookkeeping fields.
         current = Match.objects.get(pk=match.pk)
         if (
             current.status == Match.Status.SCHEDULED
@@ -536,10 +527,9 @@ class MatchResultAPIView(View):
             if response is not None:
                 return response
 
-        # Our own committed-but-unrecorded write (crash between CAS and _record): the
-        # full field + reporter match means we never claim another user's completion.
-        # Re-run propagation too; the original may have crashed before it ran. The
-        # consumed_at pre-gate only saves work: the row lock in _record is the authority.
+        # Our own committed-but-unrecorded write (crash between CAS and _record): the full
+        # field + reporter match never claims another user's completion. Propagation re-runs
+        # because the crash may have preceded it; the row lock in _record is the authority.
         current = Match.objects.get(pk=match.pk)
         if sub.matches_row(current, token.created_by_id) and (
             MatchCapabilityToken.objects.filter(pk=token.pk, consumed_at__isnull=True).exists()
@@ -559,25 +549,11 @@ class MatchResultAPIView(View):
             )
         return _json(409, ok=False, reason="conflict", current=state)
 
-    def _success_body(self, match, propagation_failed):
-        return {
-            "ok": True,
-            "code": match.code,
-            "home_goals": match.home_goals,
-            "away_goals": match.away_goals,
-            "home_points": match.home_points,
-            "away_points": match.away_points,
-            "home_confirmed": match.home_confirmed,
-            "away_confirmed": match.away_confirmed,
-            "version": match.version,
-            "propagation_failed": propagation_failed,
-        }
-
     def _record(self, token, idem, req_hash, status, out):
-        """Consume the token (at most once) and store the reply under a token row lock.
+        """Consume the token at most once and store the reply, under a token row lock.
 
-        Returns ``(status, body, submission)`` — the stored reply for a same-key replay —
-        or None when the token was already consumed by a different submission.
+        ``(status, body, submission)`` (the stored one for a same-key replay), or None
+        when a different submission already consumed the token.
         """
         try:
             with transaction.atomic():

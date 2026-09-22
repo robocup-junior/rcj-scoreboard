@@ -1,0 +1,18 @@
+<div class="col">
+  <div class="panel p-3">
+    <div class="text-muted text-uppercase small">{{ label }}</div>
+    <div class="h5 mb-2">{{ team_name }}</div>
+    {% if match.status == "completed" %}
+      <div class="mb-2">
+        {% if confirmed %}<span class="badge text-bg-success" data-confirmation="{{ side }}">✓ Team confirmed</span>
+        {% else %}<span class="badge text-bg-light text-muted border" data-confirmation="{{ side }}">Not confirmed</span>{% endif %}
+      </div>
+    {% endif %}
+    <div class="input-group input-group-lg match-stepper">
+      <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
+      {{ field }}
+      <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
+    </div>
+    {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors.0 }}</div>{% endif %}
+  </div>
+</div>

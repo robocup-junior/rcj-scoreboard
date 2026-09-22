@@ -979,7 +979,7 @@ class TestMatchEditConflict:
         match.refresh_from_db()
         assert match.status == Match.Status.COMPLETED
         # Check the warning was logged.
-        assert any("Unknown resolution value" in record.message for record in caplog.records)
+        assert any("Unknown resolution" in record.message for record in caplog.records)
 
     def test_terminal_conflict_manual_resubmit_redirects_with_warning(self, client):
         """After a 409 on a now-terminal match, clicking the main

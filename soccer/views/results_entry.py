@@ -15,19 +15,20 @@ from core.mixins import EditorRequiredMixin
 from soccer.inspection import team_inspection_statuses, tournament_tz
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
+    SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
     completion_payload,
     current_state,
+    invalid_response,
     parse_json_body,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
+    result_body,
     shadow_validate_match_payload,
 )
 
 
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
-    """POST target of the grid's "Jump to match code" form."""
-
     def post(self, request, *args, **kwargs):
         code = (request.POST.get("code") or "").strip()
         if not code:
@@ -47,32 +48,21 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
-        qs = (
-            Match.objects.filter(
-                stage__league__tournament=tournament, status=Match.Status.SCHEDULED
-            )
+        scheduled = Match.objects.filter(
+            stage__league__tournament=tournament, status=Match.Status.SCHEDULED
+        )
+        filters, lookups = self._parse_filters(request.GET, tz)
+        rows = list(
+            scheduled.filter(**lookups)
             .select_related("home_team", "away_team", "venue", "stage__league")
             .order_by("scheduled_start", "stage__order", "sequence")
         )
-        filters = self._parse_filters(request.GET, tz)
-        if filters["league"]:
-            qs = qs.filter(stage__league__abbrev=filters["league"])
-        if filters["venue_id"] is not None:
-            qs = qs.filter(venue_id=filters["venue_id"])
-        if filters["day"] is not None:
-            start, end = filters["day"]
-            qs = qs.filter(scheduled_start__gte=start, scheduled_start__lt=end)
-        rows = list(qs)
         self._annotate_rows(rows, tz)
 
         next_match_day = None
         if not rows and filters["date"] is not None:
             earliest = (
-                Match.objects.filter(
-                    stage__league__tournament=tournament,
-                    status=Match.Status.SCHEDULED,
-                    scheduled_start__isnull=False,
-                )
+                scheduled.filter(scheduled_start__isnull=False)
                 .order_by("scheduled_start")
                 .values_list("scheduled_start", flat=True)
                 .first()
@@ -90,7 +80,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             filter_league=filters["league"],
             filter_venue=filters["venue_id"],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
-            active_filters=filters["active"],
+            active_filters=bool(lookups),
             effective_date=filters["date"],
             next_match_day=next_match_day,
             display_tz=tz,
@@ -99,34 +89,29 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
 
     @staticmethod
     def _parse_filters(params, tz):
-        """League abbrev, venue id and a date window in the tournament's timezone.
-
-        ``date`` absent / ``"all"`` / junk all mean "no date filter".
-        """
+        """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
         league = params.get("league") or ""
-        venue_id = None
-        if (venue_raw := params.get("venue") or "").isdigit():
-            venue_id = int(venue_raw)
-        date = day = None
+        venue_raw = params.get("venue") or ""
+        venue_id = int(venue_raw) if venue_raw.isdigit() else None
+        date = None
         with suppress(ValueError):
             date = datetime.date.fromisoformat(params.get("date") or "")
+        lookups = {}
+        if league:
+            lookups["stage__league__abbrev"] = league
+        if venue_id is not None:
+            lookups["venue_id"] = venue_id
         if date is not None:
             start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
-            day = (start, start + datetime.timedelta(days=1))
-        return {
-            "league": league,
-            "venue_id": venue_id,
-            "date": date,
-            "day": day,
-            "active": bool(league or venue_id is not None or date),
-        }
+            lookups["scheduled_start__gte"] = start
+            lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
+        return {"league": league, "venue_id": venue_id, "date": date}, lookups
 
     def _annotate_rows(self, rows, tz):
         """Per-row ``is_submittable``, ``time_label`` and soft inspection flags.
 
-        Only leagues with an inspection profile are flagged, and only for matches on or
-        before today (recording is today-only, so future rows can never be cleared).
-        Statuses for all (team, day) pairs resolve in one batched call.
+        Only profiled leagues are flagged, and only up to today: recording is today-only,
+        so a future row could never be cleared.
         """
         profiles = {
             p.league_id: p
@@ -178,33 +163,28 @@ class MatchResultJSONView(EditorRequiredMixin, View):
                 {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409
             )
         if not (match.home_team_id and match.away_team_id):
-            return self._invalid({"__all__": ["match has unresolved placeholders"]})
+            return invalid_response({"__all__": ["match has unresolved placeholders"]})
         body = parse_json_body(request)
         if body is None:
-            return self._invalid({"__all__": ["malformed body"]})
+            return invalid_response({"__all__": ["malformed body"]})
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
         if errors:
-            return self._invalid(errors)
+            return invalid_response(errors)
 
         payload = completion_payload(match, home, away, comment, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
-            return self._invalid({f: list(msgs) for f, msgs in model_errors.items()})
+            return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})
         # The WHERE clause repeats the pre-checks so a row that changed under us
         # cannot be silently overwritten.
-        committed = commit_match_result_cas(
+        if not commit_match_result_cas(
             match=match,
             payload=payload,
             submitted_version=version,
             actor=request.user,
-            extra_filters={
-                "status": Match.Status.SCHEDULED,
-                "home_team__isnull": False,
-                "away_team__isnull": False,
-            },
-        )
-        if not committed:
+            extra_filters=SCHEDULED_WITH_TEAMS,
+        ):
             current = Match.objects.get(pk=match.pk)
             return JsonResponse(
                 {
@@ -218,19 +198,4 @@ class MatchResultJSONView(EditorRequiredMixin, View):
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version
         )
-        return JsonResponse(
-            {
-                "ok": True,
-                "code": match.code,
-                "home_goals": match.home_goals,
-                "away_goals": match.away_goals,
-                "home_points": match.home_points,
-                "away_points": match.away_points,
-                "version": match.version,
-                "propagation_failed": propagation_failed,
-            }
-        )
-
-    @staticmethod
-    def _invalid(errors):
-        return JsonResponse({"ok": False, "reason": "invalid", "errors": errors}, status=422)
+        return JsonResponse(result_body(match, propagation_failed))
