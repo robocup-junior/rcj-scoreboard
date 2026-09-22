@@ -1,5 +1,4 @@
-"""Template context processors for the app shell: sidebar nav, cross-request
-toasts and the deployed-commit footer."""
+"""Context processors for the app shell: sidebar nav, cross-request toasts, commit footer."""
 
 import logging
 import os
@@ -71,19 +70,15 @@ def _tournament_context(user, slug, is_region_admin):
     for league in leagues:
         league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
 
-    # Rebuilt from facts already fetched so the sidebar gate costs no extra
-    # query unless the user is a region admin.
-    if user.is_superuser or membership_role in {
-        TournamentMembership.Role.HOST,
-        TournamentMembership.Role.EDITOR,
-    }:
-        can_enter_results = True
-    elif is_region_admin:
-        can_enter_results = RegionAdmin.objects.filter(
-            user=user, region__tournaments__slug=slug
-        ).exists()
-    else:
-        can_enter_results = False
+    # Derived from rows already fetched; only a region admin costs an extra query.
+    can_enter_results = (
+        user.is_superuser
+        or membership_role in {TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR}
+        or (
+            is_region_admin
+            and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
+        )
+    )
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     ctx = {
@@ -125,8 +120,7 @@ _DRAIN_BATCH_SIZE = 50
 
 
 def _claim_pending_toasts(candidate_ids, *, now):
-    """Per-row CAS (`UPDATE ... WHERE delivered_at IS NULL`) so two concurrent
-    drains with overlapping candidates each win disjoint rows."""
+    """Per-row CAS (``UPDATE ... WHERE delivered_at IS NULL``): overlapping drains win disjoint rows."""
     won_ids = [
         pk
         for pk in candidate_ids
@@ -138,8 +132,7 @@ def _claim_pending_toasts(candidate_ids, *, now):
 
 
 def pending_toasts(request):
-    """Drain the user's undelivered PendingToast rows into django.contrib.messages.
-    At-most-once: a row claimed before a failed render is lost, acceptable for flashes."""
+    """Drain undelivered PendingToasts into messages; at-most-once (a failed render loses them)."""
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return {}
@@ -163,8 +156,7 @@ def pending_toasts(request):
 
 @lru_cache(maxsize=1)
 def deployed_commit():
-    """Full SHA the instance runs, from GIT_COMMIT (exported by
-    scripts/start-web.sh) or the local git HEAD; None when unresolvable."""
+    """Deployed SHA from ``GIT_COMMIT`` (set by scripts/start-web.sh) or git HEAD, else None."""
     sha = os.environ.get("GIT_COMMIT", "").strip()
     if not sha:
         try:

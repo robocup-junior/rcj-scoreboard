@@ -851,17 +851,6 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
   .progress-table-wrap { overflow-x: visible; }
   .progress-table { min-width: 0; }
   .progress-table, .progress-table tbody, .progress-table tr, .progress-table td { display: block; width: 100% !important; }
-  .progress-table thead {
-    border: 0;
-    clip: rect(0 0 0 0);
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    padding: 0;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
-  }
   .progress-table tbody { padding: 10px; background: var(--surface-2); }
   .progress-table tbody tr {
     border: 1px solid var(--line);
@@ -1297,14 +1286,13 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .row-actions form { display: inline; margin: 0; }
 
-/* Wide tables */
-/* Horizontal-scroll fallback for tables not converted to .stack cards. */
+/* Wide tables: horizontal-scroll fallback for tables not converted to .stack cards. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-wrap > .table { margin-bottom: 0; }
 @media (max-width: 760px) {
   .table-wrap .table:not(.stack) th, .table-wrap .table:not(.stack) td { white-space: nowrap; }
   /* Scoped .table.stack > tbody > tr > td so it beats Bootstrap's table rule without !important. */
-  .table.stack thead {
+  .table.stack thead, .progress-table thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1484,5 +1472,4 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   width: 100%;
 }
 .mac-scan-video { width: 100%; max-height: 70vh; border-radius: 0.5rem; background: #000; object-fit: cover; }
-.mac-scan-hint { color: #fff; margin: 0; text-align: center; }
-.mac-scan-error { color: #fff; margin: 0; text-align: center; }
+.mac-scan-hint, .mac-scan-error { color: #fff; margin: 0; text-align: center; }

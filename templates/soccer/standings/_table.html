@@ -1,49 +1,21 @@
-{% comment %}
-  Renders one ranked standings table. Inputs:
-    - rows: iterable of soccer.standings.Row (rank, team, played, won,
-      drawn, lost, goals_for, goals_against, goal_diff, points,
-      resolved_by_fallback).
-    - cut: optional CutInfo. When provided, rows with
-      team.id in cut.qualifying_team_ids get data-qualifies="true";
-      rows not in it get data-qualifies="false"; and the first row
-      with data-qualifies="false" (rank == cut.capacity + 1) gets
-      an additional data-cut="true" marker so CSS can draw the
-      accent rule between the last qualifier and first non-qualifier.
-
-  Designed as a pure partial — no URL reversing, no role checks.
-{% endcomment %}
-
+{# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut. #}
 {% if rows %}
   <div class="table-wrap">
   <table class="table standings">
     <thead>
       <tr>
-        <th style="width:48px">#</th>
-        <th>Team</th>
-        <th class="num">P</th>
-        <th class="num">W</th>
-        <th class="num">D</th>
-        <th class="num">L</th>
-        <th class="num">GF</th>
-        <th class="num">GA</th>
-        <th class="num">GD</th>
-        <th class="num">Pts</th>
+        <th style="width:48px">#</th><th>Team</th>
+        <th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th>
+        <th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th>
         <th class="st-meta"></th>
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
-        {% if cut %}
-          {% if row.team.id in cut.qualifying_team_ids %}
-            <tr data-qualifies="true">
-          {% elif row.rank == cut.capacity|add:"1" %}
-            <tr data-qualifies="false" data-cut="true">
-          {% else %}
-            <tr data-qualifies="false">
-          {% endif %}
-        {% else %}
-          <tr>
-        {% endif %}
+        {% if not cut %}<tr>
+        {% elif row.team.id in cut.qualifying_team_ids %}<tr data-qualifies="true">
+        {% elif row.rank == cut.capacity|add:"1" %}<tr data-qualifies="false" data-cut="true">
+        {% else %}<tr data-qualifies="false">{% endif %}
           <td class="mono st-rank">{{ row.rank }}</td>
           <td class="st-team">{{ row.team.name }}{% if row.resolved_by_fallback %}
             <span class="pill mute" title="Ranked by fallback (start number / seed / id)">tie broken by start number</span>

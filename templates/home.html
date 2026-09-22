@@ -9,31 +9,28 @@
 
 {% block content %}
 <div class="main-head">
-  <div>
-    <div class="eyebrow">
-      {% if request.user.is_authenticated %}workspace{% else %}welcome{% endif %}
-    </div>
-    <h1>
-      {% if request.user.is_authenticated %}
-        Welcome back
-      {% else %}
-        RCJ Scoreboard
-      {% endif %}
-    </h1>
-    <div class="sub">
-      {% if request.user.is_authenticated %}
+  {% if request.user.is_authenticated %}
+    <div>
+      <div class="eyebrow">workspace</div>
+      <h1>Welcome back</h1>
+      <div class="sub">
         {{ visible_tournaments|length }} tournament{{ visible_tournaments|length|pluralize }} visible to
         <span style="color:var(--ink-2)">{{ request.user.email }}</span>
-      {% else %}
+      </div>
+    </div>
+    {% if can_create_tournament %}
+      <div class="main-head-actions">
+        <a class="btn btn-primary" href="{% url 'core:tournament_create' %}">+ New tournament</a>
+      </div>
+    {% endif %}
+  {% else %}
+    <div>
+      <div class="eyebrow">welcome</div>
+      <h1>RCJ Scoreboard</h1>
+      <div class="sub">
         Sign in to manage tournaments, or browse a public tournament
         directly at <code>/t/&lt;slug&gt;/</code>.
-      {% endif %}
-    </div>
-  </div>
-  {% if request.user.is_authenticated and can_create_tournament %}
-    <div class="main-head-actions">
-      <a class="btn btn-primary"
-         href="{% url 'core:tournament_create' %}">+ New tournament</a>
+      </div>
     </div>
   {% endif %}
 </div>
@@ -75,12 +72,7 @@
       <div class="table-wrap">
       <table class="table table-sm table-borderless" aria-label="Visible tournaments">
         <thead>
-          <tr>
-            <th>Name</th>
-            <th>Region</th>
-            <th>Dates</th>
-            <th>Visibility</th>
-          </tr>
+          <tr><th>Name</th><th>Region</th><th>Dates</th><th>Visibility</th></tr>
         </thead>
         <tbody>
           {% for t in visible_tournaments %}
@@ -95,11 +87,7 @@
                 {{ t.start_date|date:"Y-m-d" }} → {{ t.end_date|date:"Y-m-d" }}
               </td>
               <td>
-                {% if t.is_public %}
-                  <span class="pill ok">public</span>
-                {% else %}
-                  <span class="pill mute">private</span>
-                {% endif %}
+                {% if t.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
                 {% if t.is_archived %}
                   <span class="pill mute" title="Archived">archived</span>
                 {% endif %}
