@@ -1,10 +1,4 @@
-"""Generic bases for the host-facing create / edit / delete pages.
-
-Every CRUD page in the app renders the same shape (a titled form with a
-submit and a cancel link, or a warning box with a confirm button), so the
-templates live once under ``templates/crud/`` and views only supply the
-words and the URLs.
-"""
+"""Generic bases for the create / edit / delete pages rendered by ``templates/crud/``."""
 
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
@@ -16,6 +10,7 @@ class FormPageMixin:
 
     Subclasses set ``submit_label`` and implement ``get_form_title()`` (and
     ``get_cancel_url()`` when Cancel should not land on the success URL).
+    Optional ``get_breadcrumbs()`` returns ``[(label, url_or_None), ...]``.
     """
 
     template_name = "crud/form.html"
@@ -27,11 +22,15 @@ class FormPageMixin:
     def get_cancel_url(self) -> str:
         return self.get_success_url()
 
+    def get_breadcrumbs(self) -> list:
+        return []
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["form_title"] = self.get_form_title()
         ctx["submit_label"] = self.submit_label
         ctx["cancel_url"] = self.get_cancel_url()
+        ctx["breadcrumbs"] = self.get_breadcrumbs()
         return ctx
 
 
@@ -64,13 +63,16 @@ class ConfirmDeleteView(DeleteView):
     block the cascade become a friendly refusal.
 
     Hooks: ``confirm_field`` + ``get_confirm_value()`` for typed confirmation,
-    ``check_deletable()`` returning a refusal message or ``None``, and
-    ``get_cancel_url()`` for the Cancel link.
+    ``check_deletable()`` returning a refusal message or ``None``,
+    ``get_cancel_url()``, ``get_confirm_heading()`` / ``get_confirm_warning()``
+    / ``submit_label`` / ``get_breadcrumbs()`` for the page, and
+    ``on_protected()`` for the PROTECT / RESTRICT response.
     """
 
     http_method_names = ["get", "post", "head", "options"]
     template_name = "crud/confirm_delete.html"
     confirm_field: str | None = None
+    submit_label = "Delete"
     protected_message = (
         "This item cannot be deleted because other records still reference it. "
         "Remove those first and try again."
@@ -88,9 +90,22 @@ class ConfirmDeleteView(DeleteView):
     def get_cancel_url(self) -> str:
         return self.get_success_url()
 
+    def get_confirm_heading(self) -> str:
+        return f"Delete {self.object}?"
+
+    def get_confirm_warning(self) -> str:
+        return ""
+
+    def get_breadcrumbs(self) -> list:
+        return []
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.setdefault("delete_error", None)
+        ctx.setdefault("confirm_heading", self.get_confirm_heading())
+        ctx.setdefault("confirm_warning", self.get_confirm_warning())
+        ctx.setdefault("submit_label", self.submit_label)
+        ctx.setdefault("breadcrumbs", self.get_breadcrumbs())
         ctx["cancel_url"] = self.get_cancel_url()
         ctx["confirm_field"] = self.confirm_field
         if self.confirm_field:
@@ -101,6 +116,9 @@ class ConfirmDeleteView(DeleteView):
         ctx = self.get_context_data(object=self.object)
         ctx["delete_error"] = message
         return self.render_to_response(ctx)
+
+    def on_protected(self):
+        return self.refuse(self.protected_message)
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -116,5 +134,5 @@ class ConfirmDeleteView(DeleteView):
                 if blocked is None:
                     return super().post(request, *args, **kwargs)
         except ProtectedError, RestrictedError:
-            return self.refuse(self.protected_message)
+            return self.on_protected()
         return self.refuse(blocked)

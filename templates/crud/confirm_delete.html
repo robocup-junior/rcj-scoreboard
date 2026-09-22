@@ -2,15 +2,23 @@
 {% comment %}
   Generic delete confirmation. Context from core.crud.ConfirmDeleteView:
   confirm_heading, confirm_warning (plain text; override the block for
-  markup), submit_label, cancel_url, delete_error, and confirm_field /
-  confirm_value when the view requires a typed confirmation.
+  markup), submit_label, cancel_url, breadcrumbs, delete_error, and
+  confirm_field / confirm_value when the view requires a typed confirmation.
 {% endcomment %}
+
+{% block confirm_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
 
 {% block confirm_heading %}{{ confirm_heading }}{% endblock %}
 
 {% block confirm_warning %}
   <strong>This action cannot be undone.</strong>
   {{ confirm_warning }}
+{% endblock %}
+
+{% block confirm_error %}
+  {% if delete_error %}
+    <div id="delete_error" class="alert alert-danger" role="alert">{{ delete_error }}</div>
+  {% endif %}
 {% endblock %}
 
 {% block confirm_form_extra %}
@@ -20,7 +28,7 @@
     </label>
     <input type="text" id="{{ confirm_field }}" name="{{ confirm_field }}"
            class="form-control mb-3{% if delete_error %} is-invalid{% endif %}"
-           {% if delete_error %}aria-invalid="true"{% endif %}
+           {% if delete_error %}aria-invalid="true" aria-describedby="delete_error"{% endif %}
            autocomplete="off" required>
   {% endif %}
 {% endblock %}
