@@ -1,0 +1,70 @@
+"""Sibling ``order`` handling for leagues and stages: append on create, drag-drop reorder.
+
+Views supply ``order_parent()`` (the row whose lock serialises writers) and
+``order_siblings()`` (the queryset being ordered under it).
+"""
+
+import json
+
+from django.db import transaction
+from django.db.models import Max
+from django.http import HttpResponse, JsonResponse
+
+
+def _lock(row) -> None:
+    type(row).objects.select_for_update().filter(pk=row.pk).get()
+
+
+def _max_order(queryset) -> int:
+    return queryset.aggregate(m=Max("order"))["m"] or 0
+
+
+class AppendOrderMixin:
+    """Create views: give the new row ``max(order) + 1`` under the parent's row lock."""
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            _lock(self.order_parent())
+            form.instance.order = _max_order(self.order_siblings()) + 1
+            return super().form_valid(form)
+
+
+def _reindex(queryset, ordered_ids) -> None:
+    # Park every row above the current max first so the per-parent unique
+    # (order) constraint never fires mid-update, then assign 1..N.
+    temp_base = _max_order(queryset) + len(ordered_ids) + 1
+    for rank, pk in enumerate(ordered_ids, start=1):
+        queryset.filter(pk=pk).update(order=temp_base + rank)
+    for rank, pk in enumerate(ordered_ids, start=1):
+        queryset.filter(pk=pk).update(order=rank)
+
+
+class ReorderMixin:
+    """POST ``{"ordered_ids": [pk, ...]}`` -> 204, or 400 with an ``error`` code."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            body = json.loads(request.body.decode("utf-8"))
+        except json.JSONDecodeError, UnicodeDecodeError:
+            return JsonResponse({"error": "invalid_json"}, status=400)
+
+        ordered_ids = body.get("ordered_ids")
+        if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
+            return JsonResponse({"error": "malformed_body"}, status=400)
+        # Checked before the set diff: [1, 1, 2] vs {1, 2} would pass it.
+        if len(ordered_ids) != len(set(ordered_ids)):
+            return JsonResponse({"error": "duplicate_ids"}, status=400)
+
+        with transaction.atomic():
+            _lock(self.order_parent())
+            queryset = self.order_siblings()
+            current_ids = set(queryset.values_list("pk", flat=True))
+            missing = sorted(current_ids - set(ordered_ids))
+            extra = sorted(set(ordered_ids) - current_ids)
+            if missing or extra:
+                detail = {"missing": missing, "extra": extra}
+                return JsonResponse({"error": "id_set_mismatch", "detail": detail}, status=400)
+            _reindex(queryset, ordered_ids)
+        return HttpResponse(status=204)

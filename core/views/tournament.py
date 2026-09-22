@@ -1,92 +1,49 @@
-"""HTML class-based views for tournament CRUD (issue #10).
-
-Exposes four tournament-scoped views plus a minimal root landing:
-
-- ``HomeView`` (``/``) — lightweight landing so LOGIN_REDIRECT_URL,
-  the navbar brand, and TournamentDeleteView's success redirect do
-  not hit a 404. Lists tournaments the caller can see.
-- ``TournamentDashboardView`` (``/t/<slug>/``) — shared host/public
-  landing, gated by ``PublicOrMemberMixin``.
-- ``TournamentCreateView`` (``/tournaments/new/``) — region-admin entry
-  point; auto-creates a host membership for the caller inside a single
-  transaction.
-- ``TournamentUpdateView`` (``/t/<slug>/edit/``) — host-only form.
-- ``TournamentDeleteView`` (``/t/<slug>/delete/``) — POST-only with
-  typed-slug confirmation, ProtectedError guard, and HTTP ``DELETE``
-  method rejection so the safeguards cannot be bypassed.
-"""
+"""Home page plus tournament dashboard / create / edit / delete views."""
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import ProtectedError
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.views.generic import TemplateView
-from django.views.generic.edit import DeleteView, FormView, UpdateView
+from django.views.generic.edit import FormView, UpdateView
 
+from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.models import RegionAdmin, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_edit_tournament, can_enter_results
+from core.scopes import tournaments_visible_to
 
 
 class HomeView(TemplateView):
-    """Minimal root landing at ``/``.
-
-    Exists primarily so that LOGIN_REDIRECT_URL (``/``), the navbar
-    brand (``/``), the create form's Cancel link (``/``), and
-    TournamentDeleteView's success redirect (``/``) all land on a real
-    page. A proper "my tournaments" list design is deferred to a
-    follow-up; this view is intentionally lean — it lists what the
-    caller can see via core.scopes.tournaments_visible_to, offers
-    the create button to region admins / site admins, and prompts
-    anonymous visitors to sign in.
-    """
+    """``/``: the caller's visible tournaments, upcoming referee duties and a create button."""
 
     template_name = "home.html"
 
     def get_context_data(self, **kwargs):
-        from core.scopes import tournaments_visible_to
-
         ctx = super().get_context_data(**kwargs)
-        ctx["visible_tournaments"] = tournaments_visible_to(self.request.user).order_by(
-            "-start_date"
-        )[:20]
         user = self.request.user
+        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
         ctx["can_create_tournament"] = bool(
             user.is_authenticated
             and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
         )
-        my_upcoming = []
+        ctx["my_upcoming"] = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
                 upcoming, _unscheduled, _past = partition_assignments(
                     referee_assignments_qs(referee_ids)
                 )
-                my_upcoming = upcoming
-        ctx["my_upcoming"] = my_upcoming
+                ctx["my_upcoming"] = upcoming
         return ctx
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
-    """Tournament landing page at /t/<slug>/.
-
-    Visible per PublicOrMemberMixin semantics (#9): private tournaments
-    404 for non-members. Host-only action buttons are conditionally
-    rendered in the template via ``can_edit``.
-    """
-
     template_name = "tournament/dashboard.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
-        ctx["can_edit"] = can_edit_tournament(self.request.user, self.tournament)
-        ctx["can_enter_results"] = can_enter_results(self.request.user, self.tournament)
-        # Surface a "refresh from CatiGoal" action only for imported tournaments.
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
@@ -94,42 +51,17 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
 
 class TournamentCreateView(RegionAdminRequiredMixin, FormView):
-    """Create a new tournament; caller becomes host (non-superusers).
-
-    Site admins pass through without needing a RegionAdmin row, and
-    intentionally do NOT get a host membership — their `is_superuser`
-    already grants every tournament-scope right; a redundant row would
-    only add noise to the audit trail. The region-admin gate is the shared
-    RegionAdminRequiredMixin (also used by the CatiGoal import flow).
-    """
+    """The creating region admin becomes host; site admins get no redundant membership."""
 
     template_name = "tournament/create.html"
     form_class = TournamentCreateForm
 
     def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
+        return {**super().get_form_kwargs(), "user": self.request.user}
 
     def form_valid(self, form):
-        # ModelForm.validate_unique catches the common duplicate-slug case
-        # before we ever reach here. But two concurrent creates can BOTH
-        # pass validation (neither sees the other's row yet) and then
-        # race to the UNIQUE constraint — the loser gets IntegrityError.
-        # Convert that into a form-level error and re-render instead of
-        # leaking a 500 to the user. The atomic block keeps the
-        # Tournament + TournamentMembership writes all-or-nothing.
-        #
-        # The catch is deliberately broad (any IntegrityError) rather
-        # than parsed by message: non-slug IntegrityErrors in this view
-        # would only arise from concurrent deletion of one of the FK
-        # targets in the same window — the selected Region
-        # (RegionAdmin.region is PROTECT-guarded so this is unreachable
-        # for region admins; only a site-admin + site-admin race),
-        # or the acting User for the TournamentMembership insert.
-        # Both are vanishingly rare in practice. Mislabeling them as
-        # "slug just created" confuses in the worst case; it does not
-        # corrupt data.
+        # validate_unique catches the usual duplicate slug; two concurrent
+        # creates can still both pass it and race at the UNIQUE constraint.
         try:
             with transaction.atomic():
                 tournament = form.save()
@@ -141,116 +73,59 @@ class TournamentCreateView(RegionAdminRequiredMixin, FormView):
                     )
         except IntegrityError:
             form.add_error(
-                "slug",
-                "A tournament with this slug was just created. Try a different slug.",
+                "slug", "A tournament with this slug was just created. Try a different slug."
             )
             return self.form_invalid(form)
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(HostRequiredMixin, UpdateView):
-    """Edit tournament config. Host-only (site/region admins pass via HostRequiredMixin).
-
-    The region FK is not editable — cross-region transfers are a
-    site-admin operation via Django admin (v1 scope cut).
-    """
-
-    model = Tournament
+class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
     form_class = TournamentUpdateForm
-    template_name = "tournament/edit.html"
-    slug_field = "slug"
-    slug_url_kwarg = "slug"
+    submit_label = "Save changes"
+    integrity_error_field = "slug"
+    integrity_error_message = "A tournament with this slug already exists. Try a different slug."
+
+    def get_object(self, queryset=None):
+        return self.tournament
+
+    def get_form_title(self):
+        return "Edit tournament"
 
     def get_success_url(self):
-        return reverse("tournament:dashboard", kwargs={"slug": self.object.slug})
+        return self.url("tournament:dashboard", slug=self.object.slug)
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.object
-        return ctx
-
-    def form_valid(self, form):
-        # Mirror of TournamentCreateView.form_valid: ModelForm's
-        # validate_unique catches the common duplicate-slug case, but
-        # two concurrent slug-renames can both pass validation and race
-        # to the DB UNIQUE constraint. Catch the loser's IntegrityError
-        # and convert to a slug-field form error instead of a 500.
-        try:
-            return super().form_valid(form)
-        except IntegrityError:
-            form.add_error(
-                "slug",
-                "A tournament with this slug already exists. Try a different slug.",
-            )
-            return self.form_invalid(form)
+    def get_cancel_url(self):
+        return self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(HostRequiredMixin, DeleteView):
-    """Delete a tournament. Host-only; audit-logged via django-auditlog.
-
-    Two hazard mitigations on top of the baseline DeleteView:
-
-    1. The cascade from Tournament reaches Team via League, and Team is
-       PROTECT-referenced by StageEntry (core.models §StageEntry: "use
-       status=withdrawn to remove a team from play without touching
-       matches that have already been scheduled"). When a host tries to
-       delete a tournament that already has StageEntries, Django's
-       collector raises ProtectedError before any row is touched. We
-       intercept that here and re-render the confirmation page with a
-       user-visible message rather than letting the 500 escape.
-
-    2. The cascade blast radius (memberships, leagues, stages, teams,
-       venues, …) makes a misclick expensive. Require the host to
-       re-type the tournament slug in the confirmation form before the
-       POST is honoured; a mismatch re-renders the page with an inline
-       error. Archive-first deletion (spec §15.4) lands in #45.
-
-    ``http_method_names`` explicitly excludes ``delete`` because
-    Django's ``DeletionMixin.delete()`` is wired to ``View.dispatch``
-    independently of our ``post()`` override; leaving it enabled would
-    let an authenticated host send ``DELETE /t/<slug>/delete/`` with a
-    valid CSRF token and bypass BOTH the typed-slug confirmation AND
-    the ProtectedError handler. We only want the browser flow (GET
-    renders the page, POST performs the action).
-    """
-
-    # Intentionally drop "delete" — see class docstring.
-    http_method_names = ["get", "post", "head", "options"]
-
-    model = Tournament
-    template_name = "tournament/delete.html"
-    slug_field = "slug"
-    slug_url_kwarg = "slug"
+class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
+    confirm_field = "confirm_slug"
+    submit_label = "Confirm delete"
     success_url = "/"
+    protected_message = (
+        "This tournament cannot be deleted because it contains stage entries that "
+        "reference teams with protected relationships. Withdraw or remove stage "
+        "entries first, or archive the tournament instead."
+    )
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.object
-        return ctx
+    def get_object(self, queryset=None):
+        return self.tournament
 
-    def post(self, request, *args, **kwargs):
-        # Resolve the object first (same as DeleteView.post) so the
-        # confirm-slug check and the template error path both have
-        # self.object available.
-        self.object = self.get_object()
-        confirm = request.POST.get("confirm_slug", "").strip()
-        if confirm != self.object.slug:
-            context = self.get_context_data(object=self.object)
-            context["confirm_error"] = (
-                f"Type the tournament slug '{self.object.slug}' exactly to confirm."
-            )
-            return self.render_to_response(context)
-        return super().post(request, *args, **kwargs)
+    def get_confirm_value(self):
+        return self.object.slug
 
-    def form_valid(self, form):
-        try:
-            return super().form_valid(form)
-        except ProtectedError:
-            messages.error(
-                self.request,
-                "This tournament cannot be deleted because it contains "
-                "stage entries that reference teams with protected "
-                "relationships. Withdraw or remove stage entries first, "
-                "or archive the tournament instead.",
-            )
-            return redirect("tournament:dashboard", slug=self.object.slug)
+    def get_confirm_heading(self):
+        return f"Delete {self.object.name}?"
+
+    def get_confirm_warning(self):
+        return (
+            "Deleting this tournament will also delete all attached leagues, stages, teams, "
+            "matches, and memberships. Make sure you have any needed backup before proceeding."
+        )
+
+    def get_cancel_url(self):
+        return self.url("tournament:dashboard")
+
+    def on_protected(self):
+        messages.error(self.request, self.protected_message)
+        return redirect(self.get_cancel_url())

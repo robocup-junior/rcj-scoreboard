@@ -27,15 +27,12 @@
      href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
   <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
-  {# Inspection is a scorekeeper tool, gated like the other editor links, and #}
-  {# only shown for leagues a Host opted into inspection (has a profile). #}
   {% if league.inspection_profile %}
     {% if nav_can_enter_results %}
       <a class="btn"
          href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
     {% endif %}
   {% elif can_edit %}
-    {# No profile yet: a Host can set one up to turn this league inspectable. #}
     <a class="btn"
        href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up inspection</a>
   {% endif %}
@@ -86,7 +83,7 @@
               <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
             </td>
             <td data-label="Status" style="white-space:nowrap">
-              {# Live status derived from fixture_summary; the stale stage.status field is never updated by any view. #}
+              {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
                 <span class="pill mute" title="Generate fixtures from Manage entries">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
@@ -106,7 +103,6 @@
               {% endif %}
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
-              {# Primary, day-of-event actions — surfaced first on every screen. #}
               <span class="row-actions">
                 <a class="btn btn-sm"
                    href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
@@ -119,8 +115,6 @@
                   </a>
                 {% endif %}{% endwith %}{% endif %}
               </span>
-              {# Secondary / admin actions tucked behind a no-JS disclosure so #}
-              {# the row stays readable on phones (and uncluttered on desktop). #}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
