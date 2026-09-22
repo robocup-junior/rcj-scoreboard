@@ -18,48 +18,44 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        {% if source_stage %}
-          Advance {{ source_stage.name }} → {{ target_stage.name }}
-        {% else %}
-          {{ target_stage.name }}
-        {% endif %}
+        {% if state.source %}Advance {{ state.source.name }} → {% endif %}{{ stage.name }}
       </div>
     </div>
 
     {% if state.under_supply %}
-      <div class="alert alert-error" role="alert">
-        {{ state.reason_copy }}
-      </div>
+      <div class="alert alert-error" role="alert">{{ state.reason_copy }}</div>
     {% elif state.reason == "source_incomplete" %}
       <div class="alert alert-info" role="alert">
         {{ state.reason_copy }}
-        <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=source_stage.pk %}">Open progress</a>
+        <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=state.source.pk %}">Open progress</a>
       </div>
-    {% elif state.reason and not state.is_eligible %}
-      <div class="alert alert-warning" role="alert">
-        {{ state.reason_copy }}
-      </div>
+    {% elif state.reason %}
+      <div class="alert alert-warning" role="alert">{{ state.reason_copy }}</div>
     {% endif %}
 
     {% if state.tie_at_cut %}
-      {% include "soccer/advance/_cut_warning.html" %}
+      {# Same wording as stage_entry/populate_from_source_confirm.html. #}
+      <div class="alert alert-warning" role="alert">
+        Qualification at the cut line was decided by start number — all
+        sporting tiebreakers were equal. Review the affected teams in the
+        table and confirm, or cancel and adjust start numbers manually
+        before advancing.
+      </div>
     {% endif %}
 
-    {% if source_stage and standings_rows %}
+    {% if state.source and state.rows %}
       <div class="panel-subhead">Source standings</div>
-      {% include "soccer/standings/_table.html" with rows=standings_rows cut=cut only %}
+      {% include "soccer/standings/_table.html" with rows=state.rows cut=state.cut only %}
     {% endif %}
 
     {% if state.is_eligible %}
       <form method="post"
-            action="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=target_stage.pk %}">
+            action="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
         {% if confirmed_cut_token %}
           <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
         {% endif %}
-        <button type="submit" name="confirm" class="btn btn-primary">
-          Advance stage
-        </button>
+        <button type="submit" name="confirm" class="btn btn-primary">Advance stage</button>
       </form>
     {% endif %}
   </div>

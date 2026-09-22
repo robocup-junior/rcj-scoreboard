@@ -1,24 +1,5 @@
-"""Advance-stage flow (#51).
-
-Three host-facing views that wrap the existing auto-seed, single-elim
-fixture generator, and auto-placement services into a single guided
-pipeline:
-
-- :class:`AdvancePreviewView` (GET) renders the source-stage standings
-  with cut markers + under-supply / tie-at-cut warnings. Embeds a
-  signed cut-snapshot token on tie-at-cut.
-- :class:`AdvanceConfirmView` (POST) runs the three services in order.
-  Each service already wraps itself in ``transaction.atomic``, so a
-  failure in step 2 or 3 leaves step 1's writes committed — exactly the
-  rollback model the issue AC calls for.
-- :class:`AdvanceReportView` (GET) renders the captured per-step
-  results (seed counts, fixtures generated, placement summary). The
-  session payload is popped after render so a stale report can't
-  leak into later direct GETs.
-
-All three views are ``HostRequiredMixin``-gated. Editors and public
-viewers see 403 / redirect per the shared mixin contract.
-"""
+"""Advance a source stage into its single-elim target: preview, confirm (seed, generate,
+auto-place), report. Each step commits on its own, so a later failure keeps earlier writes."""
 
 from dataclasses import dataclass, field
 
@@ -26,16 +7,18 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
+from core.actions import SessionReportMixin, StageReportView
 from core.mixins import HostRequiredMixin, StageScopedMixin
 from core.models import Stage, StageEntry
 from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.run_state import CutInfo
+from soccer.run_state import IneligibilityReason as Reason
 from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
-    AutoSeedResult,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
     _detect_cut_tie,
@@ -52,21 +35,13 @@ _NON_ADJACENT_ERROR = (
 
 @dataclass
 class _AdvanceState:
-    """Preview + CTA state for a single (source, target) advance.
-
-    Immutable-feeling view-model built once per request. The preview
-    view reads all fields; the league-detail CTA reads only
-    ``is_eligible`` / ``reason`` / ``blocking_count``.
-    """
+    """Preview state for advancing into ``target``; the league-detail CTA reads it too."""
 
     source: Stage | None
     target: Stage
     bracket_size: int | None
     rows: list = field(default_factory=list)
-    qualifying_team_ids: tuple[int, ...] = ()
-    nonqualifying_team_ids: tuple[int, ...] = ()
-    tied_team_ids: tuple[int, ...] = ()
-    tie_at_cut: bool = False
+    cut: CutInfo | None = None
     under_supply: bool = False
     is_eligible: bool = False
     reason: str | None = None
@@ -74,122 +49,88 @@ class _AdvanceState:
     blocking_count: int = 0
     cut_snapshot: ConfirmedCutSnapshot | None = None
 
+    @property
+    def tie_at_cut(self) -> bool:
+        return self.cut is not None and self.cut.tie_at_cut
+
+    def block(self, reason: Reason, copy: str) -> _AdvanceState:
+        self.reason = reason.value
+        self.reason_copy = copy
+        return self
+
 
 def _advance_state(target: Stage) -> _AdvanceState:
-    """Compute the advance view-model for ``target``.
-
-    Returns an :class:`_AdvanceState` with all UI-visible fields set.
-    ``reason`` mirrors ``soccer.run_state.IneligibilityReason`` values
-    (StrEnum) when advance is not eligible; ``None`` when eligible.
-    """
-    from soccer.run_state import IneligibilityReason
-
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
-
-    state = _AdvanceState(
-        source=source,
-        target=target,
-        bracket_size=config.se_bracket_size if config else None,
-    )
+    size = config.se_bracket_size if config else None
+    state = _AdvanceState(source=source, target=target, bracket_size=size)
 
     if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        state.reason = IneligibilityReason.TARGET_NOT_SINGLE_ELIM.value
-        state.reason_copy = "Target stage is not single-elimination."
-        return state
+        return state.block(Reason.TARGET_NOT_SINGLE_ELIM, "Target stage is not single-elimination.")
     if config is None:
-        state.reason = IneligibilityReason.TARGET_NO_CONFIG.value
-        state.reason_copy = "Target stage has no SoccerStageConfig."
-        return state
-    if config.se_bracket_size is None:
-        state.reason = IneligibilityReason.TARGET_NO_BRACKET_SIZE.value
-        state.reason_copy = "Target stage has no bracket size set."
-        return state
+        return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
+    if size is None:
+        return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
     if source is None:
-        state.reason = IneligibilityReason.TARGET_NO_SEED_SOURCE.value
-        state.reason_copy = "Target stage has no seed source."
-        return state
-
-    # C1 scope: only direct-next. Reject configurations where the target
-    # is not source.order + 1 in the same league.
+        return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
     if source.league_id != target.league_id:
-        state.reason = IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN.value
-        state.reason_copy = "Source and target are in different leagues."
-        return state
-    prior = (
+        return state.block(
+            Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
+        )
+    following = (
         Stage.objects.filter(league=source.league, order__gt=source.order).order_by("order").first()
     )
-    if prior is None or prior.pk != target.pk:
-        state.reason = IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN.value
-        state.reason_copy = _NON_ADJACENT_ERROR
-        return state
-
-    # Target must be empty of matches / pipeline entries / frozen.
+    if following is None or following.pk != target.pk:
+        return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, _NON_ADJACENT_ERROR)
     if Match.objects.filter(stage=target).exists():
-        state.reason = IneligibilityReason.TARGET_HAS_MATCHES.value
-        state.reason_copy = "Target already has fixtures. Cannot re-advance."
-        return state
+        return state.block(
+            Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
+        )
     if target.entries.filter(
         status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
     ).exists():
-        state.reason = IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES.value
-        state.reason_copy = "Target already has advanced/eliminated entries."
-        return state
+        return state.block(
+            Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
+        )
     if target.entries.filter(frozen_at__isnull=False).exists():
-        state.reason = IneligibilityReason.TARGET_FROZEN.value
-        state.reason_copy = "Target has frozen entries. Unfreeze first."
-        return state
+        return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
 
-    # Source must be complete (no SCHEDULED non-bye matches).
-    blocking = Match.objects.filter(
-        stage=source,
-        is_bye=False,
-        status=Match.Status.SCHEDULED,
+    state.blocking_count = Match.objects.filter(
+        stage=source, is_bye=False, status=Match.Status.SCHEDULED
     ).count()
-    state.blocking_count = blocking
-    if blocking > 0:
-        state.reason = IneligibilityReason.SOURCE_INCOMPLETE.value
-        state.reason_copy = f"Source stage has {blocking} matches outstanding."
-        return state
-
-    # Standings + cut computation.
-    rows = standings.compute(source)
-    state.rows = rows
-    state.qualifying_team_ids = tuple(r.team.pk for r in rows[: state.bracket_size])
-    state.nonqualifying_team_ids = tuple(r.team.pk for r in rows[state.bracket_size :])
-
-    if len(rows) < state.bracket_size:
-        state.under_supply = True
-        state.reason = IneligibilityReason.UNDER_SUPPLY.value
-        state.reason_copy = (
-            f"Under-supply: {len(rows)} teams available, bracket wants {state.bracket_size}."
+    if state.blocking_count:
+        return state.block(
+            Reason.SOURCE_INCOMPLETE,
+            f"Source stage has {state.blocking_count} matches outstanding.",
         )
-        return state
 
-    tied_run = _detect_cut_tie(rows, n=state.bracket_size)
-    if tied_run:
-        state.tie_at_cut = True
-        state.tied_team_ids = tuple(t.pk for t in tied_run)
+    rows = state.rows = standings.compute(source)
+    state.under_supply = len(rows) < size
+    tied = () if state.under_supply else tuple(t.pk for t in _detect_cut_tie(rows, n=size) or ())
+    state.cut = CutInfo(
+        capacity=size,
+        qualifying_team_ids=tuple(r.team.pk for r in rows[:size]),
+        nonqualifying_team_ids=tuple(r.team.pk for r in rows[size:]),
+        tied_team_ids=tied,
+        tie_at_cut=bool(tied),
+    )
+    if state.under_supply:
+        return state.block(
+            Reason.UNDER_SUPPLY,
+            f"Under-supply: {len(rows)} teams available, bracket wants {size}.",
+        )
+    if tied:
         state.cut_snapshot = ConfirmedCutSnapshot(
-            cut_position=state.bracket_size,
-            tied_ids=frozenset(state.tied_team_ids),
-            qualifying_ids=frozenset(state.qualifying_team_ids),
+            cut_position=size,
+            tied_ids=frozenset(tied),
+            qualifying_ids=frozenset(state.cut.qualifying_team_ids),
         )
-
     state.is_eligible = True
     return state
 
 
-_SESSION_KEY_PREFIX = "advance_report_"
-
-
 @dataclass
 class _AdvanceReport:
-    """Per-step results of one advance attempt. Stashed on the session
-    under a stage-scoped key and popped on render so stale payloads
-    cannot leak into later GETs.
-    """
-
     seeded_count: int = 0
     tied_at_cut_names: list[str] = field(default_factory=list)
     generated_count: int = 0
@@ -198,170 +139,75 @@ class _AdvanceReport:
     failed_step: str | None = None
     failure_message: str = ""
 
-    def to_session(self):
-        return {
-            "seeded_count": self.seeded_count,
-            "tied_at_cut_names": list(self.tied_at_cut_names),
-            "generated_count": self.generated_count,
-            "placed_count": self.placed_count,
-            "unplaced": list(self.unplaced),
-            "failed_step": self.failed_step,
-            "failure_message": self.failure_message,
-        }
 
-    @classmethod
-    def from_session(cls, payload):
-        if payload is None:
-            return None
-        return cls(**payload)
-
-
-def _session_key(stage):
-    return f"{_SESSION_KEY_PREFIX}{stage.pk}"
+_REPORT_PREFIX = "advance_report_"
 
 
 class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/preview.html"
 
     def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        target = self.stage
-        state = _advance_state(target)
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["stage"] = target
-        ctx["target_stage"] = target
-        ctx["source_stage"] = state.source
-        ctx["state"] = state
-        ctx["standings_rows"] = state.rows
-        ctx["cut"] = None
-        ctx["confirmed_cut_token"] = ""
-        if state.bracket_size is not None and state.rows:
-            ctx["cut"] = type(
-                "_Cut",
-                (),
-                {
-                    "capacity": state.bracket_size,
-                    "qualifying_team_ids": state.qualifying_team_ids,
-                    "tied_team_ids": state.tied_team_ids,
-                    "tie_at_cut": state.tie_at_cut,
-                },
-            )()
-        if state.cut_snapshot is not None:
-            ctx["confirmed_cut_token"] = _serialize_cut_snapshot(state.cut_snapshot)
-        return ctx
+        state = _advance_state(self.stage)
+        token = _serialize_cut_snapshot(state.cut_snapshot) if state.cut_snapshot else ""
+        return super().get_context_data(state=state, confirmed_cut_token=token, **kwargs)
 
 
-class AdvanceConfirmView(HostRequiredMixin, StageScopedMixin, View):
+class AdvanceConfirmView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, View):
     http_method_names = ["post", "options"]
+    session_key_prefix = _REPORT_PREFIX
 
     def post(self, request, *args, **kwargs):
         target = self.stage
-        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         report = _AdvanceReport()
-
-        # Guard: non-adjacent / invariant-broken configs are rejected
-        # at the preview layer, but a direct POST would bypass that
-        # check because auto_seed_from_source only requires
-        # source.order < target.order. Re-check the shape here. We
-        # short-circuit only on reasons the services DON'T already
-        # catch — TARGET_SOURCE_INVARIANTS_BROKEN (non-adjacent) is
-        # the critical one; the rest (SOURCE_INCOMPLETE, UNDER_SUPPLY,
-        # TARGET_HAS_MATCHES, TARGET_FROZEN, TARGET_HAS_PIPELINE_ENTRIES)
-        # are auto_seed gates that raise AutoSeedError, which the
-        # try/except below handles uniformly.
-        from soccer.run_state import IneligibilityReason
-
+        # auto_seed only requires source.order < target.order, so the adjacency rule
+        # must be re-checked here; its other gates raise AutoSeedError below.
         preflight = _advance_state(target)
-        if preflight.reason == IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
-            report.failed_step = "seed"
-            report.failure_message = preflight.reason_copy
-            return self._stash_and_redirect(request, target, report)
+        if preflight.reason == Reason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
+            return self._fail(report, "seed", preflight.reason_copy)
 
-        # Step 1 — auto-seed. Own transaction via the service.
+        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         try:
-            seed_result: AutoSeedResult = auto_seed_from_source(
-                target,
-                confirm_cut=confirm_cut,
-                actor=request.user,
-            )
-            report.seeded_count = len(seed_result.entries)
-            report.tied_at_cut_names = [tm.name for tm in seed_result.tied_at_cut]
+            seeded = auto_seed_from_source(target, confirm_cut=confirm_cut, actor=request.user)
         except AutoSeedTieAtCut:
-            # Re-render the preview with a fresh token. The host has
-            # now seen the tied run; resubmitting with the new hidden
-            # token will bind to the same snapshot the service sees.
             messages.warning(
                 request,
-                "Qualification at the cut line was decided by start "
-                "number. Review the tied teams and click Advance "
-                "again to confirm.",
+                "Qualification at the cut line was decided by start number. Review the tied "
+                "teams and click Advance again to confirm.",
             )
-            return redirect(
-                "soccer:advance_preview",
-                slug=self.tournament.slug,
-                abbrev=self.league.abbrev,
-                pk=target.pk,
-            )
+            return redirect(self.url("soccer:advance_preview"))
         except AutoSeedError as exc:
-            report.failed_step = "seed"
-            report.failure_message = str(exc)
-            return self._stash_and_redirect(request, target, report)
+            return self._fail(report, "seed", str(exc))
+        report.seeded_count = len(seeded.entries)
+        report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
-        # Step 2 — fixture generation. Own transaction via the service.
         try:
-            matches = generate_single_elim(target, actor=request.user)
-            report.generated_count = len(matches)
+            report.generated_count = len(generate_single_elim(target, actor=request.user))
         except FixtureGenerationError as exc:
-            report.failed_step = "generate"
-            report.failure_message = str(exc)
-            return self._stash_and_redirect(request, target, report)
+            return self._fail(report, "generate", str(exc))
 
-        # Step 3 — auto-placement. Own transaction via the service.
-        # autoplace_stage normally returns a report (with unplaced
-        # rows if it couldn't schedule everything), but it can raise
-        # ValueError for schedule-template / tournament-config errors
-        # (e.g. auto-placement disabled, invalid timezone). Catching
-        # specifically ValueError routes those to the report with
-        # failed_step='autoplace'; programming errors still propagate
-        # as 500s.
+        # ValueError is autoplace's config rejection (disabled, bad timezone); other
+        # exceptions are bugs and should still 500.
         try:
             placement = autoplace_stage(target, mode="fill", actor=request.user)
         except ValueError as exc:
-            report.failed_step = "autoplace"
-            report.failure_message = str(exc)
-            return self._stash_and_redirect(request, target, report)
+            return self._fail(report, "autoplace", str(exc))
         report.placed_count = placement.placed_count
         report.unplaced = [
-            {
-                "match_code": u.match.code,
-                "reason": u.reason.value,
-            }
-            for u in placement.unplaced
+            {"match_code": u.match.code, "reason": u.reason.value} for u in placement.unplaced
         ]
-        return self._stash_and_redirect(request, target, report)
+        return self._finish(report)
 
-    def _stash_and_redirect(self, request, target, report):
-        request.session[_session_key(target)] = report.to_session()
-        return redirect(
-            "soccer:advance_report",
-            slug=self.tournament.slug,
-            abbrev=self.league.abbrev,
-            pk=target.pk,
-        )
+    def _fail(self, report, step, message):
+        report.failed_step = step
+        report.failure_message = message
+        return self._finish(report)
+
+    def _finish(self, report):
+        self.stash_report(report)
+        return redirect(self.url("soccer:advance_report"))
 
 
-class AdvanceReportView(HostRequiredMixin, StageScopedMixin, TemplateView):
+class AdvanceReportView(StageReportView):
     template_name = "soccer/advance/report.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        stage = self.stage
-        ctx["tournament"] = self.tournament
-        ctx["league"] = self.league
-        ctx["stage"] = stage
-        ctx["target_stage"] = stage
-        # Pop so the payload cannot leak into a future direct GET.
-        payload = self.request.session.pop(_session_key(stage), None)
-        ctx["report"] = _AdvanceReport.from_session(payload)
-        return ctx
+    session_key_prefix = _REPORT_PREFIX
+    report_class = _AdvanceReport

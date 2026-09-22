@@ -1,0 +1,79 @@
+"""Access matrix shared by the host stage actions (fixtures, Swiss, auto-place, advance, seed)."""
+
+import pytest
+from django.urls import reverse
+
+from core.tests.factories import LeagueFactory
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+GET_URLS = [
+    "tournament:stage_generate_fixtures_confirm",
+    "tournament:stage_next_round_confirm",
+    "tournament:stage_next_round",
+    "tournament:stage_autoplace_confirm",
+    "tournament:stage_autoplace_report",
+    "soccer:advance_preview",
+    "soccer:advance_report",
+]
+POST_URLS = [
+    "tournament:stage_generate_fixtures_confirm",
+    "tournament:stage_next_round",
+    "tournament:stage_autoplace_confirm",
+    "soccer:advance_confirm",
+    "tournament:entry_populate_from_source",
+]
+POST_ONLY_URLS = ["soccer:advance_confirm", "tournament:entry_populate_from_source"]
+
+
+def _url(name, stage, abbrev=None):
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": abbrev or stage.league.abbrev}
+    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+
+
+@pytest.mark.parametrize("name", GET_URLS)
+def test_get_is_host_only_and_private_stays_hidden(client_for, stage, name):
+    assert_access(
+        client_for,
+        _url(name, stage),
+        host=200,
+        region_admin=200,
+        superuser=200,
+        editor=403,
+        viewer=404,
+        anon=404,
+    )
+
+
+@pytest.mark.parametrize("name", GET_URLS)
+def test_get_on_public_tournament(client_for, public_tournament, stage, name):
+    assert_access(client_for, _url(name, stage), host=200, editor=403, viewer=403, anon="login")
+
+
+@pytest.mark.parametrize("name", POST_URLS)
+def test_post_denied_to_non_hosts(client_for, stage, name):
+    assert_access(client_for, _url(name, stage), method="post", editor=403, viewer=404, anon=404)
+
+
+@pytest.mark.parametrize("name", POST_URLS)
+def test_post_on_public_tournament(client_for, public_tournament, stage, name):
+    url = _url(name, stage)
+    assert_access(client_for, url, method="post", editor=403, viewer=403, anon="login")
+
+
+@pytest.mark.parametrize("name", POST_ONLY_URLS)
+def test_post_only_views_reject_get(client_for, stage, name):
+    assert_access(client_for, _url(name, stage), host=405)
+
+
+@pytest.mark.parametrize("name", GET_URLS[:1] + GET_URLS[2:4])
+def test_confirm_views_reject_put(client_for, stage, name):
+    assert_access(client_for, _url(name, stage), method="put", host=405)
+
+
+@pytest.mark.parametrize("name", GET_URLS + POST_ONLY_URLS)
+def test_stage_under_another_league_404s(host_client, stage, name):
+    other = LeagueFactory(tournament=stage.league.tournament, abbrev="VIS")
+    method = host_client.post if name in POST_ONLY_URLS else host_client.get
+    assert method(_url(name, stage, abbrev=other.abbrev)).status_code == 404

@@ -1,0 +1,68 @@
+{% extends "tournament/_base_tournament.html" %}
+{# Confirm page for core.actions.StageActionView; pages add content via the two extra blocks. #}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{{ cancel_url }}">{{ stage.name }}</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ title }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ title }} — {{ stage.name }}{% endblock %}
+
+{% block tournament_content %}
+  {% if error_message %}
+    <div class="alert alert-danger" role="alert" style="margin:0 28px 14px">
+      {% if error_title %}<strong>{{ error_title }}</strong>{% endif %} {{ error_message }}
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Summary</div></div>
+    <dl class="summary-dl" style="padding:12px 18px">
+      {% for label, value in plan.summary %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    </dl>
+  </div>
+
+  {% block before_preconditions %}{% endblock %}
+
+  {% if plan.preconditions %}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
+      <table class="table table-sm table-borderless">
+        <tbody>
+          {% for p in plan.preconditions %}
+            <tr>
+              <td style="width:28px">
+                {% if p.status == "ok" %}<span class="pill ok">✓</span>
+                {% elif p.status == "warn" %}<span class="pill warn">⚠</span>
+                {% else %}<span class="pill danger">✗</span>{% endif %}
+              </td>
+              <td>
+                <strong>{{ p.label }}</strong>
+                {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
+                {% if p.fix_url and p.fix_label %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% block after_preconditions %}{% endblock %}
+
+  <form method="post" action="{{ post_url }}" class="form-actions" style="margin:0 28px 14px">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary"
+            {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    {% if not plan.can_run %}
+      <span id="form-actions-help" class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
+    {% endif %}
+  </form>
+{% endblock %}

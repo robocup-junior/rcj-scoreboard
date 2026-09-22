@@ -1,14 +1,11 @@
-"""Bases for host actions that show a precondition checklist, then run on POST.
+"""Bases for host stage actions: a precondition-checklist confirm page, then a POST."""
 
-Fixture generation, the Swiss next round, auto-place and advance all follow
-the same shape: GET renders a confirm page built from a pure-read *plan*,
-POST re-checks and performs the action. Some stash a per-stage report on the
-session and redirect to a report page.
-"""
-
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from typing import NamedTuple
 
+from django.contrib import messages
+from django.template.defaultfilters import pluralize
+from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.mixins import HostRequiredMixin, StageScopedMixin
@@ -51,27 +48,76 @@ class Checklist(list):
         return all(p.status != FAIL for p in self)
 
 
+@dataclass(kw_only=True)
+class ActionPlan:
+    """What ``stage/action_confirm.html`` renders: summary rows plus the checklist."""
+
+    preconditions: Checklist = field(default_factory=Checklist)
+
+    @property
+    def can_run(self) -> bool:
+        return self.preconditions.passes
+
+    @property
+    def summary(self) -> list[tuple[str, object]]:
+        return []
+
+
+def stage_type_label(stage) -> str:
+    return stage.stage_type.replace("_", " ").title()
+
+
+def match_count(n: int) -> str:
+    return f"{n} match{pluralize(n, 'es')}"
+
+
 class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
-    """GET renders ``template_name`` with ``plan = self.build_plan()``; subclasses implement POST."""
+    """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
 
     http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage/action_confirm.html"
+    title = ""
+    error_title = ""
+    submit_label = ""
+    cancel_url_name = "tournament:entry_list"
+    post_url_name = ""
 
     def build_plan(self):
         raise NotImplementedError
 
+    def get_submit_label(self, plan) -> str:
+        return self.submit_label
+
     def get_context_data(self, plan=None, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["plan"] = plan if plan is not None else self.build_plan()
+        plan = plan if plan is not None else self.build_plan()
+        ctx.update(
+            plan=plan,
+            title=self.title,
+            error_title=self.error_title,
+            submit_label=self.get_submit_label(plan),
+            post_url=self.url(self.post_url_name),
+            cancel_url=self.url(self.cancel_url_name),
+        )
         return ctx
 
     def render_error(self, message: str, *, plan=None):
-        ctx = self.get_context_data(plan=plan)
-        ctx["error_message"] = message
-        return self.render_to_response(ctx)
+        return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
+
+    def flash_autoplace_link(self, text: str, link_text: str) -> None:
+        messages.success(
+            self.request,
+            format_html(
+                '{} <a href="{}">{}</a>',
+                text,
+                self.url("tournament:stage_autoplace_confirm"),
+                link_text,
+            ),
+        )
 
 
 class SessionReportMixin:
-    """Stash a dataclass report on the session under a per-stage key and pop it on the report page."""
+    """Stash a dataclass report on the session under a per-stage key; pop it on the report page."""
 
     session_key_prefix: str
 
@@ -84,3 +130,12 @@ class SessionReportMixin:
     def pop_report(self, report_cls):
         payload = self.request.session.pop(self.session_key(), None)
         return report_cls(**payload) if payload else None
+
+
+class StageReportView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+    """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
+
+    report_class: type
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(report=self.pop_report(self.report_class), **kwargs)

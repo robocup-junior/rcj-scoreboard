@@ -1,15 +1,12 @@
-"""POST-only view for #25 auto-seed from source stage.
-
-See ``docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md``.
-"""
+"""Populate a single-elim stage's entries from its seed-source standings (POST only)."""
 
 from django.contrib import messages
 from django.core import signing
 from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.views import View
 
 from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.models import StageEntry
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -17,22 +14,14 @@ from soccer.services import (
     auto_seed_from_source,
 )
 
-# Namespacing salt for the confirm-snapshot signed token.
-# Django signs every token with SECRET_KEY + this salt, so a token
-# issued for a different domain (e.g. password reset) cannot be
-# replayed here, and vice versa.
+# The salt keeps tokens signed for other purposes (e.g. password reset) from replaying here.
 _CONFIRM_SALT = "soccer.auto_seed.cut_snapshot"
-# Tokens older than this are refused. An hour is plenty for a host
-# to review the modal and click Confirm without also surviving a
-# stale-tab scenario where source state drifted under them.
+# Long enough to review the tie, short enough that a stale tab can't confirm drifted state.
 _CONFIRM_MAX_AGE_SECONDS = 3600
 
 
 def _serialize_cut_snapshot(snapshot):
-    """Encode a ConfirmedCutSnapshot into a signed token suitable
-    for a hidden form field. Set members are serialised as sorted
-    lists so the same snapshot value always produces the same
-    string — important for determinism when debugging or testing."""
+    """Signed token for a hidden field; sets are sorted so equal snapshots encode equally."""
     return signing.dumps(
         {
             "cut": snapshot.cut_position,
@@ -43,43 +32,31 @@ def _serialize_cut_snapshot(snapshot):
     )
 
 
+def _is_int_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(x, int) for x in value)
+
+
 def _deserialize_cut_snapshot(token):
-    """Decode + signature-verify a confirm token. Returns a
-    ``ConfirmedCutSnapshot`` or ``None`` on any failure (bad
-    signature, expired, malformed payload, missing token)."""
+    """The ``ConfirmedCutSnapshot`` in ``token``, or ``None`` if missing/forged/expired/malformed."""
     if not token:
         return None
     try:
         payload = signing.loads(token, salt=_CONFIRM_SALT, max_age=_CONFIRM_MAX_AGE_SECONDS)
     except signing.BadSignature:
         return None
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or not isinstance(payload.get("cut"), int):
         return None
-    cut = payload.get("cut")
-    tied = payload.get("tied")
-    qual = payload.get("qual")
-    if not isinstance(cut, int) or not isinstance(tied, list) or not isinstance(qual, list):
-        return None
-    if not all(isinstance(x, int) for x in tied) or not all(isinstance(x, int) for x in qual):
+    tied, qual = payload.get("tied"), payload.get("qual")
+    if not _is_int_list(tied) or not _is_int_list(qual):
         return None
     return ConfirmedCutSnapshot(
-        cut_position=cut,
-        tied_ids=frozenset(tied),
-        qualifying_ids=frozenset(qual),
+        cut_position=payload["cut"], tied_ids=frozenset(tied), qualifying_ids=frozenset(qual)
     )
 
 
 class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View):
-    """Populate the target SE stage's StageEntry rows from the
-    configured source stage's standings.
-
-    POST-only. First POST may raise ``AutoSeedTieAtCut`` and
-    render the confirm template; a second POST carrying the
-    signed ``confirmed_cut_token`` hidden field re-runs the
-    service, which commits only if the snapshot encoded in the
-    token (cut_position, tied team IDs, qualifying team IDs)
-    still matches the currently-computed values.
-    """
+    """A tie at the cut renders a confirm page; its signed token lets the re-POST commit
+    only if the cut, tied and qualifying teams are unchanged."""
 
     http_method_names = ["post", "options"]
 
@@ -92,66 +69,50 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View
             return render(
                 request,
                 "stage_entry/populate_from_source_confirm.html",
-                self._confirm_context(stage, exc),
+                self._confirm_context(exc),
             )
         except AutoSeedError as exc:
             messages.error(request, str(exc))
-            return redirect(self._list_url())
-        source_stage = stage.soccer_config.seed_source_stage
+            return redirect(self.url("tournament:entry_list"))
+        count = len(result.entries)
         messages.success(
             request,
-            f"Populated {len(result.entries)} seeded "
-            f"entr{'y' if len(result.entries) == 1 else 'ies'} "
-            f"from {source_stage.name}.",
+            f"Populated {count} seeded entr{'y' if count == 1 else 'ies'} "
+            f"from {stage.soccer_config.seed_source_stage.name}.",
         )
-        return redirect(self._list_url())
+        return redirect(self.url("tournament:entry_list"))
 
-    def _confirm_context(self, stage, exc):
-        from core.models import StageEntry as _SE
-
-        source_stage = stage.soccer_config.seed_source_stage
-        withdrawn_team_ids = set(
-            source_stage.entries.filter(status=_SE.Status.WITHDRAWN).values_list(
+    def _confirm_context(self, exc):
+        source_stage = self.stage.soccer_config.seed_source_stage
+        withdrawn_ids = set(
+            source_stage.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list(
                 "team_id", flat=True
             )
         )
-        tied_ids = frozenset(t.pk for t in exc.tied_teams)
-        qualifying_ids = frozenset(r.team.pk for r in exc.source_rows if r.rank <= exc.cut_position)
-        rows = [
-            {
-                "team": r.team,
-                "points": r.points,
-                "goal_diff": r.goal_diff,
-                "h2h_points": r.h2h_points,
-                "h2h_goal_diff": r.h2h_goal_diff,
-                "rank": r.rank,
-                "qualifies_for_target": r.rank <= exc.cut_position,
-                "is_withdrawn": r.team.pk in withdrawn_team_ids,
-            }
-            for r in exc.source_rows
-            if r.team.pk in tied_ids
-        ]
+        tied_ids = frozenset(team.pk for team in exc.tied_teams)
+        cut = exc.cut_position
         snapshot = ConfirmedCutSnapshot(
-            cut_position=exc.cut_position,
+            cut_position=cut,
             tied_ids=tied_ids,
-            qualifying_ids=qualifying_ids,
+            qualifying_ids=frozenset(r.team.pk for r in exc.source_rows if r.rank <= cut),
         )
         return {
-            "tournament": self.tournament,
-            "league": self.league,
-            "stage": stage,
+            **self.scope_context(),
             "source_stage": source_stage,
-            "cut_position": exc.cut_position,
-            "tied_rows": rows,
+            "cut_position": cut,
+            "tied_rows": [
+                {
+                    "team": r.team,
+                    "points": r.points,
+                    "goal_diff": r.goal_diff,
+                    "h2h_points": r.h2h_points,
+                    "h2h_goal_diff": r.h2h_goal_diff,
+                    "rank": r.rank,
+                    "qualifies_for_target": r.rank <= cut,
+                    "is_withdrawn": r.team.pk in withdrawn_ids,
+                }
+                for r in exc.source_rows
+                if r.team.pk in tied_ids
+            ],
             "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
         }
-
-    def _list_url(self):
-        return reverse(
-            "tournament:entry_list",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": self.league.abbrev,
-                "pk": self.stage.pk,
-            },
-        )
