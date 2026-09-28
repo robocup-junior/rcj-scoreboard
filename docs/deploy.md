@@ -34,6 +34,11 @@ House style matches `rcj-slot-manager`.
      but Django enforces that only after parsing the body to temp
      storage — the proxy cap is the real guard against oversized
      uploads.
+5. **Create the first site admin.** No account is granted admin rights
+   automatically. Once the stack is up, open a console on the `web`
+   container (Portainer → *Containers* → `web` → *Console*) and run
+   `python manage.py createsuperuser`. Further admins can be promoted
+   from Django admin afterwards.
 
 ## What happens on each deploy
 
