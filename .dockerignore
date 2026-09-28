@@ -55,6 +55,8 @@ compose.yml
 Dockerfile
 .dockerignore
 
-# Claude Code local state
+# Agent local state
 .claude/
 .claude-rc/
+.superpowers/
+.review-anvil/

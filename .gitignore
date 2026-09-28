@@ -10,7 +10,7 @@ dist/
 .installed.cfg
 *.egg
 
-# Virtual envs / Poetry
+# Virtual envs / uv
 .venv/
 .env
 .env.*
@@ -53,8 +53,10 @@ logs/
 # Docker
 .docker/
 
-# Claude Code local state
+# Agent local state
 .claude/
+.superpowers/
+.review-anvil/
 
 # User-uploaded media (robot photos)
 /media/
