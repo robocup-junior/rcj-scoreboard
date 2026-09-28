@@ -41,6 +41,11 @@ services:
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
       # Safe only because the TLS proxy sets (and strips inbound) X-Forwarded-Proto.
       USE_X_FORWARDED_PROTO: "1"
+      # Rate-limit counters live in the stack's Postgres (start-web.sh creates the table).
+      # DB-cache increments are not atomic, so limits are approximate under concurrency.
+      CACHE_URL: "${CACHE_URL:-dbcache://rcj_cache_table}"
+      # The TLS proxy adds exactly one X-Forwarded-For hop; raise this only if you chain more.
+      TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       MEDIA_ROOT: /data/media
       # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"

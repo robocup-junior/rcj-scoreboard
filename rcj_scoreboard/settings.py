@@ -6,6 +6,7 @@ from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
+from rcj_scoreboard.caches import is_per_process_cache
 from rcj_scoreboard.hosts import is_loopback_host
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -78,6 +79,17 @@ TEMPLATES = [
 FORM_RENDERER = "core.forms_rendering.RcjFormRenderer"
 
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+
+# Rate-limit counters live here, so the cache must be shared across workers and survive
+# redeploys (the DEBUG=False tripwire below rejects process-local backends). dbcache://<table>
+# needs only the stack's Postgres (`manage.py createcachetable`, run by start-web.sh). Its
+# increments are not atomic, so limits are approximate under concurrency. rediscache://
+# also parses, but the `redis` client is not a dependency.
+CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
+
+# Reverse proxies in front of the app. 0 ignores the caller-supplied X-Forwarded-For; set the
+# real hop count so rate limits bucket per client, not per proxy (see core/ratelimit.py).
+TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
 
 AUTH_USER_MODEL = "core.User"
 
@@ -191,6 +203,19 @@ if not DEBUG:
         raise ImproperlyConfigured(
             f"ALLOWED_HOSTS still contains loopback/localhost host(s) {_loopback!r}. "
             "Remove them for DEBUG=False."
+        )
+    # A process-local cache makes rate limits per-worker and resets them on redeploy. The test
+    # suite (DEBUG unset, xdist workers must not share counters) waives this via
+    # ALLOW_PER_PROCESS_CACHE; never set it on a real deployment.
+    _cache_backend = CACHES["default"].get("BACKEND", "")
+    if is_per_process_cache(_cache_backend) and not env.bool(
+        "ALLOW_PER_PROCESS_CACHE", default=False
+    ):
+        raise ImproperlyConfigured(
+            f"CACHES['default'] uses {_cache_backend!r}, which is not shared "
+            "across worker processes, so rate limits would be per-worker and "
+            "reset on every deploy. Set CACHE_URL (e.g. "
+            "'dbcache://rcj_cache_table' plus `manage.py createcachetable`) for DEBUG=False."
         )
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)

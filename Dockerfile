@@ -30,8 +30,11 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --chown=app:app . .
 
 # DEBUG=0 selects the manifest storage; the placeholders only satisfy the settings
-# tripwires. Runs against throwaway SQLite, so AppConfig.ready() must never hit the DB.
+# tripwires (ALLOW_PER_PROCESS_CACHE waives the shared-cache one for this command only;
+# runtime containers get CACHE_URL from compose). Runs against throwaway SQLite, so
+# AppConfig.ready() must never hit the DB.
 RUN DEBUG=0 DJANGO_SECRET_KEY=build-placeholder ALLOWED_HOSTS=build.invalid \
+    ALLOW_PER_PROCESS_CACHE=1 \
     python manage.py collectstatic --noinput \
     && chown -R app:app /app/staticfiles
 

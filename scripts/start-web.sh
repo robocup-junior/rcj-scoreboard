@@ -31,6 +31,8 @@ for i in $(seq 1 15); do
 done
 
 python manage.py migrate --noinput
+# Creates the CACHE_URL table for dbcache:// (rate-limit counters); idempotent, no-op otherwise.
+python manage.py createcachetable
 # --no-control-socket: its default path under /app is not writable by `app`.
 exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
   --no-control-socket rcj_scoreboard.wsgi

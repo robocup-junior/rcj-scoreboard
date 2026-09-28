@@ -8,7 +8,7 @@ from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache
 from django.db import IntegrityError
-from django.test import Client
+from django.test import Client, override_settings
 from sesame.utils import get_query_string
 
 from core.tests.factories import UserFactory
@@ -160,6 +160,25 @@ def test_rate_limit_per_ip(client):
     for i in range(20):
         assert _post(client, f"user{i}@example.test").status_code == 302
     assert _post(client, "user20@example.test").status_code == 429
+
+
+def _post_via_proxy(client, email, forwarded_for):
+    return client.post(LOGIN_URL, {"email": email}, HTTP_X_FORWARDED_FOR=forwarded_for)
+
+
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
+    for i in range(20):
+        assert _post_via_proxy(client, f"a{i}@example.test", "203.0.113.1").status_code == 302
+    assert _post_via_proxy(client, "a20@example.test", "203.0.113.1").status_code == 429
+    assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
+
+
+@override_settings(TRUSTED_PROXY_HOPS=0)
+def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
+    for i in range(20):
+        assert _post_via_proxy(client, f"c{i}@example.test", "198.51.100.1").status_code == 302
+    assert _post_via_proxy(client, "c20@example.test", "198.51.100.99").status_code == 429
 
 
 def test_rate_limit_per_normalised_email(client):

@@ -19,7 +19,13 @@ House style matches `rcj-slot-manager`.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
-   `rcj_scoreboard/settings.py`.
+   `rcj_scoreboard/settings.py`. Rate-limit counters (login, referee API)
+   live in the stack's Postgres via `CACHE_URL` (default
+   `dbcache://rcj_cache_table`; `start-web.sh` creates the table), and
+   settings also refuse a process-local cache when `DEBUG=False`.
+   Database-cache increments are not atomic, so the limits are
+   approximate when requests overlap, which is acceptable for hourly
+   abuse limits.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
    The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
@@ -29,6 +35,11 @@ House style matches `rcj-slot-manager`.
    - Set `X-Forwarded-Proto` (and strip it from inbound requests). The
      stack sets `USE_X_FORWARDED_PROTO=1` so Django trusts it for
      `request.is_secure()` and the CSRF origin check.
+   - Set `X-Forwarded-For` (append the client address; nginx
+     `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
+     traefik and Caddy do it by default). Rate limits identify clients
+     by it — the stack defaults `TRUSTED_PROXY_HOPS=1` for exactly this
+     one proxy; raise it only if you chain more proxies in front.
    - **Cap the request body size**, e.g. nginx `client_max_body_size
      12m`. Robot photo uploads are limited to 10 MB at the form layer,
      but Django enforces that only after parsing the body to temp
