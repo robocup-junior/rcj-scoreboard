@@ -7,6 +7,7 @@ from django.urls import reverse
 from core.models import Venue
 from core.nav import append_next
 from core.tests.factories import LeagueFactory, TournamentFactory, VenueFactory
+from core.views import venue as venue_views
 from soccer.models import VenueAvailability
 from soccer.tests.factories import VenueAvailabilityFactory
 from tests.helpers import assert_access
@@ -132,6 +133,24 @@ def test_delete_cascades_availability(host_client, league, window):
     assert response.url == _url("venue_list", league)
     assert not Venue.objects.filter(pk=venue_pk).exists()
     assert not VenueAvailability.objects.filter(venue_id=venue_pk).exists()
+
+
+def test_delete_of_a_row_that_vanished_under_the_lock_is_a_404(
+    host_client, league, venue, monkeypatch
+):
+    # SQLite ignores select_for_update, so this covers the vanished-row path, not a lock wait.
+    real = venue_views.VenueDeleteView.get_object
+
+    def get_then_lose_the_race(self, queryset=None):
+        obj = real(self, queryset)
+        Venue.objects.filter(pk=obj.pk).delete()
+        return obj
+
+    monkeypatch.setattr(venue_views.VenueDeleteView, "get_object", get_then_lose_the_race)
+
+    response = host_client.post(_url("venue_delete", league, venue))
+
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize("offset_days,warns", [(0, False), (5, True)])

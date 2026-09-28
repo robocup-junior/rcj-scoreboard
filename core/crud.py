@@ -2,6 +2,7 @@
 
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
+from django.shortcuts import get_object_or_404
 from django.views.generic.edit import DeleteView
 
 
@@ -129,7 +130,7 @@ class ConfirmDeleteView(DeleteView):
         try:
             with transaction.atomic():
                 manager = type(self.object)._default_manager
-                self.object = manager.select_for_update().get(pk=self.object.pk)
+                self.object = get_object_or_404(manager.select_for_update(), pk=self.object.pk)
                 blocked = self.check_deletable()
                 if blocked is None:
                     return super().post(request, *args, **kwargs)
