@@ -116,6 +116,8 @@ ALL_ROWS = {"today_venue", "other_league", "later"}
         ({"date": "bogus"}, ALL_ROWS),
         ({"league": "IR", "date": "all"}, {"today_venue", "later"}),
         ({"venue": "VENUE", "date": "all"}, {"today_venue"}),
+        ({"venue": "²", "date": "all"}, ALL_ROWS),
+        ({"venue": "abc", "date": "all"}, ALL_ROWS),
         ({"date": "TODAY"}, {"today_venue", "other_league"}),
     ],
 )

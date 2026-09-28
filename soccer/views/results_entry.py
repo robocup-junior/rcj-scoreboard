@@ -94,7 +94,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
         league = params.get("league") or ""
         venue_raw = params.get("venue") or ""
-        venue_id = int(venue_raw) if venue_raw.isdigit() else None
+        venue_id = int(venue_raw) if venue_raw.isdecimal() else None
         date = None
         with suppress(ValueError):
             date = datetime.date.fromisoformat(params.get("date") or "")
