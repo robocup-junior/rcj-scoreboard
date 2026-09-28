@@ -126,7 +126,8 @@ class MatchEditView(MatchEditAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
-        stale = parse_version(request.POST) != match.version
+        submitted = parse_version(request.POST)
+        stale = submitted is not None and submitted != match.version
 
         # Checked before the resolution flag: a forged keep_mine must not bump the
         # version of a terminal row via cancelled->cancelled.

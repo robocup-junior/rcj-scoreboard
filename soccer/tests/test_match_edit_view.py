@@ -392,8 +392,20 @@ def test_stale_submit_to_now_cancelled_match_is_a_conflict(editor_client, match)
     assert b"cancelled" in response.content.lower()
 
 
-def test_non_numeric_version_is_a_conflict(editor_client, match):
-    assert _post(editor_client, match, version="not-a-number").status_code == 409
+@pytest.mark.parametrize("version", ["not-a-number", ""])
+def test_unusable_version_is_a_form_error_not_a_conflict(editor_client, match, version):
+    response = _post(editor_client, match, version=version)
+    assert response.status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert match.version == 0
+
+
+def test_unusable_version_on_terminal_match_redirects(editor_client, match):
+    _cancel_elsewhere(match)
+    response = _post(editor_client, match, version="not-a-number")
+    assert response.status_code == 302
+    assert response["Location"] == _dashboard(match)
 
 
 @pytest.mark.parametrize("resolution", ["manual", "keep_mine", "use_theirs"])
