@@ -288,6 +288,20 @@ class TestScheduleSettingsView:
         assert template.default_match_duration == datetime.timedelta(minutes=25)
         assert template.default_period_duration == datetime.timedelta(minutes=10)
 
+    def test_untouched_sub_minute_durations_survive_a_save(self, host_client, tournament, url):
+        # The form shows whole minutes; a value it did not edit must not be rounded away.
+        ScheduleTemplate.objects.filter(tournament=tournament).update(
+            default_match_duration=datetime.timedelta(seconds=1050),
+            default_period_duration=datetime.timedelta(seconds=525),
+            default_half_time_duration=datetime.timedelta(0),
+        )
+        payload = _schedule_payload(match=18, period=9, half_time=0, brk=7)
+        assert host_client.post(url, payload).status_code == 302
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert template.default_match_duration == datetime.timedelta(seconds=1050)
+        assert template.default_period_duration == datetime.timedelta(seconds=525)
+        assert template.break_between_matches == datetime.timedelta(minutes=7)
+
     def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
         payload = _schedule_payload(match=29, period=12, half_time=5)
         assert host_client.post(url, payload).status_code == 302

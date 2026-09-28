@@ -335,23 +335,35 @@ class ScheduleTemplateForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for attr, name in self.DURATION_FIELDS.items():
-            self.fields[name].initial = round(getattr(self.instance, attr).total_seconds() / 60)
+            self.fields[name].initial = self._stored_minutes(attr)
+
+    def _stored_minutes(self, attr):
+        return round(getattr(self.instance, attr).total_seconds() / 60)
+
+    def _duration(self, attr):
+        """The stored value while its minute input is untouched, so sub-minute values survive."""
+        minutes = self.cleaned_data[self.DURATION_FIELDS[attr]]
+        if minutes == self._stored_minutes(attr):
+            return getattr(self.instance, attr)
+        return datetime.timedelta(minutes=minutes)
 
     def clean(self):
         # The DB enforces slot >= 2 * period + half_time and a model ``clean`` does not
         # run for these non-model fields, so mirror it for a friendly error.
         cleaned = super().clean()
-        slot = cleaned.get("default_match_duration_minutes")
-        period = cleaned.get("default_period_duration_minutes")
-        half_time = cleaned.get("default_half_time_duration_minutes")
-        if None not in (slot, period, half_time) and slot < 2 * period + half_time:
-            raise forms.ValidationError(
-                f"Match slot ({slot} min) must fit the live play clock: "
-                f"2 periods + half-time = {2 * period + half_time} min."
-            )
+        if all(cleaned.get(name) is not None for name in self.DURATION_FIELDS.values()):
+            slot = self._duration("default_match_duration")
+            period = self._duration("default_period_duration")
+            half_time = self._duration("default_half_time_duration")
+            live_clock = 2 * period + half_time
+            if slot < live_clock:
+                raise forms.ValidationError(
+                    f"Match slot ({slot.total_seconds() / 60:g} min) must fit the live play "
+                    f"clock: 2 periods + half-time = {live_clock.total_seconds() / 60:g} min."
+                )
         return cleaned
 
     def save(self, commit=True):
-        for attr, name in self.DURATION_FIELDS.items():
-            setattr(self.instance, attr, datetime.timedelta(minutes=self.cleaned_data[name]))
+        for attr in self.DURATION_FIELDS:
+            setattr(self.instance, attr, self._duration(attr))
         return super().save(commit=commit)
