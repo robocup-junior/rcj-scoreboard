@@ -34,6 +34,28 @@ class TestStages:
         assert swiss.stage_round_indexes == [1, 2, 3, 4, 5, 6, 7]
         assert {"SwissR1", "SwissR7"} <= set(swiss.source_stages)
 
+    def test_bare_swiss_stage_becomes_a_one_round_shell(self):
+        def collapse_leagues(payload):
+            for league in payload["leagues"]:
+                stages = league["league_stages"]
+                if stages[0]["name"] == "SwissR1":
+                    league["league_stages"] = [{**stages[0], "name": "Swiss"}, *stages[7:]]
+
+        def collapse_matches(payload):
+            for row in payload["matches"]:
+                if row["league_stage"].startswith("SwissR"):
+                    row["league_stage"] = "Swiss"
+
+        fixture = feed("RCJI25", edit_leagues=collapse_leagues, edit_matches=collapse_matches)
+        stages = plan_stages(fixture)
+        swiss = [s for s in stages if s.stage_type == "swiss"]
+        assert {s.league_abbrev for s in swiss} == {"OPEN", "LW"}
+        for s in swiss:
+            assert (s.swiss_rounds, s.stage_round_indexes, s.source_stages) == (1, [1], ["Swiss"])
+        matches, _ = plan_matches(fixture, stages, ImportParams(region_slug="x"))
+        in_swiss = [m for m in matches if m.stage_key in {s.key for s in swiss}]
+        assert in_swiss and {m.stage_round_index for m in in_swiss} == {1}
+
     def test_numbered_group_phases_collapse_into_one_round_robin(self):
         stages = plan_stages(feed("RCJE2025"))
         assert any(
