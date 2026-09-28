@@ -1,0 +1,60 @@
+"""League standings: a leaf URL redirecting to the current stage, and the per-stage table."""
+
+from django.db.models import Count, Max, Q
+from django.shortcuts import redirect
+from django.views.generic import TemplateView
+
+from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, StageScopedMixin
+from core.models import Stage
+from soccer import run_state
+from soccer.models import Match
+
+
+def _selectable_stages(league, current_stage=None):
+    """Non-draft stages plus drafts with a non-bye match; the page's own stage is always kept."""
+    stages = list(
+        Stage.objects.filter(league=league)
+        .annotate(nonbye_match_count=Count("matches", filter=Q(matches__is_bye=False)))
+        .exclude(status=Stage.Status.DRAFT, nonbye_match_count=0)
+        .order_by("order")
+    )
+    if current_stage is not None and current_stage not in stages:
+        stages = sorted([*stages, current_stage], key=lambda s: s.order)
+    return stages
+
+
+def _standings_context(league, stage):
+    """Page context; ``stage`` is ``None`` on the empty state of a league with no stages yet."""
+    context = {
+        "stage": stage,
+        "run_state": None,
+        "stages_for_selector": _selectable_stages(league, stage),
+        "last_updated_at": None,
+    }
+    if stage is not None:
+        context["run_state"] = run_state.get_stage_run_state(stage)
+        matches = Match.objects.filter(stage=stage)
+        context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
+    return context
+
+
+class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
+    """Redirect to the league's current stage, or render the empty state when it has none."""
+
+    template_name = "soccer/standings/host.html"
+
+    def get(self, request, *args, **kwargs):
+        stage = run_state.current_stage_for_league(self.league)
+        if stage is not None:
+            return redirect(self.url("soccer:stage_standings", pk=stage.pk))
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**_standings_context(self.league, None), **kwargs)
+
+
+class StageStandingsView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+    template_name = "soccer/standings/host.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**_standings_context(self.league, self.stage), **kwargs)

@@ -1,27 +1,12 @@
-"""Turn a Plan into template-safe context for the web preview page."""
+"""Turn a Plan into template context for the web import preview."""
 
 import datetime
 import zoneinfo
 
-# Warning kinds the host can act on before importing (supply a country, pick a
-# timezone, accept a mismatch). Everything not listed here that is also not a
-# "cannot import" kind falls back into this bucket, so a new warning kind is
-# surfaced rather than silently hidden.
-_RESOLUTION_KINDS = {
-    "timezone_missing",
-    "timezone_mismatch",
-    "country_unresolved",
-    "already_scored",
-}
-# Warning kinds for feed rows that cannot be imported at all (no decision will
-# change that) — surfaced so the host knows exactly what was left out.
-_CANNOT_KINDS = {
-    "placeholder_dropped",
-    "unknown_stage",
-    "score_not_imported",
-}
+# Feed rows that cannot be imported whatever the host decides. Every other
+# kind is "needs resolution", so a new warning kind is surfaced, not hidden.
+_CANNOT_KINDS = {"placeholder_dropped", "unknown_stage", "score_not_imported"}
 
-# Human-readable section headings per warning kind.
 _KIND_LABELS = {
     "timezone_missing": "Timezone required (CatiGoal published none)",
     "timezone_mismatch": "Selected timezone differs from CatiGoal",
@@ -32,51 +17,34 @@ _KIND_LABELS = {
     "score_not_imported": "Score not imported (tied knockout)",
 }
 
+_SUMMARY_ROWS = ("leagues", "stages", "teams", "venues", "matches", "referees")
 
-def _grouped(plan, kinds, *, default):
-    """Return [{kind, label, messages}] for warnings in `kinds`, preserving
-    first-seen order. `default=True` also captures any kind not classified as a
-    'cannot import' kind, so unknown future kinds show up under resolution."""
-    by_kind = {}
-    for w in plan.warnings:
-        in_set = w.kind in kinds
-        is_fallback = default and w.kind not in _CANNOT_KINDS and w.kind not in _RESOLUTION_KINDS
-        if in_set or is_fallback:
-            by_kind.setdefault(w.kind, []).append(w.message)
+
+def _grouped(warnings_by_kind, cannot):
     return [
-        {"kind": k, "label": _KIND_LABELS.get(k, k), "messages": msgs}
-        for k, msgs in by_kind.items()
+        {"kind": kind, "label": _KIND_LABELS.get(kind, kind), "messages": messages}
+        for kind, messages in warnings_by_kind.items()
+        if (kind in _CANNOT_KINDS) == cannot
     ]
 
 
 def _utc_offset_label(tz_name, ref_date):
-    """Human-readable UTC offset for ``tz_name`` (e.g. 'UTC-3'), or '' if the
-    name can't be resolved. CatiGoal publishes ``Etc/GMT±N`` with the sign
-    inverted vs the real offset (``Etc/GMT+3`` is UTC-3), so the bare name is
-    confusing — showing the resolved offset disambiguates it (#105 follow-up).
-    The offset is evaluated at the tournament's start date so a DST-aware zone
-    reflects the value that actually applies during the event."""
+    """'UTC-3' style label at the tournament start ('' for an unknown zone).
+
+    CatiGoal publishes POSIX zones like ``Etc/GMT+3`` (= UTC-3), which read backwards.
+    """
     if not tz_name:
         return ""
-    # Separate except clauses (not a tuple) so ruff's formatter can't rewrite
-    # them into the Py2-looking ``except A, B:`` form that is a SyntaxError on
-    # 3.14 — same hazard worked around in core.models.validate_timezone.
     try:
-        zi = zoneinfo.ZoneInfo(tz_name)
-    except zoneinfo.ZoneInfoNotFoundError:
-        return ""
-    except ValueError:
+        zone = zoneinfo.ZoneInfo(tz_name)
+    except zoneinfo.ZoneInfoNotFoundError, ValueError:
         return ""
     ref = datetime.datetime.combine(
-        ref_date or datetime.date(2025, 1, 1), datetime.time(12, 0), tzinfo=zi
+        ref_date or datetime.date(2025, 1, 1), datetime.time(12, 0), tzinfo=zone
     )
-    offset = ref.utcoffset()
-    if offset is None:
-        return ""
-    total = int(offset.total_seconds())
+    total = int(ref.utcoffset().total_seconds())
     sign = "+" if total >= 0 else "-"
-    total = abs(total)
-    hours, minutes = total // 3600, (total % 3600) // 60
+    hours, minutes = divmod(abs(total) // 60, 60)
     return f"UTC{sign}{hours}" + (f":{minutes:02d}" if minutes else "")
 
 
@@ -84,28 +52,27 @@ def plan_to_context(plan):
     warnings_by_kind = {}
     for w in plan.warnings:
         warnings_by_kind.setdefault(w.kind, []).append(w.message)
+    needs_resolution = _grouped(warnings_by_kind, cannot=False)
+    cannot_import = _grouped(warnings_by_kind, cannot=True)
+    summary = plan.summary()
     t = plan.tournament
-    # Completed, non-bye matches only exist when the host opted into importing
-    # scores; surface the count so the preview shows results are being brought in.
-    scored_count = sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye)
-
-    # Issue #104/#107: split warnings into "needs your attention" vs "cannot be
-    # imported", and carry the full per-row messages (e.g. the exact dropped
-    # fixture numbers) instead of a bare count.
-    needs_resolution = _grouped(plan, _RESOLUTION_KINDS, default=True)
-    cannot_import = _grouped(plan, _CANNOT_KINDS, default=False)
-
+    timezone = t.timezone if t else ""
     return {
-        "summary": plan.summary(),
+        "summary": summary,
+        "summary_rows": [(name.title(), summary[name]) for name in _SUMMARY_ROWS],
         "tournament_name": t.name if t else "",
         "tournament_action": t.action.value if t else "",
-        "timezone": t.timezone if t else "",
-        "timezone_offset": _utc_offset_label(t.timezone if t else "", plan.tournament_start_date),
+        "timezone": timezone,
+        "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "warning_count": len(plan.warnings),
         "warnings_by_kind": warnings_by_kind,
-        "scored_count": scored_count,
+        "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
         "needs_resolution": needs_resolution,
         "cannot_import": cannot_import,
+        "warning_sections": [
+            ("warning", "Needs your attention before importing", needs_resolution),
+            ("secondary", "Cannot be imported (left out)", cannot_import),
+        ],
     }

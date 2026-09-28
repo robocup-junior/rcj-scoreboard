@@ -9,13 +9,10 @@ _PREFIX = "Bearer "
 
 
 def authenticate_capability_token(request) -> MatchCapabilityToken | None:
-    """Return the live, authorized MatchCapabilityToken for the request's
-    bearer credential, or None.
+    """The live token for a ``Bearer <selector>.<secret>`` header, or None.
 
-    Re-checks the minting user's per-match edit rights on every call
-    (via can_edit_match) so a revoked editor — or a referee whose
-    assignment is removed or whose account is deactivated — loses the
-    token before its TTL expires.
+    The minter's edit right is re-checked per call, so a revoked editor or unassigned
+    referee loses the token before its TTL expires.
     """
     header = request.META.get("HTTP_AUTHORIZATION", "")
     if not header.startswith(_PREFIX):
@@ -35,10 +32,6 @@ def authenticate_capability_token(request) -> MatchCapabilityToken | None:
         return None
     if not token.verify_secret(secret) or not token.is_live():
         return None
-    # can_edit_match folds in both grants (tournament editor OR referee
-    # assigned to this match) and fails closed on inactive principals, so
-    # it is the single source of truth for "may this creator still act on
-    # this match" — matching the widened mint view.
     if not can_edit_match(token.created_by, token.match):
         return None
     return token

@@ -1,9 +1,13 @@
-"""Unit tests for the Referee family of soccer models."""
+"""Referee, RefereeAvailability, RefereeLeagueEligibility and RefereeTeamConflict."""
+
+import datetime
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
+from django.utils import timezone
 
+from core.models import Tournament
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.models import (
     Referee,
@@ -18,349 +22,142 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
 )
 
-# ---------------------------------------------------------------------------
-# Referee
-# ---------------------------------------------------------------------------
+pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.django_db
-def test_referee_create_minimal():
-    t = TournamentFactory()
-    ref = RefereeFactory(tournament=t, first_name="Ada", last_name="Lovelace")
-    ref.full_clean()
-    ref.save()
-    assert ref.pk is not None
-    assert ref.active is True
-    assert ref.position is None
-    assert ref.notes == ""
-
-
-@pytest.mark.django_db
-def test_referee_str_is_last_comma_first():
+def test_referee_defaults_and_str():
     ref = RefereeFactory(first_name="Ada", last_name="Lovelace")
+    ref.full_clean()
+    assert (ref.active, ref.position, ref.notes) == (True, None, "")
     assert str(ref) == "Lovelace, Ada"
 
 
-@pytest.mark.django_db
-def test_referee_notes_max_length_1000_enforced_by_full_clean():
-    ref = RefereeFactory.build(notes="x" * 1001, tournament=TournamentFactory())
+@pytest.mark.parametrize(
+    "fields, bad_field",
+    [
+        ({"notes": "x" * 1000}, None),
+        ({"notes": "x" * 1001}, "notes"),
+        ({"position": 0}, "position"),
+    ],
+)
+def test_referee_field_validation(fields, bad_field):
+    ref = RefereeFactory.build(tournament=TournamentFactory(), **fields)
+    if bad_field is None:
+        ref.full_clean()
+        return
     with pytest.raises(ValidationError) as exc:
         ref.full_clean()
-    assert "notes" in exc.value.error_dict
+    assert bad_field in exc.value.error_dict
 
 
-@pytest.mark.django_db
-def test_referee_notes_max_length_1000_allows_exactly_1000():
-    ref = RefereeFactory.build(notes="x" * 1000, tournament=TournamentFactory())
-    ref.full_clean()  # must not raise
+def test_referee_ordering_is_position_nulls_last_then_name(tournament):
+    a = RefereeFactory(tournament=tournament, position=None, last_name="Bravo")
+    b = RefereeFactory(tournament=tournament, position=1, last_name="Charlie")
+    c = RefereeFactory(tournament=tournament, position=None, last_name="Alpha")
+    d = RefereeFactory(tournament=tournament, position=2, last_name="Delta")
+    assert list(Referee.objects.filter(tournament=tournament)) == [b, d, c, a]
 
 
-@pytest.mark.django_db
-def test_referee_position_must_be_at_least_1():
-    ref = RefereeFactory.build(position=0, tournament=TournamentFactory())
+def _window(ref, day, hour, hours):
+    """Aware window starting ``day`` days after the tournament's start date."""
+    date = ref.tournament.start_date + datetime.timedelta(days=day)
+    start = timezone.make_aware(datetime.datetime.combine(date, datetime.time(hour)))
+    return RefereeAvailability(
+        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=hours)
+    )
+
+
+@pytest.mark.parametrize(
+    "day, hour, hours, ok",
+    [
+        (0, 9, 3, True),
+        (-3, 9, 2, False),
+        (5, 9, 2, False),
+        (-1, 22, 12, True),  # straddles the start boundary
+        (2, 22, 6, True),  # starts on the last day, ends after it
+    ],
+)
+def test_availability_must_overlap_tournament(day, hour, hours, ok):
+    window = _window(RefereeFactory(), day, hour, hours)
+    if ok:
+        window.full_clean()
+        return
     with pytest.raises(ValidationError) as exc:
-        ref.full_clean()
-    assert "position" in exc.value.error_dict
+        window.full_clean()
+    assert "starts_at" in exc.value.error_dict
 
 
-@pytest.mark.django_db
-def test_referee_default_ordering_position_nulls_last():
-    """Default ordering: position ascending with NULLs last, then
-    last_name, first_name, id. Tests stable cross-backend behavior via
-    F().asc(nulls_last=True)."""
-    t = TournamentFactory()
-    a = RefereeFactory(tournament=t, position=None, last_name="Bravo", first_name="Z")
-    b = RefereeFactory(tournament=t, position=1, last_name="Charlie", first_name="Y")
-    c = RefereeFactory(tournament=t, position=None, last_name="Alpha", first_name="X")
-    d = RefereeFactory(tournament=t, position=2, last_name="Delta", first_name="W")
-
-    ordered = list(Referee.objects.filter(tournament=t))
-    # position=1 first, then position=2, then NULLs ordered by last_name
-    assert ordered == [b, d, c, a]
-
-
-# ---------------------------------------------------------------------------
-# RefereeAvailability
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_refereeavailability_create_inside_tournament_ok():
-    av = RefereeAvailabilityFactory()
-    av.full_clean()
-    av.save()
-    assert av.pk is not None
-
-
-@pytest.mark.django_db
-def test_refereeavailability_ends_before_start_rejected_by_full_clean():
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    start = timezone.make_aware(
-        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
-    )
-    av = RefereeAvailabilityFactory.build(
-        referee=ref, starts_at=start, ends_at=start - datetime.timedelta(minutes=1)
-    )
-    with pytest.raises(ValidationError):
-        av.full_clean()
-
-
-@pytest.mark.django_db
-def test_refereeavailability_ends_equal_start_rejected_by_db():
-    """The CheckConstraint is the DB-level backstop against bulk paths
-    that bypass full_clean()."""
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    start = timezone.make_aware(
-        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
-    )
+def test_availability_end_must_follow_start():
+    window = _window(RefereeFactory(), 0, 10, 0)
     with pytest.raises(IntegrityError):
-        RefereeAvailability.objects.create(referee=ref, starts_at=start, ends_at=start)
+        window.save()
 
 
-@pytest.mark.django_db
-def test_refereeavailability_window_fully_before_tournament_rejected():
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    start = timezone.make_aware(
-        datetime.datetime.combine(
-            ref.tournament.start_date - datetime.timedelta(days=3),
-            datetime.time(9, 0),
-        )
-    )
-    av = RefereeAvailabilityFactory.build(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
-    )
-    with pytest.raises(ValidationError) as exc:
-        av.full_clean()
-    assert "__all__" in exc.value.error_dict or "starts_at" in exc.value.error_dict
-
-
-@pytest.mark.django_db
-def test_refereeavailability_window_fully_after_tournament_rejected():
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    start = timezone.make_aware(
-        datetime.datetime.combine(
-            ref.tournament.end_date + datetime.timedelta(days=3),
-            datetime.time(9, 0),
-        )
-    )
-    av = RefereeAvailabilityFactory.build(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
-    )
+def test_availability_rejects_backwards_window_in_full_clean():
+    window = _window(RefereeFactory(), 0, 10, -1)
     with pytest.raises(ValidationError):
-        av.full_clean()
+        window.full_clean()
 
 
-@pytest.mark.django_db
-def test_refereeavailability_partially_overlapping_tournament_ok():
-    """A window that straddles the tournament's start boundary is fine."""
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    # `date - timedelta(hours=2)` is a no-op (date arithmetic ignores
-    # sub-day components), so the window must explicitly land on the
-    # day BEFORE start_date to genuinely straddle the start boundary.
-    start = timezone.make_aware(
-        datetime.datetime.combine(
-            ref.tournament.start_date - datetime.timedelta(days=1),
-            datetime.time(22, 0),
-        )
-    )
-    av = RefereeAvailabilityFactory.build(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=12)
-    )
-    av.full_clean()  # must not raise
-
-
-@pytest.mark.django_db
-def test_refereeavailability_partially_overlapping_tournament_end_ok():
-    """Symmetric to the start-boundary case: a window starting on the
-    tournament's final day and ending after `end_date+1 00:00 local`
-    must pass. This pins the `>=` inclusivity on `window_end_local` in
-    `clean()`."""
-    import datetime
-
-    from django.utils import timezone
-
-    ref = RefereeFactory()
-    start = timezone.make_aware(
-        datetime.datetime.combine(ref.tournament.end_date, datetime.time(22, 0))
-    )
-    av = RefereeAvailabilityFactory.build(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=6)
-    )
-    av.full_clean()  # must not raise
-
-
-@pytest.mark.django_db
-def test_refereeavailability_multiple_windows_per_referee_allowed():
+def test_availability_allows_several_windows():
     ref = RefereeFactory()
     RefereeAvailabilityFactory(referee=ref)
     RefereeAvailabilityFactory(referee=ref)
     assert ref.availability.count() == 2
 
 
-@pytest.mark.django_db
-def test_refereeavailability_naive_datetimes_rejected_with_field_error():
-    """Admin under USE_TZ=True always hands us aware datetimes, but
-    imports/fixtures or a future API endpoint might not. A naive
-    datetime would produce a TypeError when compared with the aware
-    window boundaries; reject it explicitly with a field error so the
-    caller sees a proper ValidationError."""
-    import datetime
-
-    ref = RefereeFactory()
-    naive_start = datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
-    av = RefereeAvailability(
-        referee=ref,
-        starts_at=naive_start,
-        ends_at=naive_start + datetime.timedelta(hours=1),
-    )
+def test_availability_rejects_naive_datetimes_per_field():
+    window = _window(RefereeFactory(), 0, 10, 1)
+    window.starts_at = timezone.make_naive(window.starts_at)
+    window.ends_at = timezone.make_naive(window.ends_at)
     with pytest.raises(ValidationError) as exc:
-        av.full_clean()
-    assert "starts_at" in exc.value.error_dict
-    assert "ends_at" in exc.value.error_dict
+        window.full_clean()
+    assert {"starts_at", "ends_at"} <= set(exc.value.error_dict)
 
 
-@pytest.mark.django_db
-def test_refereeavailability_unknown_tournament_timezone_raises_validation_error():
-    """Bogus timezone strings can reach `clean()` if imports or fixtures
-    bypass Tournament's own validators; surface a ValidationError with a
-    `__all__` key rather than leaking ZoneInfoNotFoundError."""
-    import datetime
-
-    from django.utils import timezone
-
+def test_availability_reports_unknown_tournament_timezone():
     ref = RefereeFactory()
-    # Bypass Tournament.full_clean() by writing via queryset update so the
-    # timezone validator doesn't run.
-    ref.tournament.__class__.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
+    window = _window(ref, 0, 10, 2)
+    Tournament.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
     ref.tournament.refresh_from_db()
-    # Build the availability with explicit datetimes — the factory's
-    # lazy_attribute would itself call ZoneInfo(tournament.timezone) and
-    # blow up before `full_clean()` gets a chance to handle it.
-    start = timezone.make_aware(
-        datetime.datetime.combine(ref.tournament.start_date, datetime.time(10, 0))
-    )
-    av = RefereeAvailability(
-        referee=ref, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
-    )
     with pytest.raises(ValidationError) as exc:
-        av.full_clean()
+        window.full_clean()
     assert "__all__" in exc.value.error_dict
 
 
-# ---------------------------------------------------------------------------
-# RefereeLeagueEligibility
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_refereeleagueeligibility_create_same_tournament_ok():
-    ref = RefereeFactory()
-    league = LeagueFactory(tournament=ref.tournament)
-    elig = RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    elig.full_clean()
-    assert elig.pk is not None
-
-
-@pytest.mark.django_db
-def test_refereeleagueeligibility_duplicate_referee_league_rejected():
-    e = RefereeLeagueEligibilityFactory()
+@pytest.mark.parametrize(
+    "factory, field",
+    [(RefereeLeagueEligibilityFactory, "league"), (RefereeTeamConflictFactory, "team")],
+)
+def test_duplicate_rows_rejected(factory, field):
+    row = factory()
     with pytest.raises(IntegrityError):
-        RefereeLeagueEligibility.objects.create(referee=e.referee, league=e.league)
+        type(row).objects.create(referee=row.referee, **{field: getattr(row, field)})
 
 
-@pytest.mark.django_db
-def test_refereeleagueeligibility_league_in_different_tournament_rejected():
+def test_eligibility_league_must_share_the_tournament():
     ref = RefereeFactory()
-    other_league = LeagueFactory(tournament=TournamentFactory())
-    elig = RefereeLeagueEligibility(referee=ref, league=other_league)
+    RefereeLeagueEligibilityFactory(referee=ref).full_clean()
+    other = RefereeLeagueEligibility(referee=ref, league=LeagueFactory())
     with pytest.raises(ValidationError) as exc:
-        elig.full_clean()
-    # Error must attach to `league` for targeted admin highlighting.
+        other.full_clean()
     assert "league" in exc.value.error_dict
 
 
-# ---------------------------------------------------------------------------
-# RefereeTeamConflict
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_refereeteamconflict_create_same_tournament_ok():
+def test_conflict_team_must_share_the_tournament():
     ref = RefereeFactory()
-    team = TeamFactory(league=LeagueFactory(tournament=ref.tournament))
-    conflict = RefereeTeamConflictFactory(referee=ref, team=team, reason="family member")
-    conflict.full_clean()
-    assert conflict.pk is not None
-    assert conflict.reason == "family member"
-
-
-@pytest.mark.django_db
-def test_refereeteamconflict_reason_optional():
-    c = RefereeTeamConflictFactory(reason="")
-    c.full_clean()
-    assert c.reason == ""
-
-
-@pytest.mark.django_db
-def test_refereeteamconflict_duplicate_referee_team_rejected():
-    c = RefereeTeamConflictFactory()
-    with pytest.raises(IntegrityError):
-        RefereeTeamConflict.objects.create(referee=c.referee, team=c.team)
-
-
-@pytest.mark.django_db
-def test_refereeteamconflict_team_in_different_tournament_rejected():
-    ref = RefereeFactory()
-    other_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
-    conflict = RefereeTeamConflict(referee=ref, team=other_team)
+    RefereeTeamConflictFactory(referee=ref, reason="").full_clean()
+    other = RefereeTeamConflict(referee=ref, team=TeamFactory())
     with pytest.raises(ValidationError) as exc:
-        conflict.full_clean()
+        other.full_clean()
     assert "team" in exc.value.error_dict
 
 
-# ---------------------------------------------------------------------------
-# Cascade-delete safety-net across the Referee family
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
 def test_tournament_delete_cascades_through_referee_graph():
-    """Deleting a Tournament must sweep its Referee rows AND every child
-    row (availability, league eligibility, team conflict) via the
-    transitively-CASCADING FKs. Guards against a future `PROTECT` /
-    `RESTRICT` regression that would strand the tournament and make
-    end-of-event cleanup impossible."""
     ref = RefereeFactory()
     RefereeAvailabilityFactory(referee=ref)
     RefereeLeagueEligibilityFactory(referee=ref)
     RefereeTeamConflictFactory(referee=ref)
-
-    tournament_id = ref.tournament_id
     ref.tournament.delete()
-
-    assert not Referee.objects.filter(tournament_id=tournament_id).exists()
-    assert not RefereeAvailability.objects.filter(referee__tournament_id=tournament_id).exists()
-    assert not RefereeLeagueEligibility.objects.filter(
-        referee__tournament_id=tournament_id
-    ).exists()
-    assert not RefereeTeamConflict.objects.filter(referee__tournament_id=tournament_id).exists()
+    for model in (Referee, RefereeAvailability, RefereeLeagueEligibility, RefereeTeamConflict):
+        assert not model.objects.exists()

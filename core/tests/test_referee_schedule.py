@@ -1,88 +1,137 @@
-"""Public per-referee schedule view + partition helper."""
+"""Referee schedules: the partition helper, the per-referee and "my matches" pages, and home."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.urls import reverse
 
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
-from soccer.models import Match, MatchReferee
-from soccer.tests.factories import (
-    MatchFactory,
-    MatchRefereeFactory,
-    RefereeFactory,
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TournamentFactory,
+    UserFactory,
+    VenueFactory,
 )
+from soccer.models import Match, MatchReferee
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-TZ = zoneinfo.ZoneInfo("UTC")
+HOME = reverse("core:home")
 
 
-def _at(y, mo, d, h=12):
-    return datetime.datetime(y, mo, d, h, tzinfo=TZ)
+def at(month, day, hour=12, year=2027):
+    return datetime.datetime(year, month, day, hour, tzinfo=datetime.UTC)
 
 
-def _matches_url(t, referee):
-    return reverse("tournament:referee_matches", kwargs={"slug": t.slug, "pk": referee.pk})
+def match_in(tournament, scheduled_start, **fields):
+    stage = StageFactory(league=LeagueFactory(tournament=tournament))
+    return MatchFactory(stage=stage, scheduled_start=scheduled_start, **fields)
 
 
-def _match_in(tournament, scheduled_start):
-    """Build a SCHEDULED Match inside the given tournament."""
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    return MatchFactory(stage=stage, scheduled_start=scheduled_start)
+def assign(referee, scheduled_start, **fields):
+    match = match_in(referee.tournament, scheduled_start, **fields)
+    return MatchRefereeFactory(referee=referee, match=match)
+
+
+def my_matches_url(tournament):
+    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
 
 
 def test_partition_splits_and_orders():
     ref = RefereeFactory()
-    t = ref.tournament
-
-    later = MatchRefereeFactory(referee=ref, match=_match_in(t, _at(2027, 1, 2)))
-    sooner = MatchRefereeFactory(referee=ref, match=_match_in(t, _at(2027, 1, 1)))
-    # MatchReferee.clean() rejects scheduled_start=None; use bulk_create to
-    # bypass save() and insert the unscheduled assignment directly.
-    unscheduled_match = _match_in(t, None)
+    later = assign(ref, at(1, 2))
+    sooner = assign(ref, at(1, 1))
+    # MatchReferee.clean() rejects unscheduled or finished matches, so bypass it.
+    unscheduled_match = match_in(ref.tournament, None)
     [unscheduled] = MatchReferee.objects.bulk_create(
         [MatchReferee(match=unscheduled_match, referee=ref)]
     )
-    unscheduled.refresh_from_db()
-    # MatchReferee.clean() requires scheduled_start to be set, so we create
-    # the assignment while the match is SCHEDULED, then flip to COMPLETED via
-    # .update() which bypasses clean().
-    done_mr = MatchRefereeFactory(referee=ref, match=_match_in(t, _at(2025, 1, 1)))
-    Match.objects.filter(pk=done_mr.match_id).update(status=Match.Status.COMPLETED)
-    # Re-fetch so the in-memory object reflects the new status.
-    done_mr.refresh_from_db()
+    done = assign(ref, at(1, 1, year=2025))
+    Match.objects.filter(pk=done.match_id).update(status=Match.Status.COMPLETED)
 
-    qs = referee_assignments_qs([ref.pk])
-    upcoming, unsch, past = partition_assignments(qs)
+    upcoming, unplaced, past = partition_assignments(referee_assignments_qs([ref.pk]))
     assert [a.pk for a in upcoming] == [sooner.pk, later.pk]
-    assert [a.pk for a in unsch] == [unscheduled.pk]
-    assert [a.pk for a in past] == [done_mr.pk]
+    assert [a.pk for a in unplaced] == [unscheduled.pk]
+    assert [a.pk for a in past] == [done.pk]
 
 
-def test_public_view_visible_for_public_tournament_to_anon(client):
-    t = TournamentFactory(is_public=True)
-    ref = RefereeFactory(tournament=t)
-    MatchRefereeFactory(referee=ref, match=_match_in(t, _at(2027, 5, 1)))
-    resp = client.get(_matches_url(t, ref))
-    assert resp.status_code == 200
-    assert ref.last_name.encode() in resp.content
-
-
-def test_public_view_404_for_private_tournament_to_anon(client):
-    t = TournamentFactory(is_public=False)
-    ref = RefereeFactory(tournament=t)
-    resp = client.get(_matches_url(t, ref))
-    assert resp.status_code == 404
-
-
-def test_referee_pk_scoped_to_tournament_slug(client):
+def test_referee_matches_page_visibility(client):
     public = TournamentFactory(is_public=True)
-    other = TournamentFactory(is_public=True)
-    ref = RefereeFactory(tournament=other)
-    # ref belongs to `other`, requested under `public`'s slug -> 404
-    resp = client.get(_matches_url(public, ref))
-    assert resp.status_code == 404
+    ref = RefereeFactory(tournament=public)
+    assign(ref, at(5, 1))
+    response = client.get(
+        reverse("tournament:referee_matches", kwargs={"slug": public.slug, "pk": ref.pk})
+    )
+    assert response.status_code == 200
+    assert ref.last_name.encode() in response.content
+
+    private_ref = RefereeFactory(tournament=TournamentFactory(is_public=False))
+    for slug, pk in ((private_ref.tournament.slug, private_ref.pk), (public.slug, private_ref.pk)):
+        url = reverse("tournament:referee_matches", kwargs={"slug": slug, "pk": pk})
+        assert client.get(url).status_code == 404
+
+
+def test_my_matches_resolves_logged_in_referee(client, public_tournament):
+    user = UserFactory()
+    ref = RefereeFactory(tournament=public_tournament, user=user)
+    assign(ref, at(3, 1))
+    client.force_login(user)
+    response = client.get(my_matches_url(public_tournament))
+    assert response.status_code == 200
+    assert b"My matches" in response.content
+    assert ref.last_name.encode() in response.content
+
+
+def test_my_matches_empty_state(client, public_tournament):
+    user = UserFactory()
+    RefereeFactory(tournament=public_tournament, user=user)
+    client.force_login(user)
+    assert b"No upcoming matches" in client.get(my_matches_url(public_tournament)).content
+
+
+def test_my_matches_access(client_for, client, tournament):
+    # A private slug must answer like a missing one: 404, not a login redirect.
+    assert_access(client_for, my_matches_url(tournament), anon=404)
+    missing = reverse("tournament:my_matches", kwargs={"slug": "does-not-exist"})
+    assert client.get(missing).status_code == 404
+    tournament.is_public = True
+    tournament.save()
+    assert_access(client_for, my_matches_url(tournament), anon="login", viewer=404)
+
+
+def test_my_matches_sidebar_link_only_for_referees(client, public_tournament):
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    assert b"My matches" not in client.get(dashboard).content
+    client.force_login(UserFactory())
+    assert b"My matches" not in client.get(dashboard).content
+    referee_user = UserFactory()
+    RefereeFactory(tournament=public_tournament, user=referee_user)
+    client.force_login(referee_user)
+    assert b"My matches" in client.get(dashboard).content
+
+
+def test_home_upcoming_hidden_without_assignments(client):
+    user = UserFactory()
+    client.force_login(user)
+    assert b"Your upcoming matches" not in client.get(HOME).content
+    RefereeFactory(user=user)
+    assert b"Your upcoming matches" not in client.get(HOME).content
+
+
+def test_home_upcoming_lists_all_tournaments_soonest_first(client):
+    user = UserFactory()
+    ref_a = RefereeFactory(user=user)
+    ref_b = RefereeFactory(user=user)
+    assign(ref_a, at(2, 1, hour=9))
+    venue = VenueFactory(tournament=ref_b.tournament)
+    assign(ref_b, at(1, 1, hour=9), venue=venue)
+    client.force_login(user)
+    html = client.get(HOME).content.decode()
+    assert "Your upcoming matches" in html
+    assert ref_a.tournament.name in html
+    assert ref_b.tournament.name in html
+    assert venue.short_name in html
+    assert html.index("2027-01-01 09:00") < html.index("2027-02-01 09:00")

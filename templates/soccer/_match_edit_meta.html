@@ -1,3 +1,7 @@
+<h1 class="h3 mb-3">
+  <span class="lg-code">{{ match.code }}</span>
+  {{ match.stage.league.name }} · {{ match.stage.name }}
+</h1>
 <div class="meta-row mb-3 text-muted small">
   {% if match.scheduled_start %}<span>Scheduled: {{ match.scheduled_start|date:"Y-m-d H:i" }}</span>{% endif %}
   {% if match.venue %}<span class="ms-3">Venue: {{ match.venue.short_name|default:match.venue.name }}</span>{% endif %}

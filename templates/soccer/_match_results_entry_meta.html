@@ -1,0 +1,16 @@
+{% load tz %}
+<div class="mre-meta">
+  <span class="lg-code">{{ m.code }}</span>
+  <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
+  <span class="mre-meta-sep">·</span>
+  <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
+  <span class="mre-meta-sep">·</span>
+  <span class="mre-where">{{ m.venue.name|default:"—" }}</span>
+  {% if m.is_submittable %}
+    <button type="submit" form="refapp-{{ m.code }}" class="mre-refapp-link">
+      Referee app <span aria-hidden="true">↗</span>
+    </button>
+  {% else %}
+    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>
+  {% endif %}
+</div>

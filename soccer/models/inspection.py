@@ -1,0 +1,234 @@
+"""Robot inspection: league profile, robots, modules, daily records, photos."""
+
+import logging
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db import models, transaction
+from django.db.models.functions import Upper
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+
+from core.models import League, Team, Tournament
+from soccer.inspection import MAC_PATTERN, normalize_mac
+
+logger = logging.getLogger(__name__)
+
+
+class LeagueInspectionProfile(models.Model):
+    """Marks a league inspectable: picks the criteria template and robots per team."""
+
+    class Category(models.TextChoices):
+        VISION = "vision", "Soccer Vision"
+        INFRARED = "infrared", "Soccer Infrared"
+
+    league = models.OneToOneField(
+        League, on_delete=models.CASCADE, related_name="inspection_profile"
+    )
+    # ensure_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
+    MAX_ROBOTS_PER_TEAM = 10
+
+    category = models.CharField(max_length=16, choices=Category.choices)
+    robots_per_team = models.PositiveSmallIntegerField(
+        default=2,
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
+        help_text="Robots auto-created per team. Lowering never deletes.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(category__in=["vision", "infrared"]),
+                name="soccer_inspectionprofile_category_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
+                name="soccer_inspectionprofile_robots_per_team_range",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Inspection profile for {self.league.name}"
+
+
+class Robot(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
+    number = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)], help_text="1-based index within the team."
+    )
+    name = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["team", "number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["team", "number"], name="soccer_robot_team_number_uniq"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(number__gte=1), name="soccer_robot_number_gte_1"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.team.name} — robot {self.number}"
+
+
+class Module(models.Model):
+    """A hardware module identified by MAC, tournament-scoped, held by at most one robot."""
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="inspection_modules"
+    )
+    mac_address = models.CharField(
+        max_length=17,
+        validators=[
+            RegexValidator(MAC_PATTERN, "Enter a valid MAC address (e.g. A1:B2:C3:D4:E5:F6).")
+        ],
+    )
+    label = models.CharField(max_length=100, blank=True)
+    module_type = models.CharField(max_length=32, default="comm")
+    robot = models.ForeignKey(
+        Robot, on_delete=models.SET_NULL, null=True, blank=True, related_name="modules"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["tournament", "mac_address"]
+        constraints = [
+            models.UniqueConstraint(
+                "tournament", Upper("mac_address"), name="soccer_module_tournament_mac_ci_uniq"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.mac_address} ({self.module_type})"
+
+    def save(self, *args, **kwargs):
+        if self.mac_address:
+            self.mac_address = normalize_mac(self.mac_address)
+        # save() skips validation; fail loudly on programmatic writes too.
+        self._meta.get_field("mac_address").run_validators(self.mac_address)
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if (
+            self.robot is not None
+            and self.tournament_id is not None
+            and self.robot.team.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError(
+                {"robot": "Robot belongs to a different tournament than this module."}
+            )
+
+
+class Inspection(models.Model):
+    """One daily inspection record per robot (latest edit wins)."""
+
+    class Result(models.TextChoices):
+        PASS = "pass", "Pass"
+        FAIL = "fail", "Fail"
+        CONDITIONAL = "conditional", "Conditional"
+
+    OK_RESULTS = frozenset({Result.PASS, Result.CONDITIONAL})
+
+    robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
+    inspection_date = models.DateField()
+    result = models.CharField(max_length=12, choices=Result.choices)
+    inspected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-inspection_date", "robot"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["robot", "inspection_date"], name="soccer_inspection_robot_date_uniq"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(result__in=["pass", "fail", "conditional"]),
+                name="soccer_inspection_result_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.robot} on {self.inspection_date}: {self.result}"
+
+
+class InspectionMeasurement(models.Model):
+    inspection = models.ForeignKey(
+        Inspection, on_delete=models.CASCADE, related_name="measurements"
+    )
+    criterion_key = models.CharField(max_length=40)
+    value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    value_bool = models.BooleanField(null=True, blank=True)
+    passed = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["inspection", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["inspection", "criterion_key"],
+                name="soccer_measurement_inspection_key_uniq",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.criterion_key} = {self.value_number or self.value_bool}"
+
+
+def robot_photo_path(instance, filename):
+    team = instance.robot.team
+    return f"robots/{team.league.tournament_id}/{team.pk}/{filename}"
+
+
+class RobotPhoto(models.Model):
+    robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(upload_to=robot_photo_path)
+    caption = models.CharField(max_length=200, blank=True)
+    inspection = models.ForeignKey(
+        Inspection, on_delete=models.SET_NULL, null=True, blank=True, related_name="photos"
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["robot", "-created_at"]
+
+    def __str__(self):
+        return f"Photo of {self.robot}"
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if self.inspection is not None and self.inspection.robot_id != self.robot_id:
+            raise ValidationError(
+                {"inspection": "Inspection must belong to the same robot as the photo."}
+            )
+
+
+@receiver(post_delete, sender=RobotPhoto)
+def _delete_robot_photo_file(sender, instance, **kwargs):
+    """Delete the storage object after the row delete commits (Django never does this itself)."""
+    if not instance.image:
+        return
+    storage, name = instance.image.storage, instance.image.name
+
+    def _delete_file():
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.warning("Failed to delete robot photo file %r from storage", name, exc_info=True)
+
+    transaction.on_commit(_delete_file)

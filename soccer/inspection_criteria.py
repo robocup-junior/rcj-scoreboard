@@ -1,4 +1,4 @@
-"""Built-in, rules-derived inspection criteria templates (soccer)."""
+"""Built-in, rules-derived inspection criteria templates per soccer category."""
 
 from dataclasses import dataclass
 
@@ -8,12 +8,7 @@ BOOL = "bool"
 
 @dataclass(frozen=True)
 class Criterion:
-    """One inspectable property.
-
-    NUMBER criteria record a measured value and pass when value <= limit
-    (or always, if limit is None). BOOL criteria record a checkbox and pass
-    when value == expected.
-    """
+    """NUMBER passes when ``value <= limit`` (always, if no limit); BOOL when ``value == expected``."""
 
     key: str
     label: str
@@ -22,23 +17,23 @@ class Criterion:
     limit: float | None = None
     expected: bool = True
 
+    def values(self, raw):
+        """``raw`` as the ``value_number`` / ``value_bool`` pair for this criterion's kind."""
+        is_number = self.kind == NUMBER
+        return {
+            "value_number": raw if is_number else None,
+            "value_bool": None if is_number else raw,
+        }
+
     def evaluate(self, *, value_number=None, value_bool=None):
-        """Return True/False, or None when the value is missing (unknown)."""
-        if self.kind == NUMBER:
-            if value_number is None:
-                return None
-            if self.limit is None:
-                return True
-            return float(value_number) <= self.limit
+        """True/False, or None when the value is missing."""
         if self.kind == BOOL:
-            if value_bool is None:
-                return None
-            return value_bool == self.expected
-        return None
+            return None if value_bool is None else value_bool == self.expected
+        if value_number is None:
+            return None
+        return self.limit is None or float(value_number) <= self.limit
 
 
-# Shared across both categories (rules 6.1.x safety, 3.5 marker, 3.4 handle,
-# 6.2.3 kicker, 3.1 colours/lights).
 _SHARED = (
     Criterion("voltage_v", "Voltage (max)", NUMBER, "V", limit=48.0),
     Criterion("top_marker", "Top marker present", BOOL),
@@ -47,11 +42,7 @@ _SHARED = (
     Criterion("colors_ok", "No interfering colours/lights", BOOL),
 )
 
-# Rule 6.2.1 dimensions differ by category. Diameter and height collapse
-# into one pass/fail (#63) and the ball-capturing zone is a pass/fail
-# (#65): scrutineers record a verdict against a gauge rather than typing a
-# measurement, so these are BOOL with the rule limit embedded in the label
-# (the app no longer enforces the numeric threshold itself).
+# Dimensions and ball zone are gauge verdicts (pass/fail with the limit in the label).
 TEMPLATES = {
     "vision": (
         Criterion("dimensions_ok", "Diameter & height ≤ 18 cm", BOOL),
@@ -69,5 +60,4 @@ TEMPLATES = {
 
 
 def template_for(category: str) -> tuple[Criterion, ...]:
-    """Ordered criteria for a category. Raises KeyError on unknown category."""
     return TEMPLATES[category]

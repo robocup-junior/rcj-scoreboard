@@ -1,5 +1,3 @@
-"""Tests for the ``audit_schedule_templates`` management command (#19)."""
-
 from io import StringIO
 from unittest.mock import patch
 
@@ -9,87 +7,60 @@ from django.core.management import call_command
 from core.tests.factories import TournamentFactory
 from soccer.models import ScheduleTemplate
 
+pytestmark = pytest.mark.django_db
 
-@pytest.mark.django_db
-class TestAuditScheduleTemplatesCommand:
-    def test_reports_clean_when_no_orphans(self):
-        TournamentFactory.create_batch(3)  # signal auto-creates templates
-        out = StringIO()
-        call_command("audit_schedule_templates", stdout=out)
-        assert "No orphans" in out.getvalue()
 
-    def test_reports_orphans_without_repair(self):
-        t = TournamentFactory()
-        t.schedule_template.delete()
-        out = StringIO()
-        call_command("audit_schedule_templates", stdout=out)
-        output = out.getvalue()
-        assert "Found 1 tournament(s)" in output
-        assert "--repair" in output
-        # Still orphaned — report-only.
-        assert not ScheduleTemplate.objects.filter(tournament=t).exists()
+def _orphans(n):
+    tournaments = TournamentFactory.create_batch(n)
+    ScheduleTemplate.objects.filter(tournament__in=tournaments).delete()
+    return tournaments
 
-    def test_report_preview_truncates_large_orphan_lists(self):
-        """The report-only path must not flood logs with 10k pks."""
-        orphans = [TournamentFactory() for _ in range(25)]
-        for t in orphans:
-            t.schedule_template.delete()
 
-        out = StringIO()
-        call_command("audit_schedule_templates", stdout=out)
-        output = out.getvalue()
-        assert "Found 25 tournament(s)" in output
-        assert "showing first 20" in output
+def _audit(*args):
+    out = StringIO()
+    call_command("audit_schedule_templates", *args, stdout=out)
+    return out.getvalue()
 
-    def test_repair_creates_missing_templates(self):
-        orphans = [TournamentFactory() for _ in range(2)]
-        for t in orphans:
-            t.schedule_template.delete()
 
-        out = StringIO()
-        call_command("audit_schedule_templates", "--repair", stdout=out)
-        output = out.getvalue()
-        assert "Attempted 2 insert(s)" in output
-        assert "2 tournament(s) now have a template" in output
-        for t in orphans:
-            assert ScheduleTemplate.objects.filter(tournament=t).exists()
+@pytest.mark.parametrize("args", [(), ("--repair",)])
+def test_reports_clean_when_no_orphans(args):
+    TournamentFactory.create_batch(2)
+    assert "No orphans" in _audit(*args)
 
-    def test_repair_leaves_healthy_rows_alone(self):
-        """The healthy tournament's template is never part of the
-        orphan scan and must remain intact. This is the happy-path
-        mixed-state smoke: not a real concurrency test — see
-        ``test_repair_tolerates_concurrent_insert_race`` for that."""
-        healthy = TournamentFactory()
-        orphan = TournamentFactory()
-        orphan.schedule_template.delete()
 
-        out = StringIO()
-        call_command("audit_schedule_templates", "--repair", stdout=out)
-        assert ScheduleTemplate.objects.filter(tournament=healthy).exists()
-        assert ScheduleTemplate.objects.filter(tournament=orphan).exists()
-        assert ScheduleTemplate.objects.count() == 2
+def test_report_only_lists_orphans_without_touching_them():
+    [orphan] = _orphans(1)
+    output = _audit()
+    assert "Found 1 tournament(s)" in output
+    assert "--repair" in output
+    assert not ScheduleTemplate.objects.filter(tournament=orphan).exists()
 
-    def test_repair_tolerates_concurrent_insert_race(self):
-        """Simulate the race codex flagged: a signal-path insert lands
-        for one of the orphans *after* the scan picked it up but
-        *before* bulk_create runs. With ignore_conflicts=True the
-        repair pass must not raise; without it the same setup would
-        trip the OneToOne unique constraint."""
-        orphan = TournamentFactory()
-        orphan.schedule_template.delete()
-        assert not ScheduleTemplate.objects.filter(tournament=orphan).exists()
 
-        real_bulk_create = ScheduleTemplate.objects.bulk_create
+def test_report_truncates_long_orphan_lists():
+    _orphans(25)
+    output = _audit()
+    assert "Found 25 tournament(s)" in output
+    assert "showing first 20" in output
 
-        def racing_bulk_create(objs, *args, **kwargs):
-            # Simulate a concurrent signal-path insert before the
-            # command's bulk_create touches the table.
-            ScheduleTemplate.objects.create(tournament=orphan)
-            return real_bulk_create(objs, *args, **kwargs)
 
-        out = StringIO()
-        with patch.object(ScheduleTemplate.objects, "bulk_create", side_effect=racing_bulk_create):
-            call_command("audit_schedule_templates", "--repair", stdout=out)
+def test_repair_creates_missing_templates_only():
+    healthy = TournamentFactory()
+    healthy_pk = healthy.schedule_template.pk
+    orphans = _orphans(2)
+    output = _audit("--repair")
+    assert "Attempted 2 insert(s); 2 tournament(s) now have a template." in output
+    assert ScheduleTemplate.objects.filter(tournament__in=orphans).count() == 2
+    assert ScheduleTemplate.objects.get(tournament=healthy).pk == healthy_pk
 
-        # The race winner's row exists and is the only one.
-        assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1
+
+def test_repair_tolerates_concurrent_insert_race():
+    [orphan] = _orphans(1)
+    real_bulk_create = ScheduleTemplate.objects.bulk_create
+
+    def racing_bulk_create(objs, *args, **kwargs):
+        ScheduleTemplate.objects.create(tournament=orphan)
+        return real_bulk_create(objs, *args, **kwargs)
+
+    with patch.object(ScheduleTemplate.objects, "bulk_create", side_effect=racing_bulk_create):
+        _audit("--repair")
+    assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1

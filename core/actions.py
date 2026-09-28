@@ -1,0 +1,141 @@
+"""Bases for host stage actions: a precondition-checklist confirm page, then a POST."""
+
+from dataclasses import asdict, dataclass, field
+from typing import NamedTuple
+
+from django.contrib import messages
+from django.template.defaultfilters import pluralize
+from django.utils.html import format_html
+from django.views.generic import TemplateView
+
+from core.mixins import HostRequiredMixin, StageScopedMixin
+
+OK = "ok"
+WARN = "warn"
+FAIL = "fail"
+
+
+class Precondition(NamedTuple):
+    label: str
+    status: str
+    detail: str = ""
+    fix_url: str | None = None
+    fix_label: str | None = None
+
+
+class Checklist(list):
+    """Ordered ``Precondition`` rows with ``ok`` / ``warn`` / ``fail`` helpers."""
+
+    def ok(self, label, detail=""):
+        self.append(Precondition(label, OK, detail))
+
+    def warn(self, label, detail=""):
+        self.append(Precondition(label, WARN, detail))
+
+    def fail(self, label, detail="", *, fix_url=None, fix_label=None):
+        self.append(Precondition(label, FAIL, detail, fix_url, fix_label))
+
+    def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
+        """Append an OK row when ``condition`` holds, otherwise a FAIL row."""
+        if condition:
+            self.ok(label, ok_detail)
+        else:
+            self.fail(label, fail_detail, **fail_kwargs)
+        return bool(condition)
+
+    @property
+    def passes(self) -> bool:
+        return all(p.status != FAIL for p in self)
+
+
+@dataclass(kw_only=True)
+class ActionPlan:
+    """What ``stage/action_confirm.html`` renders: summary rows plus the checklist."""
+
+    preconditions: Checklist = field(default_factory=Checklist)
+
+    @property
+    def can_run(self) -> bool:
+        return self.preconditions.passes
+
+    @property
+    def summary(self) -> list[tuple[str, object]]:
+        return []
+
+
+def stage_type_label(stage) -> str:
+    return stage.stage_type.replace("_", " ").title()
+
+
+def match_count(n: int) -> str:
+    return f"{n} match{pluralize(n, 'es')}"
+
+
+class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
+    """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage/action_confirm.html"
+    title = ""
+    error_title = ""
+    submit_label = ""
+    cancel_url_name = "tournament:entry_list"
+    post_url_name = ""
+
+    def build_plan(self):
+        raise NotImplementedError
+
+    def get_submit_label(self, plan) -> str:
+        return self.submit_label
+
+    def get_context_data(self, plan=None, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        plan = plan if plan is not None else self.build_plan()
+        ctx.update(
+            plan=plan,
+            title=self.title,
+            error_title=self.error_title,
+            submit_label=self.get_submit_label(plan),
+            post_url=self.url(self.post_url_name),
+            cancel_url=self.url(self.cancel_url_name),
+        )
+        return ctx
+
+    def render_error(self, message: str, *, plan=None):
+        return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
+
+    def flash_autoplace_link(self, text: str, link_text: str) -> None:
+        messages.success(
+            self.request,
+            format_html(
+                '{} <a href="{}">{}</a>',
+                text,
+                self.url("tournament:stage_autoplace_confirm"),
+                link_text,
+            ),
+        )
+
+
+class SessionReportMixin:
+    """Stash a dataclass report on the session under a per-stage key; pop it on the report page."""
+
+    session_key_prefix: str
+
+    def session_key(self) -> str:
+        return f"{self.session_key_prefix}{self.stage.pk}"
+
+    def stash_report(self, report) -> None:
+        self.request.session[self.session_key()] = asdict(report)
+
+    def pop_report(self, report_cls):
+        payload = self.request.session.pop(self.session_key(), None)
+        return report_cls(**payload) if payload else None
+
+
+class StageReportView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+    """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
+
+    report_class: type
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(report=self.pop_report(self.report_class), **kwargs)

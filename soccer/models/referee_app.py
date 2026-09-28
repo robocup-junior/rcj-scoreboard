@@ -1,0 +1,81 @@
+"""Referee-app capability tokens and their idempotent result submissions."""
+
+import hashlib
+import secrets
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+
+class MatchCapabilityToken(models.Model):
+    """Per-match bearer credential ``<selector>.<secret>``; only the secret's hash is stored."""
+
+    SELECTOR_BYTES = 16
+    SECRET_BYTES = 32
+
+    selector = models.CharField(max_length=64, unique=True)
+    verifier_hash = models.CharField(max_length=64)
+    match = models.ForeignKey(
+        "soccer.Match", on_delete=models.CASCADE, related_name="capability_tokens"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="minted_capability_tokens",
+    )
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"token for {self.match_id} (sel={self.selector[:6]}…)"
+
+    @staticmethod
+    def hash_secret(secret: str) -> str:
+        return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def mint(cls, *, match, created_by, ttl):
+        selector = secrets.token_urlsafe(cls.SELECTOR_BYTES)
+        secret = secrets.token_urlsafe(cls.SECRET_BYTES)
+        token = cls.objects.create(
+            selector=selector,
+            verifier_hash=cls.hash_secret(secret),
+            match=match,
+            created_by=created_by,
+            expires_at=timezone.now() + ttl,
+        )
+        return token, f"{selector}.{secret}"
+
+    def verify_secret(self, secret: str) -> bool:
+        return secrets.compare_digest(self.verifier_hash, self.hash_secret(secret))
+
+    def is_live(self, now=None) -> bool:
+        now = timezone.now() if now is None else now
+        return self.revoked_at is None and self.expires_at > now
+
+
+class ResultSubmission(models.Model):
+    """Idempotency record: one row per accepted (token, idempotency_key)."""
+
+    token = models.ForeignKey(
+        MatchCapabilityToken, on_delete=models.CASCADE, related_name="submissions"
+    )
+    idempotency_key = models.CharField(max_length=128)
+    request_hash = models.CharField(max_length=64)
+    response_status = models.PositiveSmallIntegerField()
+    response_body = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["token", "idempotency_key"],
+                name="soccer_resultsubmission_token_key_uniq",
+            )
+        ]
+
+    def __str__(self):
+        return f"submission {self.idempotency_key!r} for token {self.token_id}"

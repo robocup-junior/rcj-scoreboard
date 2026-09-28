@@ -1,11 +1,4 @@
-"""Pure planner: turn a FeedDTO + ImportParams + ExistingSnapshot into a Plan.
-
-This file is built up across several tasks:
-  - plan_stages()  : collapse the leagues-endpoint stage list into Stages
-  - (Task 9) team/country planning
-  - (Task 10) match mapping
-  - (Task 11) build_plan() orchestration + create/update/skip + warnings
-"""
+"""Pure planner: FeedDTO + ImportParams + ExistingSnapshot -> Plan (no DB access)."""
 
 import contextlib
 import datetime
@@ -14,7 +7,6 @@ from collections import defaultdict
 from .country import resolve_country
 from .plan import (
     Action,
-    ImportWarning,
     Plan,
     PlannedLeague,
     PlannedMatch,
@@ -25,126 +17,65 @@ from .plan import (
     PlannedTournament,
     PlannedVenue,
 )
-from .stages import (
-    ROUND_ROBIN,
-    SINGLE_ELIM,
-    SWISS,
-    UNKNOWN,
-    classify_stage,
-)
+from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS, UNKNOWN, classify_stage, group_name_to_int
+
+_RR_ROUNDS = "rr_rounds"  # numbered "Groupphase N" run, collapsed into one RR stage
 
 
-def _matches_by_pair(feed):
-    by_pair = defaultdict(list)
-    for m in feed.matches:
-        by_pair[(m.league_name, m.league_stage)].append(m)
-    return by_pair
+def _runs(stage_names):
+    """Collapse consecutive Swiss rounds and numbered group phases; others run alone."""
+    runs = []
+    for pos, raw in enumerate(stage_names):
+        kind, rnd = classify_stage(raw)
+        if kind == ROUND_ROBIN and rnd is not None:
+            kind = _RR_ROUNDS
+        if kind in (SWISS, _RR_ROUNDS) and runs and runs[-1][0] == kind:
+            runs[-1][1].append((pos, raw, rnd))
+        else:
+            runs.append((kind, [(pos, raw, rnd)]))
+    return runs
 
 
 def plan_stages(feed):
-    """Return a list[PlannedStage] (skip/unknown stages omitted), with
-    gap-free order per league. Collapses Swiss runs and numbered-groupphase
-    runs. UNKNOWN stages are dropped here; build_plan() re-derives them as
-    warnings (Task 11)."""
-    by_pair = _matches_by_pair(feed)
+    """PlannedStages with gap-free per-league order; SKIP/UNKNOWN stages are omitted."""
+    by_pair = defaultdict(list)
+    for m in feed.matches:
+        by_pair[(m.league_name, m.league_stage)].append(m)
+
     out = []
-
     for lg in feed.leagues:
-        names = list(lg.stage_names)
-        runs = []  # each: {kind, members:[(pos, raw, round_idx)]}
-        swiss_run = gp_run = None
-        for pos, raw in enumerate(names):
-            kind, rnd = classify_stage(raw)
+        planned = []
+        for kind, members in _runs(lg.stage_names):
+            raws = [raw for _, raw, _ in members]
+            rounds = sorted(rnd for _, _, rnd in members if rnd is not None)
             if kind == SWISS:
-                if swiss_run is None:
-                    swiss_run = {"kind": SWISS, "members": []}
-                    runs.append(swiss_run)
-                swiss_run["members"].append((pos, raw, rnd))
+                shape = dict(name="Swiss", swiss_rounds=max(rounds), stage_round_indexes=rounds)
+            elif kind == _RR_ROUNDS:
+                kind = ROUND_ROBIN
+                shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)
+            elif kind == ROUND_ROBIN:
+                groups = {group_name_to_int(m.group_name) for m in by_pair[(lg.name, raws[0])]}
+                shape = dict(name=raws[0], rr_legs=1, n_groups=len(groups - {None}) or 1)
+            elif kind == SINGLE_ELIM:
+                shape = dict(name=raws[0], se_bracket_size=2)
+            else:
                 continue
-            swiss_run = None
-            if kind == ROUND_ROBIN and rnd is not None:  # numbered groupphase
-                if gp_run is None:
-                    gp_run = {"kind": "RR_ROUNDS", "members": []}
-                    runs.append(gp_run)
-                gp_run["members"].append((pos, raw, rnd))
-                continue
-            gp_run = None
-            runs.append({"kind": kind, "members": [(pos, raw, rnd)]})
-
-        plan = []
-        for run in runs:
-            kind = run["kind"]
-            first_pos = run["members"][0][0]
-            raws = [mem[1] for mem in run["members"]]
-
-            if kind == SWISS:
-                rounds = sorted(r for _, _, r in run["members"])
-                plan.append(
-                    PlannedStage(
-                        action=Action.CREATE,
-                        league_abbrev=lg.abbrev,
-                        name="Swiss",
-                        stage_type=SWISS,
-                        order=first_pos,
-                        swiss_rounds=max(rounds),
-                        stage_round_indexes=rounds,
-                        source_stages=raws,
-                    )
-                )
-            elif kind == "RR_ROUNDS":
-                rounds = sorted(r for _, _, r in run["members"])
-                plan.append(
-                    PlannedStage(
-                        action=Action.CREATE,
-                        league_abbrev=lg.abbrev,
-                        name="Group Phase",
-                        stage_type=ROUND_ROBIN,
-                        order=first_pos,
-                        rr_legs=1,
-                        n_groups=1,
-                        stage_round_indexes=rounds,
-                        source_stages=raws,
-                    )
-                )
-            elif kind in (ROUND_ROBIN, SINGLE_ELIM):
-                raw = raws[0]
-                ms = by_pair.get((lg.name, raw), [])
-                ps = PlannedStage(
+            planned.append(
+                PlannedStage(
                     action=Action.CREATE,
                     league_abbrev=lg.abbrev,
-                    name=raw,
                     stage_type=kind,
-                    order=first_pos,
-                    source_stages=[raw],
+                    order=len(planned) + 1,
+                    source_stages=raws,
+                    **shape,
                 )
-                if kind == ROUND_ROBIN:
-                    ps.rr_legs = 1
-                    groups = {gi for gi in (_group_int(m.group_name) for m in ms) if gi is not None}
-                    ps.n_groups = len(groups) or 1
-                else:
-                    ps.se_bracket_size = 2
-                plan.append(ps)
-            # SKIP / UNKNOWN: omitted from the stage list
-
-        plan.sort(key=lambda s: s.order)
-        for i, s in enumerate(plan, 1):
-            s.order = i
-        out.extend(plan)
+            )
+        out.extend(planned)
     return out
 
 
-def _group_int(group_name):
-    from .stages import group_name_to_int
-
-    return group_name_to_int(group_name)
-
-
 def _points_for(home_goals, away_goals, params):
-    """Recompute (home_points, away_points) from goals + the host points scheme.
-
-    Mirrors ``Match.auto_points_for`` but reads the scheme off ImportParams (the
-    planner is pure and has no Tournament). Design §3 is explicit: CatiGoal
-    standings stats are not imported — points are derived locally."""
+    """Points from the host scheme; CatiGoal's own standings stats are never imported."""
     if home_goals > away_goals:
         return params.points_win, params.points_loss
     if home_goals < away_goals:
@@ -153,13 +84,11 @@ def _points_for(home_goals, away_goals, params):
 
 
 def plan_teams(feed, params):
-    """One PlannedTeam per distinct catigoal team id. Resolves country;
-    unresolved -> host default + country_flagged=True."""
+    """One PlannedTeam per CatiGoal id; unresolved countries get the default and a flag."""
     league_abbrev = {lg.name: lg.abbrev for lg in feed.leagues}
     out = []
     for cid, t in sorted(feed.teams.items()):
         code = resolve_country(t.affiliation)
-        flagged = code is None
         out.append(
             PlannedTeam(
                 action=Action.CREATE,
@@ -167,7 +96,7 @@ def plan_teams(feed, params):
                 name=t.name,
                 league_abbrev=league_abbrev.get(t.league_name, t.league_name),
                 country=code or params.default_country,
-                country_flagged=flagged,
+                country_flagged=code is None,
                 affiliation_raw=t.affiliation,
             )
         )
@@ -175,33 +104,33 @@ def plan_teams(feed, params):
 
 
 def _stage_index(stages):
-    """Map each source league_stage (league_abbrev, raw) -> (PlannedStage, round_idx).
-    For swiss/numbered-RR the i-th listed source stage maps to the i-th round."""
+    """(league_abbrev, raw feed stage) -> (PlannedStage, i-th round of a collapsed run)."""
     idx = {}
     for s in stages:
-        for pos, raw in enumerate(s.source_stages, start=1):
-            rnd = s.stage_round_indexes[pos - 1] if s.stage_round_indexes else None
+        for pos, raw in enumerate(s.source_stages):
+            rnd = s.stage_round_indexes[pos] if s.stage_round_indexes else None
             idx[(s.league_abbrev, raw)] = (s, rnd)
     return idx
 
 
 def plan_matches(feed, stages, params):
-    """Map feed matches to PlannedMatch (scheduled fixtures). Returns
-    (matches, dropped_numbers, warnings). Matches in skip/unknown stages and
-    both-null placeholders are excluded."""
+    """``(matches, [(warning_kind, message)])``.
+
+    Matches in skipped/unknown stages and both-null bracket placeholders are excluded.
+    """
     abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
     idx = _stage_index(stages)
-    matches, dropped, warnings = [], [], []
+    matches, warnings = [], []
 
     for m in feed.matches:
         abbrev = abbrev_of.get(m.league_name, m.league_name)
         entry = idx.get((abbrev, m.league_stage))
         if entry is None:
-            continue  # skip/unknown/non-competitive stage
+            continue
         stage, rnd = entry
-
         if m.team1_id is None and m.team2_id is None:
-            dropped.append(m.number)  # empty bracket placeholder
+            message = f"Match {m.number} has no teams assigned (empty bracket slot); dropped."
+            warnings.append(("placeholder_dropped", message))
             continue
 
         base = dict(
@@ -209,95 +138,49 @@ def plan_matches(feed, stages, params):
             league_abbrev=abbrev,
             stage_key=stage.key,
             sequence=m.number,
+            home_team_cid=m.team1_id,
+            away_team_cid=m.team2_id,
             scheduled_start=m.start,
             duration=m.duration,
             venue_name=m.pitch,
             last_published=m.last_published,
             stage_round_index=rnd if stage.stage_type == SWISS else None,
-            group=_group_int(m.group_name),
+            group=group_name_to_int(m.group_name),
             referees=m.referees,
         )
-
-        if m.team2_id is None:  # bye (team1 set, team2 null)
-            matches.append(
-                PlannedMatch(
-                    home_team_cid=m.team1_id,
-                    away_team_cid=None,
-                    is_bye=True,
-                    status="completed",
-                    home_goals=10,
-                    away_goals=0,
-                    home_points=params.points_win,
-                    away_points=0,
-                    **base,
-                )
-            )
+        if m.team2_id is None:
+            bye = dict(home_goals=10, away_goals=0, home_points=params.points_win, away_points=0)
+            matches.append(PlannedMatch(is_bye=True, status="completed", **bye, **base))
             continue
 
-        already = m.goals1 is not None and m.goals2 is not None
-
-        # Import the upstream result (status=completed) only when the host opted
-        # in AND the feed actually carries a score. A tied score in a single-elim
-        # stage can't be a completed match (the model forbids a tied knockout —
-        # _record_completed_errors), so fall back to a scheduled fixture and flag
-        # it rather than plan a row the committer/DB would reject.
-        if params.import_scores and already:
+        scored = m.goals1 is not None and m.goals2 is not None
+        result = dict(status="scheduled")
+        if params.import_scores and scored:
             if stage.stage_type == SINGLE_ELIM and m.goals1 == m.goals2:
-                matches.append(
-                    PlannedMatch(
-                        home_team_cid=m.team1_id,
-                        away_team_cid=m.team2_id,
-                        is_bye=False,
-                        status="scheduled",
-                        already_scored=True,
-                        **base,
-                    )
+                # The model forbids a tied knockout; import as a fixture to score here.
+                message = (
+                    f"Match {m.number} is a tied single-elim result "
+                    f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
+                    f"so it was imported as a scheduled fixture to score here."
                 )
-                warnings.append(
-                    (
-                        "score_not_imported",
-                        f"Match {m.number} is a tied single-elim result "
-                        f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
-                        f"so it was imported as a scheduled fixture to score here.",
-                    )
-                )
-                continue
-            hp, ap = _points_for(m.goals1, m.goals2, params)
-            matches.append(
-                PlannedMatch(
-                    home_team_cid=m.team1_id,
-                    away_team_cid=m.team2_id,
-                    is_bye=False,
+                warnings.append(("score_not_imported", message))
+            else:
+                hp, ap = _points_for(m.goals1, m.goals2, params)
+                result = dict(
                     status="completed",
-                    already_scored=True,
                     home_goals=m.goals1,
                     away_goals=m.goals2,
                     home_points=hp,
                     away_points=ap,
-                    **base,
                 )
+        elif scored:
+            message = (
+                f"Match {m.number} already has a score on CatiGoal; "
+                f"imported as scheduled (this app owns the result)."
             )
-            continue
-
-        matches.append(
-            PlannedMatch(
-                home_team_cid=m.team1_id,
-                away_team_cid=m.team2_id,
-                is_bye=False,
-                status="scheduled",
-                already_scored=already,
-                **base,
-            )
-        )
-        if already:
-            warnings.append(
-                (
-                    "already_scored",
-                    f"Match {m.number} already has a score on CatiGoal; "
-                    f"imported as scheduled (this app owns the result).",
-                )
-            )
-    return matches, dropped, warnings
+            warnings.append(("already_scored", message))
+        matches.append(PlannedMatch(is_bye=False, already_scored=scored, **base, **result))
+    return matches, warnings
 
 
 def _date_range(feed):
@@ -312,77 +195,49 @@ def _date_range(feed):
     return min(dates), max(dates)
 
 
-def _short_name(pitch):
-    return pitch[:20]
-
-
 def build_plan(feed, params, snapshot):
     plan = Plan()
-
-    # ---- tournament ----
     tz = params.timezone or feed.meta.timezone or "UTC"
-    tour_action = Action.UPDATE if snapshot.tournament is not None else Action.CREATE
     plan.tournament = PlannedTournament(
-        action=tour_action,
+        action=Action.UPDATE if snapshot.tournament is not None else Action.CREATE,
         name=feed.meta.name,
         slug=feed.meta.slug.lower(),
         timezone=tz,
         header_type=feed.meta.header_type,
         source_url=feed.meta.source_url,
     )
-    plan.tournament_start_date, plan.tournament_end_date = _date_range(feed)
-    if params.start_date:
-        plan.tournament_start_date = params.start_date
-    if params.end_date:
-        plan.tournament_end_date = params.end_date
+    start, end = _date_range(feed)
+    plan.tournament_start_date = params.start_date or start
+    plan.tournament_end_date = params.end_date or end
+    # Feed times are naive wall-clock, so surface both the UTC fallback and an override.
     if not params.timezone and not feed.meta.timezone:
-        # tz fell back to UTC: naive feed start times would be read as UTC and
-        # the whole schedule shifts by the host country's offset. Flag it so
-        # the command/web layer can require an explicit override.
-        plan.warnings.append(
-            ImportWarning(
-                kind="timezone_missing",
-                message=(
-                    f"CatiGoal published no timezone for {feed.meta.slug!r}; "
-                    f"defaulted to UTC. Supply a timezone to schedule correctly."
-                ),
-            )
+        plan.warn(
+            "timezone_missing",
+            f"CatiGoal published no timezone for {feed.meta.slug!r}; "
+            f"defaulted to UTC. Supply a timezone to schedule correctly.",
         )
     elif params.timezone and feed.meta.timezone and params.timezone != feed.meta.timezone:
-        # The host overrode the feed's timezone with a different one. Feed start
-        # times are naive wall-clock; reading them in a zone other than the one
-        # CatiGoal published shifts every fixture. Surface it for confirmation
-        # rather than silently applying the override (issue #105).
-        plan.warnings.append(
-            ImportWarning(
-                kind="timezone_mismatch",
-                message=(
-                    f"Selected timezone {params.timezone!r} differs from CatiGoal's "
-                    f"published {feed.meta.timezone!r}; match times will be read as "
-                    f"{params.timezone!r}. Clear the override to use CatiGoal's."
-                ),
-            )
+        plan.warn(
+            "timezone_mismatch",
+            f"Selected timezone {params.timezone!r} differs from CatiGoal's "
+            f"published {feed.meta.timezone!r}; match times will be read as "
+            f"{params.timezone!r}. Clear the override to use CatiGoal's.",
         )
 
-    # ---- stages (competitive only; non-competitive omitted) ----
     plan.stages = plan_stages(feed)
     for s in plan.stages:
-        if (s.league_abbrev, s.name) in snapshot.stage_pk_by_key:
+        if s.key in snapshot.stage_pk_by_key:
             s.action = Action.SKIP
     competitive = {s.league_abbrev for s in plan.stages}
 
-    # ---- leagues (only those with >=1 competitive stage, in feed order) ----
-    order = 0
-    for lg in feed.leagues:
-        if lg.abbrev not in competitive:
-            continue
-        order += 1
+    for lg in (lg for lg in feed.leagues if lg.abbrev in competitive):
         action = Action.SKIP if lg.abbrev in snapshot.league_pk_by_abbrev else Action.CREATE
         plan.leagues.append(
-            PlannedLeague(action=action, abbrev=lg.abbrev, name=lg.name, order=order)
+            PlannedLeague(
+                action=action, abbrev=lg.abbrev, name=lg.name, order=len(plan.leagues) + 1
+            )
         )
 
-    # ---- teams (only those in a competitive league) ----
     for t in plan_teams(feed, params):
         if t.league_abbrev not in competitive:
             continue
@@ -390,59 +245,40 @@ def build_plan(feed, params, snapshot):
             t.action = Action.SKIP
         plan.teams.append(t)
         if t.country_flagged:
-            plan.warnings.append(
-                ImportWarning(
-                    kind="country_unresolved",
-                    message=f"Team {t.name!r} ({t.affiliation_raw!r}) has no "
-                    f"resolvable country; defaulted to "
-                    f"{params.default_country or '(unset)'}.",
-                )
+            plan.warn(
+                "country_unresolved",
+                f"Team {t.name!r} ({t.affiliation_raw!r}) has no resolvable country; "
+                f"defaulted to {params.default_country or '(unset)'}.",
             )
 
-    # ---- venues ----
-    pitches = sorted(
-        {m.pitch for m in feed.matches if m.pitch and not m.pitch.lower().startswith("interview")}
-    )
-    for p in pitches:
+    pitches = {
+        m.pitch for m in feed.matches if m.pitch and not m.pitch.lower().startswith("interview")
+    }
+    for p in sorted(pitches):
         action = Action.SKIP if p in snapshot.venue_pk_by_name else Action.CREATE
-        plan.venues.append(PlannedVenue(action=action, name=p, short_name=_short_name(p)))
+        plan.venues.append(PlannedVenue(action=action, name=p, short_name=p[:20]))
 
-    # ---- matches ----
-    matches, dropped, mwarnings = plan_matches(feed, plan.stages, params)
-    for num in dropped:
-        plan.warnings.append(
-            ImportWarning(
-                kind="placeholder_dropped",
-                message=f"Match {num} has no teams assigned (empty bracket slot); dropped.",
-            )
-        )
-    for kind, msg in mwarnings:
-        plan.warnings.append(ImportWarning(kind=kind, message=msg))
+    matches, match_warnings = plan_matches(feed, plan.stages, params)
+    for kind, message in match_warnings:
+        plan.warn(kind, message)
     for m in matches:
         prev = snapshot.match_lastpub_by_seq.get(m.sequence)
         if prev is None:
-            continue  # not present locally -> CREATE (the dataclass default)
-        if prev != m.last_published:
-            m.action = Action.UPDATE
-        elif (
+            continue
+        # An unchanged row still updates when scores are newly opted into and the
+        # local fixture is unplayed; a result played here stays SKIP.
+        if prev != m.last_published or (
             params.import_scores
             and m.status == "completed"
             and not m.is_bye
             and snapshot.match_status_by_seq.get(m.sequence) == "scheduled"
         ):
-            # Feed unchanged, but the host has now opted into scores and this
-            # still-unplayed local fixture has an upstream result to apply. A
-            # result already played here is no longer 'scheduled', so it stays
-            # SKIP and is never overwritten.
             m.action = Action.UPDATE
         else:
             m.action = Action.SKIP
     plan.matches = matches
 
-    # ---- stage entries (distinct teams per stage from its matches) ----
-    # Carry the match's group onto the entry so imported multi-group
-    # round-robin stages render per-group standings (run_state/standings read
-    # StageEntry.group). A team's matches in a group share that group number.
+    # Entries carry the match group so multi-group RR stages get per-group standings.
     seen = set()
     for m in matches:
         for cid in (m.home_team_cid, m.away_team_cid):
@@ -452,24 +288,16 @@ def build_plan(feed, params, snapshot):
                     PlannedStageEntry(stage_key=m.stage_key, catigoal_team_id=cid, group=m.group)
                 )
 
-    # ---- referees (distinct by name) ----
-    refnames = set()
-    for m in feed.matches:
-        refnames.update(m.referees)
+    refnames = {name for m in feed.matches for name in m.referees}
     for first, last in sorted(refnames):
         plan.referees.append(PlannedReferee(action=Action.CREATE, first_name=first, last_name=last))
 
-    # ---- UNKNOWN-stage warnings ----
-    known_pairs = {(s.league_abbrev, raw) for s in plan.stages for raw in s.source_stages}
     for lg in feed.leagues:
         for raw in lg.stage_names:
-            kind, _ = classify_stage(raw)
-            if kind == UNKNOWN and (lg.abbrev, raw) not in known_pairs:
-                plan.warnings.append(
-                    ImportWarning(
-                        kind="unknown_stage",
-                        message=f"League {lg.abbrev}: stage {raw!r} did not classify; "
-                        f"its matches were NOT imported.",
-                    )
+            if classify_stage(raw)[0] == UNKNOWN:
+                plan.warn(
+                    "unknown_stage",
+                    f"League {lg.abbrev}: stage {raw!r} did not classify; "
+                    f"its matches were NOT imported.",
                 )
     return plan

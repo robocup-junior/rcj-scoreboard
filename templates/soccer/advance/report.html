@@ -17,12 +17,12 @@
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Advance report · {{ target_stage.name }}</div>
+      <div class="panel-title">Advance report · {{ stage.name }}</div>
     </div>
 
     {% if not report %}
       <div class="panel-empty">
-        No report yet. <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=target_stage.pk %}">Open the advance preview</a> to start the flow.
+        No report yet. <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the advance preview</a> to start the flow.
       </div>
     {% else %}
       {% if report.failed_step %}

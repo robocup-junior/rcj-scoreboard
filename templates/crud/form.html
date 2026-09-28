@@ -1,0 +1,29 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  Generic create / edit page. Context from core.crud.FormPageMixin:
+  form, form_title, submit_label, cancel_url, breadcrumbs; optional next_url
+  (core.nav). Override {% block form_fields %} to lay fields out by hand.
+{% endcomment %}
+
+{% block tournament_content %}
+{% block form_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">{{ form_title }}</h2>
+<form method="post" novalidate{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+  {% csrf_token %}
+  {% include "_next_field.html" %}
+  {% if form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+  {% endif %}
+  {% block form_fields %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+  {% endblock %}
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+  </div>
+</form>
+{% block form_after %}{% endblock %}
+{% endblock %}

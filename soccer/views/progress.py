@@ -1,0 +1,116 @@
+"""Editor-facing stage progress board: which matches are done, grouped by round or group."""
+
+from django.views.generic import TemplateView
+
+from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.scopes import can_edit_tournament
+from soccer import run_state
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.views.swiss import build_next_round_plan
+
+SCORE_SEPARATOR = "\N{EN DASH}"
+
+
+def _group_by(matches, key):
+    sections = {}
+    for match in matches:
+        sections.setdefault(key(match), []).append(match)
+    return sections
+
+
+def _numbered_sections(sections, label, missing_label):
+    """``(title, matches)`` pairs in ascending key order, the ``None`` bucket last."""
+    ordered = sorted(sections.items(), key=lambda item: (item[0] is None, item[0] or 0))
+    return [(missing_label if key is None else f"{label} {key}", ms) for key, ms in ordered]
+
+
+def _swiss_round_index(match):
+    # Not enforced in the DB: flipping a stage to Swiss can leave rows without a round.
+    return match.stage_round.index if match.stage_round_id else None
+
+
+def _se_round_label(code: str) -> str:
+    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|SF1|QF1|R16:1}"``."""
+    _, has_suffix, suffix = code.partition(":")
+    if not has_suffix:
+        return code
+    if suffix == "F":
+        return "Final"
+    if suffix == "3RD":
+        return "Third place"
+    if suffix.startswith("SF"):
+        return "Semi-finals"
+    if suffix.startswith("QF"):
+        return "Quarter-finals"
+    if suffix.startswith("R"):
+        return f"Round of {suffix[1:].partition(':')[0]}"
+    return suffix
+
+
+def _sections(stage, matches):
+    if stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
+        return _numbered_sections(_group_by(matches, lambda m: m.group), "Group", "Ungrouped")
+    if stage.stage_type == STAGE_TYPE_SWISS:
+        grouped = _group_by(matches, _swiss_round_index)
+        return _numbered_sections(grouped, "Round", "Unscheduled round")
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        # First-appearance order of the sequence-ordered matches follows the bracket.
+        return list(_group_by(matches, lambda m: _se_round_label(m.code)).items())
+    return [("All matches", matches)]
+
+
+def _initials(person):
+    first = (person.first_name or "").strip()[:1]
+    last = (person.last_name or "").strip()[:1]
+    return (first + last).upper()
+
+
+def _row(match):
+    initials = (_initials(mr.referee) for mr in match.match_referees.all())
+    has_result = match.home_goals is not None and match.away_goals is not None
+    return {
+        "code": match.code,
+        "status": match.status,
+        "status_display": match.get_status_display(),
+        "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
+        "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
+        "venue_name": match.venue.name if match.venue_id else "",
+        "scheduled_start": match.scheduled_start,
+        "referee_initials": ", ".join(filter(None, initials)),
+        "result_label": (
+            f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}" if has_result else ""
+        ),
+    }
+
+
+class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
+    template_name = "soccer/progress.html"
+
+    def get_context_data(self, **kwargs):
+        stage = self.stage
+        state = run_state.get_stage_run_state(stage)
+        matches = list(
+            Match.objects.filter(stage=stage, is_bye=False)
+            .select_related("stage_round", "home_team", "away_team", "venue")
+            .prefetch_related("match_referees__referee")
+            .order_by("sequence", "id")
+        )
+        is_host = can_edit_tournament(self.request.user, self.tournament)
+        return super().get_context_data(
+            run_state=state,
+            reported_count=state.total - state.blocking_count,
+            sections=[(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)],
+            unscheduled_count=sum(
+                1
+                for m in matches
+                if m.status == Match.Status.SCHEDULED and m.scheduled_start is None
+            ),
+            is_host=is_host,
+            # Only offered when it would succeed; the confirm page explains a blocked round.
+            next_round_actionable=(
+                is_host
+                and stage.stage_type == STAGE_TYPE_SWISS
+                and build_next_round_plan(stage).can_generate
+            ),
+            **kwargs,
+        )

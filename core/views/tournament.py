@@ -1,0 +1,131 @@
+"""Home page plus tournament dashboard / create / edit / delete views."""
+
+from django.contrib import messages
+from django.db import IntegrityError, transaction
+from django.shortcuts import redirect
+from django.views.generic import TemplateView
+from django.views.generic.edit import FormView, UpdateView
+
+from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
+from core.models import RegionAdmin, TournamentMembership
+from core.schedule import partition_assignments, referee_assignments_qs
+from core.scopes import tournaments_visible_to
+
+
+class HomeView(TemplateView):
+    """``/``: the caller's visible tournaments, upcoming referee duties and a create button."""
+
+    template_name = "home.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        user = self.request.user
+        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
+        ctx["can_create_tournament"] = bool(
+            user.is_authenticated
+            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
+        )
+        ctx["my_upcoming"] = []
+        if user.is_authenticated:
+            referee_ids = list(user.referee_records.values_list("pk", flat=True))
+            if referee_ids:
+                upcoming, _unscheduled, _past = partition_assignments(
+                    referee_assignments_qs(referee_ids)
+                )
+                ctx["my_upcoming"] = upcoming
+        return ctx
+
+
+class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
+    template_name = "tournament/dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        ctx["is_catigoal_import"] = bool(
+            (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
+        )
+        return ctx
+
+
+class TournamentCreateView(RegionAdminRequiredMixin, FormView):
+    """The creating region admin becomes host; site admins get no redundant membership."""
+
+    template_name = "tournament/create.html"
+    form_class = TournamentCreateForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "user": self.request.user}
+
+    def form_valid(self, form):
+        # validate_unique catches the usual duplicate slug; two concurrent
+        # creates can still both pass it and race at the UNIQUE constraint.
+        try:
+            with transaction.atomic():
+                tournament = form.save()
+                if not self.request.user.is_superuser:
+                    TournamentMembership.objects.create(
+                        user=self.request.user,
+                        tournament=tournament,
+                        role=TournamentMembership.Role.HOST,
+                    )
+        except IntegrityError:
+            form.add_error(
+                "slug", "A tournament with this slug was just created. Try a different slug."
+            )
+            return self.form_invalid(form)
+        return redirect("tournament:dashboard", slug=tournament.slug)
+
+
+class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+    form_class = TournamentUpdateForm
+    submit_label = "Save changes"
+    integrity_error_field = "slug"
+    integrity_error_message = "A tournament with this slug already exists. Try a different slug."
+
+    def get_object(self, queryset=None):
+        return self.tournament
+
+    def get_form_title(self):
+        return "Edit tournament"
+
+    def get_success_url(self):
+        return self.url("tournament:dashboard", slug=self.object.slug)
+
+    def get_cancel_url(self):
+        return self.url("tournament:dashboard")
+
+
+class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
+    confirm_field = "confirm_slug"
+    submit_label = "Confirm delete"
+    success_url = "/"
+    protected_message = (
+        "This tournament cannot be deleted because it contains stage entries that "
+        "reference teams with protected relationships. Withdraw or remove stage "
+        "entries first, or archive the tournament instead."
+    )
+
+    def get_object(self, queryset=None):
+        return self.tournament
+
+    def get_confirm_value(self):
+        return self.object.slug
+
+    def get_confirm_heading(self):
+        return f"Delete {self.object.name}?"
+
+    def get_confirm_warning(self):
+        return (
+            "Deleting this tournament will also delete all attached leagues, stages, teams, "
+            "matches, and memberships. Make sure you have any needed backup before proceeding."
+        )
+
+    def get_cancel_url(self):
+        return self.url("tournament:dashboard")
+
+    def on_protected(self):
+        messages.error(self.request, self.protected_message)
+        return redirect(self.get_cancel_url())

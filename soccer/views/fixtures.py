@@ -1,0 +1,242 @@
+"""Host fixture generation: confirm page with a per-stage-type plan, POST runs the generator."""
+
+from collections import Counter
+from dataclasses import dataclass
+
+from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
+
+from core.actions import ActionPlan, Checklist, StageActionView, match_count, stage_type_label
+from core.models import StageEntry, StageRound
+from soccer.fixtures import (
+    GENERATED_MATCH_COUNT_ATTR,
+    FixtureGenerationError,
+    first_message_of,
+    generate_fixtures,
+    predict_single_elim_specs,
+)
+from soccer.fixtures.common import group_sort_key
+from soccer.fixtures.single_elim import round_bucket
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    SUPPORTED_RR_LEGS,
+    SUPPORTED_SE_BRACKET_SIZES,
+    Match,
+)
+
+
+@dataclass(kw_only=True)
+class FixturePlan(ActionPlan):
+    stage_type_display: str
+    generator_name: str = ""
+    active_entry_count: int = 0
+    predicted_match_count: int = 0
+    predicted_round_count: int | None = None
+
+    @property
+    def can_run(self) -> bool:
+        return self.active_entry_count > 0 and super().can_run
+
+    @property
+    def summary(self):
+        predicted = match_count(self.predicted_match_count)
+        if rounds := self.predicted_round_count:
+            predicted += f" · {rounds} round{pluralize(rounds)}"
+        return [
+            ("Stage type", self.stage_type_display),
+            ("Generator", self.generator_name or "—"),
+            ("Active entries", self.active_entry_count),
+            ("Predicted", predicted),
+        ]
+
+
+def _plan_round_robin(stage, config, group_sizes, checks):
+    legs = config.rr_legs if config else None
+    if legs is None:
+        checks.fail(
+            "Round-robin format",
+            "Set how many times each pair should play — edit the stage to "
+            "choose single (1) or double (2) round-robin.",
+        )
+    elif legs not in SUPPORTED_RR_LEGS:
+        checks.fail(
+            "Round-robin format",
+            f"Stage has {legs} legs per pair, but only single (1) "
+            f"and double (2) round-robin are supported.",
+        )
+        legs = None
+    else:
+        checks.ok(
+            "Round-robin format",
+            "Single round-robin (each pair plays once)."
+            if legs == 1
+            else "Double round-robin (each pair plays twice — home and away).",
+        )
+
+    # Enumerate declared groups (any status): the generator rejects a group whose
+    # entries are all withdrawn, so it must surface here as a failing row.
+    declared = list(stage.entries.values_list("group", flat=True).distinct().order_by("group"))
+    if not declared:
+        checks.fail("At least one active entry", "Add teams to this stage first.")
+    for group in sorted(declared, key=group_sort_key):
+        size = group_sizes.get(group, 0)
+        label = f"Group {group}" if group is not None else "Ungrouped"
+        if size == 0:
+            checks.fail(label, "No active entries in this group (all withdrawn).")
+        elif size == 1:
+            checks.warn(label, "Only 1 entry; 0 matches will be generated for this group.")
+        else:
+            checks.ok(label, f"{size} entries")
+
+    if legs is None:
+        return 0, None
+    matches = sum(legs * n * (n - 1) // 2 for n in group_sizes.values() if n >= 2)
+    # Rounds are only well-defined for equal groups; Berger pads odd n to n+1 seats.
+    sizes = set(group_sizes.values())
+    if len(sizes) != 1:
+        return matches, None
+    size = sizes.pop()
+    if size < 2:
+        return matches, 0
+    return matches, legs * (size if size % 2 else size - 1)
+
+
+def _plan_swiss(stage, config, group_sizes, checks):
+    active = sum(group_sizes.values())
+    rounds = config.swiss_rounds if config else None
+    checks.check(
+        rounds is not None,
+        "Number of Swiss rounds",
+        f"{rounds} rounds planned; this action generates round 1.",
+        "Set how many Swiss rounds the stage should run — edit the stage to choose a number.",
+    )
+    if checks.check(
+        active >= 2,
+        "At least 2 active entries",
+        f"{active} entries",
+        "Swiss needs 2+ active teams.",
+    ):
+        if active % 2:
+            checks.warn(
+                "Odd team count",
+                "One auto-bye will be created and auto-completed for this round.",
+            )
+        return (active + 1) // 2, 1 if rounds else None
+    return 0, None
+
+
+def _plan_single_elim(stage, config, group_sizes, checks):
+    active = sum(group_sizes.values())
+    size = config.se_bracket_size if config else None
+    if size is None:
+        checks.fail(
+            "Bracket size",
+            "Set the bracket size on the stage — 2, 4, 8, 16, 32, 64, 128, or 256 teams.",
+        )
+        return 0, None
+    if size not in SUPPORTED_SE_BRACKET_SIZES:
+        supported = ", ".join(str(n) for n in sorted(SUPPORTED_SE_BRACKET_SIZES))
+        checks.fail(
+            "Bracket size", f"Bracket size {size} isn't supported. Pick one of {supported}."
+        )
+        return 0, None
+    checks.ok("Bracket size", f"{size}-team single-elimination bracket")
+
+    label = "Active entries within bracket"
+    if active == 0:
+        checks.fail(label, "No active entries; add teams first.")
+    elif active == 1:
+        checks.fail(label, "Single-elim needs at least 2 teams.")
+    elif active > size:
+        checks.fail(
+            label,
+            f"{active} teams exceed bracket size {size}; widen the bracket or withdraw teams.",
+        )
+    else:
+        checks.ok(label, f"{active} / {size}")
+        # Rounds come from the emitted specs: undersized brackets collapse early rounds.
+        specs = predict_single_elim_specs(
+            t=active,
+            bracket_size=size,
+            has_bronze=stage.league.tournament.has_third_place_match,
+        )
+        return len(specs), len({round_bucket(spec.label) for spec in specs})
+    return 0, None
+
+
+_PLANNERS = {
+    STAGE_TYPE_ROUND_ROBIN: ("generate_round_robin", _plan_round_robin),
+    STAGE_TYPE_SWISS: ("generate_swiss_round", _plan_swiss),
+    STAGE_TYPE_SINGLE_ELIM: ("generate_single_elim", _plan_single_elim),
+}
+
+_EXISTING_MATCHES_DETAIL = {
+    STAGE_TYPE_SWISS: "{n} match(es) exist; round-2+ generation uses a separate action. "
+    "Unfreeze to regenerate from round 1.",
+}
+
+
+def build_plan(stage) -> FixturePlan:
+    """Pure read: preconditions and predicted counts for ``stage``."""
+    if stage.stage_type not in _PLANNERS:
+        plan = FixturePlan(stage_type_display=stage_type_label(stage) or stage.stage_type)
+        plan.preconditions.fail(
+            "Supported stage type", f"stage_type={stage.stage_type!r} is not recognised."
+        )
+        return plan
+
+    generator_name, planner = _PLANNERS[stage.stage_type]
+    checks = Checklist()
+    group_sizes = Counter(
+        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
+    )
+    matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
+    existing = Match.objects.filter(stage=stage).count()
+    detail = _EXISTING_MATCHES_DETAIL.get(
+        stage.stage_type, "{n} match(es) already exist; unfreeze to regenerate."
+    )
+    checks.check(existing == 0, "No existing matches", fail_detail=detail.format(n=existing))
+    return FixturePlan(
+        stage_type_display=stage_type_label(stage),
+        generator_name=generator_name,
+        active_entry_count=sum(group_sizes.values()),
+        predicted_match_count=matches,
+        predicted_round_count=rounds,
+        preconditions=checks,
+    )
+
+
+def generated_match_count(result) -> int:
+    """Match count of a generator result (a match list, or a Swiss ``StageRound``).
+
+    The Swiss generator stashes its count inside the transaction, so a concurrent
+    unfreeze between commit and the flash can't under-report it.
+    """
+    if isinstance(result, StageRound):
+        stashed = getattr(result, GENERATED_MATCH_COUNT_ATTR, None)
+        return stashed if stashed is not None else result.matches.count()
+    return len(result)
+
+
+class StageGenerateFixturesView(StageActionView):
+    template_name = "stage/generate_fixtures_confirm.html"
+    title = "Generate fixtures"
+    error_title = "Generation failed."
+    submit_label = "Generate"
+    post_url_name = "tournament:stage_generate_fixtures_confirm"
+
+    def build_plan(self):
+        return build_plan(self.stage)
+
+    def post(self, request, *args, **kwargs):
+        try:
+            result = generate_fixtures(self.stage, actor=request.user)
+        except FixtureGenerationError as exc:
+            return self.render_error(first_message_of(exc))
+        self.flash_autoplace_link(
+            f"Generated {match_count(generated_match_count(result))}.",
+            "Auto-place the schedule.",
+        )
+        return redirect(self.url("tournament:entry_list"))

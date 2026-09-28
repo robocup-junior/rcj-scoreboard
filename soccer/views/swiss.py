@@ -1,0 +1,221 @@
+"""Host Swiss next-round action: confirm page, then ``generate_swiss_round`` on POST."""
+
+import logging
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
+
+from core.actions import ActionPlan, Checklist, StageActionView, match_count
+from core.models import StageEntry, StageRound
+from soccer import standings
+from soccer.fixtures import (
+    FixtureGenerationError,
+    first_message_of,
+    generate_swiss_round,
+    previous_round_status,
+    prior_bye_team_ids,
+    select_bye,
+)
+from soccer.models import STAGE_TYPE_SWISS
+from soccer.views.fixtures import generated_match_count
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["StageNextRoundView", "build_next_round_plan"]
+
+
+class _StandingsLine(NamedTuple):
+    rank: int
+    team_name: str
+    points: int
+
+
+@dataclass(kw_only=True)
+class NextRoundPlan(ActionPlan):
+    stage_name: str
+    current_round_index: int
+    target_round_index: int
+    swiss_rounds_max: int | None
+    active_entry_count: int
+    predicted_match_count: int
+    bye_recipient_name: str | None = None
+    top_standings: list[_StandingsLine] = field(default_factory=list)
+
+    @property
+    def can_generate(self) -> bool:
+        return self.can_run
+
+    @property
+    def top_standings_has_results(self) -> bool:
+        """Hide the preview before any result: every team would read ``0 pts``."""
+        return any(row.points > 0 for row in self.top_standings)
+
+    @property
+    def summary(self):
+        return [
+            ("Stage", f"{self.stage_name} · Swiss"),
+            (
+                "Current round",
+                f"{self.current_round_index or '—'} of {self.swiss_rounds_max or '?'}",
+            ),
+            ("Target round", self.target_round_index),
+            ("Active teams", self.active_entry_count),
+            ("Matches to create", self.predicted_match_count),
+        ]
+
+
+def _previous_round_check(stage, target_round_index, checks):
+    prev = previous_round_status(stage, target_round_index)
+    if prev.state == "none":
+        return  # "Round 1 has been generated" already covers it.
+    label = "Previous round complete"
+    if prev.state == "empty":
+        checks.fail(
+            label,
+            f"Round {prev.previous_index} has no matches; the round row appears to be "
+            f"hand-created. Ask an operator to inspect or delete it.",
+        )
+    elif prev.state == "incomplete":
+        checks.fail(
+            label,
+            f"Round {prev.previous_index} has {prev.outstanding} scheduled "
+            f"match{pluralize(prev.outstanding, 'es')} outstanding.",
+        )
+    else:
+        checks.ok(label)
+
+
+def build_next_round_plan(stage) -> NextRoundPlan:
+    """Pure read: the canonical "can the next Swiss round be generated now?" predicate."""
+    config = getattr(stage, "soccer_config", None)
+    rounds_max = config.swiss_rounds if config is not None else None
+
+    active_ids = set(
+        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
+    )
+    # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
+    active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
+    active = len(active_rows)
+    current = (
+        StageRound.objects.filter(stage=stage)
+        .order_by("-index")
+        .values_list("index", flat=True)
+        .first()
+    ) or 0
+    target = current + 1
+    needs_bye = active >= 2 and active % 2 == 1
+    bye = None
+    if needs_bye:
+        bye = select_bye(
+            [row.team for row in active_rows], prior_bye_team_ids=prior_bye_team_ids(stage)
+        )
+
+    checks = Checklist()
+    checks.check(
+        stage.stage_type == STAGE_TYPE_SWISS,
+        "Stage is Swiss",
+        fail_detail="This action only applies to Swiss stages.",
+    )
+    checks.check(
+        rounds_max is not None,
+        "Number of Swiss rounds",
+        f"{rounds_max} rounds planned.",
+        "Set how many Swiss rounds the stage should run — edit the stage to choose a number.",
+    )
+    checks.check(
+        active >= 2, "At least 2 active entries", f"{active} active", "Swiss needs 2+ active teams."
+    )
+    checks.check(
+        current >= 1,
+        "Round 1 has been generated",
+        fail_detail="Generate round 1 from Entries first.",
+    )
+    _previous_round_check(stage, target, checks)
+    if rounds_max is not None:
+        checks.check(
+            target <= rounds_max,
+            "Within max rounds",
+            f"Generating round {target} of {rounds_max}.",
+            f"Round {target} exceeds configured max of {rounds_max}.",
+        )
+    if needs_bye:
+        # The bye alert already names the recipient; this row only says one exists.
+        checks.check(
+            bye is not None,
+            "Bye candidate available",
+            "An eligible bye recipient is available.",
+            "Every active team has already received a bye; finish the stage early or drop a team.",
+        )
+
+    return NextRoundPlan(
+        stage_name=stage.name,
+        current_round_index=current,
+        target_round_index=target,
+        swiss_rounds_max=rounds_max,
+        active_entry_count=active,
+        predicted_match_count=(active + 1) // 2 if active >= 2 else 0,
+        bye_recipient_name=bye.name if bye is not None else None,
+        top_standings=[
+            _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
+            for row in active_rows[:3]
+        ],
+        preconditions=checks,
+    )
+
+
+class StageNextRoundView(StageActionView):
+    template_name = "stage/swiss_next_round_confirm.html"
+    title = "Generate next round"
+    cancel_url_name = "soccer:stage_progress"
+    post_url_name = "tournament:stage_next_round"
+
+    def build_plan(self):
+        return build_next_round_plan(self.stage)
+
+    def get_submit_label(self, plan):
+        return f"Generate round {plan.target_round_index}"
+
+    def post(self, request, *args, **kwargs):
+        stage = self.stage
+        plan = self.build_plan()
+        if not plan.can_run:
+            # The disabled button is advisory; direct POSTs must still be refused.
+            return self.render_error(
+                "Submission blocked: see the failing precondition below.", plan=plan
+            )
+        try:
+            round_ = generate_swiss_round(stage, actor=request.user)
+        except ValidationError as exc:
+            # A plain ValidationError (not the domain FixtureGenerationError) is a
+            # generator bug, e.g. from Match.save(); log it but still re-render.
+            if not isinstance(exc, FixtureGenerationError):
+                logger.error(
+                    "Unexpected ValidationError generating Swiss round for stage %s (pk=%s): %r",
+                    stage.name,
+                    stage.pk,
+                    exc,
+                    exc_info=True,
+                )
+            return self.render_error(first_message_of(exc))
+        except IntegrityError as exc:
+            # Never show raw DB errors to the host; they can leak schema details.
+            logger.error(
+                "IntegrityError generating Swiss round for stage %s (pk=%s): %r",
+                stage.name,
+                stage.pk,
+                exc,
+                exc_info=True,
+            )
+            return self.render_error(
+                "A database integrity error occurred while generating the round. The stage "
+                "state appears corrupted; please contact an operator before retrying."
+            )
+        self.flash_autoplace_link(
+            f"Generated round {round_.index} with {match_count(generated_match_count(round_))}.",
+            "Auto-place the new matches.",
+        )
+        return redirect(self.url("soccer:stage_progress"))
