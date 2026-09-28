@@ -113,6 +113,19 @@ def test_timing_follows_the_schedule_template(stage, get_detail):
     ) == (1800, 1800, 720, 360, 1440)
 
 
+def test_short_match_override_keeps_the_live_clock_inside_its_slot(stage, get_detail):
+    match = _match(stage)
+    match.duration = dt.timedelta(minutes=17)
+    match.save()
+    body = get_detail(match)
+    assert (
+        body["slot_duration_seconds"],
+        body["period_duration_seconds"],
+        body["half_time_duration_seconds"],
+        body["play_duration_seconds"],
+    ) == (1020, 510, 0, 1020)
+
+
 def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
     LeagueInspectionProfileFactory(league=stage.league, robots_per_team=3)
     match = _match(stage)

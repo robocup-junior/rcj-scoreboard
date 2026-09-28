@@ -52,11 +52,13 @@ def effective_match_duration(match: Match) -> datetime.timedelta:
 
 def effective_match_timing(match: Match) -> MatchTiming:
     template = match.stage.league.tournament.schedule_template
-    return MatchTiming(
-        effective_match_duration(match),
-        template.default_period_duration,
-        template.default_half_time_duration,
-    )
+    slot = effective_match_duration(match)
+    period, half_time = template.default_period_duration, template.default_half_time_duration
+    if period * 2 + half_time > slot:
+        # A short per-match override must not advertise a live clock longer than its slot;
+        # same split as the migration that backfilled short templates.
+        period, half_time = slot / 2, datetime.timedelta(0)
+    return MatchTiming(slot, period, half_time)
 
 
 class UnplacedReason(enum.Enum):

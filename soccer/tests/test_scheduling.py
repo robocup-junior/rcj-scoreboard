@@ -33,20 +33,22 @@ def test_effective_match_duration(match_minutes, template_minutes, expected):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "match_minutes, expected",
+    "match_minutes, expected_seconds",
     [
-        pytest.param(None, (25, 10, 5), id="template-slot"),
-        pytest.param(40, (40, 10, 5), id="longer-override-keeps-template-clock"),
+        pytest.param(None, (1500, 600, 300), id="template-slot"),
+        pytest.param(40, (2400, 600, 300), id="longer-override-keeps-template-clock"),
+        pytest.param(25, (1500, 600, 300), id="override-exactly-fits"),
+        pytest.param(17, (1020, 510, 0), id="shorter-override-halves-the-slot"),
     ],
 )
-def test_effective_match_timing(match_minutes, expected):
+def test_effective_match_timing(match_minutes, expected_seconds):
     match = MatchFactory(
         duration=datetime.timedelta(minutes=match_minutes) if match_minutes else None
     )
-    slot, period, half_time = (datetime.timedelta(minutes=m) for m in expected)
-    assert scheduling.effective_match_timing(match) == scheduling.MatchTiming(
-        slot, period, half_time
-    )
+    timing = scheduling.effective_match_timing(match)
+    slot, period, half_time = (datetime.timedelta(seconds=x) for x in expected_seconds)
+    assert timing == scheduling.MatchTiming(slot, period, half_time)
+    assert timing.play_duration + timing.half_time_duration <= timing.slot_duration
 
 
 # Window 09:00-12:00, 25-minute match, 5-minute venue break unless the row overrides.
