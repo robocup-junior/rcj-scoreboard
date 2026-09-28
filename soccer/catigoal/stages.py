@@ -9,6 +9,8 @@ SKIP = "skip"  # non-competitive (Interview / Friendly)
 UNKNOWN = "unknown"  # no rule matched; surfaced as a warning
 
 _SWISS_RE = re.compile(r"^\s*Swiss\s*R?(\d+)\s*$", re.I)
+# A whole Swiss phase published as one stage (RCJI26), so no round number.
+_SWISS_BARE_RE = re.compile(r"^\s*swiss(\s+(system|stage|phase))?\s*$", re.I)
 _GP_NUM_RE = re.compile(r"group\s*phase\s*(\d+)\s*$", re.I)
 
 # "bracket" is deliberately absent (too generic) and stays UNKNOWN for review.
@@ -29,6 +31,8 @@ def classify_stage(name):
     m = _SWISS_RE.match(name)
     if m:
         return SWISS, int(m.group(1))
+    if _SWISS_BARE_RE.match(name):
+        return SWISS, None
     m = _GP_NUM_RE.search(name)
     if m:
         return ROUND_ROBIN, int(m.group(1))

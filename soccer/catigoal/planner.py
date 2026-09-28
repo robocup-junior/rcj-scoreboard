@@ -49,7 +49,13 @@ def plan_stages(feed):
             raws = [raw for _, raw, _ in members]
             rounds = sorted(rnd for _, _, rnd in members if rnd is not None)
             if kind == SWISS:
-                shape = dict(name="Swiss", swiss_rounds=max(rounds), stage_round_indexes=rounds)
+                # A bare "Swiss" stage has no round numbers: seed a one-round shell
+                # (Swiss matches need a stage_round) that the host can extend.
+                shape = dict(
+                    name="Swiss",
+                    swiss_rounds=max(rounds, default=1),
+                    stage_round_indexes=rounds or [1],
+                )
             elif kind == _RR_ROUNDS:
                 kind = ROUND_ROBIN
                 shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)

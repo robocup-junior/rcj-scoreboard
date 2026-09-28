@@ -129,6 +129,7 @@ def test_no_fixture_affiliation_resolves_to_a_wrong_country(slug):
     [
         ((SWISS, 3), ["SwissR3"]),
         ((SWISS, 7), ["Swiss R7"]),
+        ((SWISS, None), ["Swiss", "swiss", "Swiss System", "Swiss Stage"]),
         ((ROUND_ROBIN, 5), ["2vs2LW Groupphase 5"]),
         ((ROUND_ROBIN, None), ["Round Robin", "Group Phase", "RR", "Stage 1", "Pool A"]),
         ((ROUND_ROBIN, None), ["Preliminary", "Division 2"]),
