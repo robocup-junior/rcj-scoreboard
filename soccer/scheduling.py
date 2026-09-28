@@ -30,11 +30,33 @@ logger = logging.getLogger(__name__)
 Interval = tuple[datetime.datetime, datetime.datetime]
 
 
+@dataclass(frozen=True)
+class MatchTiming:
+    """``slot_duration`` is what the scheduler reserves; period and half-time drive the live clock."""
+
+    slot_duration: datetime.timedelta
+    period_duration: datetime.timedelta
+    half_time_duration: datetime.timedelta
+
+    @property
+    def play_duration(self) -> datetime.timedelta:
+        return self.period_duration * 2
+
+
 def effective_match_duration(match: Match) -> datetime.timedelta:
     """``match.duration`` or the tournament template default."""
     if match.duration is not None:
         return match.duration
     return match.stage.league.tournament.schedule_template.default_match_duration
+
+
+def effective_match_timing(match: Match) -> MatchTiming:
+    template = match.stage.league.tournament.schedule_template
+    return MatchTiming(
+        effective_match_duration(match),
+        template.default_period_duration,
+        template.default_half_time_duration,
+    )
 
 
 class UnplacedReason(enum.Enum):

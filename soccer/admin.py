@@ -199,6 +199,8 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     list_display = (
         "tournament",
         "default_match_duration",
+        "default_period_duration",
+        "default_half_time_duration",
         "break_between_matches",
         "autoplace_enabled",
     )

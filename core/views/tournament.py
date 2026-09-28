@@ -7,7 +7,11 @@ from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
+from core.forms.tournament import (
+    ScheduleTemplateForm,
+    TournamentCreateForm,
+    TournamentUpdateForm,
+)
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import RegionAdmin, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
@@ -95,6 +99,20 @@ class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, Up
         return self.url("tournament:dashboard", slug=self.object.slug)
 
     def get_cancel_url(self):
+        return self.url("tournament:dashboard")
+
+
+class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
+    form_class = ScheduleTemplateForm
+    submit_label = "Save changes"
+
+    def get_object(self, queryset=None):
+        return self.tournament.schedule_template
+
+    def get_form_title(self):
+        return "Schedule settings"
+
+    def get_success_url(self):
         return self.url("tournament:dashboard")
 
 

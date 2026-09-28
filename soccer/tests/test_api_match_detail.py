@@ -6,7 +6,6 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from soccer.inspection import tournament_today
 from soccer.models import Inspection, Match
-from soccer.scheduling import effective_match_duration
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -87,11 +86,31 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "away_inspection_robots": [],
         "venue": None,
         "scheduled_start": None,
-        "duration_seconds": int(effective_match_duration(match).total_seconds()),
+        "duration_seconds": 1500,
+        "slot_duration_seconds": 1500,
+        "period_duration_seconds": 600,
+        "half_time_duration_seconds": 300,
+        "play_duration_seconds": 1200,
         "timezone": "Europe/Bratislava",
         "version": match.version,
         "status": Match.Status.SCHEDULED,
     }
+
+
+def test_timing_follows_the_schedule_template(stage, get_detail):
+    template = stage.league.tournament.schedule_template
+    template.default_match_duration = dt.timedelta(minutes=30)
+    template.default_period_duration = dt.timedelta(minutes=12)
+    template.default_half_time_duration = dt.timedelta(minutes=6)
+    template.save()
+    body = get_detail(_match(stage))
+    assert (
+        body["duration_seconds"],
+        body["slot_duration_seconds"],
+        body["period_duration_seconds"],
+        body["half_time_duration_seconds"],
+        body["play_duration_seconds"],
+    ) == (1800, 1800, 720, 360, 1440)
 
 
 def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):

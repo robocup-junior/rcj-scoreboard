@@ -1,3 +1,4 @@
+import datetime
 import re
 
 from django import forms
@@ -12,6 +13,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SUPPORTED_SE_BRACKET_SIZES,
+    ScheduleTemplate,
     SoccerStageConfig,
     max_rounds_for,
 )
@@ -273,3 +275,83 @@ class StageEntryForm(forms.ModelForm):
             self.instance.validate_constraints(exclude=exclude)
         except forms.ValidationError as e:
             self._update_errors(e)
+
+
+class ScheduleTemplateForm(forms.ModelForm):
+    """Edits the tournament's existing template (created by signal) in whole minutes."""
+
+    default_match_duration_minutes = forms.IntegerField(
+        min_value=1,
+        label="Default match duration (minutes)",
+        help_text=(
+            "Applied to matches with no explicit duration of their own. "
+            "Also drives referee availability checks and auto-placement."
+        ),
+    )
+    default_period_duration_minutes = forms.IntegerField(
+        min_value=1,
+        label="Period duration (minutes)",
+        help_text=(
+            "Length of one referee-app play period; a match runs two of "
+            "these plus a half-time break in between."
+        ),
+    )
+    default_half_time_duration_minutes = forms.IntegerField(
+        min_value=0,
+        label="Half-time duration (minutes)",
+        help_text="Referee-app break between the two periods.",
+    )
+    break_between_matches_minutes = forms.IntegerField(
+        min_value=0,
+        label="Break between matches (minutes)",
+        help_text="Gap the auto-placer leaves between matches on a venue.",
+    )
+
+    DURATION_FIELDS = {
+        "default_match_duration": "default_match_duration_minutes",
+        "default_period_duration": "default_period_duration_minutes",
+        "default_half_time_duration": "default_half_time_duration_minutes",
+        "break_between_matches": "break_between_matches_minutes",
+    }
+
+    field_order = [
+        "default_match_duration_minutes",
+        "default_period_duration_minutes",
+        "default_half_time_duration_minutes",
+        "break_between_matches_minutes",
+        "autoplace_enabled",
+    ]
+
+    class Meta:
+        model = ScheduleTemplate
+        fields = ["autoplace_enabled"]
+        help_texts = {
+            "autoplace_enabled": (
+                "When on, auto-placement may schedule this tournament's "
+                "matches. Turn off to place every match manually."
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for attr, name in self.DURATION_FIELDS.items():
+            self.fields[name].initial = round(getattr(self.instance, attr).total_seconds() / 60)
+
+    def clean(self):
+        # The DB enforces slot >= 2 * period + half_time and a model ``clean`` does not
+        # run for these non-model fields, so mirror it for a friendly error.
+        cleaned = super().clean()
+        slot = cleaned.get("default_match_duration_minutes")
+        period = cleaned.get("default_period_duration_minutes")
+        half_time = cleaned.get("default_half_time_duration_minutes")
+        if None not in (slot, period, half_time) and slot < 2 * period + half_time:
+            raise forms.ValidationError(
+                f"Match slot ({slot} min) must fit the live play clock: "
+                f"2 periods + half-time = {2 * period + half_time} min."
+            )
+        return cleaned
+
+    def save(self, commit=True):
+        for attr, name in self.DURATION_FIELDS.items():
+            setattr(self.instance, attr, datetime.timedelta(minutes=self.cleaned_data[name]))
+        return super().save(commit=commit)
