@@ -21,7 +21,7 @@ from soccer.inspection import (
     tournament_today,
 )
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
-from soccer.scheduling import effective_match_duration
+from soccer.scheduling import effective_match_timing
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -182,6 +182,7 @@ def _team_module_macs(team):
 
 def _match_payload(match):
     tournament = match.stage.league.tournament
+    timing = effective_match_timing(match)
     today = tournament_today(tournament)
     payload = {"match_code": match.code}
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
@@ -197,7 +198,11 @@ def _match_payload(match):
     payload.update(
         venue=match.venue.short_name if match.venue_id else None,
         scheduled_start=match.scheduled_start.isoformat() if match.scheduled_start else None,
-        duration_seconds=int(effective_match_duration(match).total_seconds()),
+        duration_seconds=int(timing.slot_duration.total_seconds()),
+        slot_duration_seconds=int(timing.slot_duration.total_seconds()),
+        period_duration_seconds=int(timing.period_duration.total_seconds()),
+        half_time_duration_seconds=int(timing.half_time_duration.total_seconds()),
+        play_duration_seconds=int(timing.play_duration.total_seconds()),
         timezone=tournament.timezone,
         version=match.version,
         status=match.status,

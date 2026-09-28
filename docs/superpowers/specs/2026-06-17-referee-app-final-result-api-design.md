@@ -134,11 +134,12 @@ auto-configure its screen.
   and `can_enter_results(token.created_by, tournament)` must still hold (see §5.1).
 - Response uses fields that actually exist in this repo: `match_code`,
   `home_team`/`away_team` names, side order, `venue` short name, `scheduled_start`,
-  `duration_seconds` (`Match.duration` with fallback to
-  `ScheduleTemplate.default_match_duration`, `soccer/models.py:420`,
-  `soccer/scheduling.py:67`), tournament `timezone`, `version`, `status`. There is
-  **no** period/half-time model — the app keeps its own half logic; the scoreboard
-  only supplies the total match duration.
+  legacy `duration_seconds` as the scheduling-slot duration (`Match.duration` with
+  fallback to `ScheduleTemplate.default_match_duration`), explicit
+  `slot_duration_seconds`, `period_duration_seconds`, `half_time_duration_seconds`,
+  `play_duration_seconds`, tournament `timezone`, `version`, `status`. The
+  referee app uses the explicit period/half-time fields for its live clock and
+  keeps the legacy `duration_seconds` fallback only for older scoreboard servers.
 - Additive, non-breaking extensions to the same payload (later issues, keys always
   present so the app parses them unconditionally):
   - `home_module_macs`/`away_module_macs` (#70) — per-side comm-module MACs indexed

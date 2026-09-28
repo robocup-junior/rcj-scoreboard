@@ -1,5 +1,7 @@
 """Home, dashboard and tournament create / edit / delete views."""
 
+import datetime
+
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
@@ -15,6 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
 
@@ -76,6 +79,7 @@ class TestDashboard:
         assert public_tournament.name.encode() in body
         assert (f"/t/{slug}/edit/".encode() in body) is admin_links
         assert (f"/t/{slug}/delete/".encode() in body) is admin_links
+        assert (f"/t/{slug}/schedule/edit/".encode() in body) is admin_links
         results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
         assert (results_url.encode() in body) is results_cta
 
@@ -222,6 +226,87 @@ class TestTournamentUpdateView:
         assert b"slug already exists" in response.content
         tournament.refresh_from_db()
         assert tournament.slug != "new-slug"
+
+
+def _schedule_payload(match=25, period=10, half_time=5, brk=5, **extra):
+    return {
+        "default_match_duration_minutes": match,
+        "default_period_duration_minutes": period,
+        "default_half_time_duration_minutes": half_time,
+        "break_between_matches_minutes": brk,
+        **extra,
+    }
+
+
+class TestScheduleSettingsView:
+    @pytest.fixture
+    def url(self, tournament):
+        return f"/t/{tournament.slug}/schedule/edit/"
+
+    def test_access(self, client_for, url):
+        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+
+    def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
+        template = tournament.schedule_template
+        template.default_match_duration = datetime.timedelta(minutes=37)
+        template.save()
+        assert b'value="37"' in host_client.get(url).content
+
+    def test_host_saves_minutes_as_durations(self, host_client, tournament, url):
+        response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6, brk=2))
+        assert response["Location"] == f"/t/{tournament.slug}/"
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert (
+            template.default_match_duration,
+            template.default_period_duration,
+            template.default_half_time_duration,
+            template.break_between_matches,
+            template.autoplace_enabled,  # unchecked box is absent from the POST
+        ) == (
+            datetime.timedelta(minutes=34),
+            datetime.timedelta(minutes=14),
+            datetime.timedelta(minutes=6),
+            datetime.timedelta(minutes=2),
+            False,
+        )
+
+    @pytest.mark.parametrize(
+        ("payload", "error_field"),
+        [
+            pytest.param(dict(match=25, period=12, half_time=5), "__all__", id="clock"),
+            pytest.param(dict(match=0), "default_match_duration_minutes", id="zero-slot"),
+            pytest.param(dict(period=0), "default_period_duration_minutes", id="zero-period"),
+        ],
+    )
+    def test_invalid_re_renders_and_persists_nothing(
+        self, host_client, tournament, url, payload, error_field
+    ):
+        response = host_client.post(url, _schedule_payload(**payload))
+        assert response.status_code == 200
+        assert error_field in response.context["form"].errors
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert template.default_match_duration == datetime.timedelta(minutes=25)
+        assert template.default_period_duration == datetime.timedelta(minutes=10)
+
+    def test_untouched_sub_minute_durations_survive_a_save(self, host_client, tournament, url):
+        # The form shows whole minutes; a value it did not edit must not be rounded away.
+        ScheduleTemplate.objects.filter(tournament=tournament).update(
+            default_match_duration=datetime.timedelta(seconds=1050),
+            default_period_duration=datetime.timedelta(seconds=525),
+            default_half_time_duration=datetime.timedelta(0),
+        )
+        payload = _schedule_payload(match=18, period=9, half_time=0, brk=7)
+        assert host_client.post(url, payload).status_code == 302
+        template = ScheduleTemplate.objects.get(tournament=tournament)
+        assert template.default_match_duration == datetime.timedelta(seconds=1050)
+        assert template.default_period_duration == datetime.timedelta(seconds=525)
+        assert template.break_between_matches == datetime.timedelta(minutes=7)
+
+    def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
+        payload = _schedule_payload(match=29, period=12, half_time=5)
+        assert host_client.post(url, payload).status_code == 302
+        payload = _schedule_payload(match=20, period=10, half_time=0, brk=0)
+        assert host_client.post(url, payload).status_code == 302
 
 
 class TestTournamentDeleteView:

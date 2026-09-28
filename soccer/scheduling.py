@@ -30,11 +30,37 @@ logger = logging.getLogger(__name__)
 Interval = tuple[datetime.datetime, datetime.datetime]
 
 
+@dataclass(frozen=True)
+class MatchTiming:
+    """``slot_duration`` is what the scheduler reserves; period and half-time drive the live clock."""
+
+    slot_duration: datetime.timedelta
+    period_duration: datetime.timedelta
+    half_time_duration: datetime.timedelta
+
+    @property
+    def play_duration(self) -> datetime.timedelta:
+        return self.period_duration * 2
+
+
 def effective_match_duration(match: Match) -> datetime.timedelta:
     """``match.duration`` or the tournament template default."""
     if match.duration is not None:
         return match.duration
     return match.stage.league.tournament.schedule_template.default_match_duration
+
+
+def effective_match_timing(match: Match) -> MatchTiming:
+    template = match.stage.league.tournament.schedule_template
+    slot = effective_match_duration(match)
+    period, half_time = template.default_period_duration, template.default_half_time_duration
+    if slot > datetime.timedelta(0) and period * 2 + half_time > slot:
+        # A short per-match override must not advertise a live clock longer than its slot.
+        # Whole seconds keep the serialised period and play fields consistent; a zero slot
+        # carries no usable override, so the template clock stands.
+        period = datetime.timedelta(seconds=max(int(slot.total_seconds() // 2), 1))
+        half_time = datetime.timedelta(0)
+    return MatchTiming(slot, period, half_time)
 
 
 class UnplacedReason(enum.Enum):

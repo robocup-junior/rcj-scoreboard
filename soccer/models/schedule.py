@@ -2,6 +2,7 @@
 
 import datetime
 
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.signals import post_save
@@ -43,6 +44,13 @@ class ScheduleTemplate(models.Model):
         default=datetime.timedelta(minutes=25),
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
     )
+    default_period_duration = models.DurationField(
+        default=datetime.timedelta(minutes=10),
+        validators=[MinValueValidator(datetime.timedelta(seconds=1))],
+    )
+    default_half_time_duration = models.DurationField(
+        default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
+    )
     break_between_matches = models.DurationField(
         default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
     )
@@ -63,6 +71,23 @@ class ScheduleTemplate(models.Model):
                 name="soccer_scheduletemplate_match_duration_positive",
             ),
             models.CheckConstraint(
+                condition=models.Q(default_period_duration__gt=datetime.timedelta(0)),
+                name="soccer_scheduletemplate_period_duration_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(default_half_time_duration__gte=datetime.timedelta(0)),
+                name="soccer_scheduletemplate_half_time_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.expressions.RawSQL(
+                    "default_match_duration >= "
+                    "(2 * default_period_duration + default_half_time_duration)",
+                    params=(),
+                    output_field=models.BooleanField(),
+                ),
+                name="soccer_scheduletemplate_live_clock_fits_slot",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(break_between_matches__gte=datetime.timedelta(0)),
                 name="soccer_scheduletemplate_break_non_negative",
             ),
@@ -70,6 +95,22 @@ class ScheduleTemplate(models.Model):
 
     def __str__(self) -> str:
         return f"ScheduleTemplate({self.tournament})"
+
+    def clean(self):
+        super().clean()
+        durations = (
+            self.default_match_duration,
+            self.default_period_duration,
+            self.default_half_time_duration,
+        )
+        if None in durations:  # field-level validation reports these
+            return
+        slot, period, half_time = durations
+        if period * 2 + half_time > slot:
+            message = "Two periods plus half-time must fit within the match duration."
+            raise ValidationError(
+                {"default_period_duration": message, "default_half_time_duration": message}
+            )
 
 
 @receiver(post_save, sender=Tournament, dispatch_uid="soccer.create_schedule_template")
