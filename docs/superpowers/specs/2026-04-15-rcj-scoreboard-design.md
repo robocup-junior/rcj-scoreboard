@@ -4,6 +4,16 @@
 **Date:** 2026-04-15
 **Owner:** @mrshu
 
+> **Implementation deviations (as of 2026-07):** this is a historical
+> design document; the text below is preserved as written. The biggest
+> drift is the frontend: the shipped app uses **no HTMX and no
+> Alpine.js** (`django-htmx` was never added, and HTMX polling for
+> live pages was explicitly deferred). The real stack is
+> server-rendered Django templates with Bootstrap 5.3 utility classes,
+> SortableJS for drag reordering, and small vanilla-JS helpers — see
+> `templates/base.html` and `docs/DESIGN.md`. Read the HTMX/Alpine
+> mentions in §2, §3, §4, §9, §13, and §14 with that in mind.
+
 ---
 
 ## 1. Overview

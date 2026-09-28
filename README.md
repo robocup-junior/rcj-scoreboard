@@ -52,7 +52,7 @@ is [`docs/catigoal.md`](docs/catigoal.md).
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
 | `docs/` | Design specs, UI design language, deployment + CatiGoal import guides, mockups |
-| `tests/`, `*/tests/` | ~1900 pytest tests |
+| `tests/`, `*/tests/` | pytest suite (`uv run pytest --collect-only -q` for the current count) |
 
 ## Getting started (local development)
 
