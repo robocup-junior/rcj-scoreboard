@@ -1,0 +1,14 @@
+{# One match row: the venue pill in the now-playing list, else the league abbrev when tournament-wide. #}
+<span class="upnext-time">{{ m.scheduled_start|date:"H:i" }}</span>
+<span class="upnext-match">
+  <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+  <span class="upnext-vs">v</span>
+  <span class="upnext-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+</span>
+<span class="upnext-meta">
+  {% if venue_pill %}
+    {% if m.venue %}<span class="upnext-venue">{{ m.venue.short_name|default:m.venue.name }}</span>{% endif %}
+  {% elif not league %}
+    <span class="pill mute">{{ m.stage.league.abbrev }}</span>
+  {% endif %}
+</span>
