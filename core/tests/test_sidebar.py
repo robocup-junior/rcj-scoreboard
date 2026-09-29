@@ -261,6 +261,7 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert '<span class="count">3</span>' in aside  # teams
     assert reverse("tournament:referee_list", kwargs=slug) in aside
     assert reverse("soccer:results_entry", kwargs=slug) in aside
+    assert "<span>Enter results</span>" in aside
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
     assert detail in aside
@@ -278,3 +279,33 @@ def test_tournament_sidebar_for_viewer_links_stages_to_standings(client, public_
     assert reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}) not in aside
     assert stage_link("soccer:stage_standings", stage) in aside
     assert stage_link("soccer:stage_progress", stage) not in aside
+
+
+TOPBAR_BUTTON = 'class="btn btn-sm btn-primary topbar-enter-results"'
+
+
+def topbar_html(client, url):
+    html = client.get(url).content.decode()
+    return html[html.index('<header class="topbar"') : html.index("</header>")]
+
+
+@pytest.mark.parametrize(
+    ("role", "shown"),
+    [("host", True), ("editor", True), ("viewer", False), ("anon", False)],
+)
+def test_topbar_enter_results_button(client_for, public_tournament, role, shown):
+    slug = {"slug": public_tournament.slug}
+    topbar = topbar_html(client_for(role), reverse("tournament:dashboard", kwargs=slug))
+    assert (TOPBAR_BUTTON in topbar) is shown
+    assert (f'href="{reverse("soccer:results_entry", kwargs=slug)}"' in topbar) is shown
+
+
+def test_topbar_enter_results_button_on_pages_extending_base_directly(editor_client, tournament):
+    grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    topbar = topbar_html(editor_client, grid_url)
+    assert TOPBAR_BUTTON in topbar
+    assert f'href="{grid_url}"' in topbar
+
+
+def test_topbar_enter_results_button_needs_a_tournament(host_client):
+    assert TOPBAR_BUTTON not in topbar_html(host_client, HOME)

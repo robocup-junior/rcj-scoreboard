@@ -38,7 +38,14 @@
 
         <div class="topbar-spacer"></div>
 
-        {% block topbar_extra %}{% endblock %}
+        {% block topbar_extra %}
+          {% if nav_can_enter_results %}
+            <a class="btn btn-sm btn-primary topbar-enter-results"
+               href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
+              <span aria-hidden="true">✎</span> Enter results
+            </a>
+          {% endif %}
+        {% endblock %}
 
         {% if request.user.is_authenticated %}
           <div class="kbar" role="button" aria-label="Command palette (coming soon)">
