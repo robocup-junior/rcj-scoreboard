@@ -1,6 +1,8 @@
 import smtplib
 import time
+import types
 
+import django_ratelimit.core
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -29,6 +31,15 @@ def _clear_ratelimit_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture
+def _freeze_ratelimit_window(monkeypatch):
+    """django-ratelimit keys counters by an epoch-aligned window, so a test that straddles
+    a window boundary splits its POSTs across two counters and never reaches the limit.
+    Freeze only the clock the library reads."""
+    frozen = time.time()
+    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
 def _post(client, email):
@@ -156,6 +167,7 @@ def test_verify_from_another_browser_is_rejected(requested):
     assert "_auth_user_id" not in attacker.session
 
 
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_rate_limit_per_ip(client):
     for i in range(20):
         assert _post(client, f"user{i}@example.test").status_code == 302
@@ -166,6 +178,7 @@ def _post_via_proxy(client, email, forwarded_for):
     return client.post(LOGIN_URL, {"email": email}, HTTP_X_FORWARDED_FOR=forwarded_for)
 
 
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
     for i in range(20):
@@ -174,6 +187,7 @@ def test_ip_rate_limit_separates_clients_behind_one_proxy(client):
     assert _post_via_proxy(client, "b0@example.test", "203.0.113.2").status_code == 302
 
 
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
     for i in range(20):
@@ -181,6 +195,7 @@ def test_spoofed_forwarded_for_cannot_escape_the_ip_bucket(client):
     assert _post_via_proxy(client, "c20@example.test", "198.51.100.99").status_code == 429
 
 
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
 def test_rate_limit_per_normalised_email(client):
     variants = [
         "target@example.test",
