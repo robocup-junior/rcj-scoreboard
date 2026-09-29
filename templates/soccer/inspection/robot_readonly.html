@@ -1,4 +1,5 @@
 {% extends "soccer/inspection/_robot_base.html" %}
+{% load tz %}
 
 {% block robot_actions %}
   <a class="btn btn-sm" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Record today</a>
@@ -63,7 +64,7 @@
       {% endif %}
       <div class="panel-body muted" style="font-size:12px">
         {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
-        last updated {{ inspection.updated_at }}
+        last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"Y-m-d H:i" }}{% endtimezone %}
       </div>
     {% endif %}
   </div>

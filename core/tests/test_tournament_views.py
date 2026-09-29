@@ -83,6 +83,16 @@ class TestDashboard:
         results_url = reverse("soccer:results_entry", kwargs={"slug": slug})
         assert (results_url.encode() in body) is results_cta
 
+    def test_archived_tooltip_uses_tournament_timezone(self, host_client, tournament):
+        tournament.timezone = "Asia/Tokyo"
+        tournament.is_archived = True
+        tournament.save()
+        # 23:30 UTC on the 27th is already the 28th in Tokyo.
+        stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
+        Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
+        body = host_client.get(f"/t/{tournament.slug}/").content
+        assert b'title="Archived 2026-06-28"' in body
+
     def test_logout_is_a_post_form(self, client_for, public_tournament):
         # logout is POST-only; a GET link would 405 and leave the user signed in.
         body = client_for("viewer").get(f"/t/{public_tournament.slug}/").content
