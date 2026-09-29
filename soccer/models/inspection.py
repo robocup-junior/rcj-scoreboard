@@ -181,7 +181,8 @@ class InspectionMeasurement(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.criterion_key} = {self.value_number or self.value_bool}"
+        value = self.value_number if self.value_number is not None else self.value_bool
+        return f"{self.criterion_key} = {value}"
 
 
 def robot_photo_path(instance, filename):
