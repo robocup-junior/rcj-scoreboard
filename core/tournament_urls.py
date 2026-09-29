@@ -43,6 +43,7 @@ entry_patterns = [
 stage_patterns = [
     path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
     path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
+    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(

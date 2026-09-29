@@ -2,6 +2,9 @@
 {% load static %}
 
 {% block form_fields %}
+  {% if source_stage %}
+    <p class="text-muted mb-3">Seeding from <strong>{{ source_stage.name }}</strong>: a single-elimination stage takes its top teams (by bracket size) from these standings.</p>
+  {% endif %}
   {% include "tournament/_form_field.html" with field=form.name %}
   {% include "tournament/_form_field.html" with field=form.stage_type %}
   {# stage_config_toggle.js shows only the selected type's field; without JS all three stay visible. #}
