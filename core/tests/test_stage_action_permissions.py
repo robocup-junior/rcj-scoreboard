@@ -1,4 +1,4 @@
-"""Access matrix shared by the host stage actions (fixtures, Swiss, auto-place, advance, seed)."""
+"""Access matrix shared by the host stage actions (fixtures, Swiss, auto-place, advance, seed, next stage)."""
 
 import pytest
 from django.urls import reverse
@@ -16,6 +16,7 @@ GET_URLS = [
     "tournament:stage_autoplace_report",
     "soccer:advance_preview",
     "soccer:advance_report",
+    "tournament:stage_create_next",
 ]
 POST_URLS = [
     "tournament:stage_generate_fixtures_confirm",
@@ -23,6 +24,7 @@ POST_URLS = [
     "tournament:stage_autoplace_confirm",
     "soccer:advance_confirm",
     "tournament:entry_populate_from_source",
+    "tournament:stage_create_next",
 ]
 POST_ONLY_URLS = ["soccer:advance_confirm", "tournament:entry_populate_from_source"]
 

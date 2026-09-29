@@ -1,5 +1,7 @@
 """Stage create / edit / delete / reorder views (host-only)."""
 
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
@@ -8,7 +10,9 @@ from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import Stage
+from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
 
 
 class _StageOrderMixin:
@@ -44,6 +48,83 @@ class StageCreateView(
 
     def get_form_title(self):
         return f"New stage in {self.league.abbrev}"
+
+    def form_valid(self, form):
+        form.instance.league = self.league
+        form.instance.league_app = "soccer"
+        return super().form_valid(form)
+
+
+class _NextStageMixin:
+    """Placed after ``AppendOrderMixin`` so ``form_valid`` runs under the league lock.
+
+    Re-checks the source there: a stale URL or double submit would otherwise append a
+    second stage whose seed source is no longer adjacent, which Advance rejects.
+    """
+
+    def form_valid(self, form):
+        source = get_object_or_404(
+            Stage.objects.select_for_update(), pk=self.stage.pk, league=self.league
+        )
+        last_pk = self.league.stages.order_by("order").values_list("pk", flat=True).last()
+        if last_pk != source.pk:
+            problem = "it is no longer the last stage of the league"
+        elif not next_stage_ready(_fixture_summaries(self.league, [source]).get(source.pk)):
+            problem = "it has no reported matches or still has matches scheduled"
+        else:
+            problem = None
+        if problem:
+            messages.error(
+                self.request, f"Cannot generate a next stage from {source.name}: {problem}."
+            )
+            return redirect(_league_url(self))
+
+        response = super().form_valid(form)
+        if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
+            SoccerStageConfig.objects.filter(stage=self.object).update(seed_source_stage=source)
+        else:
+            messages.info(
+                self.request,
+                f"Created draft stage {self.object.name}. Only single-elimination stages "
+                "can be seeded automatically; seed and generate its fixtures manually.",
+            )
+        return response
+
+
+class StageCreateNextView(
+    HostRequiredMixin,
+    StageScopedMixin,
+    _StageOrderMixin,
+    AppendOrderMixin,
+    _NextStageMixin,
+    _StageFormMixin,
+    CreateView,
+):
+    """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket."""
+
+    submit_label = "Create & advance"
+
+    def get_initial(self):
+        return {
+            **super().get_initial(),
+            "name": "Finals",
+            "stage_type": STAGE_TYPE_SINGLE_ELIM,
+            "se_bracket_size": 4,
+        }
+
+    def get_form_title(self):
+        return f"Next stage after {self.stage.name}"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(source_stage=self.stage, **kwargs)
+
+    def get_cancel_url(self):
+        return _league_url(self)
+
+    def get_success_url(self):
+        if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
+            return self.url("soccer:advance_preview", pk=self.object.pk)
+        return _league_url(self)
 
     def form_valid(self, form):
         form.instance.league = self.league

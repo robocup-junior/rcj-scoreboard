@@ -23,7 +23,7 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -357,3 +357,55 @@ def test_detail_query_count_does_not_grow_per_stage(
         response = client.get(_league_url("league_detail", fixture_league))
     for phrase in (b"6 matches", b"3 matches", b"2 matches"):
         assert phrase in response.content
+
+
+def _next_stage_link(stage):
+    return reverse(
+        "tournament:stage_create_next",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+def _flags(response):
+    return [(s.name, s.can_generate_next) for s in response.context["stages"]]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "offered"),
+    [
+        ((Match.Status.COMPLETED,), True),
+        ((Match.Status.COMPLETED, Match.Status.SCHEDULED), False),
+        ((Match.Status.CANCELLED,), False),
+        ((), False),
+    ],
+)
+def test_generate_next_stage_is_offered_on_a_finished_last_stage(
+    host_client, stage, statuses, offered
+):
+    for status in statuses:
+        match = MatchFactory(stage=stage)
+        if status != Match.Status.SCHEDULED:
+            goals = (1, 0) if status == Match.Status.COMPLETED else (None, None)
+            report_match(match, *goals, status=status)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    assert _flags(response) == [(stage.name, offered)]
+    assert (_next_stage_link(stage) in response.content.decode()) is offered
+
+
+def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
+    report_match(MatchFactory(stage=stage), 1, 0)
+    later = StageFactory(league=stage.league, name="Later", order=stage.order + 1)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    assert _flags(response) == [(stage.name, False), (later.name, False)]
+
+
+@pytest.mark.parametrize("role", ["editor", "viewer", "anon"])
+def test_generate_next_stage_is_hidden_from_non_hosts(client_for, public_tournament, stage, role):
+    report_match(MatchFactory(stage=stage), 1, 0)
+    response = client_for(role).get(_league_url("league_detail", stage.league))
+    assert _flags(response) == [(stage.name, False)]
+    assert _next_stage_link(stage) not in response.content.decode()

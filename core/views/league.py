@@ -116,6 +116,11 @@ def _fixture_summaries(league, stages) -> dict[int, _FixtureSummary]:
     }
 
 
+def next_stage_ready(summary) -> bool:
+    """A source stage can seed a next stage once it has results and nothing left to play."""
+    return summary is not None and summary.reported_count > 0 and summary.outstanding_count == 0
+
+
 class _LeagueOrderMixin:
     def order_parent(self):
         return self.tournament
@@ -179,12 +184,16 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
+            stage.can_generate_next = False
         # The Advance CTA is host-only; skip its standings compute for everyone else.
         if can_edit:
             for stage, nxt in pairwise(stages):
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
+            # Only the last stage can spawn a next one; earlier ones have the Advance CTA.
+            if stages:
+                stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
         ctx["stages"] = stages
         ctx["can_edit"] = can_edit
 

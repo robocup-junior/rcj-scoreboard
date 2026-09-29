@@ -1,17 +1,21 @@
 """Stage create / edit / delete views."""
 
+from unittest import mock
+
 import pytest
 from django.urls import reverse
 
+from core.mixins import StageScopedMixin
 from core.models import Stage
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    Match,
     SoccerStageConfig,
 )
-from soccer.tests.factories import SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -126,3 +130,112 @@ def test_delete_rejects_http_delete(host_client, stage):
     _add_entry(stage)
     assert host_client.delete(_url("stage_delete", stage.league, stage)).status_code == 405
     assert Stage.objects.filter(pk=stage.pk).exists()
+
+
+# --- generate next stage ---------------------------------------------------
+
+SINGLE_ELIM = {"name": "Finals", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4}
+ROUND_ROBIN = {"name": "Round 2", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1}
+
+
+def _next_url(source, abbrev=None):
+    return _url("stage_create_next", source.league, source, abbrev)
+
+
+def _errors(response):
+    return [m.message for m in response.context["messages"] if m.level_tag == "error"]
+
+
+@pytest.fixture
+def played(stage):
+    report_match(MatchFactory(stage=stage), 2, 0)
+    return stage
+
+
+def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_client, played):
+    response = host_client.get(_next_url(played))
+    assert response.context["form"].initial == {
+        "name": "Finals",
+        "stage_type": STAGE_TYPE_SINGLE_ELIM,
+        "se_bracket_size": 4,
+    }
+    assert "Seeding from <strong>Round 1</strong>" in response.content.decode()
+    assert (
+        "Seeding from" not in host_client.get(_url("stage_create", played.league)).content.decode()
+    )
+
+
+def test_next_stage_single_elim_is_seeded_from_the_source_and_opens_advance(host_client, played):
+    response = host_client.post(_next_url(played), SINGLE_ELIM)
+    new = played.league.stages.get(name="Finals")
+    assert (new.order, new.league_app) == (played.order + 1, "soccer")
+    config = new.soccer_config
+    assert (config.se_bracket_size, config.seed_source_stage) == (4, played)
+    assert response["Location"] == reverse(
+        "soccer:advance_preview",
+        kwargs={"slug": new.league.tournament.slug, "abbrev": new.league.abbrev, "pk": new.pk},
+    )
+    assert not list(response.wsgi_request._messages)
+
+
+def test_next_stage_round_robin_is_an_unseeded_draft(host_client, played):
+    response = host_client.post(_next_url(played), ROUND_ROBIN, follow=True)
+    config = played.league.stages.get(name="Round 2").soccer_config
+    assert (config.rr_legs, config.seed_source_stage) == (1, None)
+    assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
+    assert any("draft" in m.message for m in response.context["messages"])
+
+
+def test_next_stage_invalid_form_re_renders_without_creating(host_client, played):
+    response = host_client.post(_next_url(played), {"name": "Finals", "stage_type": "single_elim"})
+    assert response.status_code == 200
+    assert played.league.stages.count() == 1
+
+
+def _make_non_last(stage):
+    StageFactory(league=stage.league, order=stage.order + 1)
+
+
+def _make_unplayed(stage):
+    Match.objects.filter(stage=stage).delete()
+
+
+def _make_scheduled(stage):
+    MatchFactory(stage=stage)
+
+
+def _make_cancelled_only(stage):
+    Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
+
+
+@pytest.mark.parametrize(
+    "spoil", [_make_non_last, _make_unplayed, _make_scheduled, _make_cancelled_only]
+)
+def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
+    spoil(played)
+    before = played.league.stages.count()
+    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
+    assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
+    assert played.league.stages.count() == before
+    assert len(_errors(response)) == 1
+
+
+def test_next_stage_double_submit_creates_one_stage(host_client, played):
+    assert host_client.post(_next_url(played), SINGLE_ELIM).status_code == 302
+    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
+    assert played.league.stages.count() == 2
+    assert len(_errors(response)) == 1
+
+
+def test_next_stage_404s_when_the_source_vanished_before_the_locked_re_fetch(host_client, played):
+    gone = Stage(pk=played.pk + 1000, league=played.league)
+    with mock.patch.object(StageScopedMixin, "stage", new=gone):
+        response = host_client.post(_next_url(played), SINGLE_ELIM)
+    assert response.status_code == 404
+    assert played.league.stages.count() == 1
+
+
+def test_next_stage_post_for_a_stage_of_another_league_404s(host_client, played):
+    other = LeagueFactory(tournament=played.league.tournament, abbrev="VIS")
+    assert host_client.post(_next_url(played, abbrev=other.abbrev), SINGLE_ELIM).status_code == 404
+    assert not Stage.objects.filter(name="Finals").exists()
