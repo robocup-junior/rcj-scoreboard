@@ -40,7 +40,7 @@ def _window_data(date, **extra):
 
 @pytest.fixture
 def venue(league):
-    return _pinned_venue(league, name="Field 07")
+    return _pinned_venue(league, name="Main Pitch")
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def test_read_views_public_to_anon(client, public_tournament, league, venue):
     for url in (_url("venue_list", league), _url("venue_detail", league, venue)):
         response = client.get(url)
         assert response.status_code == 200
-        assert b"Field 07" in response.content
+        assert b"Main Pitch" in response.content
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ def test_list_shows_only_this_leagues_venues(host_client, tournament, league, ve
     VenueFactory(tournament=tournament, name="Universal")
     _pinned_venue(vis, name="VIS Field")
     body = host_client.get(_url("venue_list", league)).content
-    assert b"Field 07" in body
+    assert b"Main Pitch" in body
     assert b"Universal" not in body
     assert b"VIS Field" not in body
 
