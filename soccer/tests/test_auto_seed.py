@@ -5,7 +5,7 @@ import threading
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
+from django.db import connection, connections
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -275,6 +275,9 @@ class TestSeeding:
                 auto_seed_from_source(target)
             except Exception as exc:
                 errors.append(exc)
+            finally:
+                # Threads open their own connection; psycopg warns if it leaks.
+                connections.close_all()
 
         threads = [threading.Thread(target=run) for _ in range(2)]
         for thread in threads:
