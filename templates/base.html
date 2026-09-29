@@ -40,9 +40,15 @@
 
         {% block topbar_extra %}
           {% if nav_can_enter_results %}
-            <a class="btn btn-sm btn-primary topbar-enter-results"
+            <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="Enter results"
                href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
-              <span aria-hidden="true">✎</span> Enter results
+              <svg class="topbar-enter-results-icon" width="14" height="14" viewBox="0 0 16 16"
+                   fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
+                   stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>
+                <path d="M5.6 8.2l1.7 1.7 3.2-3.5"/>
+              </svg>
+              <span class="topbar-enter-results-label">Enter results</span>
             </a>
           {% endif %}
         {% endblock %}

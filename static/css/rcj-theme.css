@@ -205,6 +205,32 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .crumbs .sep { color: var(--line-2); }
 .crumbs .cur { color: var(--ink); }
 .topbar-spacer { flex: 1; }
+/* Outlined, so it does not compete with a page's own primary action; same height as .kbar. */
+.topbar-enter-results {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-right: 12px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.topbar-enter-results-icon { flex: none; }
+.topbar-actions .btn { white-space: nowrap; }
+/* Icon only on narrow screens; the label stays available to screen readers. */
+@media (max-width: 520px) {
+  .topbar-enter-results { margin-right: 8px; padding: 0 9px; }
+  .topbar-enter-results-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
 .kbar {
   display: flex;
   align-items: center;

@@ -281,7 +281,7 @@ def test_tournament_sidebar_for_viewer_links_stages_to_standings(client, public_
     assert stage_link("soccer:stage_progress", stage) not in aside
 
 
-TOPBAR_BUTTON = 'class="btn btn-sm btn-primary topbar-enter-results"'
+TOPBAR_BUTTON = 'class="btn btn-sm btn-outline-primary topbar-enter-results"'
 
 
 def topbar_html(client, url):
