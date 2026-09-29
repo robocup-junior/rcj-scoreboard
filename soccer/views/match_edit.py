@@ -12,10 +12,13 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
+from core.models import League
 from core.scopes import can_edit_tournament
 from soccer.assignments import (
     AssignmentError,
@@ -96,6 +99,17 @@ class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "venue")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        match = context["match"]
+        # Consumed tokens count: they can still serve same-key replays, which revoking cuts off.
+        context["has_revocable_app_tokens"] = SimpleLazyObject(
+            lambda: match.capability_tokens.filter(
+                revoked_at__isnull=True, expires_at__gt=timezone.now()
+            ).exists()
+        )
+        return context
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
@@ -340,6 +354,16 @@ class MatchReopenView(MatchMixin, HostRequiredMixin, View):
         return self.dashboard()
 
 
+def _lock_league_for_tokens(match):
+    """Serialise mint against the revoke sweep so a mint cannot land between its SELECT and UPDATE.
+
+    The league row is the shared lock, not the match or stage: the result API locks
+    token -> stage -> match, so taking a match or stage lock before token rows would invert
+    that order and risk deadlock.
+    """
+    League.objects.select_for_update().get(pk=match.stage.league_id)
+
+
 class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
     """POST-only: mint a per-match referee-app token and render the hand-off page."""
 
@@ -348,9 +372,11 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
         if match.status != Match.Status.SCHEDULED:
             messages.error(request, "Only scheduled matches can be opened in the referee app.")
             return redirect(self.edit_url(match))
-        _token, raw = MatchCapabilityToken.mint(
-            match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
-        )
+        with transaction.atomic():
+            _lock_league_for_tokens(match)
+            _token, raw = MatchCapabilityToken.mint(
+                match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+            )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
@@ -359,3 +385,42 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
         app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
         context = {"app_link": app_link, "app_deeplink": app_deeplink, "match": match}
         return no_store(render(request, "soccer/referee_app_handoff.html", context))
+
+
+class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
+    """POST-only: revoke every unexpired referee-app token of this match (idempotent).
+
+    All-or-nothing because the raw token is shown once and never listed, so no single token
+    can be picked. Consumed tokens are swept too (they still serve same-key replays); expired
+    ones are inert and skipped, keeping the count and audit trail truthful.
+    """
+
+    def post(self, request, *args, **kwargs):
+        match = self.get_match()
+        now = timezone.now()
+        with transaction.atomic():
+            _lock_league_for_tokens(match)
+            # Row locks serialise with the result API: a submission that authenticated
+            # earlier re-reads revoked_at under the same lock and is refused.
+            tokens = list(
+                MatchCapabilityToken.objects.select_for_update().filter(
+                    match=match, revoked_at__isnull=True, expires_at__gt=now
+                )
+            )
+            MatchCapabilityToken.objects.filter(pk__in=[t.pk for t in tokens]).update(
+                revoked_at=now
+            )
+            for token in tokens:
+                # The token model is not auditlog-registered and update() skips signals.
+                LogEntry.objects.log_create(
+                    token,
+                    action=LogEntry.Action.UPDATE,
+                    actor=request.user,
+                    changes={"revoked_at": ["None", str(now)]},
+                )
+        if tokens:
+            noun = "link" if len(tokens) == 1 else "links"
+            messages.success(request, f"Revoked {len(tokens)} referee app {noun}.")
+        else:
+            messages.info(request, "No live referee app links to revoke.")
+        return redirect(self.edit_url(match))
