@@ -87,6 +87,20 @@ def test_normalize_mac(raw, expected):
     assert normalize_mac(raw) == expected
 
 
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({"value_number": 0}, "k = 0"),
+        ({"value_number": 12.5}, "k = 12.5"),
+        ({"value_bool": False}, "k = False"),
+        ({"value_bool": True}, "k = True"),
+        ({}, "k = None"),
+    ],
+)
+def test_measurement_str_keeps_falsy_values(kwargs, expected):
+    assert str(InspectionMeasurement(criterion_key="k", **kwargs)) == expected
+
+
 @pytest.mark.django_db
 class TestRobotsAndStatus:
     def test_ensure_robots_is_idempotent_and_never_deletes(self):
