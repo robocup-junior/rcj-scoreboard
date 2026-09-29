@@ -11,6 +11,7 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
 )
+from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -191,3 +192,67 @@ def test_delete_blocked_by_stage_entry(host_client, league, team):
     assert response.status_code == 200
     assert b"cannot be deleted" in response.content
     assert Team.objects.filter(pk=team.pk).exists()
+
+
+def _busy(league, team, entered, home, away):
+    stage = StageFactory(league=league)
+    if entered:
+        StageEntryFactory(stage=stage, team=team)
+    if home:
+        MatchFactory(stage=stage, home_team=team)
+    if away:
+        MatchFactory(stage=stage, away_team=team)
+
+
+@pytest.mark.parametrize(
+    "entered, home, away, expected",
+    [
+        (False, False, False, "has no stage entries or matches; deletion will succeed"),
+        (True, False, False, "in 1 stage(s); deletion will be blocked until its stage entries"),
+        (
+            False,
+            True,
+            True,
+            "in 2 match(es); deletion will be blocked until its matches are removed",
+        ),
+        (
+            True,
+            True,
+            False,
+            "in 1 stage(s) and 1 match(es); deletion will be blocked until its stage",
+        ),
+    ],
+)
+def test_delete_page_warning_counts_stage_entries_and_matches(
+    host_client, league, team, entered, home, away, expected
+):
+    _busy(league, team, entered, home, away)
+    response = host_client.get(_url("team_delete", league, pk=team.pk))
+    assert expected in response.context["confirm_warning"]
+    assert expected.encode() in response.content
+
+
+@pytest.mark.parametrize(
+    "entered, home, away, present, absent",
+    [
+        (False, True, False, ["plays in one or more matches"], ["entered in one or more stages"]),
+        (False, False, True, ["plays in one or more matches"], ["entered in one or more stages"]),
+        (
+            True,
+            True,
+            False,
+            ["entered in one or more stages", "plays in one or more matches"],
+            [],
+        ),
+    ],
+)
+def test_delete_blocked_message_names_the_blockers(
+    host_client, league, team, entered, home, away, present, absent
+):
+    _busy(league, team, entered, home, away)
+    response = host_client.post(_url("team_delete", league, pk=team.pk))
+    assert response.status_code == 200
+    assert Team.objects.filter(pk=team.pk).exists()
+    error = response.context["delete_error"]
+    assert all(text in error for text in present)
+    assert not any(text in error for text in absent)
