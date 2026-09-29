@@ -1,16 +1,21 @@
 import datetime as dt
 import logging
+import threading
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import connection, transaction
 from django.db.models import F
+from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
+from core.models import League
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.api import reconcile
 from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
-from soccer.models import Match, ResultSubmission
+from soccer.models import Match, MatchCapabilityToken, ResultSubmission
 from soccer.tests.factories import (
     LeagueInspectionProfileFactory,
     MatchFactory,
@@ -18,6 +23,7 @@ from soccer.tests.factories import (
     RobotFactory,
 )
 from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.views import match_edit
 
 pytestmark = pytest.mark.django_db
 
@@ -541,3 +547,205 @@ def test_reconciliation_crash_still_returns_success(submit, modules, monkeypatch
     assert resp.json()["ok"] is True
     modules[0].refresh_from_db()
     assert modules[0].mac_address == OLD_MAC
+
+
+# -- revocation ------------------------------------------------------------------------
+
+
+def _revoke(token):
+    MatchCapabilityToken.objects.filter(pk=token.pk).update(revoked_at=timezone.now())
+
+
+def _assert_unauthorized(resp):
+    assert resp.status_code == 401
+    assert resp.json() == {"ok": False, "reason": "unauthorized"}
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_revoked_after_auth_is_refused_and_replays_are_cut_off(
+    submit, match, token, monkeypatch, replay
+):
+    if replay:
+        assert submit().status_code == 200
+    real_auth = api_views.authenticate_capability_token
+
+    def revoke_after_auth(request):
+        authed = real_auth(request)
+        _revoke(authed)
+        return authed
+
+    monkeypatch.setattr(api_views, "authenticate_capability_token", revoke_after_auth)
+    _assert_unauthorized(submit())
+    match.refresh_from_db()
+    assert (match.status == Match.Status.COMPLETED) is replay
+    assert ResultSubmission.objects.filter(token=token).count() == int(replay)
+
+
+def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypatch):
+    real_validate = api_views.shadow_validate_match_payload
+
+    def revoke_then_validate(m, payload):
+        _revoke(token)
+        return real_validate(m, payload)
+
+    monkeypatch.setattr(api_views, "shadow_validate_match_payload", revoke_then_validate)
+    _assert_unauthorized(submit())
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    token.refresh_from_db()
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
+def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
+    submit, match, token, monkeypatch
+):
+    real_cas = api_views.commit_match_result_cas
+
+    def commit_then_revoke(**kwargs):
+        committed = real_cas(**kwargs)
+        _revoke(token)
+        return committed
+
+    monkeypatch.setattr(api_views, "commit_match_result_cas", commit_then_revoke)
+    assert submit().status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+    token.refresh_from_db()
+    assert token.consumed_at is not None
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+    _assert_unauthorized(submit())
+
+
+def test_recovery_refuses_a_revoked_token_before_propagating(
+    submit, match, token, editor, monkeypatch
+):
+    _complete(match, editor)
+    real_replay = MatchResultAPIView._replay_response
+    calls = []
+
+    def revoke_after_second_check(self, tok, sub):
+        response = real_replay(self, tok, sub)
+        calls.append(1)
+        if len(calls) == 2:  # the check right after the CAS miss
+            _revoke(tok)
+        return response
+
+    monkeypatch.setattr(MatchResultAPIView, "_replay_response", revoke_after_second_check)
+    propagated = []
+    monkeypatch.setattr(
+        api_views,
+        "resolve_downstream_placeholders_best_effort",
+        lambda *a, **k: propagated.append(1) or True,
+    )
+    _assert_unauthorized(submit())
+    assert propagated == []
+    token.refresh_from_db()
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
+class TestRevocationLocks:
+    """Real row-lock ordering between the result API and the revoke view."""
+
+    @staticmethod
+    def _thread(results, fn):
+        def run():
+            try:
+                results.append(fn())
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    @staticmethod
+    def _signal(monkeypatch, owner, name, *, before=False):
+        """Set an event when ``owner.name`` is entered (``before``) or has returned."""
+        reached, real = threading.Event(), getattr(owner, name)
+
+        def wrapper(*args, **kwargs):
+            if before:
+                reached.set()
+            result = real(*args, **kwargs)
+            reached.set()
+            return result
+
+        monkeypatch.setattr(owner, name, wrapper)
+        return reached
+
+    def test_submission_waits_for_an_uncommitted_revocation(
+        self, submit, match, token, monkeypatch
+    ):
+        authenticated = self._signal(monkeypatch, api_views, "authenticate_capability_token")
+        results = []
+        with transaction.atomic():
+            # What the revoke view holds until it commits. The submission authenticates
+            # against the still-unrevoked row, then must block on the lock.
+            MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
+            _revoke(token)
+            thread = self._thread(results, lambda: submit().status_code)
+            assert authenticated.wait(timeout=30)
+            thread.join(timeout=1)
+            assert thread.is_alive()
+        thread.join(timeout=10)
+        assert results == [401]
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+    def test_revocation_waits_for_an_in_flight_commit(self, submit, match, token, monkeypatch):
+        in_commit, release = threading.Event(), threading.Event()
+        real_cas = api_views.commit_match_result_cas
+
+        def slow_commit(**kwargs):
+            in_commit.set()
+            release.wait(timeout=30)
+            return real_cas(**kwargs)
+
+        monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
+        league_locked = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens")
+        host = Client()
+        host.force_login(UserFactory(is_superuser=True))
+        url = reverse(
+            "soccer:match_referee_app_revoke",
+            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        )
+        submitted, revoked = [], []
+        submit_thread = self._thread(submitted, lambda: submit().status_code)
+        assert in_commit.wait(timeout=30)
+        revoke_thread = self._thread(revoked, lambda: host.post(url).status_code)
+        assert league_locked.wait(timeout=30)
+        revoke_thread.join(timeout=1)
+        assert revoke_thread.is_alive()
+        release.set()
+        submit_thread.join(timeout=10)
+        revoke_thread.join(timeout=10)
+        assert (submitted, revoked) == ([200], [302])
+        match.refresh_from_db()
+        assert match.status == Match.Status.COMPLETED
+        token.refresh_from_db()
+        assert token.consumed_at is not None
+        assert token.revoked_at is not None
+
+    def test_mint_waits_for_the_league_lock(self, match, monkeypatch):
+        entered = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens", before=True)
+        host = Client()
+        host.force_login(UserFactory(is_superuser=True))
+        url = reverse(
+            "soccer:match_referee_app",
+            kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+        )
+        results = []
+        with transaction.atomic():
+            # Held by the revoke view for its whole sweep.
+            League.objects.select_for_update().get(pk=match.stage.league_id)
+            thread = self._thread(results, lambda: host.post(url).status_code)
+            assert entered.wait(timeout=30)
+            thread.join(timeout=1)
+            assert thread.is_alive()
+        thread.join(timeout=10)
+        assert results == [200]
+        assert MatchCapabilityToken.objects.filter(match=match).count() == 1

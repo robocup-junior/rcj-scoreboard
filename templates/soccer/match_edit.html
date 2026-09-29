@@ -20,6 +20,13 @@
     </form>
   {% endif %}
 
+  {% if has_revocable_app_tokens %}
+    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug code=match.code %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-danger">Revoke referee app links</button>
+    </form>
+  {% endif %}
+
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}

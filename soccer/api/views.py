@@ -42,8 +42,17 @@ from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_mod
 _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
 
 
+class _TokenRefused(Exception):
+    """The token was revoked or expired after authentication; answer with the auth-failure shape."""
+
+
 def _json(status_code, **body):
     return JsonResponse(body, status=status_code)
+
+
+def _lock_token(token):
+    """The token row under ``select_for_update``: the authority on consumed/revoked state."""
+    return MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
 
 
 def _sha256_json(payload):
@@ -267,14 +276,19 @@ class MatchResultAPIView(View):
         sub, errors = _Submission.parse(body)
         if errors:
             return invalid_response(errors)
+        try:
+            return self._submit(token, sub)
+        except _TokenRefused:
+            return _json(401, ok=False, reason="unauthorized")
 
+    def _submit(self, token, sub):
         replay = self._replay_response(token, sub)
         if replay is not None:
             return replay
 
         # Past here is NEW work, so a spent token must be refused before the CAS:
         # otherwise a consumed token with a fresh key could overwrite a reopened match.
-        token.refresh_from_db(fields=["consumed_at"])
+        # ``consumed_at`` was just re-read by the replay check above.
         if token.consumed_at is not None:
             current = Match.objects.get(pk=token.match_id)
             return _json(409, ok=False, reason="consumed", current=current_state(current))
@@ -300,8 +314,20 @@ class MatchResultAPIView(View):
         return response if response is not None else self._classify_failure(match)
 
     def _replay_response(self, token, sub):
-        """Stored response for a same-key replay; 409 for a same-key different payload."""
-        prior = ResultSubmission.objects.filter(token=token, idempotency_key=sub.idem).first()
+        """Stored response for a same-key replay; 409 for a same-key different payload.
+
+        Decided under the token row lock, which the revoke view also takes: a revocation
+        that committed first is always seen (``_TokenRefused``, stored replays included).
+        One landing after this decision is indistinguishable from one arriving with the
+        response already on the wire. Also refreshes ``token``'s liveness fields.
+        """
+        with transaction.atomic():
+            locked = _lock_token(token)
+            for field in ("consumed_at", "revoked_at", "expires_at"):
+                setattr(token, field, getattr(locked, field))
+            if not token.is_live():
+                raise _TokenRefused
+            prior = ResultSubmission.objects.filter(token=token, idempotency_key=sub.idem).first()
         if prior is None:
             return None
         if not sub.is_compatible_replay(prior):
@@ -309,13 +335,19 @@ class MatchResultAPIView(View):
         return JsonResponse(prior.response_body, status=prior.response_status)
 
     def _commit(self, match, payload, version, token):
-        return commit_match_result_cas(
-            match=match,
-            payload=payload,
-            submitted_version=version,
-            actor=token.created_by,
-            extra_filters=SCHEDULED_WITH_TEAMS,
-        )
+        # The token lock spans the CAS: a revocation either commits first (nothing is
+        # written) or waits and only governs later use. Expiry is not re-checked; it is
+        # not an operator action and the replay check already covers it.
+        with transaction.atomic():
+            if _lock_token(token).revoked_at is not None:
+                raise _TokenRefused
+            return commit_match_result_cas(
+                match=match,
+                payload=payload,
+                submitted_version=version,
+                actor=token.created_by,
+                extra_filters=SCHEDULED_WITH_TEAMS,
+            )
 
     def _finalize(self, token, match, sub):
         """Propagate, consume the token and record the reply; None if consumed concurrently."""
@@ -352,12 +384,16 @@ class MatchResultAPIView(View):
 
         # Our own committed-but-unrecorded write (crash between CAS and _record): the full
         # field + reporter match never claims another user's completion. Propagation re-runs
-        # because the crash may have preceded it; the row lock in _record is the authority.
+        # because the crash may have preceded it. The token lock is held across it so a
+        # revocation serialises with the side effects: committed first, none run.
         current = Match.objects.get(pk=match.pk)
-        if sub.matches_row(current, token.created_by_id) and (
-            MatchCapabilityToken.objects.filter(pk=token.pk, consumed_at__isnull=True).exists()
-        ):
-            return self._finalize(token, current, sub)
+        if sub.matches_row(current, token.created_by_id):
+            with transaction.atomic():
+                locked = _lock_token(token)
+                if locked.revoked_at is not None:
+                    raise _TokenRefused
+                if locked.consumed_at is None:
+                    return self._finalize(token, current, sub)
         return None
 
     def _classify_failure(self, match):
@@ -376,11 +412,13 @@ class MatchResultAPIView(View):
         """Consume the token at most once and store the reply, under a token row lock.
 
         ``(status, body, submission)`` (the stored one for a same-key replay), or None
-        when a different submission already consumed the token.
+        when a different submission already consumed the token. Revocation is not checked:
+        callers either just won the commit against it (the accepted result is recorded, the
+        revocation governs later use) or hold the token lock since checking it.
         """
         try:
             with transaction.atomic():
-                locked = MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
+                locked = _lock_token(token)
                 if locked.consumed_at is not None:
                     existing = ResultSubmission.objects.filter(
                         token=token, idempotency_key=idem

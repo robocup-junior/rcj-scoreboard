@@ -22,6 +22,11 @@ match_patterns = [
         name="match_referee_app",
     ),
     path(
+        "referee-app/revoke/",
+        match_edit.MatchCapabilityTokenRevokeView.as_view(),
+        name="match_referee_app_revoke",
+    ),
+    path(
         "referees/assign/", match_edit.MatchRefereeAssignView.as_view(), name="match_referee_assign"
     ),
     path(
