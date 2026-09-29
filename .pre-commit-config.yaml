@@ -1,3 +1,9 @@
+# Vendored third-party assets must stay byte-identical to their
+# upstream releases (see static/vendor/README.md for the SRI hashes),
+# so no hook may rewrite them; the Bootstrap CSS source map also
+# exceeds check-added-large-files' default limit.
+exclude: ^static/vendor/
+
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.10
