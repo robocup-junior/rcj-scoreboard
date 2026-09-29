@@ -85,7 +85,7 @@
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
-                <span class="pill mute" title="Generate fixtures from Manage entries">○ Pending fixtures</span>
+                <span class="pill mute" title="Generate fixtures from Teams &amp; fixtures">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
                 <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.match_count }} done</span>
               {% else %}
@@ -96,7 +96,7 @@
               {% if stage.fixture_summary %}
                 <span class="mono" style="color:var(--mute)">{{ stage.fixture_summary.match_count }} match{{ stage.fixture_summary.match_count|pluralize:"es" }}{% if stage.fixture_summary.round_count %} · {{ stage.fixture_summary.round_count }} round{{ stage.fixture_summary.round_count|pluralize }}{% endif %}</span>
                 {% if stage.has_frozen_entries %}
-                  <span class="pill warn" title="Entries are frozen — fixtures generated" style="margin-left:6px">❄</span>
+                  <span class="pill warn" title="Teams are locked — fixtures generated" style="margin-left:6px">❄</span>
                 {% endif %}
               {% else %}
                 <span style="color:var(--dim)">—</span>
@@ -123,7 +123,7 @@
                 <summary>More</summary>
                 <div class="row-disclosure-body">
                   <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
                   {% if can_edit and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.reason == "source_incomplete" %}
                       <a class="btn btn-sm btn-outline-muted"

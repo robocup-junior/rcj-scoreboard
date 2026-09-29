@@ -25,7 +25,7 @@ def _url(name, match):
 
 
 def _primary_button_href(body):
-    for tag in re.findall(r"<a\b[^>]*>", body):
+    for tag in re.findall(r"<a\b[^>]*>", body.partition("<main")[2]):
         if "btn-primary" in tag:
             found = re.search(r'href="([^"]+)"', tag)
             return found.group(1) if found else None

@@ -81,6 +81,12 @@ def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry
     assert (b"Copy all teams" in body) is chrome
 
 
+def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
+    body = client.get(_url("entry_list", stage)).content
+    assert b"Teams &amp; fixtures" in body
+    assert b"No teams yet." in body
+
+
 def test_stage_of_another_league_404s(client, public_tournament, league):
     foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
     url = reverse(
