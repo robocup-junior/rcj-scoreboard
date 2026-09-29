@@ -1,5 +1,6 @@
 """Team roster and CRUD views. Reads are public-or-member; mutations are host-only."""
 
+from django.db.models import Q
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -8,6 +9,7 @@ from core.forms.team import TeamForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Team
 from core.scopes import can_enter_results
+from soccer.models import Match
 
 
 class _RosterMixin:
@@ -83,18 +85,25 @@ class TeamUpdateView(_TeamFormMixin, UpdateView):
 
 
 class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
-    protected_message = (
-        "This team cannot be deleted because it is entered in one or more stages. "
-        "Withdraw its stage entries first, or delete the stage."
-    )
+    def counts(self):
+        matches = Match.objects.filter(Q(home_team=self.object) | Q(away_team=self.object))
+        return self.object.stage_entries.count(), matches.count()
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        entries = self.object.stage_entries.count()
+        entries, matches = self.counts()
+        in_use = []
+        cleanup = []
         if entries:
+            in_use.append(f"{entries} stage(s)")
+            cleanup.append("its stage entries are withdrawn")
+        if matches:
+            in_use.append(f"{matches} match(es)")
+            cleanup.append("its matches are removed")
+        if in_use:
             warning = (
-                f"This team is currently in {entries} stage(s); deletion will be "
-                "blocked until the stage entries are withdrawn."
+                f"This team is currently in {' and '.join(in_use)}; deletion will be "
+                f"blocked until {' and '.join(cleanup)}."
             )
         else:
             warning = "This team has no stage entries or matches; deletion will succeed."
@@ -104,3 +113,20 @@ class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
             submit_label="Delete team",
         )
         return ctx
+
+    def on_protected(self):
+        entries, matches = self.counts()
+        reasons = []
+        remedies = []
+        if entries:
+            reasons.append("is entered in one or more stages")
+            remedies.append("withdraw its stage entries")
+        if matches:
+            reasons.append("plays in one or more matches")
+            remedies.append("remove its matches")
+        if not reasons:
+            return super().on_protected()
+        return self.refuse(
+            f"This team cannot be deleted because it {' and '.join(reasons)}. "
+            f"{' and '.join(remedies).capitalize()} first, or delete the stage."
+        )
