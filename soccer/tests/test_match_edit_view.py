@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -107,6 +107,20 @@ def test_get_terminal_match_renders_readonly(editor_client, match):
     assert response.status_code == 200
     assert b"terminal" in response.content.lower()
     assert b'name="version"' not in response.content
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_scheduled_start_renders_in_tournament_timezone(editor_client, tournament, match, terminal):
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+    # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
+    fields = {"scheduled_start": datetime(2026, 6, 27, 23, 30, tzinfo=UTC)}
+    if terminal:
+        fields["status"] = Match.Status.CANCELLED
+    Match.objects.filter(pk=match.pk).update(**fields)
+    content = editor_client.get(_url(match)).content
+    assert b"Scheduled: 2026-06-28 08:30" in content
+    assert b"2026-06-27 23:30" not in content
 
 
 def test_get_completed_match_shows_per_team_confirmation(editor_client, editor, match):

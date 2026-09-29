@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block tournament_actions %}
   {% if can_edit %}
@@ -53,7 +54,7 @@
         <span class="pill mute">private</span>
       {% endif %}
       {% if tournament.is_archived %}
-        <span class="pill mute" title="Archived {{ tournament.archived_at|date:'Y-m-d' }}">archived</span>
+        <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'Y-m-d' }}{% endtimezone %}">archived</span>
       {% endif %}
     </dd>
 

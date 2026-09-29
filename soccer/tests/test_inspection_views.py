@@ -287,6 +287,20 @@ class TestRecording:
         assert "1400" in page and "looked good" in page
         assert robot_url(team, name="soccer:robot_photo_image", photo_pk=photo.pk) in page
 
+    def test_read_only_stamp_uses_tournament_timezone(self, editor_client, profile, team):
+        tournament = profile.league.tournament
+        tournament.timezone = "Asia/Tokyo"
+        tournament.save(update_fields=["timezone"])
+        past = tournament_today(tournament) - datetime.timedelta(days=1)
+        inspection = InspectionFactory(
+            robot=RobotFactory(team=team, number=1), inspection_date=past
+        )
+        # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
+        stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
+        Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
+        page = html(editor_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "last updated 2026-06-28 08:30" in page
+
     def test_save_adopts_todays_untagged_photos_with_audit(
         self, editor_client, profile, team, media_root
     ):
