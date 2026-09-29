@@ -15,12 +15,9 @@
           <th class="text-end">Update</th><th class="text-end">Skip (unchanged)</th></tr>
     </thead>
     <tbody>
-      <tr><td>Leagues</td><td class="text-end">{{ summary.leagues.create }}</td><td class="text-end">{{ summary.leagues.update }}</td><td class="text-end">{{ summary.leagues.skip }}</td></tr>
-      <tr><td>Stages</td><td class="text-end">{{ summary.stages.create }}</td><td class="text-end">{{ summary.stages.update }}</td><td class="text-end">{{ summary.stages.skip }}</td></tr>
-      <tr><td>Teams</td><td class="text-end">{{ summary.teams.create }}</td><td class="text-end">{{ summary.teams.update }}</td><td class="text-end">{{ summary.teams.skip }}</td></tr>
-      <tr><td>Venues</td><td class="text-end">{{ summary.venues.create }}</td><td class="text-end">{{ summary.venues.update }}</td><td class="text-end">{{ summary.venues.skip }}</td></tr>
-      <tr><td>Matches</td><td class="text-end">{{ summary.matches.create }}</td><td class="text-end">{{ summary.matches.update }}</td><td class="text-end">{{ summary.matches.skip }}</td></tr>
-      <tr><td>Referees</td><td class="text-end">{{ summary.referees.create }}</td><td class="text-end">{{ summary.referees.update }}</td><td class="text-end">{{ summary.referees.skip }}</td></tr>
+      {% for label, counts in summary_rows %}
+        <tr><td>{{ label }}</td><td class="text-end">{{ counts.create }}</td><td class="text-end">{{ counts.update }}</td><td class="text-end">{{ counts.skip }}</td></tr>
+      {% endfor %}
     </tbody>
   </table>
   <p>Stage entries to create: {{ summary.stage_entries }}</p>
@@ -37,29 +34,19 @@
     </p>
   {% endif %}
 
-  {% if needs_resolution %}
-    <div class="alert alert-warning">
-      <strong>Needs your attention before importing</strong>
-      {% for group in needs_resolution %}
-        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
-        <ul class="mb-0">
-          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
-        </ul>
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% if cannot_import %}
-    <div class="alert alert-secondary">
-      <strong>Cannot be imported (left out)</strong>
-      {% for group in cannot_import %}
-        <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
-        <ul class="mb-0">
-          {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
-        </ul>
-      {% endfor %}
-    </div>
-  {% endif %}
+  {% for css, title, groups in warning_sections %}
+    {% if groups %}
+      <div class="alert alert-{{ css }}">
+        <strong>{{ title }}</strong>
+        {% for group in groups %}
+          <p class="mb-1 mt-2"><strong>{{ group.label }}</strong> ({{ group.messages|length }})</p>
+          <ul class="mb-0">
+            {% for msg in group.messages %}<li>{{ msg }}</li>{% endfor %}
+          </ul>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endfor %}
 
   {% if has_non_catigoal %}
     <div class="alert alert-danger">

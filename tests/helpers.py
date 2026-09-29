@@ -1,0 +1,54 @@
+"""Helpers shared by tests across apps."""
+
+ANON_REDIRECT = "login"
+
+
+def assert_access(client_for, url, *, method="get", data=None, **expected):
+    """Assert each role's status for ``url``: ``role=code`` or ``role="login"`` (redirect)."""
+    for role, want in expected.items():
+        response = getattr(client_for(role), method)(url, data or {})
+        if want == ANON_REDIRECT:
+            assert response.status_code == 302, (role, response.status_code)
+            assert "/accounts/login/" in response["Location"], role
+        else:
+            assert response.status_code == want, (role, response.status_code, want)
+
+
+def make_caller(kind, tournament):
+    """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``)."""
+    from django.contrib.auth.models import AnonymousUser
+
+    from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
+    from core.tests.factories import TournamentMembershipFactory as Membership
+
+    if kind == "anon":
+        return AnonymousUser()
+    if kind == "none":
+        return None
+    if kind in ("superuser", "inactive_superuser"):
+        return UserFactory(is_superuser=True, is_staff=True, is_active=kind == "superuser")
+    if kind not in CALLER_KINDS:
+        raise ValueError(kind)
+    user = UserFactory(is_active=kind != "inactive_host")
+    if kind == "region_admin":
+        RegionAdminFactory(user=user, region=tournament.region)
+    elif kind == "foreign_admin":
+        RegionAdminFactory(user=user, region=RegionFactory())
+    elif kind in ("host", "editor", "inactive_host"):
+        role = "editor" if kind == "editor" else "host"
+        Membership(user=user, tournament=tournament, role=role)
+    return user
+
+
+CALLER_KINDS = (
+    "anon",
+    "none",
+    "viewer",  # authenticated, no membership anywhere
+    "editor",
+    "host",
+    "inactive_host",
+    "region_admin",
+    "foreign_admin",  # admin of some other region
+    "superuser",
+    "inactive_superuser",
+)

@@ -1,42 +1,30 @@
-/* RCJ Scoreboard — Linear Light theme
- * -------------------------------------------------------------------
- * Palette aligned to cms.robocup.org (warm off-white + RoboCup orange
- * + burgundy). Sits on top of Bootstrap 5 so un-rewritten templates
- * inherit the theme via component overrides. New pages should lean on
- * the shell + component primitives defined in this file rather than
- * Bootstrap utilities.
- *
- * Source-of-truth mockups: docs/redesign-mockups/v3/linear-light/
- * -------------------------------------------------------------------
- */
+/* RCJ Scoreboard theme: warm off-white + RoboCup orange palette layered over Bootstrap 5. */
 
-/* ═══ Fonts ═══ */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
 
-/* ═══ Tokens ═══ */
+/* Tokens */
 :root {
-  --bg:          #f8f5f1;
-  --surface:     #ffffff;
-  --surface-2:   #f0ebe7;
-  --line:        #e8e2dc;
-  --line-2:      #d4cdd2;
-  --ink:         #2c1a10;
-  --ink-2:       #5c5250;
-  --mute:        #9b9290;
-  --dim:         #b8b0ac;
-  --accent:      #f26223;
-  --accent-h:    #d9531a;
+  --bg: #f8f5f1;
+  --surface: #ffffff;
+  --surface-2: #f0ebe7;
+  --line: #e8e2dc;
+  --line-2: #d4cdd2;
+  --ink: #2c1a10;
+  --ink-2: #5c5250;
+  --mute: #9b9290;
+  --dim: #b8b0ac;
+  --accent: #f26223;
+  --accent-h: #d9531a;
   --accent-soft: #fdf2f0;
-  --emphasis:    #4d0b18;
-  --emphasis-h:  #3a0812;
-  --emphasis-soft:#f5e8e8;
-  --ok:          #15803d;
-  --ok-soft:     #e7f4ea;
-  --warn:        #8a5a00;
-  --warn-soft:   #fbefd2;
-  --danger:      #4d0b18;
+  --emphasis: #4d0b18;
+  --emphasis-h: #3a0812;
+  --emphasis-soft: #f5e8e8;
+  --ok: #15803d;
+  --ok-soft: #e7f4ea;
+  --warn: #8a5a00;
+  --warn-soft: #fbefd2;
+  --danger: #4d0b18;
   --danger-soft: #f5e8e8;
-
   /* Bootstrap 5.2+ CSS-var hooks — reskins stock components without !important. */
   --bs-body-bg: var(--bg);
   --bs-body-color: var(--ink);
@@ -58,7 +46,7 @@
   --bs-link-color-rgb: 242, 98, 35;
 }
 
-/* ═══ Base ═══ */
+/* Base */
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
   background: var(--bg);
@@ -69,28 +57,14 @@ html, body {
   -webkit-font-smoothing: antialiased;
   margin: 0;
 }
-
-h1, h2, h3, h4, h5, h6 {
-  color: var(--ink);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin-top: 0;
-}
+h1, h2, h3, h4, h5, h6 { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; margin-top: 0; }
 h1, .h1 { font-size: 22px; line-height: 1.25; }
 h2, .h2 { font-size: 18px; line-height: 1.3; }
 h3, .h3 { font-size: 16px; }
 h4, .h4 { font-size: 15px; font-weight: 600; }
 h5, .h5 { font-size: 14px; font-weight: 600; }
 h6, .h6 { font-size: 13px; font-weight: 600; }
-.display-1, .display-2, .display-3, .display-4, .display-5, .display-6 {
-  font-weight: 600; letter-spacing: -0.02em; color: var(--ink);
-}
-.display-5 { font-size: 32px; }
-
-code, kbd, samp, pre, .mono {
-  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.92em;
-}
+code, kbd, samp, pre, .mono { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace; font-size: 0.92em; }
 code {
   color: var(--accent);
   background: var(--accent-soft);
@@ -100,18 +74,14 @@ code {
   font-size: 0.88em;
 }
 .text-muted { color: var(--mute) !important; }
-.lead { color: var(--ink-2); font-weight: 400; font-size: 15px; }
 small { color: var(--mute); }
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-h); text-decoration: underline; text-underline-offset: 2px; }
 
-/* ═══ App shell ═══ */
+/* App shell */
 .app {
   display: grid;
   grid-template-columns: 232px 1fr;
-  /* topbar | body | footer. The body row is 1fr under min-height:100vh,
-     so the auto footer row sticks to the viewport bottom on short pages
-     and falls below the content on long ones. */
   grid-template-rows: 48px 1fr auto;
   min-height: 100vh;
 }
@@ -141,15 +111,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   position: sticky;
   top: 48px;
 }
-.main {
-  grid-column: 2;
-  grid-row: 2;
-  background: var(--bg);
-  min-width: 0;
-}
-
-/* Drawer trigger. Hidden on desktop (the sidebar is always visible there);
-   revealed as the hamburger in the ≤760px block below. */
+.main { grid-column: 2; grid-row: 2; background: var(--bg); min-width: 0; }
+/* Hidden until nav.js adds .nav-ready, so a no-JS page never shows a dead hamburger. */
 .nav-toggle {
   display: none;
   align-items: center;
@@ -167,9 +130,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .nav-toggle:hover { background: var(--surface-2); color: var(--ink); }
-
-/* Backdrop behind the open drawer. CSS-driven via .app.nav-open so it
-   stays hidden when JS is unavailable. */
+/* Driven by .app.nav-open, so it stays hidden without JS. */
 .nav-scrim {
   display: none;
   position: fixed;
@@ -177,24 +138,11 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   background: rgba(44, 26, 16, 0.32);
   z-index: 25;
 }
-
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
   .main { grid-column: 1; }
-  /* The breadcrumb trail and the (decorative, keyboard-only) command
-     bar force the topbar wider than a phone viewport, causing
-     horizontal overflow of the whole page. Drop both on small screens;
-     the page heading conveys location and the bar is non-functional. */
-  .topbar .crumbs,
-  .topbar .kbar { display: none; }
-
-  /* Revealed only once nav.js adds .nav-ready, so a no-JS page never shows
-     a hamburger that can't open the (JS-driven) drawer. */
+  .topbar .crumbs, .topbar .kbar { display: none; }
   .app.nav-ready .nav-toggle { display: inline-flex; }
-
-  /* The sidebar becomes an off-canvas drawer: fixed, parked off the left
-     edge, slid into view when .app gains .nav-open (toggled in nav.js).
-     Reuses the same _sidebar.html partial as the desktop rail. */
   .sidebar {
     position: fixed;
     top: 48px;
@@ -204,9 +152,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     max-height: none;
     z-index: 30;
     transform: translateX(-100%);
-    /* Closed: off-canvas AND removed from the tab order / a11y tree so
-       keyboard and screen-reader users can't land on hidden nav links.
-       visibility transitions discretely at the end of the slide-out. */
     visibility: hidden;
     transition: transform 0.2s ease, visibility 0.2s ease;
     box-shadow: 2px 0 14px rgba(44, 26, 16, 0.14);
@@ -214,12 +159,11 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   .app.nav-open .sidebar { transform: translateX(0); visibility: visible; }
   .app.nav-open .nav-scrim { display: block; }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
 }
 
-/* ═══ Topbar ═══ */
+/* Topbar */
 .brand {
   display: flex;
   align-items: center;
@@ -229,22 +173,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   height: 100%;
 }
 .brand .brand-mark {
-  width: 20px; height: 20px; border-radius: 4px;
-  background: var(--accent); color: #fff;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
   font-family: 'Geist Mono', monospace;
-  font-weight: 700; font-size: 12px;
-  display: grid; place-items: center;
+  font-weight: 700;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
 }
-.brand .brand-name {
-  color: var(--ink);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-size: 14px;
-}
+.brand .brand-name { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; font-size: 14px; }
 .brand .brand-name:hover { color: var(--ink); text-decoration: none; }
 .brand .brand-slash { color: var(--line-2); }
 .brand .brand-sub { color: var(--mute); font-size: 12px; }
-
 .crumbs {
   display: flex;
   align-items: center;
@@ -261,9 +204,33 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 .crumbs .sep { color: var(--line-2); }
 .crumbs .cur { color: var(--ink); }
-
 .topbar-spacer { flex: 1; }
-
+/* Outlined, so it does not compete with a page's own primary action; same height as .kbar. */
+.topbar-enter-results {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-right: 12px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.topbar-enter-results-icon { flex: none; }
+.topbar-actions .btn { white-space: nowrap; }
+/* Icon only on narrow screens; the label stays available to screen readers. */
+@media (max-width: 520px) {
+  .topbar-enter-results { margin-right: 8px; padding: 0 9px; }
+  .topbar-enter-results-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
 .kbar {
   display: flex;
   align-items: center;
@@ -287,31 +254,22 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   background: var(--surface);
   font-family: 'Geist Mono', monospace;
 }
-
 .avatar {
-  width: 26px; height: 26px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), #f47d47);
   margin-left: 12px;
   color: #fff;
   font-size: 11px;
-  display: grid; place-items: center;
+  display: grid;
+  place-items: center;
   font-weight: 600;
 }
-
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 12px;
-}
+.topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: 12px; }
 .topbar-actions .logout-form { display: inline-block; margin: 0; }
 
-/* ═══ Footer ═══ */
-/* Full-width footer spanning both shell columns at the bottom row.
-   Holds outbound links and the deployed-commit hash (the build that's
-   live, resolved in core.context_processors). Wraps rather than hides
-   the hash on narrow screens. */
+/* Footer */
 .site-footer {
   grid-column: 1 / -1;
   grid-row: 3;
@@ -327,20 +285,11 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   font-size: 12px;
   color: var(--mute);
 }
-.site-footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-.site-footer-links a,
-.site-footer-commit {
-  color: var(--mute);
-  text-decoration: none;
-}
-.site-footer-links a:hover,
-.site-footer-commit:hover { color: var(--accent); }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 16px; }
+.site-footer-links a, .site-footer-commit { color: var(--mute); text-decoration: none; }
+.site-footer-links a:hover, .site-footer-commit:hover { color: var(--accent); }
 
-/* ═══ Sidebar ═══ */
+/* Sidebar */
 .side-section {
   padding: 14px 14px 6px;
   color: var(--mute);
@@ -361,11 +310,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   text-decoration: none;
   border-left: 2px solid transparent;
 }
-.side-item:hover {
-  color: var(--ink);
-  background: var(--surface-2);
-  text-decoration: none;
-}
+.side-item:hover { color: var(--ink); background: var(--surface-2); text-decoration: none; }
 .side-item.active {
   color: var(--ink);
   background: var(--accent-soft);
@@ -389,14 +334,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .side-item.nested { padding-left: 30px; font-size: 12.5px; }
 .side-item.nested-2 { padding-left: 48px; font-size: 12px; color: var(--mute); }
-.side-item.disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  pointer-events: none;
-}
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; }
 
-/* ═══ Main head + meta ═══ */
+/* Page head */
 .main-head {
   padding: 22px 28px 14px;
   display: flex;
@@ -431,58 +371,13 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .main-head .sub a { color: var(--mute); }
 .main-head .sub a:hover { color: var(--ink); }
-.main-head-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.meta-row {
-  display: flex;
-  gap: 8px;
-  padding: 0 28px 14px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 28px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.section-head h2 {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0;
-}
-.section-head .muted {
-  color: var(--mute);
-  font-weight: 400;
-  margin-left: 6px;
-  font-family: 'Geist Mono', monospace;
-  font-size: 12px;
-}
-
-/* Content wrapper used by plain pages */
-.page {
-  padding: 22px 28px 80px;
-  max-width: 1280px;
-}
-
-/* Messages wrap (top of main) */
-.messages-wrap {
-  padding: 14px 28px 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.main-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.meta-row { display: flex; gap: 8px; padding: 0 28px 14px; align-items: center; flex-wrap: wrap; }
+.page { padding: 22px 28px 80px; max-width: 1280px; }
+.messages-wrap { padding: 14px 28px 0; display: flex; flex-direction: column; gap: 8px; }
 .messages-wrap .alert { margin: 0; }
 
-/* ═══ Pills + chips + identifier badges ═══ */
+/* Pills and identifier badges */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -495,31 +390,12 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink-2);
   background: var(--surface);
 }
-.pill.ok      { color: var(--ok);       border-color: rgba(21,128,61,.3);  background: var(--ok-soft); }
-.pill.accent  { color: var(--accent);   border-color: rgba(242,98,35,.3);  background: var(--accent-soft); }
-.pill.mute    { color: var(--mute);     border-color: var(--line-2);       background: var(--surface-2); }
-.pill.warn    { color: var(--warn);     border-color: rgba(138,90,0,.3);   background: var(--warn-soft); }
-.pill.danger  { color: var(--danger);   border-color: rgba(77,11,24,.3);   background: var(--danger-soft); }
-.pill.big     { font-size: 12px; padding: 3px 10px; }
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px dashed var(--line-2);
-  padding: 3px 9px;
-  border-radius: 999px;
-  color: var(--mute);
-  font-size: 12px;
-  cursor: pointer;
-}
-.chip.on {
-  border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
+.pill.ok { color: var(--ok); border-color: rgba(21,128,61,.3); background: var(--ok-soft); }
+.pill.accent { color: var(--accent); border-color: rgba(242,98,35,.3); background: var(--accent-soft); }
+.pill.mute { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
+.pill.warn { color: var(--warn); border-color: rgba(138,90,0,.3); background: var(--warn-soft); }
+.pill.danger { color: var(--danger); border-color: rgba(77,11,24,.3); background: var(--danger-soft); }
+.pill.big { font-size: 12px; padding: 3px 10px; }
 .lg-code {
   font-family: 'Geist Mono', monospace;
   font-weight: 700;
@@ -531,7 +407,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   letter-spacing: 0.04em;
   border: 1px solid rgba(242, 98, 35, 0.25);
 }
-
 .kbd, kbd {
   border: 1px solid var(--line-2);
   padding: 0 5px;
@@ -542,7 +417,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   font-family: 'Geist Mono', monospace;
 }
 
-/* ═══ Buttons (mockup + Bootstrap overrides in one block) ═══ */
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -560,61 +435,34 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
   line-height: 1.3;
 }
-.btn:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); text-decoration: none; }
-.btn-sm, .btn.sm { padding: 4px 9px; font-size: 11.5px; }
+.btn:hover {
+  background: var(--surface-2);
+  border-color: var(--ink-2);
+  color: var(--ink);
+  text-decoration: none;
+}
+.btn-sm { padding: 4px 9px; font-size: 11.5px; }
 .btn-lg { padding: 9px 16px; font-size: 14px; }
-
-.btn-primary, .btn.primary {
-  background: var(--accent); border-color: var(--accent); color: #fff;
-}
-.btn-primary:hover, .btn-primary:focus, .btn.primary:hover {
-  background: var(--accent-h); border-color: var(--accent-h); color: #fff;
-}
-.btn-outline-primary {
-  color: var(--accent); border-color: rgba(242,98,35,.45); background: var(--surface);
-}
-.btn-outline-primary:hover {
-  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h);
-}
-.btn-secondary, .btn-outline-secondary {
-  color: var(--ink-2); background: var(--surface); border-color: var(--line-2);
-}
-.btn-outline-secondary:hover, .btn-secondary:hover {
-  color: var(--ink); background: var(--surface-2); border-color: var(--ink-2);
-}
-.btn-danger, .btn-outline-danger, .btn.danger {
-  color: var(--danger); background: var(--surface); border-color: rgba(77,11,24,.4);
-}
-.btn-outline-danger:hover, .btn-danger:hover, .btn.danger:hover {
-  background: var(--danger-soft); border-color: var(--danger); color: var(--emphasis-h);
-}
-.btn-warning, .btn-outline-warning, .btn.warn {
-  color: var(--warn); background: var(--surface); border-color: rgba(138,90,0,.4);
-}
-.btn-outline-warning:hover, .btn-warning:hover, .btn.warn:hover {
-  background: var(--warn-soft); border-color: var(--warn); color: var(--warn);
-}
-.btn-success, .btn-outline-success {
-  color: var(--ok); background: var(--surface); border-color: rgba(21,128,61,.4);
-}
-.btn-outline-success:hover, .btn-success:hover {
-  background: var(--ok-soft); border-color: var(--ok); color: var(--ok);
-}
-
-.btn-primary .kbd, .btn.primary .kbd {
-  border-color: rgba(255,255,255,.3);
-  color: rgba(255,255,255,.85);
-  background: rgba(255,255,255,.12);
-}
-
-/* Bootstrap btn-group — lose the default radii joins, match the mockup */
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover, .btn-primary:focus { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+.btn-outline-primary { color: var(--accent); border-color: rgba(242,98,35,.45); background: var(--surface); }
+.btn-outline-primary:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
+.btn-secondary, .btn-outline-secondary { color: var(--ink-2); background: var(--surface); border-color: var(--line-2); }
+.btn-outline-secondary:hover, .btn-secondary:hover { color: var(--ink); background: var(--surface-2); border-color: var(--ink-2); }
+.btn-danger, .btn-outline-danger { color: var(--danger); background: var(--surface); border-color: rgba(77,11,24,.4); }
+.btn-outline-danger:hover, .btn-danger:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--emphasis-h); }
+.btn-warning, .btn-outline-warning { color: var(--warn); background: var(--surface); border-color: rgba(138,90,0,.4); }
+.btn-outline-warning:hover, .btn-warning:hover { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.btn-outline-success { color: var(--ok); background: var(--surface); border-color: rgba(21,128,61,.4); }
+.btn-outline-success:hover { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.btn-primary .kbd { border-color: rgba(255,255,255,.3); color: rgba(255,255,255,.85); background: rgba(255,255,255,.12); }
 .btn-group .btn { border-radius: 0; }
 .btn-group .btn:first-child { border-radius: 6px 0 0 6px; }
 .btn-group .btn:last-child { border-radius: 0 6px 6px 0; }
 .btn-group .btn + .btn { border-left-width: 0; }
 .btn-group .btn + .btn:hover { border-left-width: 1px; margin-left: -1px; }
 
-/* ═══ Tables ═══ */
+/* Tables */
 .table {
   --bs-table-bg: var(--surface);
   --bs-table-color: var(--ink);
@@ -623,10 +471,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   margin-bottom: 0;
   font-size: 13px;
 }
-.table > :not(caption) > * > * {
-  padding: 8px 12px;
-  border-bottom-color: var(--line);
-}
+.table > :not(caption) > * > * { padding: 8px 12px; border-bottom-color: var(--line); }
 .table thead th, .table thead td {
   color: var(--mute);
   font-family: 'Geist Mono', monospace;
@@ -639,8 +484,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   border-bottom: 1px solid var(--line) !important;
 }
 .table-sm > :not(caption) > * > * { padding: 6px 10px; }
-
-/* Bootstrap state tints, reskinned for diff screens */
 .table-danger, .table-danger > th, .table-danger > td {
   --bs-table-bg: var(--danger-soft);
   color: var(--ink-2);
@@ -651,26 +494,15 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink-2);
   box-shadow: inset 3px 0 0 var(--warn);
 }
-.table-success, .table-success > th, .table-success > td {
-  --bs-table-bg: var(--ok-soft);
-  color: var(--ink-2);
-  box-shadow: inset 3px 0 0 var(--ok);
-}
-
-/* Wrap loose .table elements in a framed look */
-main .table:not(.table-borderless),
-main .table-responsive {
+.table-success, .table-success > th, .table-success > td { --bs-table-bg: var(--ok-soft); color: var(--ink-2); box-shadow: inset 3px 0 0 var(--ok); }
+main .table:not(.table-borderless) {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
 }
 
-/* ═══ Linked table rows — the whole row is one clickable link ═══
- * Add `linked-rows` to the .table, `row-link` to the single per-row
- * anchor, and `data-href` to each <tr>. The anchor keeps the row
- * keyboard-focusable and working with no JS; row-link.js expands the
- * click/tap hit area to the whole row for mouse and touch. */
+/* Linked table rows (row-link.js) */
 .table.linked-rows tbody tr[data-href] { cursor: pointer; }
 .table.linked-rows tbody tr[data-href]:hover > *,
 .table.linked-rows tbody tr[data-href]:active > *,
@@ -678,16 +510,10 @@ main .table-responsive {
   background: var(--surface-2);
 }
 .table.linked-rows td a.row-link { color: var(--ink); font-weight: 500; text-decoration: none; }
-/* Suppress the global a:hover accent+underline so the row reads as a row,
-   not a text link, when hovered. */
 .table.linked-rows td a.row-link:hover { color: var(--ink); text-decoration: none; }
-.table.linked-rows td a.row-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
+.table.linked-rows td a.row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
-/* ═══ Badges ═══ */
+/* Badges */
 .badge {
   font-family: 'Geist Mono', monospace;
   font-weight: 500;
@@ -698,14 +524,12 @@ main .table-responsive {
   border: 1px solid transparent;
   text-transform: none;
 }
-.badge.bg-primary, .bg-primary    { background: var(--accent-soft) !important;  color: var(--accent) !important;  border-color: rgba(242,98,35,.3); }
-.badge.bg-secondary, .bg-secondary{ background: var(--surface-2) !important;     color: var(--ink-2) !important;   border-color: var(--line-2); }
-.badge.bg-success, .bg-success    { background: var(--ok-soft) !important;       color: var(--ok) !important;      border-color: rgba(21,128,61,.3); }
-.badge.bg-warning, .bg-warning    { background: var(--warn-soft) !important;     color: var(--warn) !important;    border-color: rgba(138,90,0,.3); }
-.badge.bg-danger, .bg-danger      { background: var(--danger-soft) !important;   color: var(--danger) !important;  border-color: rgba(77,11,24,.3); }
-.badge.bg-light, .bg-light        { background: var(--surface-2) !important;     color: var(--ink-2) !important;   border-color: var(--line); }
+.badge.bg-secondary, .bg-secondary { background: var(--surface-2) !important; color: var(--ink-2) !important; border-color: var(--line-2); }
+.badge.bg-success, .bg-success { background: var(--ok-soft) !important; color: var(--ok) !important; border-color: rgba(21,128,61,.3); }
+.badge.bg-warning, .bg-warning { background: var(--warn-soft) !important; color: var(--warn) !important; border-color: rgba(138,90,0,.3); }
+.badge.bg-danger, .bg-danger { background: var(--danger-soft) !important; color: var(--danger) !important; border-color: rgba(77,11,24,.3); }
 
-/* ═══ Alerts ═══ */
+/* Alerts */
 .alert {
   border-radius: 8px;
   padding: 11px 14px;
@@ -716,62 +540,24 @@ main .table-responsive {
   color: var(--ink-2);
 }
 .alert strong { color: var(--ink); font-weight: 600; }
-.alert em { color: var(--ink); font-style: normal; background: var(--surface); border: 1px solid var(--line-2); padding: 1px 5px; border-radius: 3px; font-family: 'Geist Mono', monospace; font-size: 12px; }
-.alert-info    { background: var(--accent-soft); border-color: rgba(242, 98, 35, 0.3); color: var(--ink-2); }
+.alert em {
+  color: var(--ink);
+  font-style: normal;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: 'Geist Mono', monospace;
+  font-size: 12px;
+}
+.alert-info { background: var(--accent-soft); border-color: rgba(242, 98, 35, 0.3); color: var(--ink-2); }
 .alert-success { background: var(--ok-soft); border-color: rgba(21, 128, 61, 0.35); color: var(--ink-2); }
 .alert-warning { background: var(--warn-soft); border-color: rgba(138, 90, 0, 0.35); color: var(--ink-2); }
-.alert-danger,
-.alert-error   { background: var(--danger-soft); border-color: rgba(77, 11, 24, 0.35); color: var(--ink-2); }
+.alert-danger, .alert-error { background: var(--danger-soft); border-color: rgba(77, 11, 24, 0.35); color: var(--ink-2); }
 
-/* ═══ Preconditions list (#54 next-round confirm; reusable) ═══ */
-.precond-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.precond-list .precond {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.precond-list .precond:last-child { border-bottom: none; }
-.precond-list .precond::before {
-  content: "";
-  display: inline-block;
-  flex: 0 0 14px;
-  height: 14px;
-  border-radius: 50%;
-  position: relative;
-  top: 2px;
-}
-.precond-list .precond .label { color: var(--ink); font-weight: 500; }
-.precond-list .precond .muted { color: var(--ink-2); }
-.precond-list .precond-ok::before {
-  background: var(--ok-soft);
-  border: 1px solid var(--ok);
-  box-shadow: inset 0 0 0 3px var(--ok-soft);
-}
-/* No `.precond-warn` rule today: no code path emits status="warn".
-   Add the rule alongside the first emit so the dead-code lifetime
-   is bounded. */
-.precond-list .precond-fail::before {
-  background: var(--danger-soft);
-  border: 1px solid var(--danger);
-  box-shadow: inset 0 0 0 3px var(--danger-soft);
-}
-.precond-list .precond-fail .label { color: var(--danger); }
-.precond-list .precond-fail .muted { color: var(--ink); }
 
-/* ═══ Top-of-standings preview (#54) ═══ */
-.standings-preview {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
+/* Standings preview */
+.standings-preview { list-style: none; margin: 0; padding: 0; }
 .standings-preview > li {
   display: flex;
   align-items: baseline;
@@ -781,44 +567,15 @@ main .table-responsive {
   font-size: 13px;
 }
 .standings-preview > li:last-child { border-bottom: none; }
-.standings-preview .rank {
-  font-family: 'Geist Mono', monospace;
-  color: var(--mute);
-  flex: 0 0 32px;
-}
+.standings-preview .rank { font-family: 'Geist Mono', monospace; color: var(--mute); flex: 0 0 32px; }
 .standings-preview .team { color: var(--ink); font-weight: 500; flex: 1; }
 .standings-preview .muted { color: var(--ink-2); }
+/* pointer-events stays on so the not-allowed cursor shows. */
+.btn:disabled, .btn[disabled], button.btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
+.btn:disabled:hover, .btn[disabled]:hover, button.btn:disabled:hover { background: inherit; border-color: inherit; color: inherit; }
 
-/* ═══ Disabled-button affordance (used everywhere) ═══ */
-.btn:disabled,
-.btn[disabled],
-button.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  /* `pointer-events: none` would prevent the cursor from showing on
-     hover, defeating its own purpose. Keep events on, intercept the
-     click via `pointer-events` only on inner content if needed. */
-  filter: grayscale(0.4);
-}
-.btn:disabled:hover,
-.btn[disabled]:hover,
-button.btn:disabled:hover {
-  /* Hold the disabled visuals against the normal :hover overrides
-     (which would otherwise lighten/darken the background and undo
-     the muted look). */
-  background: inherit;
-  border-color: inherit;
-  color: inherit;
-}
-
-/* ═══ Form action row (#54 confirm pages: submit + cancel) ═══ */
-.form-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 0 0;
-  margin-top: 6px;
-}
+/* Form action row */
+.form-actions { display: flex; align-items: center; gap: 10px; padding: 14px 0 0; margin-top: 6px; }
 .form-actions .form-actions-help {
   flex: 1;
   font-size: 12.5px;
@@ -827,7 +584,7 @@ button.btn:disabled:hover {
   padding-right: 4px;
 }
 
-/* ═══ List-group (used by league list, stage list drag-reorder) ═══ */
+/* List group */
 .list-group {
   border-radius: 8px;
   overflow: hidden;
@@ -845,7 +602,7 @@ button.btn:disabled:hover {
 .list-group-item strong { font-weight: 600; }
 .list-group-item a { color: var(--accent); }
 
-/* ═══ Forms ═══ */
+/* Forms */
 .form-control, .form-select {
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 13.5px;
@@ -855,10 +612,7 @@ button.btn:disabled:hover {
   background: var(--surface);
   color: var(--ink);
 }
-.form-control:focus, .form-select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15);
-}
+.form-control:focus, .form-select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
 .form-label {
   font-size: 12px;
   color: var(--ink-2);
@@ -869,9 +623,9 @@ button.btn:disabled:hover {
 .form-text { color: var(--mute); font-size: 11.5px; }
 textarea.form-control { line-height: 1.5; }
 .invalid-feedback { color: var(--danger); font-size: 11.5px; }
-.form-control.is-invalid, .was-validated .form-control:invalid { border-color: var(--danger); }
+.form-control.is-invalid { border-color: var(--danger); }
 
-/* ═══ Breadcrumbs (Bootstrap, when still used) ═══ */
+/* Breadcrumbs */
 .breadcrumb {
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
@@ -883,33 +637,11 @@ textarea.form-control { line-height: 1.5; }
 .breadcrumb-item.active { color: var(--ink); }
 .breadcrumb-item + .breadcrumb-item::before { color: var(--line-2); content: "/"; }
 
-/* ═══ Definition lists (tournament dashboard) ═══ */
-dl.row { margin: 0; }
-dl.row dt {
-  color: var(--mute);
-  font-weight: 500;
-  font-size: 12px;
-  font-family: 'Geist Mono', monospace;
-  padding-top: 8px;
-}
-dl.row dd {
-  color: var(--ink);
-  padding-top: 8px;
-  border-bottom: 1px dashed var(--line);
-  padding-bottom: 10px;
-  margin-bottom: 0;
-}
-dl.row dt:last-of-type, dl.row dd:last-of-type { border-bottom: none; }
-
 /* Reorder grip */
 .bi-grip-vertical { color: var(--dim); cursor: grab; }
 .bi-grip-vertical:hover { color: var(--ink-2); }
 
-/* ═══ Panel ═══
- * Bordered white box used for grouping content (property grids, list
- * sections, stage tables). Replaces the Bootstrap "card" for the new
- * design language — tighter and flatter than Bootstrap's default card.
- */
+/* Panel */
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -926,11 +658,7 @@ dl.row dt:last-of-type, dl.row dd:last-of-type { border-bottom: none; }
   background: var(--surface);
   gap: 12px;
 }
-.panel-title {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ink);
-}
+.panel-title { font-weight: 600; font-size: 13px; color: var(--ink); }
 .panel-title .muted {
   color: var(--mute);
   font-weight: 400;
@@ -940,51 +668,19 @@ dl.row dt:last-of-type, dl.row dd:last-of-type { border-bottom: none; }
 }
 .panel-body { padding: 14px 16px; }
 .panel-body.padless { padding: 0; }
-/* .panel/.meta-row's own horizontal margin/padding (above) exists for
- * the handful of pages that render outside `.page` entirely (match
- * results entry, login, the CSRF-failure page, the referee-app
- * handoff page) and need their own gutter with nothing else to
- * provide one. Every panel/meta-row nested in `.page` already gets
- * its horizontal inset from `.page`'s own padding (below) -- without
- * this override that inset stacks with the panel's/meta-row's own,
- * indenting panels, tables, and pill rows ~28px further right than
- * the page heading and card grids next to them. */
+/* .panel/.meta-row carry their own gutter for pages outside .page; inside it,
+ * .page's padding already provides one, so drop the doubled inset. */
 .page > .panel { margin-left: 0; margin-right: 0; }
 .page > .meta-row { padding-left: 0; padding-right: 0; }
-/* A meta-row placed directly inside a panel (not wrapped in
- * .panel-body) still needs *some* inset from the panel's border --
- * match .panel-body's own 16px so it lines up with the panel-head
- * title above it instead of touching the border or double-padding. */
+/* A meta-row directly inside a panel lines up with .panel-body's 16px. */
 .panel > .meta-row { padding-left: 16px; padding-right: 16px; }
-.panel-empty {
-  padding: 22px 16px;
-  color: var(--mute);
-  text-align: center;
-  font-size: 13px;
-}
-.module-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.module-search input[type="search"] {
-  width: 260px;
-  max-width: 100%;
-}
-.module-search-count {
-  font-family: 'Geist Mono', monospace;
-  font-size: 12px;
-  white-space: nowrap;
-}
+.panel-empty { padding: 22px 16px; color: var(--mute); text-align: center; font-size: 13px; }
+.module-search { display: flex; align-items: center; gap: 8px; }
+.module-search input[type="search"] { width: 260px; max-width: 100%; }
+.module-search-count { font-family: 'Geist Mono', monospace; font-size: 12px; white-space: nowrap; }
 
-/* ═══ Key-value property grid ═══ */
-dl.kv {
-  display: grid;
-  grid-template-columns: 160px 1fr;
-  gap: 0;
-  margin: 0;
-  font-size: 13px;
-}
+/* Key-value grid */
+dl.kv { display: grid; grid-template-columns: 160px 1fr; gap: 0; margin: 0; font-size: 13px; }
 dl.kv dt {
   color: var(--mute);
   font-family: 'Geist Mono', monospace;
@@ -1003,19 +699,11 @@ dl.kv dd {
   gap: 8px;
   flex-wrap: wrap;
 }
-dl.kv > dt:last-of-type,
-dl.kv > dd:last-of-type { border-bottom: none; }
-dl.kv .desc {
-  white-space: pre-wrap;
-  line-height: 1.55;
-  color: var(--ink-2);
-}
+dl.kv > dt:last-of-type, dl.kv > dd:last-of-type { border-bottom: none; }
+dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 
-/* ═══ Leagues list (rows of clickable league cards) ═══ */
-.leagues-list {
-  display: flex;
-  flex-direction: column;
-}
+/* Leagues list */
+.leagues-list { display: flex; flex-direction: column; }
 .league-row {
   display: flex;
   align-items: center;
@@ -1027,16 +715,8 @@ dl.kv .desc {
   transition: background .12s;
 }
 .league-row:last-child { border-bottom: none; }
-.league-row:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-  text-decoration: none;
-}
-.league-row .league-name {
-  font-weight: 500;
-  color: var(--ink);
-  font-size: 14px;
-}
+.league-row:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.league-row .league-name { font-weight: 500; color: var(--ink); font-size: 14px; }
 .league-row .league-meta {
   margin-left: auto;
   color: var(--mute);
@@ -1047,7 +727,7 @@ dl.kv .desc {
   align-items: center;
 }
 
-/* ═══ Group-header rows (grouped tables like stage entries) ═══ */
+/* Grouped table rows */
 .table tr.group-head > td {
   background: var(--surface-2);
   color: var(--ink-2);
@@ -1066,16 +746,10 @@ dl.kv .desc {
   text-transform: none;
   letter-spacing: 0;
 }
-
-/* ═══ Strikethrough for withdrawn/cancelled entries ═══ */
 .table tr.is-withdrawn td { color: var(--mute); }
-.table tr.is-withdrawn td .team-name {
-  color: var(--mute);
-  text-decoration: line-through;
-  text-decoration-color: var(--dim);
-}
+.table tr.is-withdrawn td .team-name { color: var(--mute); text-decoration: line-through; text-decoration-color: var(--dim); }
 
-/* ═══ Hint row at bottom of dense tables ═══ */
+/* Keyboard hint row */
 .kb-hint {
   display: flex;
   gap: 16px;
@@ -1095,44 +769,20 @@ dl.kv .desc {
   color: var(--ink-2);
   margin-right: 4px;
 }
-.kb-hint .k.dim { opacity: 0.45; }
-
-/* Reorder grip */
-.bi-grip-vertical { color: var(--dim); cursor: grab; }
-.bi-grip-vertical:hover { color: var(--ink-2); }
-
-/* ═══ Responsive tweaks ═══ */
 @media (max-width: 760px) {
-  .main-head, .meta-row, .section-head, .panel { padding-left: 16px; padding-right: 16px; }
+  .main-head, .meta-row, .panel { padding-left: 16px; padding-right: 16px; }
   .panel { margin-left: 14px; margin-right: 14px; }
   dl.kv { grid-template-columns: 110px 1fr; }
 }
 
-/* Utility cleanup so pages that still use bootstrap spacing utilities behave */
+/* Bootstrap spacing overrides */
 .mt-4 { margin-top: 24px !important; }
 .mb-3 { margin-bottom: 16px !important; }
-.mb-4 { margin-bottom: 20px !important; }
 
-/* --- Host standings view (#47) ----------------------------------- */
-
-/* Right-align numeric stat columns. */
-.table.standings td.num,
-.table.standings th.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Cut line between last qualifier and first non-qualifier. */
-.table.standings tbody tr[data-cut="true"] > td {
-  border-top: 2px solid var(--accent);
-}
-
-/* Non-qualifying rows are slightly de-emphasised. */
-.table.standings tbody tr[data-qualifies="false"] > td {
-  color: var(--mute);
-}
-
-/* Per-group / overall subheads between _table.html includes. */
+/* Standings table */
+.table.standings td.num, .table.standings th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table.standings tbody tr[data-cut="true"] > td { border-top: 2px solid var(--accent); }
+.table.standings tbody tr[data-qualifies="false"] > td { color: var(--mute); }
 .panel-subhead {
   padding: 14px 14px 6px;
   color: var(--mute);
@@ -1142,100 +792,44 @@ dl.kv .desc {
   font-weight: 500;
 }
 
-/* --- Progress table (stage progress page) ------------------------- */
-.progress-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
+/* Stage progress table */
+.progress-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .progress-section-head .muted {
   color: var(--mute);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
 }
-.progress-table-wrap {
-  overflow-x: auto;
-  border-top: 1px solid var(--line);
-}
-.progress-table {
-  min-width: 840px;
-  table-layout: fixed;
-  border: 0;
-  border-radius: 0;
-}
-.progress-table > :not(caption) > * > * {
-  vertical-align: middle;
-}
-.progress-table thead th {
-  white-space: nowrap;
-}
-.progress-table th:nth-child(1),
-.progress-table td:nth-child(1) { width: 78px; }
-.progress-table th:nth-child(2),
-.progress-table td:nth-child(2) { width: 30%; }
-.progress-table th:nth-child(3),
-.progress-table td:nth-child(3) { width: 150px; }
-.progress-table th:nth-child(4),
-.progress-table td:nth-child(4) { width: 126px; }
-.progress-table th:nth-child(5),
-.progress-table td:nth-child(5) { width: 88px; }
-.progress-table th:nth-child(6),
-.progress-table td:nth-child(6) { width: 102px; }
-.progress-table th:nth-child(7),
-.progress-table td:nth-child(7) { width: 70px; }
-.progress-table tbody tr:last-child > td {
-  border-bottom: 0;
-}
-.progress-table tbody tr:hover > td {
-  background: #fffaf7;
-}
-.progress-table tbody tr.progress-status-scheduled > td {
-  box-shadow: inset 3px 0 0 var(--warn);
-}
-.progress-code {
-  color: var(--accent);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.progress-teams {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.progress-team-pair {
-  min-width: 0;
-}
-.progress-team {
-  color: var(--ink);
-  font-weight: 600;
-}
+.progress-table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
+.progress-table { min-width: 840px; table-layout: fixed; border: 0; border-radius: 0; }
+.progress-table > :not(caption) > * > * { vertical-align: middle; }
+.progress-table thead th { white-space: nowrap; }
+.progress-table th:nth-child(1), .progress-table td:nth-child(1) { width: 78px; }
+.progress-table th:nth-child(2), .progress-table td:nth-child(2) { width: 30%; }
+.progress-table th:nth-child(3), .progress-table td:nth-child(3) { width: 150px; }
+.progress-table th:nth-child(4), .progress-table td:nth-child(4) { width: 126px; }
+.progress-table th:nth-child(5), .progress-table td:nth-child(5) { width: 88px; }
+.progress-table th:nth-child(6), .progress-table td:nth-child(6) { width: 102px; }
+.progress-table th:nth-child(7), .progress-table td:nth-child(7) { width: 70px; }
+.progress-table tbody tr:last-child > td { border-bottom: 0; }
+.progress-table tbody tr:hover > td { background: #fffaf7; }
+.progress-table tbody tr.progress-status-scheduled > td { box-shadow: inset 3px 0 0 var(--warn); }
+.progress-code { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.progress-teams { min-width: 0; overflow-wrap: anywhere; }
+.progress-team-pair { min-width: 0; }
+.progress-team { color: var(--ink); font-weight: 600; }
 .progress-vs {
   color: var(--mute);
   font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
   font-size: 11px;
   margin: 0 7px;
 }
-.progress-status-result {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.progress-result {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.progress-nowrap {
-  white-space: nowrap;
-}
-.progress-missing {
-  color: var(--mute);
-  font-style: italic;
-}
-.progress-action,
-.progress-action-head {
-  text-align: right;
-}
+.progress-status-result { display: flex; align-items: center; gap: 8px; }
+.progress-result { font-weight: 600; white-space: nowrap; }
+.progress-nowrap { white-space: nowrap; }
+.progress-missing { color: var(--mute); font-style: italic; }
+.progress-action, .progress-action-head { text-align: right; }
+/* status-<status> variants are emitted by the progress template. */
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -1250,71 +844,24 @@ dl.kv .desc {
   color: var(--ink-2);
   background: var(--surface-2);
 }
-.status-completed {
-  color: var(--ok);
-  border-color: rgba(21, 128, 61, 0.28);
-  background: var(--ok-soft);
-}
-.status-scheduled {
-  color: var(--warn);
-  border-color: rgba(138, 90, 0, 0.28);
-  background: var(--warn-soft);
-}
-.status-cancelled {
-  color: var(--mute);
-  border-color: var(--line-2);
-  background: var(--surface-2);
-}
-.status-withdrawn_forfeit {
-  color: var(--danger);
-  border-color: rgba(77, 11, 24, 0.28);
-  background: var(--danger-soft);
-}
-
+.status-completed { color: var(--ok); border-color: rgba(21, 128, 61, 0.28); background: var(--ok-soft); }
+.status-scheduled { color: var(--warn); border-color: rgba(138, 90, 0, 0.28); background: var(--warn-soft); }
+.status-cancelled { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
+.status-withdrawn_forfeit { color: var(--danger); border-color: rgba(77, 11, 24, 0.28); background: var(--danger-soft); }
 @media (max-width: 760px) {
-  .progress-table-wrap {
-    overflow-x: visible;
-  }
-  .progress-table {
-    min-width: 0;
-  }
-  .progress-table,
-  .progress-table tbody,
-  .progress-table tr,
-  .progress-table td {
-    display: block;
-    width: 100% !important;
-  }
-  .progress-table thead {
-    border: 0;
-    clip: rect(0 0 0 0);
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    padding: 0;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
-  }
-  .progress-table tbody {
-    padding: 10px;
-    background: var(--surface-2);
-  }
+  .progress-table-wrap { overflow-x: visible; }
+  .progress-table { min-width: 0; }
+  .progress-table, .progress-table tbody, .progress-table tr, .progress-table td { display: block; width: 100% !important; }
+  .progress-table tbody { padding: 10px; background: var(--surface-2); }
   .progress-table tbody tr {
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--surface);
     overflow: hidden;
   }
-  .progress-table tbody tr + tr {
-    margin-top: 10px;
-  }
-  .progress-table tbody tr.progress-status-scheduled {
-    border-left: 3px solid var(--warn);
-  }
-  .progress-table tbody tr.progress-status-scheduled > td {
-    box-shadow: none;
-  }
+  .progress-table tbody tr + tr { margin-top: 10px; }
+  .progress-table tbody tr.progress-status-scheduled { border-left: 3px solid var(--warn); }
+  .progress-table tbody tr.progress-status-scheduled > td { box-shadow: none; }
   .progress-table td {
     display: grid;
     grid-template-columns: 86px minmax(0, 1fr);
@@ -1332,30 +879,16 @@ dl.kv .desc {
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .progress-table td:last-child {
-    border-bottom: 0;
-  }
-  .progress-table .progress-action {
-    text-align: left;
-  }
-  .progress-table .progress-action .btn {
-    justify-self: start;
-  }
-  .progress-section-head {
-    padding-top: 12px;
-  }
+  .progress-table td:last-child { border-bottom: 0; }
+  .progress-table .progress-action { text-align: left; }
+  .progress-table .progress-action .btn { justify-self: start; }
+  .progress-section-head { padding-top: 12px; }
 }
 
-/* --- "Up next" fixture queue (league detail) --------------------- */
-/* Aligned fixture list: kickoff time anchors each row (mono, the data
-   face shared with standings), team names carry the row, the field is
-   a quiet tag. Every row reads with equal weight — no single match is
-   highlighted, so a referee can scan for their own fixture. */
+/* Up-next fixture queue */
 .upnext { list-style: none; margin: 0; padding: 0; }
 .upnext-row { border-bottom: 1px solid var(--line); }
 .upnext-row:last-child { border-bottom: 0; }
-/* Day separator — only emitted when the match-day changes, so a
-   single-day event shows it once instead of repeating a date per row. */
 .upnext-dayhead {
   padding: 8px 16px 4px;
   font-family: 'Geist Mono', monospace;
@@ -1376,10 +909,7 @@ dl.kv .desc {
   text-decoration: none;
 }
 a.upnext-link:hover { background: var(--surface-2); }
-a.upnext-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
+a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .upnext-time {
   font-family: 'Geist Mono', monospace;
   font-size: 13px;
@@ -1388,13 +918,7 @@ a.upnext-link:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .upnext-time.upnext-tbd { color: var(--dim); }
-.upnext-match {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 3px 7px;
-  min-width: 0;
-}
+.upnext-match { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; min-width: 0; }
 .upnext-team { font-weight: 500; color: var(--ink); }
 .upnext-vs { font-size: 11px; color: var(--mute); }
 .upnext-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -1407,38 +931,19 @@ a.upnext-link:focus-visible {
   border-radius: 4px;
   padding: 1px 6px;
 }
-
 @media (max-width: 620px) {
-  .upnext-link {
-    grid-template-columns: auto 1fr;
-    grid-template-areas:
-      "time meta"
-      "match match";
-    gap: 4px 12px;
-  }
+  .upnext-link { grid-template-columns: auto 1fr; grid-template-areas: "time meta" "match match"; gap: 4px 12px; }
   .upnext-time { grid-area: time; }
   .upnext-match { grid-area: match; }
   .upnext-meta { grid-area: meta; justify-self: end; }
 }
 
-/* Stage selector in the host standings header. */
-.inline-form {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.inline-form select {
-  padding: 4px 8px;
-  font-size: 13px;
-}
+/* Inline form */
+.inline-form { display: inline-flex; align-items: center; gap: 8px; }
+.inline-form select { padding: 4px 8px; font-size: 13px; }
 
-/* Sign-out form in the sidebar: looks like a side-item row but is a
-   POST form for CSRF safety. Button resets the default browser
-   styling so it matches surrounding side-item entries. */
-.side-logout-form {
-  padding: 0;
-  margin: 0;
-}
+/* Sidebar sign-out form */
+.side-logout-form { padding: 0; margin: 0; }
 .side-logout-button {
   appearance: none;
   background: transparent;
@@ -1453,32 +958,11 @@ a.upnext-link:focus-visible {
   gap: 8px;
   cursor: pointer;
 }
-.side-logout-button:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.04));
-}
+.side-logout-button:hover { background: var(--hover, rgba(0, 0, 0, 0.04)); }
 
-/* ═══ Match results entry (#28) ═══
- * Scorecard-row layout for the Editor's results-entry grid.
- * Each match is a slim horizontal row inside a single .panel:
- *   home-name → stepper-:-stepper → away-name → Save
- * with a quiet mono meta sub-line below. Rows are grouped by
- * scheduled start time. Status messages absorb into an inline
- * .mre-status slot under the meta line.
- */
-
-.mre-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 28px 14px;
-  flex-wrap: wrap;
-}
-.mre-toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+/* Match results entry */
+.mre-toolbar { display: flex; align-items: center; gap: 14px; padding: 0 28px 14px; flex-wrap: wrap; }
+.mre-toolbar-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mre-toolbar-label {
   color: var(--mute);
   font-family: 'Geist Mono', monospace;
@@ -1490,46 +974,6 @@ a.upnext-link:focus-visible {
 .mre-toolbar-spacer { flex: 1; }
 .mre-toolbar input[type="date"] { width: auto; max-width: 160px; }
 .mre-toolbar select.form-select { width: auto; max-width: 220px; }
-
-.mre-seg {
-  display: inline-flex;
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.mre-seg button,
-.mre-seg .mre-seg-link {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  border-right: 1px solid var(--line);
-  padding: 5px 11px;
-  font-size: 12px;
-  font-family: 'Inter', sans-serif;
-  color: var(--ink-2);
-  cursor: pointer;
-  line-height: 1.3;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-}
-.mre-seg button:last-child,
-.mre-seg .mre-seg-link:last-child { border-right: 0; }
-.mre-seg button:hover,
-.mre-seg .mre-seg-link:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-  text-decoration: none;
-}
-.mre-seg .on,
-.mre-seg button.on,
-.mre-seg .mre-seg-link.on {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 500;
-}
-
 .mre-jump {
   display: inline-flex;
   align-items: stretch;
@@ -1571,8 +1015,6 @@ a.upnext-link:focus-visible {
   cursor: pointer;
 }
 .mre-jump button:hover { background: var(--surface-2); color: var(--ink); }
-
-/* Time-group separator inside the panel body. */
 .mre-time-group {
   display: flex;
   align-items: baseline;
@@ -1595,14 +1037,7 @@ a.upnext-link:focus-visible {
   text-transform: none;
   letter-spacing: 0;
 }
-
-/* Scorecard rows. The <form> element IS the row container so the
- * existing match_results_entry.js (which selects form.mre-row) keeps
- * working unchanged. */
-.mre-rows .mre-row + .mre-row,
-.mre-rows .mre-time-group + .mre-row {
-  border-top: 1px solid var(--line);
-}
+.mre-rows .mre-row + .mre-row, .mre-rows .mre-time-group + .mre-row { border-top: 1px solid var(--line); }
 .mre-rows > .mre-time-group + .mre-row { border-top: none; }
 .mre-row {
   display: grid;
@@ -1616,18 +1051,7 @@ a.upnext-link:focus-visible {
   margin: 0;
 }
 .mre-row:hover { background: var(--surface-2); }
-.mre-row.is-focus { background: var(--accent-soft); }
-.mre-row.is-focus::before,
-.mre-row.is-error::before {
-  content: "";
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 3px;
-}
-.mre-row.is-focus::before  { background: var(--accent); }
-.mre-row.is-error::before  { background: var(--danger); }
 .mre-row.is-locked { color: var(--mute); }
-
 .mre-team {
   font-size: 14.5px;
   font-weight: 600;
@@ -1638,29 +1062,11 @@ a.upnext-link:focus-visible {
 }
 .mre-row.is-locked .mre-team { color: var(--mute); font-weight: 500; }
 .mre-team-home { text-align: right; padding-right: 4px; }
-.mre-team-away { text-align: left;  padding-left: 4px; }
-
-/* Soft inspection warning marker on a match row (no hard block). */
-.inspection-marker {
-  display: inline-block;
-  margin: 0 4px;
-  font-size: 12px;
-  line-height: 1;
-  cursor: help;
-}
+.mre-team-away { text-align: left; padding-left: 4px; }
+.inspection-marker { display: inline-block; margin: 0 4px; font-size: 12px; line-height: 1; cursor: help; }
 .inspection-marker.inspection-missing { color: var(--warn); }
-.inspection-marker.inspection-failed  { color: var(--danger); }
-
-.mre-score {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  white-space: nowrap;
-}
-
-/* Stepper — keeps the legacy .match-stepper class so match_stepper.js
- * binds without changes; .mre-stepper just adds visual styling that
- * only applies inside .mre-row. */
+.inspection-marker.inspection-failed { color: var(--danger); }
+.mre-score { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .mre-row .match-stepper {
   display: inline-flex;
   align-items: stretch;
@@ -1689,10 +1095,7 @@ a.upnext-link:focus-visible {
   padding: 0;
   transition: background .12s, color .12s;
 }
-.mre-row .match-stepper button:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
+.mre-row .match-stepper button:hover { background: var(--accent-soft); color: var(--accent); }
 .mre-row .match-stepper-input {
   appearance: none;
   border: 0;
@@ -1717,16 +1120,12 @@ a.upnext-link:focus-visible {
   margin: 0;
 }
 .mre-row .match-stepper-input::placeholder { color: var(--dim); font-weight: 400; }
-.mre-row .match-stepper:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15);
-}
+.mre-row .match-stepper:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
 .mre-row .match-stepper:focus-within button { color: var(--accent); }
 .mre-row .match-stepper:has(input:placeholder-shown) .match-stepper-input,
 .mre-row .match-stepper:has(input[value=""]) .match-stepper-input {
   color: var(--dim);
 }
-
 .mre-colon {
   font-family: 'Geist Mono', monospace;
   font-size: 22px;
@@ -1736,7 +1135,6 @@ a.upnext-link:focus-visible {
   padding-bottom: 3px;
   user-select: none;
 }
-
 .mre-save.btn {
   height: 44px;
   padding: 0 18px;
@@ -1746,8 +1144,6 @@ a.upnext-link:focus-visible {
   white-space: nowrap;
 }
 .mre-save.btn .kbd { margin-left: 8px; }
-
-/* Quiet meta sub-line beneath the team line. */
 .mre-meta {
   grid-column: 1 / -1;
   display: flex;
@@ -1765,17 +1161,8 @@ a.upnext-link:focus-visible {
 .mre-meta .mre-league-abbrev { color: var(--ink-2); font-weight: 500; }
 .mre-meta .mre-when { color: var(--ink-2); }
 .mre-meta .mre-where { color: var(--mute); }
-.mre-meta .mre-open-link {
-  margin-left: auto;
-  color: var(--accent);
-  font-weight: 500;
-  text-decoration: none;
-}
+.mre-meta .mre-open-link { margin-left: auto; color: var(--accent); font-weight: 500; text-decoration: none; }
 .mre-meta .mre-open-link:hover { text-decoration: underline; }
-
-/* Referee-app affordance on a submittable row — a <button> (it POSTs a
-   sibling mint form) reset to read as the quiet accent link the locked
-   rows use for "Open →". */
 .mre-meta .mre-refapp-link {
   margin-left: auto;
   font-family: inherit;
@@ -1788,15 +1175,7 @@ a.upnext-link:focus-visible {
   cursor: pointer;
 }
 .mre-meta .mre-refapp-link:hover { text-decoration: underline; }
-
-/* Inline status slot — absorbs error/conflict/lock messages from JS. */
-.mre-status {
-  grid-column: 1 / -1;
-  font-size: 12.5px;
-  color: var(--mute);
-  margin-top: 6px;
-  min-height: 0;
-}
+.mre-status { grid-column: 1 / -1; font-size: 12.5px; color: var(--mute); margin-top: 6px; min-height: 0; }
 .mre-status:empty { display: none; }
 .mre-status .mre-error {
   color: var(--danger);
@@ -1813,8 +1192,6 @@ a.upnext-link:focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-
-/* Ghost-undo strip below the panel. */
 .mre-ghost {
   list-style: none;
   margin: 0 28px 16px;
@@ -1848,28 +1225,11 @@ a.upnext-link:focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost-item .mre-countdown {
-  font-family: 'Geist Mono', monospace;
-  font-size: 11.5px;
-  color: var(--mute);
-}
+.mre-ghost-item .mre-countdown { font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--mute); }
 .mre-ghost-item .mre-warn { color: var(--warn); font-weight: 500; }
-
-/* Empty-state. */
-.mre-empty {
-  padding: 32px 18px;
-  text-align: center;
-  color: var(--mute);
-  font-size: 13px;
-}
-
-/* Responsive collapse — single column on narrow viewports. */
+.mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media (max-width: 760px) {
-  .mre-row {
-    grid-template-columns: 1fr;
-    row-gap: 8px;
-    padding: 14px 14px 12px;
-  }
+  .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
   .mre-team-home, .mre-team-away { text-align: left; padding: 0; }
   .mre-score { justify-content: center; }
   .mre-save.btn { width: 100%; justify-content: center; }
@@ -1877,34 +1237,18 @@ a.upnext-link:focus-visible {
   .mre-ghost { margin-left: 14px; margin-right: 14px; }
 }
 
-/* ═══ Form layout (inspection + shared) ═══ */
-/* Dense field grid for forms with many short inputs (inspection
-   criteria, module registry). Children are the renderer's mb-3 field
-   blocks; each spans one column, wrapping responsively. */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  column-gap: 18px;
-}
+/* Form layout */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 18px; }
 
-/* Single-row upload form: file input + caption + button. */
+/* Upload row and module combobox */
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
-
-/* Searchable combobox for the "attach existing module" picker. The input
-   reuses .form-control sizing (via .photo-upload-row); the wrap is the
-   positioning context for the absolutely-positioned results list. */
 .module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
 .module-combobox .form-control { width: 100%; max-width: none; }
-/* On the horizontal (desktop) layout, pin the combobox and the register
-   row's MAC field to the same fixed width so the Assign and Scan QR buttons
-   that trail them line up vertically. Without this the MAC input shrinks (it
-   shares its row with Label/Type/Register), pushing Scan QR left of Assign.
-   Gated on min-width so it never touches the mobile column layout below,
-   where a `flex-basis` would become a 320px *height*. */
 @media (min-width: 761px) {
-  .photo-upload-row .module-combobox,
-  .photo-upload-row input[data-mac-scan] { flex: 0 0 320px; max-width: 320px; }
+  /* Same fixed width for the combobox and the MAC field so the trailing buttons line up.
+     Desktop only: in the mobile column layout the flex basis would become a height. */
+  .photo-upload-row .module-combobox, .photo-upload-row input[data-mac-scan] { flex: 0 0 320px; max-width: 320px; }
 }
 .module-combobox-list {
   position: absolute;
@@ -1931,72 +1275,45 @@ a.upnext-link:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.module-combobox-option:hover,
-.module-combobox-option.is-active {
-  background: var(--hover, rgba(0, 0, 0, 0.05));
-}
+.module-combobox-option:hover, .module-combobox-option.is-active { background: var(--hover, rgba(0, 0, 0, 0.05)); }
 .module-combobox-empty { padding: 6px 8px; font-size: 13px; }
 
-.photo-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 16px 14px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-}
+/* Photo list */
+.photo-list { list-style: none; margin: 0; padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 14px; }
 .photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }
 
-/* Inline action cluster in a table row (Edit + Delete/Detach). */
+/* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .row-actions form { display: inline; margin: 0; }
 
-/* Wide tables inside a panel (which clips overflow for its rounded
-   corners) scroll horizontally on narrow screens instead of having
-   their right-hand columns — e.g. row actions — cut off. This is the
-   fallback for tables that are NOT converted to mobile cards (`.stack`)
-   below — e.g. the host-only confirm/preview grids. */
+/* Wide tables: horizontal-scroll fallback for tables not converted to .stack cards. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-wrap > .table { margin-bottom: 0; }
-
 @media (max-width: 760px) {
-  .table-wrap .table:not(.stack) th,
-  .table-wrap .table:not(.stack) td { white-space: nowrap; }
-}
-
-/* ═══ Responsive "table → labeled cards" (opt-in: <table class="… stack">) ═══
- * On phones each row becomes a bordered card and each cell a label/value
- * line, the label coming from the cell's data-label. This surfaces the
- * important fields and the row actions up front instead of clipping them
- * off the right edge or hiding them behind a horizontal scroll. Every
- * rule is scoped `.table.stack > tbody > tr > td` (specificity 0-2-3) so
- * it beats Bootstrap's `.table > :not(caption) > * > *` and the nowrap
- * fallback above without `!important`. Mono caps labels reuse the thead /
- * dl.kv look. */
-@media (max-width: 760px) {
-  /* Header is meaningless once stacked, but keep it for screen readers. */
-  .table.stack thead {
-    position: absolute; width: 1px; height: 1px;
-    padding: 0; margin: -1px; overflow: hidden;
-    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  .table-wrap .table:not(.stack) th, .table-wrap .table:not(.stack) td { white-space: nowrap; }
+  /* Scoped .table.stack > tbody > tr > td so it beats Bootstrap's table rule without !important. */
+  .table.stack thead, .progress-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
-
   .table.stack,
   .table.stack > tbody,
   .table.stack > tbody > tr,
   .table.stack > tbody > tr > td,
-  .table.stack > tbody > tr > th { display: block; width: auto; }
-
-  /* Each row is a card, separated by a single line inside the panel frame. */
-  .table.stack > tbody > tr {
-    padding: 8px 14px 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+  .table.stack > tbody > tr > th {
+    display: block;
+    width: auto;
   }
+  .table.stack > tbody > tr { padding: 8px 14px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .table.stack > tbody > tr:last-child { border-bottom: 0; }
-
-  /* Each cell: label (left) / value (right), quiet dashed separator. */
   .table.stack > tbody > tr > td {
     display: flex;
     align-items: baseline;
@@ -2023,11 +1340,7 @@ a.upnext-link:focus-visible {
     font-weight: 500;
   }
   .table.stack > tbody > tr > td[data-label=""]::before { content: none; }
-
-  /* Cells not worth a line on a phone (e.g. ordinal #, drag grip). */
   .table.stack > tbody > tr > td.hide-sm { display: none; }
-
-  /* Title cell: the row's name/identity — a full-width heading, no label. */
   .table.stack > tbody > tr > td.stack-title {
     display: block;
     text-align: left;
@@ -2039,8 +1352,6 @@ a.upnext-link:focus-visible {
     color: var(--ink);
   }
   .table.stack > tbody > tr > td.stack-title::before { content: none; }
-
-  /* Actions cell: full-width tappable button band at the foot of the card. */
   .table.stack > tbody > tr > td.stack-actions {
     flex-direction: column;
     align-items: stretch;
@@ -2065,14 +1376,8 @@ a.upnext-link:focus-visible {
   }
 }
 
-/* ═══ Standings: bespoke compact card (rank · team · points + meta line) ═══
- * The 10-column standings table would stack into ~8 label/value lines per
- * team. Instead, on phones we show rank + team + points on one prominent
- * line and fold the rest (P · W-D-L · GD) into a single muted meta line;
- * GF/GA drop out. `.st-meta` is desktop-hidden and mobile-shown; the
- * per-stat `.st-stat` cells are the reverse. */
+/* Standings mobile card */
 .table.standings .st-meta { display: none; }
-
 @media (max-width: 760px) {
   .table.standings thead { display: none; }
   .table.standings > tbody > tr {
@@ -2084,10 +1389,7 @@ a.upnext-link:focus-visible {
     border-bottom: 1px solid var(--line);
   }
   .table.standings > tbody > tr:last-child { border-bottom: 0; }
-  /* The accent qualifier/non-qualifier divider moves from the cells to the
-     row, since the cells no longer form a table row. */
   .table.standings > tbody > tr[data-cut="true"] { border-top: 2px solid var(--accent); }
-
   .table.standings > tbody > tr > td {
     border: 0;
     padding: 0;
@@ -2096,13 +1398,9 @@ a.upnext-link:focus-visible {
   }
   .table.standings .st-rank { font-weight: 600; color: var(--mute); min-width: 1.4em; }
   .table.standings .st-team { flex: 1; min-width: 0; font-weight: 500; }
-  /* The verbose tie-break pill would collide with Pts on one line; on a
-     phone it is folded into the compact meta line instead (see _table.html). */
   .table.standings .st-team .pill { display: none; }
   .table.standings .st-pts { font-weight: 700; }
-  .table.standings .st-pts::after {
-    content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px;
-  }
+  .table.standings .st-pts::after { content: " pts"; font-weight: 500; color: var(--mute); font-size: 11px; }
   .table.standings .st-stat { display: none; }
   .table.standings .st-meta {
     display: block;
@@ -2113,10 +1411,7 @@ a.upnext-link:focus-visible {
   }
 }
 
-/* ═══ Inline disclosure for secondary row actions (no JS) ═══
- * A native <details> "More" toggle, used to keep one or two primary
- * actions prominent while folding admin/destructive actions away. Compact
- * inline pill on desktop; full-width inside a stacked card on a phone. */
+/* Row disclosure (details/summary) */
 .row-disclosure { display: inline-block; }
 .row-disclosure > summary {
   list-style: none;
@@ -2136,47 +1431,29 @@ a.upnext-link:focus-visible {
 }
 .row-disclosure > summary::-webkit-details-marker { display: none; }
 .row-disclosure > summary::after {
-  content: "▸"; color: var(--mute); font-size: 10px; transition: transform .12s;
+  content: "▸";
+  color: var(--mute);
+  font-size: 10px;
+  transition: transform .12s;
 }
 .row-disclosure[open] > summary { color: var(--ink); border-color: var(--ink-2); }
 .row-disclosure[open] > summary::after { transform: rotate(90deg); }
 .row-disclosure > summary:hover { background: var(--surface-2); color: var(--ink); }
-.row-disclosure-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-}
+.row-disclosure-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .row-disclosure-body form { display: block; margin: 0; }
-
 @media (max-width: 760px) {
-  .table.stack .row-disclosure,
-  .table.stack .row-disclosure > summary { width: 100%; }
+  .table.stack .row-disclosure, .table.stack .row-disclosure > summary { width: 100%; }
   .table.stack .row-disclosure > summary { justify-content: center; min-height: 40px; }
   .table.stack .row-disclosure-body .btn { width: 100%; justify-content: center; min-height: 40px; }
-}
-
-@media (max-width: 760px) {
-  /* Stack the file-upload / inline-register control rows so each field
-     and button is full-width and tappable on a phone. (box-sizing is
-     border-box globally via Bootstrap, so width:100% includes padding.) */
   .photo-upload-row { flex-direction: column; align-items: stretch; }
-  .photo-upload-row .form-control,
-  .photo-upload-row .form-select,
-  .photo-upload-row .module-combobox { width: 100%; max-width: none; flex: none; }
+  .photo-upload-row .form-control, .photo-upload-row .form-select, .photo-upload-row .module-combobox { width: 100%; max-width: none; flex: none; }
   .photo-upload-row .btn { width: 100%; justify-content: center; }
 }
 
-/* Module MAC QR scanner (issue #67) */
-.mac-scan-btn {
-  margin-left: 0.5rem;
-}
-/* Inside .photo-upload-row (robot page) the flex gap already spaces the
-   button; the margin would double-space on desktop and, combined with the
-   mobile width:100% rule, overflow the row on the primary phone workflow. */
-.photo-upload-row .mac-scan-btn {
-  margin-left: 0;
-}
+/* MAC QR scanner */
+.mac-scan-btn { margin-left: 0.5rem; }
+/* The flex gap already spaces the button; a margin would overflow the mobile row. */
+.photo-upload-row .mac-scan-btn { margin-left: 0; }
 .mac-scan-overlay {
   position: fixed;
   inset: 0;
@@ -2195,22 +1472,29 @@ a.upnext-link:focus-visible {
   max-width: 32rem;
   width: 100%;
 }
-.mac-scan-video {
-  width: 100%;
-  max-height: 70vh;
-  border-radius: 0.5rem;
-  background: #000;
-  object-fit: cover;
+.mac-scan-video { width: 100%; max-height: 70vh; border-radius: 0.5rem; background: #000; object-fit: cover; }
+.mac-scan-hint, .mac-scan-error { color: #fff; margin: 0; text-align: center; }
+
+/* Public "next matches" big-screen display */
+.display { max-width: 1600px; margin: 0 auto; padding: clamp(16px, 2vw, 40px); }
+.display-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: .75rem; margin-bottom: clamp(12px, 1.5vw, 28px);
 }
-.mac-scan-hint {
-  color: #fff;
-  margin: 0;
-  text-align: center;
-}
-.mac-scan-error {
-  color: #fff;
-  margin: 0;
-  text-align: center;
+.display-title { margin: 0; font-size: clamp(1.6rem, 3vw, 3rem); color: var(--emphasis); }
+.display-sub { font-weight: 400; color: var(--mute); }
+.display-updated { font-size: clamp(.8rem, 1vw, 1.1rem); color: var(--mute); font-variant-numeric: tabular-nums; }
+.display-grid { display: grid; gap: clamp(12px, 1.5vw, 28px); }
+.display-grid.is-multi { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.display .panel { margin: 0; }
+.display .display-now { border-left: 4px solid var(--accent); margin-bottom: clamp(12px, 1.5vw, 28px); }
+.display .upnext-row { font-size: clamp(1rem, 1.4vw, 1.6rem); }
+.display .upnext-link { grid-template-columns: auto 1fr auto; }
+.display .upnext-time { font-size: inherit; }
+.display .upnext-row.is-now { font-weight: 600; }
+.display-empty {
+  padding: clamp(24px, 5vw, 80px); text-align: center;
+  color: var(--mute); font-size: clamp(1.2rem, 2vw, 2rem);
 }
 
 /* ═══ Rescue operations dashboard (card grid) ═══

@@ -1,16 +1,18 @@
-"""Tests for LeagueForm."""
+"""LeagueForm."""
 
 import pytest
 
-from core.forms import LeagueForm
+from core.forms.tournament import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
 
 pytestmark = pytest.mark.django_db
 
+SCORING = ("points_win", "points_draw", "points_loss", "bye_home_goals")
 
-def _soccer_data(**overrides):
-    data = {
+
+def _soccer(**overrides):
+    return {
         "name": "Infrared",
         "abbrev": "IR",
         "league_type": League.Type.SOCCER,
@@ -18,107 +20,61 @@ def _soccer_data(**overrides):
         "points_draw": 1,
         "points_loss": 0,
         "bye_home_goals": 10,
+        **overrides,
     }
-    data.update(overrides)
-    return data
 
 
-def test_form_fields_put_league_type_before_soccer_scoring():
+def test_league_type_precedes_the_optional_scoring_fields():
     form = LeagueForm()
-    assert list(form.fields.keys()) == [
+    assert list(form.fields) == [
         "name",
         "abbrev",
         "league_type",
-        "points_win",
-        "points_draw",
-        "points_loss",
-        "bye_home_goals",
+        *SCORING,
         "rescue_subleague",
     ]
-    assert list(form.fields).index("league_type") < list(form.fields).index("points_win")
     assert not form.fields["points_win"].required
     assert not form.fields["bye_home_goals"].required
 
 
-def test_form_uppercases_lowercase_abbrev():
-    form = LeagueForm(data=_soccer_data(abbrev="ir"))
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["abbrev"] == "IR"
-
-
-def test_form_rejects_abbrev_with_hyphen():
-    form = LeagueForm(data=_soccer_data(name="X", abbrev="E1-SK"))
-    assert not form.is_valid()
-    assert "abbrev" in form.errors
-
-
-def test_form_rejects_empty_abbrev():
-    form = LeagueForm(data=_soccer_data(name="X", abbrev=""))
-    assert not form.is_valid()
-    assert "abbrev" in form.errors
-
-
-def test_form_rejects_empty_name():
-    form = LeagueForm(data=_soccer_data(name="", abbrev="IR"))
-    assert not form.is_valid()
-    assert "name" in form.errors
-
-
-def test_form_lets_caller_rename_abbrev_on_existing_instance():
-    """Edit flow: same form class with `instance=...` supports rename."""
-    league = LeagueFactory(name="Old", abbrev="OLD")
-    form = LeagueForm(
-        instance=league,
-        data=_soccer_data(name="New Name", abbrev="NEW"),
-    )
+def test_abbrev_is_uppercased_including_on_rename():
+    assert LeagueForm(data=_soccer(abbrev="ir")).is_valid()
+    form = LeagueForm(instance=LeagueFactory(abbrev="OLD"), data=_soccer(name="New", abbrev="new"))
     assert form.is_valid(), form.errors
     assert form.cleaned_data["abbrev"] == "NEW"
 
 
-def test_form_requires_soccer_scoring_fields_for_soccer_leagues():
-    form = LeagueForm(
-        data={
-            "name": "Infrared",
-            "abbrev": "IR",
-            "league_type": League.Type.SOCCER,
-        }
-    )
+@pytest.mark.parametrize(
+    ("data", "field"),
+    [
+        ({"name": "X", "abbrev": "E1-SK"}, "abbrev"),
+        ({"name": "X", "abbrev": ""}, "abbrev"),
+        ({"name": "", "abbrev": "IR"}, "name"),
+    ],
+)
+def test_invalid(data, field):
+    form = LeagueForm(data=_soccer(**data))
     assert not form.is_valid()
-    for field_name in ("points_win", "points_draw", "points_loss", "bye_home_goals"):
-        assert field_name in form.errors
+    assert field in form.errors
+
+
+def test_soccer_league_requires_every_scoring_field():
+    form = LeagueForm(data={"name": "Infrared", "abbrev": "IR", "league_type": "soccer"})
+    assert not form.is_valid()
+    assert set(SCORING) <= form.errors.keys()
+
+
+def test_rescue_league_requires_a_subleague():
+    form = LeagueForm(data={"name": "Rescue", "abbrev": "RS", "league_type": "rescue"})
+    assert "rescue_subleague" in form.errors
 
 
 @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
-def test_form_non_soccer_leagues_allow_blank_scoring_and_clear_points(league_type):
-    data = {
-        "name": "Non Soccer",
-        "abbrev": "NS",
-        "league_type": league_type,
-    }
+@pytest.mark.parametrize("points", [{}, {"points_win": 9, "points_draw": 4, "points_loss": 2}])
+def test_non_soccer_league_clears_soccer_points(league_type, points):
+    data = {"name": "Non Soccer", "abbrev": "NS", "league_type": league_type, **points}
     if league_type == League.Type.RESCUE:
         data["rescue_subleague"] = League.RescueSubleague.LINE
     form = LeagueForm(data=data)
     assert form.is_valid(), form.errors
-    assert form.cleaned_data["points_win"] is None
-    assert form.cleaned_data["points_draw"] is None
-    assert form.cleaned_data["points_loss"] is None
-
-
-@pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
-def test_form_non_soccer_leagues_discard_posted_soccer_points(league_type):
-    data = {
-        "name": "Non Soccer",
-        "abbrev": "NS",
-        "league_type": league_type,
-        "points_win": 9,
-        "points_draw": 4,
-        "points_loss": 2,
-        "bye_home_goals": 7,
-    }
-    if league_type == League.Type.RESCUE:
-        data["rescue_subleague"] = League.RescueSubleague.LINE
-    form = LeagueForm(data=data)
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["points_win"] is None
-    assert form.cleaned_data["points_draw"] is None
-    assert form.cleaned_data["points_loss"] is None
+    assert [form.cleaned_data[f] for f in SCORING[:3]] == [None, None, None]

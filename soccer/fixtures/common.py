@@ -1,49 +1,91 @@
-"""Cross-format fixture helpers (shared by RR / Swiss / SE).
-
-These bits of infrastructure are not Berger-specific — Swiss (#22)
-and SE (#23) will want identical behaviour for actor attribution,
-freezing participants, and sorting groups. Keep them here so the
-format modules stay focused on pairing logic.
-"""
+"""Helpers shared by the round-robin / Swiss / single-elim generators."""
 
 from contextlib import nullcontext
 
 from auditlog.context import set_actor
+from django.db.models import F
 from django.utils import timezone
 
-from core.models import StageEntry
+from core.models import Stage, StageEntry
+from soccer.fixtures.errors import FixtureGenerationError
+from soccer.models import (
+    _SOCCER_TYPE_FIELD,
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
+
+_TYPE_LABEL = {
+    STAGE_TYPE_ROUND_ROBIN: "round-robin",
+    STAGE_TYPE_SWISS: "Swiss",
+    STAGE_TYPE_SINGLE_ELIM: "single-elim",
+}
 
 
 def actor_context(actor):
-    """Return an auditlog ``set_actor`` context when ``actor`` is not None;
-    otherwise a no-op ``nullcontext``.
+    """auditlog ``set_actor`` when an actor is given, else a no-op context."""
+    return nullcontext() if actor is None else set_actor(actor)
 
-    Lets the caller keep a flat ``with`` stack regardless of whether
-    attribution is wanted for this call (admin-driven → real actor;
-    programmatic → ``None``).
+
+def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
+    """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
+
+    Lock targets are explicit via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable
+    side of an outer join. ``lock_parents`` also locks the named inner-joined ancestors.
     """
-    if actor is None:
-        return nullcontext()
-    return set_actor(actor)
+    locked = (
+        Stage.objects.select_for_update(of=("self", *lock_parents))
+        .select_related("league__tournament")
+        .get(pk=stage.pk)
+    )
+    if locked.stage_type != stage_type:
+        raise FixtureGenerationError(
+            f"Stage {locked.name!r} is not a {_TYPE_LABEL[stage_type]} stage "
+            f"(stage_type={locked.stage_type!r})."
+        )
+    config = getattr(locked, "soccer_config", None)
+    if config is None:
+        raise FixtureGenerationError(f"Stage {locked.name!r} has no SoccerStageConfig.")
+    field = _SOCCER_TYPE_FIELD[stage_type]
+    value = getattr(config, field)
+    if value is None:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {locked.name!r} has no {field} value despite "
+            f"stage_type={stage_type} — the row bypassed clean() (check for a stray "
+            f".update() on this row)."
+        )
+    if supported is not None and value not in supported:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {locked.name!r} has {field}={value}, "
+            f"not in {sorted(supported)}."
+        )
+    return locked, config
+
+
+def assert_no_existing_matches(stage):
+    count = Match.objects.filter(stage=stage).count()
+    if count:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r} already has {count} match(es); refusing to re-generate."
+        )
+
+
+def active_entries_by_seed(stage, *, group_first=False, for_update=False):
+    """Active entries ordered by seed (NULL seeds last, then id)."""
+    qs = stage.entries.filter(status=StageEntry.Status.ACTIVE)
+    if for_update:
+        qs = qs.select_for_update().select_related("team")
+    order = [F("seed").asc(nulls_last=True), "id"]
+    return qs.order_by(*(["group", *order] if group_first else order))
 
 
 def freeze_active_entries(stage):
-    """Stamp ``frozen_at`` on active entries whose timestamp is null.
-
-    Filter on ``frozen_at IS NULL`` so a re-run (future auto-seed)
-    can't stomp older timestamps. Withdrawn / advanced / eliminated
-    entries are left alone — ``frozen_at`` tracks when fixture-bearing
-    participation was locked in.
-    """
-    stage.entries.filter(
-        status=StageEntry.Status.ACTIVE,
-        frozen_at__isnull=True,
-    ).update(frozen_at=timezone.now())
+    stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True).update(
+        frozen_at=timezone.now()
+    )
 
 
 def group_sort_key(group):
-    """``None`` sorts first; numeric groups after it, ascending.
-
-    Matches the round-first interleaving example in spec §7.
-    """
+    """``None`` group first, then numeric groups ascending."""
     return (0, 0) if group is None else (1, group)

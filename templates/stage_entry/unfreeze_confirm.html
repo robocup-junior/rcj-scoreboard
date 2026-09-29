@@ -1,21 +1,10 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "tournament/_base_confirm.html" %}
 
-{% block tournament_content %}
-<nav aria-label="breadcrumb" class="mb-2">
-  <ol class="breadcrumb mb-0 small">
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-    </li>
-    <li class="breadcrumb-item">
-      <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-    </li>
-    <li class="breadcrumb-item active" aria-current="page">Unfreeze</li>
-  </ol>
-</nav>
+{% block confirm_breadcrumb %}{% include "crud/_breadcrumbs.html" %}{% endblock %}
 
-<h2 class="h4 mb-3">Unfreeze {{ stage.name }}?</h2>
+{% block confirm_heading %}Unfreeze {{ stage.name }}?{% endblock %}
 
-<div class="alert alert-warning">
+{% block confirm_warning %}
   <strong>This is a destructive action.</strong>
   <p class="mb-2 mt-2">
     Unfreezing resets this stage to its pre-generation state so you
@@ -33,16 +22,12 @@
     </li>
     <li>The action is audit-logged ({{ request.user.email }}).</li>
   </ul>
-</div>
-
-<form method="post" novalidate>
-  {% csrf_token %}
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-warning">
-      Yes, unfreeze {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
-    </button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
-  </div>
-</form>
 {% endblock %}
+
+{% block confirm_submit %}
+  <button type="submit" class="btn btn-warning">
+    Yes, unfreeze {{ stage.name }}{% if match_count %} and delete {{ match_count }} match{{ match_count|pluralize:"es" }}{% endif %}
+  </button>
+{% endblock %}
+
+{% block confirm_cancel_url %}{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}{% endblock %}

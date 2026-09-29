@@ -1,78 +1,14 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "stage/action_confirm.html" %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-  <span class="sep">/</span>
-  <span class="cur">Auto-place schedule</span>
-{% endblock %}
-
-{% block tournament_heading %}
-  Auto-place schedule — {{ stage.name }}
-{% endblock %}
-
-{% block tournament_content %}
-  {% if error_message %}
-    <div class="alert alert-danger" role="alert" style="margin:0 0 14px">
-      <strong>Auto-place failed.</strong> {{ error_message }}
-    </div>
-  {% endif %}
-
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Summary</div>
-    </div>
-    <dl class="summary-dl" style="padding:12px 18px">
-      <dt>Stage type</dt>
-      <dd>{{ plan.stage_type_display }}</dd>
-      <dt>Matches to place</dt>
-      <dd>{{ plan.pending_match_count }} / {{ plan.total_match_count }}</dd>
-      <dt>Venue availability</dt>
-      <dd>{{ plan.venue_window_count }} window{{ plan.venue_window_count|pluralize }}, {{ plan.venue_window_hours|floatformat:1 }} h total</dd>
-      <dt>Eligible referees</dt>
-      <dd>{{ plan.eligible_referee_count }}</dd>
-    </dl>
-  </div>
-
-  {% if plan.preconditions %}
+{% block after_preconditions %}
+  {% if plan.proposed_placed %}
     <div class="panel">
-      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
-      <table class="table table-sm table-borderless">
-        <tbody>
-          {% for p in plan.preconditions %}
-            <tr>
-              <td style="width:28px">
-                {% if p.status == "ok" %}<span class="pill ok">✓</span>
-                {% elif p.status == "warn" %}<span class="pill warn">⚠</span>
-                {% else %}<span class="pill danger">✗</span>{% endif %}
-              </td>
-              <td>
-                <strong>{{ p.label }}</strong>
-                {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
-                {% if p.fix_url and p.fix_label %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
-
-  {% if plan.proposed_placed or plan.proposed_unplaced %}
-    {% if plan.proposed_placed %}
-      <div class="panel">
-        <div class="panel-head">
-          <div class="panel-title">Will place — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
-        </div>
-        <div class="table-wrap">
+      <div class="panel-head">
+        <div class="panel-title">Will place — {{ plan.proposed_placed|length }} match{{ plan.proposed_placed|length|pluralize:"es" }}</div>
+      </div>
+      <div class="table-wrap">
         <table class="table table-sm">
-          <thead>
-            <tr><th>Match</th><th>Start</th><th>Venue</th><th>Referees</th></tr>
-          </thead>
+          <thead><tr><th>Match</th><th>Start</th><th>Venue</th><th>Referees</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
@@ -84,42 +20,16 @@
             {% endfor %}
           </tbody>
         </table>
-        </div>
       </div>
-    {% endif %}
-
-    {% if plan.proposed_unplaced %}
-      <div class="panel">
-        <div class="panel-head">
-          <div class="panel-title">Won't place — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
-        </div>
-        <div class="table-wrap">
-        <table class="table table-sm">
-          <thead>
-            <tr><th>Match</th><th>Reason</th><th>Detail</th></tr>
-          </thead>
-          <tbody>
-            {% for row in plan.proposed_unplaced %}
-              <tr>
-                <td class="mono">{{ row.match_code }}</td>
-                <td>{{ row.reason_label }}</td>
-                <td class="muted">{{ row.detail_text }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-        </div>
-      </div>
-    {% endif %}
+    </div>
   {% endif %}
 
-  <form method="post"
-        action="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-        style="margin:0 0 14px">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-primary"
-            {% if not plan.can_run %}disabled{% endif %}>Auto-place</button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
-  </form>
+  {% if plan.proposed_unplaced %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Won't place — {{ plan.proposed_unplaced|length }} match{{ plan.proposed_unplaced|length|pluralize:"es" }}</div>
+      </div>
+      {% include "stage/_unplaced_table.html" with rows=plan.proposed_unplaced only %}
+    </div>
+  {% endif %}
 {% endblock %}

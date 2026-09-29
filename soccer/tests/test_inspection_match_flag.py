@@ -1,140 +1,69 @@
+"""The results-entry grid flags uninspected teams for the match day."""
+
 import datetime
 import zoneinfo
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
 
-from core.tests.factories import (
-    TeamFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
-from soccer.inspection import team_inspection_status
-from soccer.models import Inspection
-from soccer.tests.factories import (
-    InspectionFactory,
-    LeagueInspectionProfileFactory,
-    MatchFactory,
-    RobotFactory,
-)
+from core.tests.factories import TeamFactory
+from soccer.inspection import tournament_today
+from soccer.tests.factories import LeagueInspectionProfileFactory, MatchFactory, RobotFactory
 
 pytestmark = pytest.mark.django_db
 
-
-def test_flag_helper_used_for_match_date():
-    """A match's two teams resolve to inspection statuses for the match day."""
-    day = datetime.date(2026, 6, 10)
-    home = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=1).league)
-    away = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=1).league)
-    r_home = RobotFactory(team=home, number=1)
-    InspectionFactory(robot=r_home, inspection_date=day, result=Inspection.Result.PASS)
-    # away has a robot but no inspection -> missing
-    RobotFactory(team=away, number=1)
-
-    assert team_inspection_status(home, day) == "ok"
-    assert team_inspection_status(away, day) == "missing"
+DAY = datetime.date(2026, 6, 10)
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
-
-
-def _schedule_on(match, day):
-    tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
-    match.scheduled_start = timezone.make_aware(
-        datetime.datetime.combine(day, datetime.time(9, 0)), tz
+def _uninspected_match(stage, day):
+    """A match on ``day`` whose teams each field one robot without a record."""
+    match = MatchFactory(
+        stage=stage,
+        home_team=TeamFactory(league=stage.league),
+        away_team=TeamFactory(league=stage.league),
     )
+    RobotFactory(team=match.home_team, number=1)
+    RobotFactory(team=match.away_team, number=1)
+    tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    match.scheduled_start = datetime.datetime.combine(day, datetime.time(9, 0), tzinfo=tz)
     match.save(update_fields=["scheduled_start"])
+    return match
 
 
-def test_results_entry_marks_uninspected_team(client):
-    day = datetime.date(2026, 6, 10)
-    match = MatchFactory()
-    # Make the match's league inspectable so the soft warning applies.
-    LeagueInspectionProfileFactory(league=match.stage.league)
-    # Home team has a robot but no inspection for the match day -> "missing".
-    RobotFactory(team=match.home_team, number=1)
-    _schedule_on(match, day)
+def _results_url(stage):
+    return reverse("soccer:results_entry", kwargs={"slug": stage.league.tournament.slug})
 
-    tournament = match.stage.league.tournament
-    client.force_login(_editor(tournament))
-    url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-    resp = client.get(url + "?date=2026-06-10")
+
+@pytest.mark.parametrize(
+    "inspectable, days_ahead, flagged",
+    [(True, None, True), (False, None, False), (True, 2, False)],
+)
+def test_results_entry_marks_uninspected_team(
+    editor_client, stage, inspectable, days_ahead, flagged
+):
+    if inspectable:
+        LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+    # Recording is today-only, so a future match can never be cleared ahead of time.
+    today = tournament_today(stage.league.tournament)
+    day = DAY if days_ahead is None else today + datetime.timedelta(days=days_ahead)
+    _uninspected_match(stage, day)
+    resp = editor_client.get(_results_url(stage), {"date": day.isoformat()})
     assert resp.status_code == 200
-    assert b"inspection-missing" in resp.content
+    assert (b"inspection-missing" in resp.content) is flagged
 
 
-def test_results_entry_no_marker_when_league_not_inspectable(client):
-    """A match whose league has no inspection profile shows no marker."""
-    day = datetime.date(2026, 6, 10)
-    match = MatchFactory()
-    # No LeagueInspectionProfile -> league is not inspectable.
-    RobotFactory(team=match.home_team, number=1)
-    _schedule_on(match, day)
+def test_results_entry_inspection_queries_do_not_grow_with_grid(editor_client, stage):
+    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
 
-    tournament = match.stage.league.tournament
-    client.force_login(_editor(tournament))
-    url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-    resp = client.get(url + "?date=2026-06-10")
-    assert resp.status_code == 200
-    assert b"inspection-missing" not in resp.content
-
-
-def test_results_entry_no_marker_for_future_match(client):
-    """Recording is today-only, so future matches can never be cleared
-    ahead of time — they must not carry a warning marker."""
-    match = MatchFactory()
-    LeagueInspectionProfileFactory(league=match.stage.league)
-    RobotFactory(team=match.home_team, number=1)  # uninspected
-    tournament = match.stage.league.tournament
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    future = timezone.now().astimezone(tz).date() + datetime.timedelta(days=2)
-    _schedule_on(match, future)
-
-    client.force_login(_editor(tournament))
-    url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-    resp = client.get(url + f"?date={future.isoformat()}")
-    assert resp.status_code == 200
-    assert b"inspection-missing" not in resp.content
-
-
-def test_results_entry_inspection_queries_constant_across_grid_size(client):
-    """The all-dates grid resolves inspection statuses in a batched call:
-    query count must not grow with the number of (team, match-day)
-    pairs. Guards against the per-pair fan-out (4 queries x teams x
-    days) this page shipped with."""
-    from django.db import connection
-    from django.test.utils import CaptureQueriesContext
-
-    def _grid_queries(n_days):
-        match = MatchFactory()
-        league = match.stage.league
-        tournament = league.tournament
-        LeagueInspectionProfileFactory(league=league, robots_per_team=1)
-        RobotFactory(team=match.home_team, number=1)
-        RobotFactory(team=match.away_team, number=1)
-        _schedule_on(match, datetime.date(2026, 6, 10))
-        stage = match.stage
-        for offset in range(1, n_days):
-            extra = MatchFactory(
-                stage=stage,
-                home_team=TeamFactory(league=league),
-                away_team=TeamFactory(league=league),
-            )
-            RobotFactory(team=extra.home_team, number=1)
-            RobotFactory(team=extra.away_team, number=1)
-            _schedule_on(extra, datetime.date(2026, 6, 10) + datetime.timedelta(days=offset))
-
-        client.force_login(_editor(tournament))
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    def grid_queries():
         with CaptureQueriesContext(connection) as ctx:
-            resp = client.get(url)  # no ?date= -> all days
-        assert resp.status_code == 200
-        client.logout()
+            assert editor_client.get(_results_url(stage)).status_code == 200
         return len(ctx)
 
-    # 1 day/2 teams vs 4 days/8 teams: same query count once batched.
-    assert _grid_queries(1) == _grid_queries(4)
+    _uninspected_match(stage, DAY)
+    baseline = grid_queries()
+    for offset in range(1, 4):
+        _uninspected_match(stage, DAY + datetime.timedelta(days=offset))
+    assert grid_queries() == baseline

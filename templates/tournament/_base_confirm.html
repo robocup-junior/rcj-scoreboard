@@ -1,0 +1,32 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{# Destructive confirm page: breadcrumb, heading, lead, warning box, error, POST form. #}
+
+{% block tournament_content %}
+{% block confirm_breadcrumb %}{% endblock %}
+<h2 class="h4 mb-3">{% block confirm_heading %}{% endblock %}</h2>
+
+{% block confirm_lead %}{% endblock %}
+
+<div class="alert alert-warning">
+  {% block confirm_warning %}{% endblock %}
+</div>
+
+{% block confirm_error %}
+  {% if delete_error %}
+    <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
+  {% endif %}
+{% endblock %}
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% block confirm_form_extra %}{% endblock %}
+  <div class="d-flex gap-2">
+    {% block confirm_submit %}
+      <button type="submit" class="btn btn-danger">{% block confirm_submit_label %}{% endblock %}</button>
+    {% endblock %}
+    <a class="btn btn-outline-secondary"
+       href="{% block confirm_cancel_url %}{% endblock %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

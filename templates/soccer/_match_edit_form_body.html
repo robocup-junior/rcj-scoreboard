@@ -1,50 +1,7 @@
-{% comment %}
-  Shared form-body partial used by both:
-  - templates/soccer/match_edit.html (normal edit flow)
-  - templates/soccer/match_edit_conflict.html (409 conflict flow,
-    rendered below the "current vs yours" side-by-side table)
-  Changes here affect both — keep field widgets, IDs, and the
-  .match-edit-forfeit visibility-toggle hook in sync.
-{% endcomment %}
+{# Shared by match_edit.html and match_edit_conflict.html. #}
 <div class="row row-cols-1 row-cols-md-2 g-3">
-  <div class="col">
-    <div class="panel p-3">
-      <div class="text-muted text-uppercase small">Home</div>
-      <div class="h5 mb-2">{{ match.home_team.name|default:match.home_placeholder }}</div>
-      {% if match.status == "completed" %}
-        {% if match.home_confirmed %}
-          <div class="mb-2"><span class="badge text-bg-success" data-confirmation="home">✓ Team confirmed</span></div>
-        {% else %}
-          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="home">Not confirmed</span></div>
-        {% endif %}
-      {% endif %}
-      <div class="input-group input-group-lg match-stepper">
-        <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
-        {{ form.home_goals }}
-        <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
-      </div>
-      {% if form.home_goals.errors %}<div class="invalid-feedback d-block">{{ form.home_goals.errors.0 }}</div>{% endif %}
-    </div>
-  </div>
-  <div class="col">
-    <div class="panel p-3">
-      <div class="text-muted text-uppercase small">Away</div>
-      <div class="h5 mb-2">{{ match.away_team.name|default:match.away_placeholder }}</div>
-      {% if match.status == "completed" %}
-        {% if match.away_confirmed %}
-          <div class="mb-2"><span class="badge text-bg-success" data-confirmation="away">✓ Team confirmed</span></div>
-        {% else %}
-          <div class="mb-2"><span class="badge text-bg-light text-muted border" data-confirmation="away">Not confirmed</span></div>
-        {% endif %}
-      {% endif %}
-      <div class="input-group input-group-lg match-stepper">
-        <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
-        {{ form.away_goals }}
-        <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
-      </div>
-      {% if form.away_goals.errors %}<div class="invalid-feedback d-block">{{ form.away_goals.errors.0 }}</div>{% endif %}
-    </div>
-  </div>
+  {% include "soccer/_match_edit_side.html" with label="Home" side="home" team_name=match.home_team.name|default:match.home_placeholder confirmed=match.home_confirmed field=form.home_goals %}
+  {% include "soccer/_match_edit_side.html" with label="Away" side="away" team_name=match.away_team.name|default:match.away_placeholder confirmed=match.away_confirmed field=form.away_goals %}
 </div>
 
 <div class="mt-3">

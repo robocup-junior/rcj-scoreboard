@@ -38,7 +38,9 @@ event day-to-day:
 
 The full product spec lives in
 [`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
-the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md).
+the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
+CatiGoal tournaments can be imported wholesale — the operator's guide
+is [`docs/catigoal.md`](docs/catigoal.md).
 
 ## Repository layout
 
@@ -46,11 +48,10 @@ the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md).
 |---|---|
 | `core/` | Users, regions, tournaments, leagues, stages, teams, venues, auth, scopes/permissions, `/healthz/` |
 | `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
-| `public/` | Public-facing views (placeholder; Phase 1 is host/editor-first) |
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |
-| `docs/` | Design specs, UI design language, deployment guide, mockups |
-| `tests/`, `*/tests/` | ~1900 pytest tests |
+| `docs/` | Design specs, UI design language, deployment + CatiGoal import guides, mockups |
+| `tests/`, `*/tests/` | pytest suite (`uv run pytest --collect-only -q` for the current count) |
 
 ## Getting started (local development)
 

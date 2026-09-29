@@ -49,7 +49,7 @@ from django.views.generic import TemplateView, View
 
 from core.mail_models import OutboundEmail
 from core.mail_views import send_outbound_email
-from core.mixins import HostRequiredMixin, _LeagueScopedMixin, _RoleGuardedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin, RoleRequiredMixin
 from core.richtext import sanitize_host_html
 from core.scopes import can_edit_tournament, tournaments_visible_to
 from rescue.documents import (
@@ -343,7 +343,7 @@ def sync_review_blocks(league, payload):
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView):
+class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for this league's review blocks +
     rubric questions -- INDEPENDENT of ``rescue.documents.
     RescueDocumentConfigView`` (the team-facing submission form builder).
@@ -357,7 +357,7 @@ class RescueReviewConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView
     template_name = "rescue/document_review_config.html"
 
     def _league(self):
-        return _require_rescue_league(self.get_league())
+        return _require_rescue_league(self.league)
 
     def get(self, request, *args, **kwargs):
         league = self._league()
@@ -417,7 +417,7 @@ class RescueReviewConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView
 # ---------------------------------------------------------------------------
 
 
-class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, TemplateView):
+class RescueDocumentReviewerListView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host screen to grant/revoke document-review rights
     via one full-roster checkbox form -- check who should review this
     league's document submissions, save once (feature request: "I dont
@@ -451,7 +451,7 @@ class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, Temp
     template_name = "rescue/document_reviewers.html"
 
     def _league(self):
-        return _require_rescue_league(self.get_league())
+        return _require_rescue_league(self.league)
 
     def get(self, request, *args, **kwargs):
         league = self._league()
@@ -557,7 +557,7 @@ class RescueDocumentReviewerListView(HostRequiredMixin, _LeagueScopedMixin, Temp
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, TemplateView):
+class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host screen assigning granted reviewers to specific
     review blocks -- the second, independent half of review setup (see
     :class:`RescueDocumentReviewerListView`'s docstring). One
@@ -572,7 +572,7 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
     template_name = "rescue/document_review_assignments.html"
 
     def _league(self):
-        return _require_rescue_league(self.get_league())
+        return _require_rescue_league(self.league)
 
     def _session_key(self, league):
         return f"rescue_review_assignment_import:{league.id}"
@@ -745,7 +745,7 @@ class RescueReviewAssignmentView(HostRequiredMixin, _LeagueScopedMixin, Template
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
+class RescueReviewStatusView(HostRequiredMixin, LeagueScopedMixin, View):
     """Per-reviewer completion status across every block/team they're
     assigned, with a per-reviewer "send reminder" action listing only
     their remaining (not-yet-submitted) assignments -- completed
@@ -755,7 +755,7 @@ class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
     template_name = "rescue/document_review_status.html"
 
     def _league(self):
-        return _require_rescue_league(self.get_league())
+        return _require_rescue_league(self.league)
 
     def get(self, request, *args, **kwargs):
         league = self._league()
@@ -874,7 +874,7 @@ class RescueReviewStatusView(HostRequiredMixin, _LeagueScopedMixin, View):
         return {"tournament": self.tournament, "league": league, "rows": rows}
 
 
-class _ReviewerOrHostRequiredMixin(_RoleGuardedMixin):
+class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
     """Allow hosts (``can_edit_tournament``) or a user granted
     ``RescueDocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
@@ -883,19 +883,19 @@ class _ReviewerOrHostRequiredMixin(_RoleGuardedMixin):
     override throughout ``rescue``.
 
     Overrides ``dispatch`` (rather than just ``has_required_role``)
-    because the base ``_RoleGuardedMixin`` gates on tournament
+    because the base ``RoleRequiredMixin`` gates on tournament
     *visibility* (``tournaments_visible_to``, host/editor/region-admin
     membership) before ever reaching the role check -- a reviewer with
     an ``INTERVIEW``-equivalent grant but no ``TournamentMembership`` row
     at all would 404 on a private tournament before this class's own
     role check ever runs, silently making the lightweight reviewer grant
     useless for exactly the "external reviewer, not a full host/editor"
-    case it exists for. This mirrors ``_ensure_visible_or_404``'s check
+    case it exists for. This mirrors ``ensure_visible``'s check
     but adds the reviewer-grant as a second, rescue-local way to be
     "visible", scoped to this view family only.
 
-    Must combine with ``_LeagueScopedMixin`` ahead of this class in the
-    bases list -- MRO resolves ``self.get_league()`` from there
+    Must combine with ``LeagueScopedMixin`` ahead of this class in the
+    bases list -- MRO resolves ``self.league`` from there
     regardless of position."""
 
     def _is_visible(self, user) -> bool:
@@ -903,22 +903,21 @@ class _ReviewerOrHostRequiredMixin(_RoleGuardedMixin):
             return True
         if not user.is_authenticated:
             return False
-        return RescueDocumentReviewer.objects.filter(user=user, league=self.get_league()).exists()
+        return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
     def has_required_role(self, user, tournament) -> bool:
         if can_edit_tournament(user, tournament):
             return True
-        return RescueDocumentReviewer.objects.filter(user=user, league=self.get_league()).exists()
+        return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
     def dispatch(self, request, *args, **kwargs):
-        self.tournament = self.get_tournament()
         if not self._is_visible(request.user):
             raise Http404
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied
-        return super(_RoleGuardedMixin, self).dispatch(request, *args, **kwargs)
+        return super(RoleRequiredMixin, self).dispatch(request, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -967,7 +966,7 @@ def _review_questions(league, allowed_block_ids=None):
     ]
 
 
-class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, _LeagueScopedMixin, TemplateView):
+class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
     """Every team in the league with a document submission, plus this
     reviewer's own progress on each. Every reviewer sees every team's
     row (the ``RescueDocumentReviewer`` grant is whole-league, not
@@ -979,7 +978,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, _LeagueScopedM
     template_name = "rescue/document_review_queue.html"
 
     def get(self, request, *args, **kwargs):
-        league = _require_rescue_league(self.get_league())
+        league = _require_rescue_league(self.league)
         documents = (
             RescueTeamDocument.objects.filter(profile__team__league=league)
             .select_related("profile__team")
@@ -1023,7 +1022,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, _LeagueScopedM
         )
 
 
-class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMixin, View):
+class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
     """Per-team scoring form: one numeric input per rubric question in
     the block(s) this reviewer is assigned to via
     ``RescueReviewAssignment`` -- a host reviewing sees every block
@@ -1048,7 +1047,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
         return can_edit_tournament(request.user, self.tournament)
 
     def get(self, request, *args, **kwargs):
-        league = _require_rescue_league(self.get_league())
+        league = _require_rescue_league(self.league)
         team, document = self._team_and_document(league)
         review, _created = RescueDocumentReview.objects.get_or_create(
             document=document, reviewer=request.user
@@ -1062,7 +1061,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, _LeagueScopedMi
         )
 
     def post(self, request, *args, **kwargs):
-        league = _require_rescue_league(self.get_league())
+        league = _require_rescue_league(self.league)
         team, document = self._team_and_document(league)
         review, _created = RescueDocumentReview.objects.get_or_create(
             document=document, reviewer=request.user

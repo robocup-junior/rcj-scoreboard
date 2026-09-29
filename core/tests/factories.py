@@ -1,5 +1,3 @@
-"""factory-boy factories for core models."""
-
 import datetime
 
 import factory
@@ -7,12 +5,8 @@ import factory
 
 class UserFactory(factory.django.DjangoModelFactory):
     class Meta:
-        # String form lets factory-boy resolve the model via Django's
-        # app registry on first use, not at module import time — safer
-        # if anything ever imports this file before Django is set up.
-        model = "core.User"
+        model = "core.User"  # string form resolves lazily, after Django setup
 
-    # `example.test` is reserved by RFC 6761 — guaranteed non-resolving.
     email = factory.Sequence(lambda n: f"user{n}@example.test")
 
 
@@ -59,7 +53,7 @@ class LeagueFactory(factory.django.DjangoModelFactory):
 
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"League {n}")
-    abbrev = factory.Sequence(lambda n: f"L{n:03d}")  # "L000", "L001", ...
+    abbrev = factory.Sequence(lambda n: f"L{n:03d}")
     league_type = "soccer"
     points_win = 3
     points_draw = 1
@@ -93,9 +87,6 @@ class VenueFactory(factory.django.DjangoModelFactory):
 
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"Field {n:02d}")
-    # Derive short_name from name so a single VenueFactory() call produces
-    # internally consistent labels ("Field 03" / "F03"), not numbers drawn
-    # from two independent sequences.
     short_name = factory.LazyAttribute(lambda o: o.name.replace("Field ", "F"))
 
 
@@ -104,18 +95,10 @@ class StageEntryFactory(factory.django.DjangoModelFactory):
         model = "core.StageEntry"
 
     stage = factory.SubFactory(StageFactory)
-    # Pin team to the stage's league so factory-built entries are
-    # semantically consistent. Callers can override:
-    # ``StageEntryFactory(stage=s, team=t)``.
     team = factory.LazyAttribute(lambda o: TeamFactory(league=o.stage.league))
 
 
 class StageRoundFactory(factory.django.DjangoModelFactory):
-    """Creates a StageRound with a sequential index per stage.
-
-    Callers that want a specific index should pass ``index=`` explicitly.
-    """
-
     class Meta:
         model = "core.StageRound"
 

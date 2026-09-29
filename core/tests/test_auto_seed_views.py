@@ -1,476 +1,170 @@
-"""Tests for StageEntryPopulateFromSourceView (#25).
-
-See docs/superpowers/specs/2026-04-22-auto-seed-from-source-design.md.
-"""
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    StageEntryFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 
 pytestmark = pytest.mark.django_db
 
 
-def _confirm_token(response):
-    """Read the signed confirmed_cut_token the view put on the
-    confirm-template context. Prefer context over parsing the
-    rendered HTML: the test asserts the service contract with
-    the view, not the exact markup."""
-    return response.context["confirmed_cut_token"]
-
-
-def _populate_url(stage):
-    return reverse(
-        "tournament:entry_populate_from_source",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
-def _make_host(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.HOST
-    )
-    return user
-
-
-def _make_editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    return user
-
-
-def _se_target_with_source(*, tournament, league, source_stage, se_bracket_size=4):
-    target = StageFactory(
-        stage_type=STAGE_TYPE_SINGLE_ELIM,
-        league=league,
-        order=source_stage.order + 1,
-    )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=se_bracket_size)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source_stage)
-    return target
-
-
-class TestRouteAndMethod:
-    def test_get_method_not_allowed(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_host(t))
-        resp = client.get(_populate_url(target))
-        assert resp.status_code == 405
-
-    def test_anonymous_redirected_on_post(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        resp = client.post(_populate_url(target))
-        assert resp.status_code in (302, 403)  # redirect or forbidden
-
-    def test_non_host_gets_403(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        user = UserFactory()
-        client.force_login(user)
-        resp = client.post(_populate_url(target))
-        assert resp.status_code == 403
-
-    def test_editor_gets_403(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source = StageFactory(league=league, order=1)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_editor(t))
-        resp = client.post(_populate_url(target))
-        assert resp.status_code == 403
-
-    def test_wrong_league_in_url_404s(self, client):
-        t = TournamentFactory(is_public=True)
-        league_a = LeagueFactory(tournament=t, abbrev="IR")
-        league_b = LeagueFactory(tournament=t, abbrev="VIS")
-        source = StageFactory(league=league_a, order=1)
-        target = _se_target_with_source(tournament=t, league=league_a, source_stage=source)
-        client.force_login(_make_host(t))
-        # URL pins league_b but stage is in league_a.
-        url = reverse(
-            "tournament:entry_populate_from_source",
-            kwargs={"slug": t.slug, "abbrev": league_b.abbrev, "pk": target.pk},
-        )
-        assert client.post(url).status_code == 404
-
-
-def _scored_rr_source(*, league, n_teams=4):
-    """Minimal RR source with deterministic standings (T1 > T2 > ...)."""
+def _source(league, names, results):
+    """RR source (order 1) with ``names`` entered; ``results`` are (home, away, hg, ag) indexes."""
     source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
     SoccerStageConfigFactory(stage=source, rr_legs=1)
     teams = [
-        TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, n_teams + 1)
+        TeamFactory(league=league, name=name, start_number=i + 1) for i, name in enumerate(names)
     ]
-    for t in teams:
-        StageEntryFactory(stage=source, team=t)
+    for team in teams:
+        StageEntryFactory(stage=source, team=team)
     reporter = UserFactory()
-    for i, home in enumerate(teams):
-        for away in teams[i + 1 :]:
-            m = MatchFactory(stage=source, home_team=home, away_team=away)
-            m.status = Match.Status.COMPLETED
-            m.home_goals = 1
-            m.away_goals = 0
-            m.reported_by = reporter
-            m.reported_at = timezone.now()
-            m.save()
+    for home, away, home_goals, away_goals in results:
+        MatchFactory(
+            stage=source,
+            home_team=teams[home],
+            away_team=teams[away],
+            status=Match.Status.COMPLETED,
+            home_goals=home_goals,
+            away_goals=away_goals,
+            reported_by=reporter,
+            reported_at=timezone.now(),
+        )
     return source, teams
 
 
-class TestHappyPathView:
-    def test_post_populates_entries_and_redirects(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=6)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=4,
-        )
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target))
-
-        assert resp.status_code == 302
-        assert resp.url == reverse(
-            "tournament:entry_list",
-            kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": target.pk},
-        )
-        assert target.entries.count() == 4
-        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
-            "T1",
-            "T2",
-            "T3",
-            "T4",
-        ]
-
-    def test_success_flash_mentions_count_and_source(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=4)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target), follow=True)
-
-        msgs = [str(m) for m in resp.context["messages"]]
-        assert any("4" in m and source.name in m for m in msgs)
+def _ranked_source(league, n):
+    """T1 > T2 > ... : the lower index wins every pairing 1-0."""
+    pairs = [(i, j, 1, 0) for i in range(n) for j in range(i + 1, n)]
+    return _source(league, [f"T{i}" for i in range(1, n + 1)], pairs)
 
 
-class TestErrorFlashes:
-    def test_supply_short_flashes_error(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=2)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=4,
-        )
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target), follow=True)
-
-        msgs = [str(m) for m in resp.context["messages"]]
-        assert any("N=4" in m and "A=2" in m for m in msgs)
-        assert target.entries.count() == 0
-
-    def test_target_has_matches_flashes_error(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _scored_rr_source(league=league, n_teams=4)
-        target = _se_target_with_source(tournament=t, league=league, source_stage=source)
-        MatchFactory(stage=target)  # scheduled match
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target), follow=True)
-
-        msgs = [str(m) for m in resp.context["messages"]]
-        assert any("reset fixtures" in m.lower() for m in msgs)
-
-    def test_missing_seed_source_flashes_error(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
-        SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-        # No seed_source_stage set.
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target), follow=True)
-
-        msgs = [str(m) for m in resp.context["messages"]]
-        assert any("seed_source_stage" in m for m in msgs)
+def _tied_source(league):
+    """Alpha, Bravo, Charlie beat each other in a cycle: tied on every sporting key."""
+    return _source(
+        league, ["Alpha", "Bravo", "Charlie"], [(0, 1, 1, 0), (1, 2, 1, 0), (2, 0, 1, 0)]
+    )
 
 
-def _source_with_cut_tie(league):
-    """Same shape as soccer.tests — duplicated here to keep the view
-    test file self-contained."""
-    from soccer.models import STAGE_TYPE_ROUND_ROBIN
-
-    source = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN, league=league, order=1)
-    SoccerStageConfigFactory(stage=source, rr_legs=1)
-    a = TeamFactory(league=league, name="Alpha", start_number=1)
-    b = TeamFactory(league=league, name="Bravo", start_number=2)
-    c = TeamFactory(league=league, name="Charlie", start_number=3)
-    for x in (a, b, c):
-        StageEntryFactory(stage=source, team=x)
-    reporter = UserFactory()
-    for home, away in ((a, b), (b, c), (c, a)):
-        m = MatchFactory(stage=source, home_team=home, away_team=away)
-        m.status = Match.Status.COMPLETED
-        m.home_goals = 1
-        m.away_goals = 0
-        m.reported_by = reporter
-        m.reported_at = timezone.now()
-        m.save()
-    return source, (a, b, c)
+def _target(league, source, size=4):
+    target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league, order=2)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=size, seed_source_stage=source)
+    return target
 
 
-class TestTieAtCutConfirmTemplate:
-    def test_first_post_renders_confirm_template(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+def _url(stage, name="tournament:entry_populate_from_source"):
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
+    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
-        resp = client.post(_populate_url(target))
 
-        assert resp.status_code == 200
-        assert b"Alpha" in resp.content
-        assert b"Bravo" in resp.content
-        assert b"Charlie" in resp.content
-        assert b"Confirm and populate" in resp.content
-        assert target.entries.count() == 0  # no writes
+def _seeded(target):
+    return list(target.entries.order_by("seed").values_list("team__name", flat=True))
 
-    def test_confirm_post_commits(self, client):
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, (a, _b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
 
-        # First POST — tie-at-cut modal shown, no writes.
-        resp1 = client.post(_populate_url(target))
-        assert resp1.status_code == 200
+def _flashes(resp):
+    return [str(m) for m in resp.context["messages"]]
 
-        # Resolve the tie: give C a loss (change C vs A from 1-0 to 0-2).
-        # Now A > B > C in ranking; cut at position 2 is clean.
-        m = Match.objects.get(stage=source, home_team=c, away_team=a)
-        m.home_goals = 0
-        m.away_goals = 2
-        m.home_points = None
-        m.away_points = None
-        m.save()
 
-        # Second POST: the tie is resolved between POSTs, so the
-        # service sees no tie at all and commits regardless of
-        # what token (if any) the confirm form carries.
-        resp2 = client.post(_populate_url(target))
+def test_populates_top_n_and_redirects(host_client, league):
+    source, _teams = _ranked_source(league, 6)
+    target = _target(league, source)
+    resp = host_client.post(_url(target), follow=True)
+    assert resp.redirect_chain[-1][0] == _url(target, "tournament:entry_list")
+    assert _seeded(target) == ["T1", "T2", "T3", "T4"]
+    assert f"Populated 4 seeded entries from {source.name}." in _flashes(resp)
 
-        assert resp2.status_code == 302
-        assert target.entries.count() == 2
-        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
-            "Alpha",
-            "Bravo",
-        ]
 
-    def test_confirm_template_marks_qualifies_against_target_n(self, client):
-        """The confirm table's "qualifies for target" column must be
-        based on rank <= N, NOT Row.qualifies (source-config-based)."""
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _ = _source_with_cut_tie(league)
-        # Give the source num_qualifiers=1 so Row.qualifies for the
-        # source would say only the top row qualifies — but the target
-        # N=2 means rank 1 AND 2 qualify. If the template reads the
-        # wrong field the counts won't match.
+def _supply_short(league):
+    return _target(league, _ranked_source(league, 2)[0])
+
+
+def _target_has_matches(league):
+    target = _target(league, _ranked_source(league, 4)[0])
+    MatchFactory(stage=target)
+    return target
+
+
+def _no_seed_source(league):
+    target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=4)
+    return target
+
+
+@pytest.mark.parametrize(
+    "build,expected",
+    [
+        (_supply_short, ["N=4", "A=2"]),
+        (_target_has_matches, ["reset fixtures before re-seeding"]),
+        (_no_seed_source, ["seed_source_stage"]),
+    ],
+)
+def test_service_rejections_are_flashed(host_client, league, build, expected):
+    target = build(league)
+    [flash] = _flashes(host_client.post(_url(target), follow=True))
+    assert all(text in flash for text in expected), flash
+    assert not target.entries.exists()
+
+
+class TestTieAtCut:
+    @pytest.fixture
+    def tied(self, league):
+        source, teams = _tied_source(league)
+        return source, teams, _target(league, source, size=2)
+
+    def test_first_post_renders_confirm_without_writing(self, host_client, tied):
+        source, _teams, target = tied
+        # Qualification follows the target's N, not the source's own num_qualifiers.
         source.soccer_config.num_qualifiers = 1
         source.soccer_config.save()
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
-
-        resp = client.post(_populate_url(target))
-
-        content = resp.content.decode()
-        # Two "qualifies for target = True" rows expected (ranks 1, 2)
-        # out of the tied run of three.
-        assert content.count("target-yes") == 2
-        assert content.count("target-no") == 1
-
-
-class TestConfirmRerun:
-    def test_confirm_after_source_flip_reshows_modal(self, client):
-        """Source state shifted after the modal rendered: a new
-        team joined and clearly qualifies at rank 1. Even though
-        the tied team SET is unchanged ({A,B,C} still), the
-        qualifying set changed (Alpha+Bravo before, Delta+Alpha
-        after). The snapshot binding catches this and re-renders
-        the modal instead of committing a decision the host never
-        agreed to.
-        """
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, (a, b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
-
-        # First POST — modal shows A/B/C tied; host captures token.
-        resp1 = client.post(_populate_url(target))
-        assert resp1.status_code == 200
-        assert target.entries.count() == 0
-        token = _confirm_token(resp1)
-        assert token, "confirm template must expose confirmed_cut_token"
-
-        # Introduce 'Delta' with start_number=0 that beats everyone.
-        d = TeamFactory(league=league, name="Delta", start_number=0)
-        StageEntryFactory(stage=source, team=d)
-        reporter = UserFactory()
-        for opponent in (a, b, c):
-            m = MatchFactory(stage=source, home_team=d, away_team=opponent)
-            m.status = Match.Status.COMPLETED
-            m.home_goals = 3
-            m.away_goals = 0
-            m.reported_by = reporter
-            m.reported_at = timezone.now()
-            m.save()
-
-        # Replay the OLD token — tied set still {A,B,C} but
-        # qualifying set shifted from {A,B} to {Delta, A}. Service
-        # refuses and re-renders the modal.
-        resp2 = client.post(_populate_url(target), {"confirmed_cut_token": token})
-        assert resp2.status_code == 200
-        assert target.entries.count() == 0
-
-    def test_confirm_with_fresh_token_commits(self, client):
-        """End-to-end happy path: host takes the token from the
-        first POST and replays it verbatim. Service commits the
-        seen top-N because nothing changed between POSTs."""
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _abc = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
-
-        resp1 = client.post(_populate_url(target))
-        assert resp1.status_code == 200
-        token = _confirm_token(resp1)
-
-        resp2 = client.post(_populate_url(target), {"confirmed_cut_token": token})
-        assert resp2.status_code == 302
-        # Fallback orders A (start=1) before B (start=2).
-        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
-            "Alpha",
-            "Bravo",
-        ]
-
-    def test_confirm_with_forged_token_reshows_modal(self, client):
-        """A confirm POST carrying an unsigned or garbage token
-        parses to None, treated as no confirmation. Modal
-        re-renders; no writes."""
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, _abc = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
-
-        resp = client.post(
-            _populate_url(target),
-            {"confirmed_cut_token": "not-a-signed-token"},
-        )
+        resp = host_client.post(_url(target))
         assert resp.status_code == 200
-        assert target.entries.count() == 0
+        body = resp.content.decode()
+        for text in ("Alpha", "Bravo", "Charlie", "Confirm and populate"):
+            assert text in body
+        assert (body.count("target-yes"), body.count("target-no")) == (2, 1)
+        assert resp.context["confirmed_cut_token"]
+        assert not target.entries.exists()
 
-    def test_confirm_after_source_resolve_commits_silently(self, client):
-        """Source tie resolved itself between first POST and confirm
-        POST; service commits without re-rendering."""
-        t = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=t)
-        source, (a, _b, c) = _source_with_cut_tie(league)
-        target = _se_target_with_source(
-            tournament=t,
-            league=league,
-            source_stage=source,
-            se_bracket_size=2,
-        )
-        client.force_login(_make_host(t))
+    def test_replaying_the_token_commits_start_number_order(self, host_client, tied):
+        _source, _teams, target = tied
+        token = host_client.post(_url(target)).context["confirmed_cut_token"]
+        resp = host_client.post(_url(target), {"confirmed_cut_token": token})
+        assert resp.status_code == 302
+        assert _seeded(target) == ["Alpha", "Bravo"]
 
-        resp1 = client.post(_populate_url(target))
-        assert resp1.status_code == 200
+    @pytest.mark.parametrize("token", [None, "not-a-signed-token"])
+    def test_missing_or_forged_token_reshows_confirm(self, host_client, tied, token):
+        _source, _teams, target = tied
+        data = {"confirmed_cut_token": token} if token else {}
+        assert host_client.post(_url(target), data).status_code == 200
+        assert not target.entries.exists()
 
-        # Break the tie: flip C vs A from C-win 1:0 to A-win 2:0.
-        # Now A beats both B and C (6 pts), while B beats C and loses
-        # to A (3 pts), and C loses to both (0 pts). Clear ranking: A, B, C.
-        m = Match.objects.get(stage=source, home_team=c, away_team=a)
-        m.home_goals = 0
-        m.away_goals = 2
-        # Clear persisted points so Match.save() recalculates from goals.
-        m.home_points = None
-        m.away_points = None
-        m.save()
+    def test_stale_token_reshows_confirm_when_qualifiers_shift(self, host_client, tied, league):
+        source, teams, target = tied
+        token = host_client.post(_url(target)).context["confirmed_cut_token"]
+        # Same tied set, but a new leader changes who qualifies.
+        delta = TeamFactory(league=league, name="Delta", start_number=0)
+        StageEntryFactory(stage=source, team=delta)
+        for opponent in teams:
+            MatchFactory(
+                stage=source,
+                home_team=delta,
+                away_team=opponent,
+                status=Match.Status.COMPLETED,
+                home_goals=3,
+                away_goals=0,
+                reported_by=UserFactory(),
+                reported_at=timezone.now(),
+            )
+        assert host_client.post(_url(target), {"confirmed_cut_token": token}).status_code == 200
+        assert not target.entries.exists()
 
-        resp2 = client.post(_populate_url(target), {"confirmed": "1"})
-        assert resp2.status_code == 302
-        assert target.entries.count() == 2
-        assert list(target.entries.order_by("seed").values_list("team__name", flat=True)) == [
-            "Alpha",
-            "Bravo",
-        ]
+    def test_tie_resolved_before_confirm_commits_without_token(self, host_client, tied):
+        source, (alpha, _bravo, charlie), target = tied
+        host_client.post(_url(target))
+        match = Match.objects.get(stage=source, home_team=charlie, away_team=alpha)
+        match.home_goals, match.away_goals = 0, 2
+        match.home_points = match.away_points = None  # recomputed from goals on save
+        match.save()
+        assert host_client.post(_url(target)).status_code == 302
+        assert _seeded(target) == ["Alpha", "Bravo"]

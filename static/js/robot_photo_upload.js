@@ -1,3 +1,6 @@
+// Robot photo upload: downscale/re-encode the chosen image in the browser
+// (max 1920px edge, JPEG 0.8) before POSTing, falling back to the original
+// file whenever that fails or does not shrink it.
 (() => {
   "use strict";
 
@@ -6,24 +9,7 @@
 
   function hasSupport() {
     const canvas = document.createElement("canvas");
-    return Boolean(
-      window.File &&
-        window.Blob &&
-        window.FormData &&
-        window.URL &&
-        canvas.getContext &&
-        canvas.toBlob
-    );
-  }
-
-  function setStatus(form, message) {
-    const status = form.querySelector("[data-robot-photo-status]");
-    if (status) status.textContent = message || "";
-  }
-
-  function setBusy(form, busy) {
-    const button = form.querySelector('button[type="submit"]');
-    if (button) button.disabled = busy;
+    return Boolean(window.FormData && window.URL && canvas.getContext && canvas.toBlob);
   }
 
   function jpgName(file) {
@@ -63,10 +49,7 @@
   function canvasToBlob(canvas) {
     return new Promise((resolve, reject) => {
       canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error("Could not encode image"));
-        },
+        (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode image"))),
         "image/jpeg",
         JPEG_QUALITY
       );
@@ -92,21 +75,14 @@
 
     const blob = await canvasToBlob(canvas);
     if (blob.size >= file.size) return file;
-    return new File([blob], jpgName(file), {
-      type: "image/jpeg",
-      lastModified: Date.now(),
-    });
+    return new File([blob], jpgName(file), { type: "image/jpeg", lastModified: Date.now() });
   }
 
   async function submitEnhanced(form, file) {
     const formData = new FormData(form);
     formData.set("image", file, file.name);
-    // redirect: "manual" stops fetch from silently following the view's 302.
-    // Auto-following would issue a hidden GET that renders the page and drains
-    // the queued Django flash messages before the user's real navigation, so
-    // the success/error toast would never show. The upload view always
-    // redirects back to this same robot page, so reloading re-runs that GET
-    // with the messages still queued.
+    // redirect: "manual" keeps fetch from following the view's 302, which would
+    // drain the queued flash messages before the reload below renders them.
     await fetch(form.action, {
       method: "POST",
       body: formData,
@@ -119,32 +95,29 @@
   function enhanceForm(form) {
     const input = form.querySelector("[data-robot-photo-input]");
     if (!input || !hasSupport()) return;
+    const status = form.querySelector("[data-robot-photo-status]");
+    const button = form.querySelector('button[type="submit"]');
+    const setStatus = (message) => {
+      if (status) status.textContent = message;
+    };
+    const setBusy = (busy) => {
+      if (button) button.disabled = busy;
+    };
 
     form.addEventListener("submit", async (event) => {
       const file = input.files && input.files[0];
       if (!file) return;
 
       event.preventDefault();
-      setBusy(form, true);
-      setStatus(form, "Preparing photo…");
-
-      let uploadFile = file;
-      try {
-        uploadFile = await optimizeFile(file);
-      } catch (_error) {
-        uploadFile = file;
-      }
-
-      setStatus(
-        form,
-        uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…"
-      );
-
+      setBusy(true);
+      setStatus("Preparing photo…");
+      const uploadFile = await optimizeFile(file).catch(() => file);
+      setStatus(uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
       try {
         await submitEnhanced(form, uploadFile);
       } catch (_error) {
-        setBusy(form, false);
-        setStatus(form, "Upload failed. Please try again.");
+        setBusy(false);
+        setStatus("Upload failed. Please try again.");
       }
     });
   }

@@ -1,0 +1,14 @@
+{# ``breadcrumbs``: [(label, url_or_None), ...]; a None url marks the current page. #}
+{% if breadcrumbs %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    {% for label, url in breadcrumbs %}
+      {% if url %}
+        <li class="breadcrumb-item"><a href="{{ url }}">{{ label }}</a></li>
+      {% else %}
+        <li class="breadcrumb-item active" aria-current="page">{{ label }}</li>
+      {% endif %}
+    {% endfor %}
+  </ol>
+</nav>
+{% endif %}

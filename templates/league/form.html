@@ -1,10 +1,7 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "crud/form.html" %}
 {% load static %}
 
-{% block tournament_content %}
-<h2 class="h4 mb-3">{{ form_title }}</h2>
-<form method="post" novalidate>
-  {% csrf_token %}
+{% block form_fields %}
   {% include "tournament/_form_field.html" with field=form.name %}
   {% include "tournament/_form_field.html" with field=form.abbrev %}
   {% include "tournament/_form_field.html" with field=form.league_type %}
@@ -31,16 +28,8 @@
     </p>
     {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
   </div>
+{% endblock %}
 
-  {% if form.non_field_errors %}
-    <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-  {% endif %}
-
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
-    <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
-  </div>
-</form>
+{% block form_after %}
 <script src="{% static 'js/league_type_toggle.js' %}" defer></script>
 {% endblock %}

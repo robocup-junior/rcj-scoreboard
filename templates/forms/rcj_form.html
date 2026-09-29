@@ -1,6 +1,4 @@
-{# Project-default {{ form }} template (see core.forms_rendering). #}
-{# Bootstrap-shaped: non-field errors as an alert, then one mb-3 block #}
-{# per visible field via the same partial the hand-rolled pages use. #}
+{# Default {{ form }} layout (core.forms_rendering): same field partial as hand-rolled pages. #}
 {% if form.non_field_errors %}
   <div class="alert alert-danger" role="alert">
     {{ form.non_field_errors }}

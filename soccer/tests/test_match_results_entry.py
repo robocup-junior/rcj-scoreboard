@@ -1,900 +1,344 @@
-"""Integration tests for the results-entry grid (#28)."""
+"""Results-entry grid and its per-row JSON submit endpoint."""
 
-import datetime as _dt
-import json as _json
-from urllib.parse import quote
+import datetime as dt
+import json
+import zoneinfo
 
 import pytest
+from auditlog.models import LogEntry
+from django.test import Client
 from django.urls import reverse
-from django.utils import timezone as _tz
+from django.utils import timezone
 
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TeamFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
-from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from core.models import Stage
+from core.tests.factories import LeagueFactory, StageFactory, VenueFactory
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.services.match_writes import commit_match_result_cas, completion_payload
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
+VERSION = object()  # placeholder replaced by the match's real version
 
-_URL_SAFE = "!$&'()*+,;=/~:@"
+
+def _today(tournament):
+    return timezone.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
 
 
-def _tournament_with_match(public=True):
-    tournament = TournamentFactory(is_public=public)
-    league = LeagueFactory(tournament=tournament)
-    stage = StageFactory(league=league)
-    home = TeamFactory(league=league)
-    away = TeamFactory(league=league)
-    match = MatchFactory(
+def _at(tournament, day, hour=10):
+    return dt.datetime.combine(day, dt.time(hour), tzinfo=zoneinfo.ZoneInfo(tournament.timezone))
+
+
+def _grid_url(tournament):
+    return reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+
+
+def _json_url(match):
+    slug = match.stage.league.tournament.slug
+    return reverse("soccer:match_result_json", kwargs={"slug": slug, "code": match.code})
+
+
+def _edit_url(match):
+    slug = match.stage.league.tournament.slug
+    return reverse("soccer:match_edit", kwargs={"slug": slug, "code": match.code})
+
+
+def _post(client, match, body):
+    return client.post(_json_url(match), data=json.dumps(body), content_type="application/json")
+
+
+def _score(match, home=1, away=0, **extra):
+    return {"home_goals": home, "away_goals": away, "version": match.version, **extra}
+
+
+@pytest.fixture
+def match(stage):
+    return MatchFactory(stage=stage)
+
+
+def test_url_patterns(tournament, match):
+    assert _grid_url(tournament) == f"/t/{tournament.slug}/matches/enter/"
+    assert _json_url(match).startswith(f"/t/{tournament.slug}/matches/")
+    assert _json_url(match).endswith("/result.json")
+
+
+@pytest.mark.parametrize("target", ["grid", "json"])
+def test_access(client_for, tournament, match, target):
+    url, method = (_grid_url(tournament), "get") if target == "grid" else (_json_url(match), "post")
+    assert_access(client_for, url, method=method, anon=404)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, method=method, anon="login", viewer=403)
+
+
+def test_grid_lists_only_scheduled_rows(editor_client, tournament, stage, match):
+    completed = MatchFactory(stage=stage)
+    Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
+
+    content = editor_client.get(_grid_url(tournament)).content.decode()
+
+    assert match.code in content
+    assert completed.code not in content
+    assert f'data-submit-url="{_json_url(match)}"' in content
+    assert 'name="version"' in content
+    jump = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
+    assert f'action="{jump}"' in content
+    assert 'name="code"' in content
+
+
+@pytest.fixture
+def filter_rows(tournament, league, stage):
+    today = _today(tournament)
+    venue = VenueFactory(tournament=tournament)
+    other_stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="OTHER"))
+    return {
+        "today_venue": MatchFactory(
+            stage=stage, venue=venue, scheduled_start=_at(tournament, today)
+        ),
+        "other_league": MatchFactory(stage=other_stage, scheduled_start=_at(tournament, today, 11)),
+        "later": MatchFactory(
+            stage=stage, scheduled_start=_at(tournament, today + dt.timedelta(3))
+        ),
+        "venue": venue,
+        "today": today,
+    }
+
+
+ALL_ROWS = {"today_venue", "other_league", "later"}
+
+
+@pytest.mark.parametrize(
+    "params,visible",
+    [
+        ({}, ALL_ROWS),
+        ({"date": "all"}, ALL_ROWS),
+        ({"date": "bogus"}, ALL_ROWS),
+        ({"league": "IR", "date": "all"}, {"today_venue", "later"}),
+        ({"venue": "VENUE", "date": "all"}, {"today_venue"}),
+        ({"venue": "²", "date": "all"}, ALL_ROWS),
+        ({"venue": "abc", "date": "all"}, ALL_ROWS),
+        ({"date": "TODAY"}, {"today_venue", "other_league"}),
+    ],
+)
+def test_grid_filters(editor_client, tournament, filter_rows, params, visible):
+    substitutions = {"VENUE": filter_rows["venue"].id, "TODAY": filter_rows["today"].isoformat()}
+    params = {key: substitutions.get(value, value) for key, value in params.items()}
+
+    response = editor_client.get(_grid_url(tournament), params)
+
+    assert response.status_code == 200
+    for name in ALL_ROWS:
+        assert (filter_rows[name].code.encode() in response.content) == (name in visible), name
+
+
+def test_date_filter_uses_tournament_timezone(editor_client, tournament, stage):
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+    # 22:00 UTC on the 22nd is 07:00 on the 23rd in Tokyo.
+    match = MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 4, 22, 22, tzinfo=dt.UTC))
+
+    local_day = editor_client.get(_grid_url(tournament), {"date": "2026-04-23"})
+    utc_day = editor_client.get(_grid_url(tournament), {"date": "2026-04-22"})
+
+    assert match.code.encode() in local_day.content
+    assert match.code.encode() not in utc_day.content
+
+
+def test_invalid_tournament_timezone_falls_back_to_utc(editor_client, tournament, stage):
+    type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+    utc_today = timezone.now().astimezone(dt.UTC).date()
+    today_match = MatchFactory(
+        stage=stage, scheduled_start=dt.datetime.combine(utc_today, dt.time(12), tzinfo=dt.UTC)
+    )
+    tomorrow_match = MatchFactory(
         stage=stage,
-        home_team=home,
-        away_team=away,
-        status=Match.Status.SCHEDULED,
+        scheduled_start=dt.datetime.combine(
+            utc_today + dt.timedelta(1), dt.time(12), tzinfo=dt.UTC
+        ),
     )
-    return tournament, match
+
+    unfiltered = editor_client.get(_grid_url(tournament))
+    filtered = editor_client.get(_grid_url(tournament), {"date": utc_today.isoformat()})
+
+    assert unfiltered.status_code == filtered.status_code == 200
+    assert today_match.code.encode() in unfiltered.content
+    assert tomorrow_match.code.encode() in unfiltered.content
+    assert today_match.code.encode() in filtered.content
+    assert tomorrow_match.code.encode() not in filtered.content
 
 
-def _editor(tournament):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    return user
+def test_json_completes_match(editor_client, editor, match):
+    # A hand-entered result clears any earlier referee-app confirmation.
+    Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
+    match.refresh_from_db()
+    old_version = match.version
+
+    response = _post(editor_client, match, _score(match, 3, 1))
+
+    assert response.status_code == 200
+    match.refresh_from_db()
+    assert response.json() == {
+        "ok": True,
+        "code": match.code,
+        "home_goals": 3,
+        "away_goals": 1,
+        "home_points": match.home_points,
+        "away_points": match.away_points,
+        "version": old_version + 1,
+        "propagation_failed": False,
+    }
+    assert match.status == Match.Status.COMPLETED
+    assert (match.home_goals, match.away_goals) == (3, 1)
+    assert match.reported_by == editor
+    assert match.reported_at is not None
+    assert (match.home_confirmed, match.away_confirmed) == (False, False)
+    entry = LogEntry.objects.get_for_object(match).latest("timestamp")
+    assert entry.action == LogEntry.Action.UPDATE
+    assert entry.actor == editor
+    assert {"status", "home_goals", "away_goals"} <= set(entry.changes_dict)
 
 
-def _today_in(tournament):
-    """Today as the given tournament sees it (its IANA timezone)."""
-    import zoneinfo
-
-    return _tz.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
-
-
-class TestResultsEntryURLs:
-    def test_grid_url_reverses(self):
-        tournament, _ = _tournament_with_match()
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        assert url == f"/t/{tournament.slug}/matches/enter/"
-
-    def test_result_json_url_reverses(self):
-        tournament, match = _tournament_with_match()
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        expected = f"/t/{tournament.slug}/matches/{quote(match.code, safe=_URL_SAFE)}/result.json"
-        assert url == expected
-
-
-class TestGridGet:
-    def test_editor_sees_scheduled_match(self, client):
-        tournament, match = _tournament_with_match()
-        today = _today_in(tournament)
-        Match.objects.filter(pk=match.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert response.status_code == 200
-        assert match.code.encode() in response.content
-        # Row carries submit URL + hidden version.
-        submit_url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        assert f'data-submit-url="{submit_url}"'.encode() in response.content
-        assert b'name="version"' in response.content
-
-    def test_non_scheduled_matches_excluded(self, client):
-        tournament, scheduled = _tournament_with_match()
-        today = _today_in(tournament)
-        Match.objects.filter(pk=scheduled.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        league = scheduled.stage.league
-        completed = MatchFactory(
-            stage=scheduled.stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(11, 0))),
-        )
-        Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert scheduled.code.encode() in response.content
-        assert completed.code.encode() not in response.content
-
-
-class TestGridJumpForm:
-    def test_grid_renders_jump_form(self, client):
-        # The "Jump to match code" form lives in the grid header (#28
-        # rehoming). It posts to soccer:dashboard_jump_to_match (the URL
-        # name is a backwards-compat artefact; the form's home is the grid).
-        tournament, _ = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        action = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
-        assert f'action="{action}"'.encode() in response.content
-        assert b'name="code"' in response.content
-
-
-class TestGridPermissions:
-    def test_anonymous_public_redirects_to_login(self, client):
-        tournament, _ = _tournament_with_match(public=True)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert response.status_code == 302
-        assert "/accounts/login/" in response["Location"]
-
-    def test_anonymous_private_404s(self, client):
-        tournament, _ = _tournament_with_match(public=False)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert response.status_code == 404
-
-    def test_member_not_editor_forbidden(self, client):
-        tournament, _ = _tournament_with_match(public=True)
-        non_member = UserFactory()
-        client.force_login(non_member)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert response.status_code == 403
-
-
-class TestGridFilters:
-    def test_filter_by_league(self, client):
-        tournament, a = _tournament_with_match()
-        other_league = LeagueFactory(tournament=tournament, abbrev="OTHER")
-        other_stage = StageFactory(league=other_league)
-        b = MatchFactory(
-            stage=other_stage,
-            home_team=TeamFactory(league=other_league),
-            away_team=TeamFactory(league=other_league),
-            status=Match.Status.SCHEDULED,
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"league": a.stage.league.abbrev, "date": "all"})
-        assert a.code.encode() in response.content
-        assert b.code.encode() not in response.content
-
-    def test_filter_by_venue(self, client):
-        from core.tests.factories import VenueFactory
-
-        tournament, a = _tournament_with_match()
-        venue = VenueFactory(tournament=tournament)
-        Match.objects.filter(pk=a.pk).update(venue=venue)
-        b = MatchFactory(
-            stage=a.stage,
-            home_team=TeamFactory(league=a.stage.league),
-            away_team=TeamFactory(league=a.stage.league),
-            status=Match.Status.SCHEDULED,
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"venue": venue.id, "date": "all"})
-        assert a.code.encode() in response.content
-        assert b.code.encode() not in response.content
-
-    def test_filter_by_date(self, client):
-        tournament, a = _tournament_with_match()
-        today = _today_in(tournament)
-        other = today + _dt.timedelta(days=3)
-        Match.objects.filter(pk=a.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        b = MatchFactory(
-            stage=a.stage,
-            home_team=TeamFactory(league=a.stage.league),
-            away_team=TeamFactory(league=a.stage.league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"date": today.isoformat()})
-        assert a.code.encode() in response.content
-        assert b.code.encode() not in response.content
-
-    def test_invalid_date_silently_dropped(self, client):
-        tournament, a = _tournament_with_match()
-        today = _today_in(tournament)
-        Match.objects.filter(pk=a.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"date": "bogus"})
-        assert response.status_code == 200
-        assert a.code.encode() in response.content
-
-    def test_default_shows_all_dates(self, client):
-        # No date= param → no date filter. Editors landing on the page see
-        # every scheduled match across the tournament; nothing is hidden
-        # until they choose a specific date. Two matches on different days
-        # are both required so this assertion would not silently pass on
-        # an empty grid.
-        tournament, future_match = _tournament_with_match()
-        today = _today_in(tournament)
-        other = today + _dt.timedelta(days=3)
-        Match.objects.filter(pk=future_match.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
-        )
-        league = future_match.stage.league
-        today_match = MatchFactory(
-            stage=future_match.stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url)
-        assert today_match.code.encode() in response.content
-        assert future_match.code.encode() in response.content
-
-    def test_default_date_uses_tournament_timezone(self, client):
-        # 22:00 UTC on 2026-04-22 is 09:00 on 2026-04-23 in Asia/Tokyo. The
-        # grid must show this match as "tomorrow" for a Tokyo tournament,
-        # not as "today" — and a literal `?date=2026-04-23` filter must hit it.
-        import zoneinfo
-
-        tournament = TournamentFactory(is_public=True, timezone="Asia/Tokyo")
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league)
-        late_evening_utc = _dt.datetime(2026, 4, 22, 22, 0, tzinfo=_dt.UTC)
-        match = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=late_evening_utc,
-        )
-        tokyo = zoneinfo.ZoneInfo("Asia/Tokyo")
-        tokyo_date = late_evening_utc.astimezone(tokyo).date()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        # Filter by the Tokyo-local date (2026-04-23) — must match.
-        response = client.get(url, {"date": tokyo_date.isoformat()})
-        assert match.code.encode() in response.content
-        # Filter by the UTC date (2026-04-22) — must NOT match.
-        response = client.get(url, {"date": "2026-04-22"})
-        assert match.code.encode() not in response.content
-
-    def test_date_all_returns_all_rows(self, client):
-        tournament, a = _tournament_with_match()
-        today = _today_in(tournament)
-        other = today + _dt.timedelta(days=3)
-        Match.objects.filter(pk=a.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(other, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        response = client.get(url, {"date": "all"})
-        assert a.code.encode() in response.content
-
-    def test_invalid_tournament_timezone_falls_back_to_utc(self, client):
-        # A corrupted tournament.timezone (e.g. via direct DB edit or
-        # fixture import) must not 500 the grid; we log + render against
-        # UTC so editors keep working while a host fixes the value.
-        # Probe BOTH halves of the contract: the page returns 200 with no
-        # filter applied, and an explicit `?date=` filter still computes
-        # in UTC (not Django's TIME_ZONE). UTC-today is used so the test
-        # stays stable across DST boundaries without freezing time.
-        tournament = TournamentFactory(is_public=True)
-        # Bypass the model validator with a raw .update() so an invalid
-        # IANA string actually lands in the row (full_clean would reject it).
-        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league)
-        utc_today = _tz.now().astimezone(_dt.UTC).date()
-        utc_tomorrow = utc_today + _dt.timedelta(days=1)
-        match_today_utc = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_dt.datetime.combine(utc_today, _dt.time(12, 0), tzinfo=_dt.UTC),
-        )
-        match_tomorrow_utc = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-            scheduled_start=_dt.datetime.combine(utc_tomorrow, _dt.time(12, 0), tzinfo=_dt.UTC),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        # No date= param → no filter; both matches appear regardless of tz.
-        response = client.get(url)
-        assert response.status_code == 200
-        assert match_today_utc.code.encode() in response.content
-        assert match_tomorrow_utc.code.encode() in response.content
-        # Explicit `?date=<utc-today>` filter must compute the day window
-        # in UTC since the tournament's tz is unparseable. UTC-today
-        # appears, UTC-tomorrow does not.
-        response = client.get(url, {"date": utc_today.isoformat()})
-        assert response.status_code == 200
-        assert match_today_utc.code.encode() in response.content
-        assert match_tomorrow_utc.code.encode() not in response.content
-
-
-def _post_json(client, url, body):
-    # Django's test client sets csrftoken automatically when enforce_csrf_checks
-    # is False (default), so no X-CSRFToken header is required for the happy path.
-    return client.post(url, data=_json.dumps(body), content_type="application/json")
-
-
-class TestJSONHappyPath:
-    def test_completes_match_and_returns_json(self, client):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {"home_goals": 3, "away_goals": 1, "version": match.version},
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["ok"] is True
-        assert body["code"] == match.code
-        assert body["home_goals"] == 3
-        assert body["away_goals"] == 1
-        assert body["version"] == match.version + 1
-        assert body["propagation_failed"] is False
-
-        match.refresh_from_db()
-        assert match.status == Match.Status.COMPLETED
-        assert match.home_goals == 3
-        assert match.away_goals == 1
-        assert match.reported_by == editor
-        assert match.reported_at is not None
-
-    def test_completion_clears_referee_confirmations(self, client):
-        # A host completing via the grid enters the result by hand; any prior
-        # referee-app confirmation no longer applies. _build_completion_payload
-        # resets both flags to False. (Normally a SCHEDULED row already carries
-        # False; seeding True pins the reset site directly.)
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
-        match.refresh_from_db()
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {"home_goals": 2, "away_goals": 0, "version": match.version},
-        )
-        assert response.status_code == 200
-        match.refresh_from_db()
-        assert match.status == Match.Status.COMPLETED
-        assert match.home_confirmed is False
-        assert match.away_confirmed is False
-
-    def test_writes_auditlog_entry(self, client):
-        # Audit-parity contract between /edit/ and the JSON endpoint: both
-        # write paths must emit a LogEntry with the right actor/action and
-        # at least the user-visible result fields (status + the goals the
-        # user actually entered) in the diff. We deliberately do NOT pin
-        # version / updated_at — those are bookkeeping side effects that
-        # change shape if the audit-field list is ever reordered.
-        from auditlog.models import LogEntry
-        from django.contrib.contenttypes.models import ContentType
-
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        ct = ContentType.objects.get_for_model(Match)
-        before = LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).count()
-
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": match.version})
-        entries = LogEntry.objects.filter(content_type=ct, object_pk=str(match.pk)).order_by(
-            "-timestamp"
-        )
-        assert entries.count() == before + 1
-        entry = entries.first()
-        assert entry.action == LogEntry.Action.UPDATE
-        assert entry.actor == editor
-        for field in ("status", "home_goals", "away_goals"):
-            assert field in entry.changes_dict
-
-
-class TestJSONShadowValidation:
-    def test_unresolved_placeholder_returns_422(self, client):
-        # A scheduled match without resolved teams must not be writable
-        # via the JSON endpoint, even with the right version.
-        tournament, match = _tournament_with_match()
-        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
-        match.refresh_from_db()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 1, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 422
-        body = response.json()
-        assert body["reason"] == "invalid"
-        assert "__all__" in body["errors"]
-
-    def test_single_elim_tie_rejected(self, client):
-        # Model invariant: SE matches must not end in a tie. /edit/ enforces
-        # this via shadow validation; the JSON endpoint must too.
-        from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-        from soccer.models import STAGE_TYPE_SINGLE_ELIM
-        from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-
-        tournament = TournamentFactory(is_public=True)
-        league = LeagueFactory(tournament=tournament)
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-        SoccerStageConfigFactory(stage=stage)
-        match = MatchFactory(
-            stage=stage,
-            home_team=TeamFactory(league=league),
-            away_team=TeamFactory(league=league),
-            status=Match.Status.SCHEDULED,
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 2, "away_goals": 2, "version": match.version}
-        )
-        assert response.status_code == 422
-        body = response.json()
-        assert body["reason"] == "invalid"
-        match.refresh_from_db()
-        assert match.status == Match.Status.SCHEDULED
-
-
-class TestJSONInputHardening:
-    @pytest.mark.parametrize(
-        "value",
-        [True, False, 1.5, "1.5", "1e3", " 1 ", "+1", "-1"],
-    )
-    def test_rejects_non_integer_goals(self, client, value):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {"home_goals": value, "away_goals": 0, "version": match.version},
-        )
-        assert response.status_code == 422, value
-        assert "home_goals" in response.json()["errors"]
-        match.refresh_from_db()
-        assert match.status == Match.Status.SCHEDULED
-
-    def test_rejects_oversized_goals(self, client):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {"home_goals": 2_147_483_648, "away_goals": 0, "version": match.version},
-        )
-        assert response.status_code == 422
-        assert "home_goals" in response.json()["errors"]
-
-    def test_rejects_nul_byte_in_comment(self, client):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {
-                "home_goals": 1,
-                "away_goals": 0,
-                "version": match.version,
-                "comment": "before\x00after",
-            },
-        )
-        assert response.status_code == 422
-        assert "comment" in response.json()["errors"]
-        match.refresh_from_db()
-        assert match.status == Match.Status.SCHEDULED
-
-    @pytest.mark.parametrize("value", [False, 0, [], {}])
-    def test_rejects_non_string_comment(self, client, value):
-        # `body.get("comment") or ""` would silently coerce False/0/[] to ""
-        # (the truthy-or idiom hides falsy non-strings); ensure those land
-        # as 422 like other type errors instead of saving as empty.
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {
-                "home_goals": 1,
-                "away_goals": 0,
-                "version": match.version,
-                "comment": value,
-            },
-        )
-        assert response.status_code == 422, value
-        assert "comment" in response.json()["errors"]
-
-
-class TestJSONConflict:
-    def test_stale_version_while_scheduled_returns_409_conflict(self, client):
-        # Build a same-status, version-bumped state by hand so we exercise
-        # the CAS-version-mismatch path specifically. (A naive "submit twice"
-        # second submit lands on a COMPLETED row and is correctly refused
-        # as terminal, not conflict — see TestJSONShadowValidation.)
-        tournament, match = _tournament_with_match()
-        original_version = match.version
-        Match.objects.filter(pk=match.pk).update(version=original_version + 1)
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client,
-            url,
-            {"home_goals": 5, "away_goals": 5, "version": original_version},
-        )
-        assert response.status_code == 409
-        body = response.json()
-        assert body["ok"] is False
-        assert body["reason"] == "conflict"
-        assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
-        assert body["current"]["version"] == original_version + 1
-        # Row state untouched.
-        match.refresh_from_db()
-        assert match.status == Match.Status.SCHEDULED
-        assert match.home_goals is None
-        assert match.away_goals is None
-
-
-class TestJSONTerminal:
-    def test_cancelled_match_returns_409_terminal(self, client):
-        tournament, match = _tournament_with_match()
-        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 1, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 409
-        body = response.json()
-        assert body["ok"] is False
-        assert body["reason"] == "terminal"
-        assert body["edit_url"].endswith(f"/matches/{quote(match.code, safe=_URL_SAFE)}/edit/")
-
-    @pytest.mark.parametrize(
-        "completed_status",
-        [Match.Status.COMPLETED, Match.Status.FORFEITED],
-    )
-    def test_already_completed_or_forfeited_returns_409(self, client, completed_status):
-        # The grid only renders status=SCHEDULED rows, but the JSON URL is
-        # reachable directly. Anything past the SCHEDULED state must be
-        # refused — corrections go through /edit/'s richer UX.
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        Match.objects.filter(pk=match.pk).update(
-            status=completed_status,
-            home_goals=1,
-            away_goals=1,
-            reported_by=editor,
-        )
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 5, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 409
-        assert response.json()["reason"] == "terminal"
-        match.refresh_from_db()
-        assert match.home_goals == 1  # unchanged
-
-
-class TestJSONInvalid:
-    @pytest.mark.parametrize(
-        "body,expected_field",
-        [
-            ({"home_goals": -1, "away_goals": 0, "version": 0}, "home_goals"),
-            ({"home_goals": 0, "away_goals": "x", "version": 0}, "away_goals"),
-            ({"home_goals": 0, "away_goals": 0}, "version"),
-            ({"home_goals": None, "away_goals": 0, "version": 0}, "home_goals"),
+@pytest.mark.parametrize(
+    "body,field",
+    [
+        *[
+            ({"home_goals": bad, "away_goals": 0, "version": VERSION}, "home_goals")
+            for bad in [True, False, 1.5, "1.5", "1e3", " 1 ", "+1", "-1", -1, None, 2**31]
         ],
+        ({"home_goals": 0, "away_goals": "x", "version": VERSION}, "away_goals"),
+        ({"home_goals": 0, "away_goals": 0}, "version"),
+        *[
+            ({"home_goals": 1, "away_goals": 0, "version": VERSION, "comment": bad}, "comment")
+            for bad in ["before\x00after", False, 0, [], {}]
+        ],
+    ],
+)
+def test_json_invalid_input_is_422(editor_client, match, body, field):
+    body = {key: match.version if value is VERSION else value for key, value in body.items()}
+
+    response = _post(editor_client, match, body)
+
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["ok"] is False
+    assert payload["reason"] == "invalid"
+    assert field in payload["errors"]
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
+def test_json_malformed_body_is_422(editor_client, match):
+    response = editor_client.post(
+        _json_url(match), data="not json", content_type="application/json"
     )
-    def test_invalid_input_returns_422(self, client, body, expected_field):
-        tournament, match = _tournament_with_match()
-        body = dict(body)
-        # Patch "version" to the real value where the case provides one so
-        # the test isolates the specific field we care about.
-        if body.get("version") == 0 and "version" in body:
-            body["version"] = match.version
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(client, url, body)
-        assert response.status_code == 422
-        payload = response.json()
-        assert payload["ok"] is False
-        assert payload["reason"] == "invalid"
-        assert expected_field in payload["errors"]
-
-    def test_malformed_json_returns_422(self, client):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = client.post(url, data="not json", content_type="application/json")
-        assert response.status_code == 422
-        assert response.json()["reason"] == "invalid"
+    assert response.status_code == 422
+    assert response.json()["reason"] == "invalid"
 
 
-class TestJSONPropagation:
-    def test_propagation_failure_still_commits(self, client, monkeypatch):
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        client.force_login(editor)
-
-        def _boom(*args, **kwargs):
-            raise RuntimeError("downstream exploded")
-
-        import soccer.services.match_writes as writes_module
-
-        monkeypatch.setattr(writes_module, "resolve_downstream_placeholders", _boom)
-
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 2, "away_goals": 2, "version": match.version}
-        )
-        assert response.status_code == 200
-        body = response.json()
-        assert body["ok"] is True
-        assert body["propagation_failed"] is True
-        match.refresh_from_db()
-        assert match.status == Match.Status.COMPLETED
+def test_json_unresolved_placeholder_is_422(editor_client, match):
+    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    response = _post(editor_client, match, _score(match))
+    assert response.status_code == 422
+    assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
 
 
-class TestJSONPermissions:
-    def test_anonymous_public_redirects_to_login(self, client):
-        tournament, match = _tournament_with_match(public=True)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 302
+def test_json_single_elim_tie_fails_shadow_validation(editor_client, league):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage)
+    match = MatchFactory(stage=stage)
 
-    def test_anonymous_private_404s(self, client):
-        tournament, match = _tournament_with_match(public=False)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 404
+    response = _post(editor_client, match, _score(match, 2, 2))
 
-    def test_member_not_editor_forbidden(self, client):
-        tournament, match = _tournament_with_match(public=True)
-        non_member = UserFactory()
-        client.force_login(non_member)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = _post_json(
-            client, url, {"home_goals": 0, "away_goals": 0, "version": match.version}
-        )
-        assert response.status_code == 403
-
-    def test_csrf_required(self):
-        # CSRF middleware contract: a same-origin POST without
-        # X-CSRFToken (the JS module's normal header) must be rejected.
-        from django.test import Client
-
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
-        enforce_client = Client(enforce_csrf_checks=True)
-        enforce_client.force_login(editor)
-        url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        response = enforce_client.post(
-            url,
-            data=_json.dumps({"home_goals": 1, "away_goals": 0, "version": match.version}),
-            content_type="application/json",
-        )
-        assert response.status_code == 403
+    assert response.status_code == 422
+    assert response.json()["reason"] == "invalid"
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
 
 
-class TestEndpointBulkSubmit:
-    # Server-side coverage for the rapid-entry loop the JS module drives in
-    # the browser. The JS focus / Enter / ghost-list flow itself is verified
-    # by manual QA (see the PR description) — these tests only assert the
-    # endpoint happily handles a back-to-back run with no shared state
-    # bleeding between rows.
-    def test_ten_sequential_submits_succeed(self, client):
-        tournament, first = _tournament_with_match()
-        league = first.stage.league
-        stage = first.stage
-        matches = [first] + [
-            MatchFactory(
-                stage=stage,
-                home_team=TeamFactory(league=league),
-                away_team=TeamFactory(league=league),
-                status=Match.Status.SCHEDULED,
-            )
-            for _ in range(9)
-        ]
-        editor = _editor(tournament)
-        client.force_login(editor)
-        for m in matches:
-            url = reverse(
-                "soccer:match_result_json",
-                kwargs={"slug": tournament.slug, "code": m.code},
-            )
-            r = _post_json(client, url, {"home_goals": 1, "away_goals": 0, "version": m.version})
-            assert r.status_code == 200, (m.code, r.status_code, r.content)
-            assert r.json()["ok"] is True
+def test_json_stale_version_is_409_conflict(editor_client, match):
+    stale = match.version
+    Match.objects.filter(pk=match.pk).update(version=stale + 1)
 
-        for m in matches:
-            m.refresh_from_db()
-            assert m.status == Match.Status.COMPLETED
-            assert m.home_goals == 1
-            assert m.away_goals == 0
+    response = _post(editor_client, match, {"home_goals": 5, "away_goals": 5, "version": stale})
 
-    def test_grid_hides_matches_after_completion(self, client):
-        tournament, match = _tournament_with_match()
-        # Pin scheduled_start to today so default date=today keeps it visible.
-        today = _today_in(tournament)
-        Match.objects.filter(pk=match.pk).update(
-            scheduled_start=_tz.make_aware(_dt.datetime.combine(today, _dt.time(10, 0))),
-        )
-        editor = _editor(tournament)
-        client.force_login(editor)
-        grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-        pre = client.get(grid_url)
-        assert match.code.encode() in pre.content
-
-        json_url = reverse(
-            "soccer:match_result_json",
-            kwargs={"slug": tournament.slug, "code": match.code},
-        )
-        _post_json(
-            client,
-            json_url,
-            {"home_goals": 2, "away_goals": 1, "version": match.version},
-        )
-        post = client.get(grid_url)
-        assert match.code.encode() not in post.content
+    assert response.status_code == 409
+    assert response.json() == {
+        "ok": False,
+        "reason": "conflict",
+        "edit_url": _edit_url(match),
+        "current": {
+            "status": "scheduled",
+            "home_goals": None,
+            "away_goals": None,
+            "version": stale + 1,
+        },
+    }
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
 
 
-class TestCommitMatchResultCasStageLock:
-    """Regression: commit_match_result_cas must take a per-Stage SFU.
+@pytest.mark.parametrize(
+    "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
+)
+def test_json_non_scheduled_is_409_terminal(editor_client, match, status):
+    Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
-    Without the lock, a concurrent unfreeze POST can wipe the row between
-    the CAS and the editor's "Saved" response, producing silent data loss.
-    With the lock, unfreeze-first serialisation drives the CAS to a miss
-    (0 rows updated → returns False → 409 to editor) rather than silently
-    destroying the editor's write.
-    """
+    response = _post(editor_client, match, _score(match, 5, 0))
 
-    def test_commit_match_result_cas_takes_stage_lock(self, monkeypatch):
-        from django.db.models import F
+    assert response.status_code == 409
+    assert response.json() == {"ok": False, "reason": "terminal", "edit_url": _edit_url(match)}
+    match.refresh_from_db()
+    assert match.home_goals == 1
 
-        from core.models import Stage
-        from soccer.views import commit_match_result_cas
 
-        tournament, match = _tournament_with_match()
-        editor = _editor(tournament)
+def test_json_propagation_failure_still_commits(editor_client, match, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("downstream exploded")
 
-        calls = []
-        original_sfu = Stage.objects.select_for_update
+    monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
 
-        def _capture_sfu(*args, **kwargs):
-            calls.append(True)
-            return original_sfu(*args, **kwargs)
+    response = _post(editor_client, match, _score(match, 2, 2))
 
-        monkeypatch.setattr(Stage.objects, "select_for_update", _capture_sfu)
+    assert response.status_code == 200
+    assert response.json()["propagation_failed"] is True
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
 
-        payload = {
-            "status": Match.Status.COMPLETED,
-            "home_goals": 2,
-            "away_goals": 1,
-            "home_points": tournament.points_win,
-            "away_points": 0,
-            "comment": "",
-            "reported_by": editor,
-            "reported_at": _tz.now(),
-            "version": F("version") + 1,
-            "updated_at": _tz.now(),
-        }
 
-        ok = commit_match_result_cas(
-            match=match,
-            payload=payload,
-            submitted_version=match.version,
-            actor=editor,
-        )
+def test_json_requires_csrf(editor, match):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(editor)
+    assert _post(client, match, _score(match)).status_code == 403
 
-        assert ok is True
-        assert calls, (
-            "commit_match_result_cas must call Stage.objects.select_for_update() "
-            "to serialise with stage-level destructive operations (unfreeze, etc.)."
-        )
+
+def test_sequential_submits_leave_the_grid(editor_client, tournament, stage):
+    matches = [MatchFactory(stage=stage) for _ in range(3)]
+    assert all(m.code.encode() in editor_client.get(_grid_url(tournament)).content for m in matches)
+
+    for m in matches:
+        assert _post(editor_client, m, _score(m)).json()["ok"] is True
+
+    grid = editor_client.get(_grid_url(tournament)).content
+    for m in matches:
+        m.refresh_from_db()
+        assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
+        assert m.code.encode() not in grid
+
+
+def test_commit_cas_takes_stage_lock(editor, match, monkeypatch):
+    # Serialises with stage unfreeze so it cannot wipe the row mid-save.
+    calls = []
+    original = Stage.objects.select_for_update
+
+    def capture(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(Stage.objects, "select_for_update", capture)
+    payload = completion_payload(match, 2, 1, "", editor)
+
+    assert commit_match_result_cas(
+        match=match, payload=payload, submitted_version=match.version, actor=editor
+    )
+    assert calls

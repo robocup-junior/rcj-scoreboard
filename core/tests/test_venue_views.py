@@ -1,746 +1,261 @@
-"""Tests for Venue + VenueAvailability CRUD views (#13)."""
-
 import datetime
 
 import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import (
-    LeagueFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-    VenueFactory,
-)
+from core.models import Venue
+from core.nav import append_next
+from core.tests.factories import LeagueFactory, TournamentFactory, VenueFactory
+from core.views import venue as venue_views
+from soccer.models import VenueAvailability
 from soccer.tests.factories import VenueAvailabilityFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-
-def _list_url(t, league):
-    return reverse(
-        "tournament:venue_list",
-        kwargs={"slug": t.slug, "abbrev": league.abbrev},
-    )
+BACK = "/back/to/autoplace/"
+BACK_ENCODED = "next=%2Fback%2Fto%2Fautoplace%2F"
+VENUE_DATA = {"name": "Field 01", "short_name": "F1"}
 
 
-def _detail_url(t, league, venue):
-    return reverse(
-        "tournament:venue_detail",
-        kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": venue.pk},
-    )
+def _url(name, league, venue=None, window=None):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    if venue is not None:
+        kwargs["pk"] = venue.pk
+    if window is not None:
+        kwargs["aid"] = window.pk
+    return reverse(f"tournament:{name}", kwargs=kwargs)
 
 
-def _make_pinned_venue(league, **kwargs):
-    """Create a venue and pin it to ``league`` via the M2M — the per-
-    league views only see venues whose M2M includes the URL league."""
+def _pinned_venue(league, **kwargs):
     venue = VenueFactory(tournament=league.tournament, **kwargs)
     venue.leagues.set([league])
     return venue
 
 
-# ---------------------------------------------------------------------------
-# VenueListView — read visibility
-# ---------------------------------------------------------------------------
+def _window_data(date, **extra):
+    return {"date": date.isoformat(), "starts_at": "09:00", "ends_at": "12:00", **extra}
 
 
-def test_list_view_public_tournament_visible_to_anon(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    _make_pinned_venue(league, name="Field 01")
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
-    assert b"Field 01" in response.content
+@pytest.fixture
+def venue(league):
+    return _pinned_venue(league, name="Main Pitch")
 
 
-def test_list_view_private_tournament_404s_for_anon(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    _make_pinned_venue(league)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 404
+@pytest.fixture
+def window(venue):
+    return VenueAvailabilityFactory(venue=venue)
 
 
-def test_list_view_editor_sees_list(client):
-    t = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
-    client.force_login(user)
-    response = client.get(_list_url(t, league))
-    assert response.status_code == 200
+def test_read_views_visibility(client_for, league, venue):
+    for url in (_url("venue_list", league), _url("venue_detail", league, venue)):
+        assert_access(client_for, url, anon=404, viewer=404, editor=200, host=200)
 
 
-def test_list_view_hides_universal_and_other_league_venues(client):
-    """Per Q4/Q3a: the per-league list only shows venues whose M2M
-    includes this league. Universal venues (empty M2M) and other-
-    league venues are invisible here."""
-    t = TournamentFactory(is_public=True)
-    ir = LeagueFactory(tournament=t, abbrev="IR")
-    vis = LeagueFactory(tournament=t, abbrev="VIS")
-    _make_pinned_venue(ir, name="IR Field")
-    VenueFactory(tournament=t, name="Universal")
-    _make_pinned_venue(vis, name="VIS Field")
-    response = client.get(_list_url(t, ir))
-    assert response.status_code == 200
-    assert b"IR Field" in response.content
-    assert b"Universal" not in response.content
-    assert b"VIS Field" not in response.content
+def test_read_views_public_to_anon(client, public_tournament, league, venue):
+    for url in (_url("venue_list", league), _url("venue_detail", league, venue)):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert b"Main Pitch" in response.content
 
 
-# ---------------------------------------------------------------------------
-# VenueDetailView — basic render + cross-league tampering
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name,with_venue,with_window",
+    [
+        ("venue_create", False, False),
+        ("venue_edit", True, False),
+        ("venue_delete", True, False),
+        ("availability_create", True, False),
+        ("availability_edit", True, True),
+        ("availability_delete", True, True),
+    ],
+)
+def test_mutating_views_are_host_only(client_for, league, window, name, with_venue, with_window):
+    url = _url(name, league, window.venue if with_venue else None, window if with_window else None)
+    assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", editor=403)
 
 
-def test_detail_view_renders_venue(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league, name="Field 07")
-    response = client.get(_detail_url(t, league, venue))
-    assert response.status_code == 200
-    assert b"Field 07" in response.content
+@pytest.mark.parametrize("name", ["venue_delete", "availability_delete"])
+def test_http_delete_is_rejected(host_client, league, window, name):
+    wid = window if name == "availability_delete" else None
+    assert host_client.delete(_url(name, league, window.venue, wid)).status_code == 405
 
 
-def test_detail_view_cross_league_tampering_404s(client):
-    """A venue pinned to VIS is invisible under an IR URL."""
-    t = TournamentFactory(is_public=True)
-    ir = LeagueFactory(tournament=t, abbrev="IR")
-    vis = LeagueFactory(tournament=t, abbrev="VIS")
-    venue = _make_pinned_venue(vis)
-    response = client.get(_detail_url(t, ir, venue))
-    assert response.status_code == 404
+def test_list_shows_only_this_leagues_venues(host_client, tournament, league, venue):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    VenueFactory(tournament=tournament, name="Universal")
+    _pinned_venue(vis, name="VIS Field")
+    body = host_client.get(_url("venue_list", league)).content
+    assert b"Main Pitch" in body
+    assert b"Universal" not in body
+    assert b"VIS Field" not in body
 
 
-# ---------------------------------------------------------------------------
-# VenueCreateView
-# ---------------------------------------------------------------------------
+def test_other_league_venue_and_window_404(host_client, tournament, league, venue):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    assert host_client.get(_url("venue_detail", league, _pinned_venue(vis))).status_code == 404
+    other_window = VenueAvailabilityFactory(venue=_pinned_venue(league, name="B"))
+    url = _url("availability_edit", league, venue, other_window)
+    assert host_client.get(url).status_code == 404
 
 
-def _create_url(t, league):
-    return reverse(
-        "tournament:venue_create",
-        kwargs={"slug": t.slug, "abbrev": league.abbrev},
-    )
-
-
-def _host(t):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.HOST)
-    return user
-
-
-def _editor(t):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=t, role=TournamentMembership.Role.EDITOR)
-    return user
-
-
-def test_venue_create_host_happy_path(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1"},
-    )
-    assert response.status_code == 302
-    venue = t.venues.get(name="Field 01")
+def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
+    response = host_client.post(_url("venue_create", league), VENUE_DATA)
+    assert response.url == _url("venue_list", league)
+    venue = tournament.venues.get(name="Field 01")
     assert list(venue.leagues.values_list("pk", flat=True)) == [league.pk]
 
 
-def test_venue_create_editor_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_editor(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1"},
-    )
-    assert response.status_code == 403
-
-
-def test_venue_create_duplicate_name_surfaces_form_error(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    VenueFactory(tournament=t, name="Field 01")
-    client.force_login(_host(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1"},
-    )
-    assert response.status_code == 200  # re-render with form error
+def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
+    VenueFactory(tournament=tournament, name="Field 01")
+    response = host_client.post(_url("venue_create", league), VENUE_DATA)
+    assert response.status_code == 200
     assert response.context["form"].non_field_errors()
 
 
-# ---------------------------------------------------------------------------
-# VenueUpdateView
-# ---------------------------------------------------------------------------
-
-
-def _edit_url(t, league, venue):
-    return reverse(
-        "tournament:venue_edit",
-        kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": venue.pk},
-    )
-
-
-def test_venue_update_preserves_admin_set_multi_league(client):
-    """Admin-created multi-league venues must survive an edit from
-    the per-league UI: the view MUST NOT re-assign venue.leagues on
-    edit."""
-    t = TournamentFactory(is_public=True)
-    ir = LeagueFactory(tournament=t, abbrev="IR")
-    vis = LeagueFactory(tournament=t, abbrev="VIS")
-    venue = VenueFactory(tournament=t, name="Shared")
-    venue.leagues.set([ir, vis])
-    client.force_login(_host(t))
-    response = client.post(
-        _edit_url(t, ir, venue),
-        data={"name": "Shared Renamed 2", "short_name": "SR2"},
-    )
+def test_update_keeps_multi_league_membership(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    venue = VenueFactory(tournament=tournament, name="Shared 1")
+    venue.leagues.set([league, vis])
+    data = {"name": "Shared 2", "short_name": "S2"}
+    response = host_client.post(_url("venue_edit", league, venue), data)
     assert response.status_code == 302
     venue.refresh_from_db()
-    assert venue.name == "Shared Renamed 2"
-    assert set(venue.leagues.values_list("pk", flat=True)) == {ir.pk, vis.pk}
+    assert venue.name == "Shared 2"
+    assert set(venue.leagues.values_list("pk", flat=True)) == {league.pk, vis.pk}
 
 
-# ---------------------------------------------------------------------------
-# VenueDeleteView
-# ---------------------------------------------------------------------------
-
-
-def _delete_url(t, league, venue):
-    return reverse(
-        "tournament:venue_delete",
-        kwargs={"slug": t.slug, "abbrev": league.abbrev, "pk": venue.pk},
-    )
-
-
-def test_venue_delete_host_happy_path(client):
-    from core.models import Venue
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league, name="To Delete")
-    client.force_login(_host(t))
-    response = client.post(_delete_url(t, league, venue))
-    assert response.status_code == 302
-    assert not Venue.objects.filter(pk=venue.pk).exists()
-
-
-def test_venue_delete_editor_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_editor(t))
-    response = client.post(_delete_url(t, league, venue))
-    assert response.status_code == 403
-
-
-def test_venue_delete_cascades_availability(client):
-    from core.models import Venue
-    from soccer.models import VenueAvailability
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    VenueAvailabilityFactory(venue=venue)
-    VenueAvailabilityFactory(venue=venue)
-    venue_pk = venue.pk
-    client.force_login(_host(t))
-    response = client.post(_delete_url(t, league, venue))
-    assert response.status_code == 302
+def test_delete_cascades_availability(host_client, league, window):
+    venue_pk = window.venue.pk
+    response = host_client.post(_url("venue_delete", league, window.venue))
+    assert response.url == _url("venue_list", league)
     assert not Venue.objects.filter(pk=venue_pk).exists()
-    assert VenueAvailability.objects.filter(venue_id=venue_pk).count() == 0
+    assert not VenueAvailability.objects.filter(venue_id=venue_pk).exists()
 
 
-# ---------------------------------------------------------------------------
-# AvailabilityCreateView
-# ---------------------------------------------------------------------------
+def test_delete_of_a_row_that_vanished_under_the_lock_is_a_404(
+    host_client, league, venue, monkeypatch
+):
+    # SQLite ignores select_for_update, so this covers the vanished-row path, not a lock wait.
+    real = venue_views.VenueDeleteView.get_object
 
+    def get_then_lose_the_race(self, queryset=None):
+        obj = real(self, queryset)
+        Venue.objects.filter(pk=obj.pk).delete()
+        return obj
 
-def _avail_create_url(t, league, venue):
-    return reverse(
-        "tournament:availability_create",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": venue.pk,
-        },
-    )
+    monkeypatch.setattr(venue_views.VenueDeleteView, "get_object", get_then_lose_the_race)
 
+    response = host_client.post(_url("venue_delete", league, venue))
 
-def test_availability_create_host_inside_range_no_warning(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-    )
-    assert response.status_code == 302
-    assert venue.availability.count() == 1
-    msgs = list(get_messages(response.wsgi_request))
-    assert all(m.level_tag != "warning" for m in msgs)
-
-
-def test_availability_create_host_outside_range_emits_warning(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    outside = t.end_date + datetime.timedelta(days=3)
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": outside.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-    )
-    assert response.status_code == 302
-    assert venue.availability.count() == 1
-    msgs = list(get_messages(response.wsgi_request))
-    warnings = [m for m in msgs if m.level_tag == "warning"]
-    assert len(warnings) == 1
-    assert "outside the tournament window" in str(warnings[0])
-
-
-def test_availability_create_editor_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_editor(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-    )
-    assert response.status_code == 403
-
-
-# ---------------------------------------------------------------------------
-# AvailabilityUpdateView
-# ---------------------------------------------------------------------------
-
-
-def _avail_edit_url(t, league, venue, window):
-    return reverse(
-        "tournament:availability_edit",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": venue.pk,
-            "aid": window.pk,
-        },
-    )
-
-
-def test_availability_update_host_happy_path(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_edit_url(t, league, venue, window),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "10:00",
-            "ends_at": "11:30",
-        },
-    )
-    assert response.status_code == 302
-    window.refresh_from_db()
-    assert window.starts_at == datetime.time(10, 0)
-    assert window.ends_at == datetime.time(11, 30)
-
-
-def test_availability_update_cross_venue_tampering_404s(client):
-    """A window belonging to venue B is invisible under venue A's URL."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue_a = _make_pinned_venue(league, name="A")
-    venue_b = _make_pinned_venue(league, name="B")
-    window_b = VenueAvailabilityFactory(venue=venue_b)
-    client.force_login(_host(t))
-    response = client.get(_avail_edit_url(t, league, venue_a, window_b))
     assert response.status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# AvailabilityDeleteView
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("offset_days,warns", [(0, False), (5, True)])
+def test_availability_create_warns_outside_range(
+    host_client, tournament, league, venue, offset_days, warns
+):
+    date = tournament.start_date + datetime.timedelta(days=offset_days)
+    response = host_client.post(_url("availability_create", league, venue), _window_data(date))
+    assert response.url == _url("venue_detail", league, venue)
+    assert venue.availability.count() == 1
+    warnings = [m for m in get_messages(response.wsgi_request) if m.level_tag == "warning"]
+    assert len(warnings) == int(warns)
+    if warns:
+        assert "outside the tournament window" in str(warnings[0])
 
 
-def _avail_delete_url(t, league, venue, window):
-    return reverse(
-        "tournament:availability_delete",
-        kwargs={
-            "slug": t.slug,
-            "abbrev": league.abbrev,
-            "pk": venue.pk,
-            "aid": window.pk,
-        },
-    )
-
-
-def test_availability_delete_host_happy_path(client):
-    from soccer.models import VenueAvailability
-
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_host(t))
-    response = client.post(_avail_delete_url(t, league, venue, window))
-    assert response.status_code == 302
+def test_availability_update_and_delete(host_client, tournament, league, venue, window):
+    data = {"date": tournament.start_date.isoformat(), "starts_at": "10:00", "ends_at": "11:30"}
+    response = host_client.post(_url("availability_edit", league, venue, window), data)
+    assert response.url == _url("venue_detail", league, venue)
+    window.refresh_from_db()
+    assert (window.starts_at, window.ends_at) == (datetime.time(10, 0), datetime.time(11, 30))
+    response = host_client.post(_url("availability_delete", league, venue, window))
+    assert response.url == _url("venue_detail", league, venue)
     assert not VenueAvailability.objects.filter(pk=window.pk).exists()
 
 
-def test_availability_delete_editor_forbidden(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    window = VenueAvailabilityFactory(venue=venue)
-    client.force_login(_editor(t))
-    response = client.post(_avail_delete_url(t, league, venue, window))
-    assert response.status_code == 403
+@pytest.fixture
+def stolen(league):
+    """A foreign-tournament venue wrongly linked to ``league`` (the signal guard bypassed)."""
+    venue = VenueFactory(tournament=TournamentFactory(), name="Stolen Field")
+    Venue.leagues.through.objects.create(venue=venue, league=league)
+    return venue
 
 
-# ---------------------------------------------------------------------------
-# Cross-tournament authorization boundary
-#
-# Regression for codex review #13 round 1: a corrupt M2M row that links a
-# venue from tournament B to a league in tournament A must not let
-# tournament A operate on tournament B's venue. The DB does not enforce
-# `Venue.leagues` ⊆ `Venue.tournament.leagues`, so the views must.
-# ---------------------------------------------------------------------------
-
-
-def _corrupt_cross_tournament_setup():
-    """Build (tournament_a, league_a, tournament_b, venue_b) where
-    venue_b.tournament == tournament_b but venue_b.leagues includes
-    league_a (the corrupt invariant). Returns the four objects.
-
-    Writes the through table directly to bypass the m2m_changed signal
-    that now guards against exactly this invariant violation. This
-    simulates pre-existing corrupt data (e.g. from a data migration
-    that pre-dated the signal guard)."""
-    from core.models import Venue
-
-    t_a = TournamentFactory(is_public=True)
-    league_a = LeagueFactory(tournament=t_a, abbrev="IR")
-    t_b = TournamentFactory(is_public=True)
-    venue_b = VenueFactory(tournament=t_b, name="Stolen Field")
-    # Bypass the m2m_changed signal — simulates corrupt DB state.
-    Venue.leagues.through.objects.create(venue=venue_b, league=league_a)
-    return t_a, league_a, t_b, venue_b
-
-
-def test_cross_tournament_list_does_not_leak_other_tournament_venue(client):
-    t_a, league_a, _, _venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
-    response = client.get(_list_url(t_a, league_a))
-    assert response.status_code == 200
-    assert b"Stolen Field" not in response.content
-
-
-def test_cross_tournament_detail_404s(client):
-    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
-    response = client.get(_detail_url(t_a, league_a, venue_b))
-    assert response.status_code == 404
-
-
-def test_cross_tournament_edit_404s_and_does_not_rewrite_tournament(client):
-    """The most dangerous path: a per-league edit POST in tournament A
-    must not be allowed to mutate venue B's tournament FK or any other
-    field. The view must 404 before the form runs."""
-    t_a, league_a, _t_b, venue_b = _corrupt_cross_tournament_setup()
-    original_tournament_id = venue_b.tournament_id
-    client.force_login(_host(t_a))
-    response = client.post(
-        _edit_url(t_a, league_a, venue_b),
-        data={"name": "Hijacked", "short_name": "HJ"},
-    )
-    assert response.status_code == 404
-    venue_b.refresh_from_db()
-    assert venue_b.tournament_id == original_tournament_id
-    assert venue_b.name == "Stolen Field"
-
-
-def test_cross_tournament_delete_404s(client):
-    from core.models import Venue
-
-    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
-    response = client.post(_delete_url(t_a, league_a, venue_b))
-    assert response.status_code == 404
-    assert Venue.objects.filter(pk=venue_b.pk).exists()
-
-
-def test_cross_tournament_availability_create_404s(client):
-    """A POST to availability_create under a corrupt cross-tournament
-    venue URL must 404 before any availability row is written."""
-    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    client.force_login(_host(t_a))
-    response = client.post(
-        _avail_create_url(t_a, league_a, venue_b),
-        data={
-            "date": t_a.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-    )
-    assert response.status_code == 404
-    assert venue_b.availability.count() == 0
-
-
-def test_cross_tournament_availability_edit_404s(client):
-    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    window = VenueAvailabilityFactory(venue=venue_b)
+def test_cross_tournament_venue_is_invisible(host_client, tournament, league, stolen):
+    window = VenueAvailabilityFactory(venue=stolen)
     original_starts = window.starts_at
-    client.force_login(_host(t_a))
-    response = client.post(
-        _avail_edit_url(t_a, league_a, venue_b, window),
-        data={
-            "date": t_a.start_date.isoformat(),
-            "starts_at": "10:00",
-            "ends_at": "11:00",
-        },
-    )
-    assert response.status_code == 404
+    assert b"Stolen Field" not in host_client.get(_url("venue_list", league)).content
+    assert host_client.get(_url("venue_detail", league, stolen)).status_code == 404
+    posts = {
+        "venue_edit": (None, {"name": "Hijacked 1", "short_name": "H1"}),
+        "venue_delete": (None, {}),
+        "availability_create": (None, _window_data(tournament.start_date)),
+        "availability_edit": (window, _window_data(tournament.start_date, starts_at="10:00")),
+        "availability_delete": (window, {}),
+    }
+    for name, (aid, data) in posts.items():
+        assert host_client.post(_url(name, league, stolen, aid), data).status_code == 404, name
+    stolen.refresh_from_db()
+    assert stolen.name == "Stolen Field"
+    assert stolen.tournament_id != tournament.pk
     window.refresh_from_db()
     assert window.starts_at == original_starts
+    assert stolen.availability.count() == 1
 
 
-def test_cross_tournament_availability_delete_404s(client):
-    from soccer.models import VenueAvailability
-
-    t_a, league_a, _, venue_b = _corrupt_cross_tournament_setup()
-    window = VenueAvailabilityFactory(venue=venue_b)
-    client.force_login(_host(t_a))
-    response = client.post(_avail_delete_url(t_a, league_a, venue_b, window))
-    assert response.status_code == 404
-    assert VenueAvailability.objects.filter(pk=window.pk).exists()
-
-
-# ---------------------------------------------------------------------------
-# Guided "no dead-end" navigation: ``next`` carry-vs-consume + back link
-#
-# VenueCreateView CARRIES ``next`` (intermediate step) by redirecting to
-# venue_detail with ``?next=`` preserved; AvailabilityCreateView CONSUMES
-# it (terminal step that satisfies the precondition) by redirecting
-# straight to the validated ``next``.
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "next_value,expect_detail", [(None, False), (BACK, True), ("https://evil.com", False)]
+)
+def test_venue_create_carries_safe_next_to_detail(
+    host_client, tournament, league, next_value, expect_detail
+):
+    data = VENUE_DATA | ({"next": next_value} if next_value else {})
+    response = host_client.post(_url("venue_create", league), data)
+    if expect_detail:
+        venue = tournament.venues.get(name="Field 01")
+        assert response.url.startswith(_url("venue_detail", league, venue))
+        assert BACK_ENCODED in response.url
+    else:
+        assert response.url == _url("venue_list", league)
 
 
-def test_venue_create_without_next_keeps_list_redirect(client):
-    """No ``next`` -> existing behavior: redirect to the venue list."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1"},
-    )
-    assert response.status_code == 302
-    assert response.url == _list_url(t, league)
+def test_venue_update_carries_next_to_detail(host_client, league, venue):
+    data = {"name": "Renamed 2", "short_name": "RN2", "next": BACK}
+    response = host_client.post(_url("venue_edit", league, venue), data)
+    assert response.url.startswith(_url("venue_detail", league, venue))
+    assert BACK_ENCODED in response.url
 
 
-def test_venue_create_with_next_carries_to_detail(client):
-    """With ``next`` -> redirect to the new venue's detail page, carrying
-    ``next`` so the host can immediately add an availability window."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    back = "/back/to/autoplace/"
-    client.force_login(_host(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1", "next": back},
-    )
-    assert response.status_code == 302
-    venue = t.venues.get(name="Field 01")
-    detail = _detail_url(t, league, venue)
-    assert response.url.startswith(detail)
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
+@pytest.mark.parametrize("next_value,expected", [(BACK, BACK), ("//evil.com/phish", None)])
+def test_availability_create_consumes_safe_next(
+    host_client, tournament, league, venue, next_value, expected
+):
+    data = _window_data(tournament.start_date, next=next_value)
+    response = host_client.post(_url("availability_create", league, venue), data)
+    assert response.url == (expected or _url("venue_detail", league, venue))
 
 
-def test_venue_create_with_unsafe_next_falls_back_to_list(client):
-    """An off-site ``next`` is ignored: redirect to the list, not the
-    attacker URL, and no ``next`` is propagated."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
-    response = client.post(
-        _create_url(t, league),
-        data={"name": "Field 01", "short_name": "F1", "next": "https://evil.com"},
-    )
-    assert response.status_code == 302
-    assert response.url == _list_url(t, league)
+def test_list_and_detail_links_carry_next(host_client, league, venue):
+    response = host_client.get(_url("venue_list", league), {"next": BACK})
+    assert response.context["next_url"] == BACK
+    assert f'href="{BACK}"'.encode() in response.content
+    assert f"{_url('venue_detail', league, venue)}?next={BACK}".encode() in response.content
+    assert f"{_url('venue_create', league)}?next={BACK}".encode() in response.content
+    response = host_client.get(_url("venue_detail", league, venue), {"next": BACK})
+    assert response.context["next_url"] == BACK
+    add_window = _url("availability_create", league, venue)
+    assert f"{add_window}?next={BACK}".encode() in response.content
 
 
-def test_availability_create_with_next_consumes_it(client):
-    """Terminal step: redirect straight to the validated ``next``."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    back = "/back/to/autoplace/"
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-            "next": back,
-        },
-    )
-    assert response.status_code == 302
-    assert response.url == back
-
-
-def test_availability_create_without_next_keeps_detail_redirect(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-        },
-    )
-    assert response.status_code == 302
-    assert response.url == _detail_url(t, league, venue)
-
-
-def test_availability_create_with_unsafe_next_falls_back_to_detail(client):
-    """Security regression: an off-site ``next`` must never be used in the
-    redirect; fall back to the venue detail page."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    response = client.post(
-        _avail_create_url(t, league, venue),
-        data={
-            "date": t.start_date.isoformat(),
-            "starts_at": "09:00",
-            "ends_at": "12:00",
-            "next": "//evil.com/phish",
-        },
-    )
-    assert response.status_code == 302
-    assert response.url == _detail_url(t, league, venue)
-
-
-def test_venue_list_exposes_next_url_and_renders_back_link(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
-    back = "/back/to/autoplace/"
-    response = client.get(_list_url(t, league), {"next": back})
-    assert response.status_code == 200
-    assert response.context["next_url"] == back
-    # Back link rendered and create link carries ``next`` (the template's
-    # ``urlencode`` filter leaves ``/`` unescaped, which is a valid query
-    # value the browser re-encodes on submit).
-    assert back.encode() in response.content
-    assert f"next={back}".encode() in response.content
-
-
-def test_venue_detail_exposes_next_url_and_carries_on_add_window(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    back = "/back/to/autoplace/"
-    response = client.get(_detail_url(t, league, venue), {"next": back})
-    assert response.status_code == 200
-    assert response.context["next_url"] == back
-    assert f"next={back}".encode() in response.content
-
-
-def test_venue_list_existing_row_link_carries_next(client):
-    """The existing-venue row link (not just 'New venue') must carry
-    ``next`` so a host fixing an already-created venue stays in the
-    round-trip instead of getting stranded on the venue detail page."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    back = "/back/to/autoplace/"
-    response = client.get(_list_url(t, league), {"next": back})
-    detail = reverse(
-        "tournament:venue_detail",
-        kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
-    )
-    assert f"{detail}?next={back}".encode() in response.content
-
-
-def test_venue_update_with_next_carries_to_detail(client):
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    back = "/back/to/autoplace/"
-    response = client.post(
-        reverse(
-            "tournament:venue_edit",
-            kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
-        ),
-        data={"name": "Renamed 2", "short_name": "RN2", "next": back},
-    )
-    assert response.status_code == 302
-    assert response.url.startswith(_detail_url(t, league, venue))
-    assert "next=%2Fback%2Fto%2Fautoplace%2F" in response.url
-
-
-def test_availability_form_without_next_has_no_bogus_next_field(client):
-    """Regression: a form page rendered WITHOUT a real ``next`` must not
-    emit a hidden ``next`` input — Django renders ``None`` as the string
-    "None", which safe_next_url then accepts, corrupting the redirect on
-    the ordinary (non-autoplace) edit path."""
-    t = TournamentFactory(is_public=True)
-    league = LeagueFactory(tournament=t, abbrev="IR")
-    venue = _make_pinned_venue(league)
-    client.force_login(_host(t))
-    url = reverse(
-        "tournament:availability_create",
-        kwargs={"slug": t.slug, "abbrev": "IR", "pk": venue.pk},
-    )
-    response = client.get(url)
-    assert response.status_code == 200
+def test_form_pages_handle_next(host_client, league, venue):
+    response = host_client.get(_url("availability_create", league, venue))
     assert b'value="None"' not in response.content
     assert b'name="next"' not in response.content
-
-
-def test_form_cancel_link_carries_next(client):
-    """Cancelling out of a fix-flow form must keep the round-trip: the
-    Cancel link carries ``next`` so the destination still shows the back
-    link instead of stranding the host."""
-    t = TournamentFactory(is_public=True)
-    LeagueFactory(tournament=t, abbrev="IR")
-    client.force_login(_host(t))
-    back = "/back/to/autoplace/"
-    response = client.get(
-        reverse("tournament:venue_create", kwargs={"slug": t.slug, "abbrev": "IR"}),
-        {"next": back},
-    )
-    cancel = reverse("tournament:venue_list", kwargs={"slug": t.slug, "abbrev": "IR"})
-    assert f"{cancel}?next={back}".encode() in response.content
+    response = host_client.get(_url("venue_create", league), {"next": BACK})
+    assert append_next(_url("venue_list", league), BACK).encode() in response.content
+    assert f'name="next" value="{BACK}"'.encode() in response.content

@@ -1,134 +1,112 @@
-"""Django class-based-view mixins that consume core.scopes.
+"""Tournament / league / stage scoping and access gates for views.
 
-Check order is **visibility → authentication → authorisation**.
-Doing auth before visibility would leak private-slug existence to
-an unauthenticated visitor (they would see a login redirect only for
-slugs that exist; a 404 for others).
-
-**MRO warning:** these mixins must be the *leftmost* auth-related
-entry in a view's base-class list. Stacking ``django.contrib.auth.mixins.
-LoginRequiredMixin`` (or any dispatch-overriding auth mixin) to the left
-of them runs the login redirect BEFORE the visibility check, re-introducing
-the slug-existence leak. Prefer the redirect_to_login call already baked
-into _RoleGuardedMixin.dispatch over composing with LoginRequiredMixin.
+Checks run visibility -> login -> role, so a private tournament 404s exactly like a
+missing one. Keep these mixins leftmost: a ``LoginRequiredMixin`` to their left would
+redirect first and leak slug existence.
 """
+
+from functools import cached_property
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from django.utils.functional import SimpleLazyObject
 
 from core.models import League, RegionAdmin, Stage, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
-class _TournamentScopedMixin:
-    """Shared plumbing: resolve ``self.tournament`` from the URL slug."""
+class TournamentScopedMixin:
+    """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
-    #: Override in subclasses if the URL kwarg is named differently.
     tournament_url_kwarg = "slug"
 
-    def get_tournament(self) -> Tournament:
-        if not hasattr(self, "_tournament_cache"):
-            slug = self.kwargs.get(self.tournament_url_kwarg)
-            self._tournament_cache = get_object_or_404(Tournament, slug=slug)
-        return self._tournament_cache
+    @cached_property
+    def tournament(self) -> Tournament:
+        return get_object_or_404(Tournament, slug=self.kwargs.get(self.tournament_url_kwarg))
 
-    def _ensure_visible_or_404(self, request) -> None:
-        """Raise Http404 if the caller cannot see self.tournament.
-
-        This is the load-bearing leak-free property: private slugs must be
-        indistinguishable from nonexistent ones. Every dispatch path in
-        PublicOrMemberMixin and _RoleGuardedMixin funnels through here, so
-        a would-be simplification of one of them cannot accidentally relax
-        the check for the other.
-        """
+    def ensure_visible(self, request) -> None:
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
             raise Http404
 
+    def url_kwargs(self) -> dict:
+        return {"slug": self.tournament.slug}
 
-class PublicOrMemberMixin(_TournamentScopedMixin):
-    """Allow only if the caller can *see* the tournament (scopes.tournaments_visible_to).
+    def url(self, name: str, **kwargs) -> str:
+        """``reverse(name)`` with the scope kwargs pre-filled."""
+        return reverse(name, kwargs={**self.url_kwargs(), **kwargs})
 
-    Returns 404 — never 403 — on access denial, so private slugs do not
-    leak to attackers who could otherwise distinguish "exists but forbidden"
-    from "does not exist".
-    """
+    def scope_context(self) -> dict:
+        """Scoped rows plus permission flags that only query if a template reads them."""
+        user = self.request.user
+        return {
+            "tournament": self.tournament,
+            "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
+            "can_enter_results": SimpleLazyObject(lambda: can_enter_results(user, self.tournament)),
+        }
 
-    def dispatch(self, request, *args, **kwargs):
-        self.tournament = self.get_tournament()
-        self._ensure_visible_or_404(request)
-        return super().dispatch(request, *args, **kwargs)
+    def get_context_data(self, **kwargs):
+        parent = getattr(super(), "get_context_data", None)
+        ctx = parent(**kwargs) if parent else dict(kwargs)
+        for key, value in self.scope_context().items():
+            ctx.setdefault(key, value)
+        return ctx
 
 
-class _LeagueScopedMixin(_TournamentScopedMixin):
-    """Adds ``self.get_league()`` resolving the league from a URL kwarg.
+class LeagueScopedMixin(TournamentScopedMixin):
+    """Adds ``self.league`` from the ``abbrev`` URL kwarg (case-insensitive)."""
 
-    Must combine with a visibility or role mixin (PublicOrMemberMixin,
-    HostRequiredMixin, EditorRequiredMixin) that sets ``self.tournament``
-    before callers access ``get_league()``. This mixin deliberately does
-    NOT override dispatch — keeping it dispatch-free avoids MRO entanglement
-    with the role mixins and makes it safe to drop into any order in the
-    bases list.
-
-    The URL kwarg is normalised to uppercase before the lookup so that
-    ``/t/foo/leagues/ir/`` and ``/t/foo/leagues/IR/`` both resolve the
-    same row (matching ``League.save()`` which uppercases on write).
-    """
-
-    #: Override in subclasses if the URL kwarg is named differently.
     league_url_kwarg = "abbrev"
 
-    def get_league(self) -> League:
-        if not hasattr(self, "_league_cache"):
-            abbrev_raw = self.kwargs.get(self.league_url_kwarg, "")
-            self._league_cache = get_object_or_404(
-                League,
-                tournament=self.tournament,
-                abbrev=abbrev_raw.upper(),
-            )
-        return self._league_cache
+    @cached_property
+    def league(self) -> League:
+        abbrev = self.kwargs.get(self.league_url_kwarg, "")
+        return get_object_or_404(League, tournament=self.tournament, abbrev=abbrev.upper())
+
+    def url_kwargs(self) -> dict:
+        return {**super().url_kwargs(), "abbrev": self.league.abbrev}
+
+    def scope_context(self) -> dict:
+        return {**super().scope_context(), "league": self.league}
 
 
-class _StageScopedMixin(_LeagueScopedMixin):
-    """Adds ``self.get_stage()`` resolving the stage from a URL kwarg.
-
-    Scopes the lookup by ``league`` so a stage pk tampered into the URL
-    under the wrong league abbrev returns 404, not a silent cross-league
-    edit. Mirrors the queryset-scoping pattern already used in
-    ``StageUpdateView``/``StageDeleteView``.
-
-    Must combine with a visibility or role mixin (PublicOrMemberMixin,
-    HostRequiredMixin, …) that sets ``self.tournament`` first.
-    """
+class StageScopedMixin(LeagueScopedMixin):
+    """Adds ``self.stage`` from the ``pk`` URL kwarg, scoped to the league (tampering 404s)."""
 
     stage_url_kwarg = "pk"
 
-    def get_stage(self) -> Stage:
-        if not hasattr(self, "_stage_cache"):
-            self._stage_cache = get_object_or_404(
-                Stage,
-                pk=self.kwargs.get(self.stage_url_kwarg),
-                league=self.get_league(),
-            )
-        return self._stage_cache
+    @cached_property
+    def stage(self) -> Stage:
+        return get_object_or_404(
+            Stage, pk=self.kwargs.get(self.stage_url_kwarg), league=self.league
+        )
+
+    def url_kwargs(self) -> dict:
+        return {**super().url_kwargs(), "pk": self.stage.pk}
+
+    def scope_context(self) -> dict:
+        return {**super().scope_context(), "stage": self.stage}
 
 
-class _RoleGuardedMixin(_TournamentScopedMixin):
-    """Shared check order for editor/host mixins.
+class PublicOrMemberMixin(TournamentScopedMixin):
+    """Anyone who can see the tournament."""
 
-    Subclasses implement :meth:`has_required_role` (user + tournament →
-    bool). The dispatch sequence — visibility → authentication → role —
-    is fixed here so subclasses cannot accidentally reorder it.
-    """
+    def dispatch(self, request, *args, **kwargs):
+        self.ensure_visible(request)
+        return super().dispatch(request, *args, **kwargs)
+
+
+class RoleRequiredMixin(TournamentScopedMixin):
+    """Subclasses supply ``has_required_role``."""
 
     def has_required_role(self, user, tournament) -> bool:
         raise NotImplementedError
 
     def dispatch(self, request, *args, **kwargs):
-        self.tournament = self.get_tournament()
-        self._ensure_visible_or_404(request)
+        self.ensure_visible(request)
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
@@ -136,51 +114,30 @@ class _RoleGuardedMixin(_TournamentScopedMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
-class LoginRequiredVisibleMixin(_RoleGuardedMixin):
-    """Allow any *authenticated* caller who can see the tournament.
-
-    Same visibility → authentication order as the role mixins (login
-    redirect baked into _RoleGuardedMixin.dispatch), but with no extra
-    role requirement. Use for member-facing pages that need a logged-in
-    user but no host/editor privilege. Anonymous callers get a login
-    redirect on visible tournaments and a 404 on private ones (so private
-    slugs stay indistinguishable from nonexistent ones).
-    """
-
+class LoginRequiredVisibleMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return True
 
 
-class EditorRequiredMixin(_RoleGuardedMixin):
-    """Allow if the caller can write match results (scopes.can_enter_results)."""
-
+class EditorRequiredMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return can_enter_results(user, tournament)
 
 
-class HostRequiredMixin(_RoleGuardedMixin):
-    """Allow if the caller can edit tournament config (scopes.can_edit_tournament)."""
-
+class HostRequiredMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
 
 
 class RegionAdminRequiredMixin(LoginRequiredMixin):
-    """Login + the user administers at least one region (or is a superuser).
-
-    For region-level actions that CREATE a tournament (tournament creation,
-    CatiGoal import). There is no tournament/slug yet, so the visibility-leak
-    concern that governs the tournament-scoped mixins above does not apply —
-    composing with ``LoginRequiredMixin`` is correct here. Anonymous users fall
-    through to its login redirect; an authenticated non-superuser who
-    administers no region gets 403.
-    """
+    """Superusers and admins of at least one region (tournament creation)."""
 
     def dispatch(self, request, *args, **kwargs):
+        user = request.user
         if (
-            request.user.is_authenticated
-            and not request.user.is_superuser
-            and not RegionAdmin.objects.filter(user=request.user).exists()
+            user.is_authenticated
+            and not user.is_superuser
+            and not RegionAdmin.objects.filter(user=user).exists()
         ):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)

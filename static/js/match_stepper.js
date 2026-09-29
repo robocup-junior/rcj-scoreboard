@@ -1,60 +1,33 @@
-/**
- * Match result entry form enhancers (#27).
- *
- * - `.match-stepper` with `.js-stepper-dec` / `.js-stepper-inc`
- *   buttons and a sibling `.match-stepper-input` number input: the
- *   buttons increment / decrement the input, clamp at 0, dispatch a
- *   `change` event.
- * - `.match-edit-forfeit[data-depends-on][data-show-when]`: shown
- *   only when the referenced select equals the `data-show-when`
- *   value.
- *
- * Both enhancements are progressive — the form remains fully usable
- * without this script.
- */
+// Match edit form enhancers: .match-stepper +/- buttons clamp the sibling
+// .match-stepper-input at 0 and fire `change`; .match-edit-forfeit blocks
+// show only while the select named by data-depends-on equals data-show-when.
 (function () {
   function adjustStepper(button, delta) {
     var container = button.closest(".match-stepper");
-    if (!container) return;
-    var input = container.querySelector(".match-stepper-input");
+    var input = container && container.querySelector(".match-stepper-input");
     if (!input) return;
-    var current = parseInt(input.value, 10);
-    if (isNaN(current)) current = 0;
-    var next = current + delta;
-    if (next < 0) next = 0;
-    input.value = next;
+    var current = parseInt(input.value, 10) || 0;
+    input.value = Math.max(0, current + delta);
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function syncForfeitVisibility(container, select) {
-    var expected = container.dataset.showWhen;
-    container.style.display = select.value === expected ? "" : "none";
-  }
-
   function init() {
-    document.querySelectorAll(".js-stepper-dec").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        adjustStepper(btn, -1);
-      });
-    });
-    document.querySelectorAll(".js-stepper-inc").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        adjustStepper(btn, +1);
+    [[".js-stepper-dec", -1], [".js-stepper-inc", 1]].forEach(function (pair) {
+      document.querySelectorAll(pair[0]).forEach(function (btn) {
+        btn.addEventListener("click", function () { adjustStepper(btn, pair[1]); });
       });
     });
     document.querySelectorAll(".match-edit-forfeit").forEach(function (container) {
       var select = document.getElementById(container.dataset.dependsOn);
       if (!select) return;
-      syncForfeitVisibility(container, select);
-      select.addEventListener("change", function () {
-        syncForfeitVisibility(container, select);
-      });
+      function sync() {
+        container.style.display = select.value === container.dataset.showWhen ? "" : "none";
+      }
+      sync();
+      select.addEventListener("change", sync);
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();

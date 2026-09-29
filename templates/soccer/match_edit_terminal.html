@@ -4,11 +4,6 @@
 
 {% block content %}
 <div class="container py-3">
-  <h1 class="h3 mb-3">
-    <span class="lg-code">{{ match.code }}</span>
-    {{ match.stage.league.name }} · {{ match.stage.name }}
-  </h1>
-
   {% include "soccer/_match_edit_meta.html" %}
 
   <div class="alert alert-warning">
@@ -17,25 +12,13 @@
       terminal status. It cannot be reopened or edited.
     </p>
     <p class="mb-0 small text-muted">
-      {% if match.status == "cancelled" %}
-        Cancelled matches are final by design. If this match was cancelled in error,
-        a site administrator can reset it via the Django admin.
-      {% else %}
-        Withdrawn-forfeit matches are final once a team has withdrawn from the
-        league. If this needs to change, a site administrator can reset it via
-        the Django admin.
-      {% endif %}
+      {% if match.status == "cancelled" %}Cancelled matches are final by design.{% else %}Withdrawn-forfeit matches are final once a team has withdrawn from the league.{% endif %}
+      If this needs to change, a site administrator can reset it via the Django admin.
     </p>
   </div>
 
   <table class="table table-sm w-auto">
-    <tbody>
-      <tr><th>Home goals</th><td>{{ match.home_goals|default_if_none:"—" }}</td></tr>
-      <tr><th>Away goals</th><td>{{ match.away_goals|default_if_none:"—" }}</td></tr>
-      <tr><th>Home points</th><td>{{ match.home_points|default_if_none:"—" }}</td></tr>
-      <tr><th>Away points</th><td>{{ match.away_points|default_if_none:"—" }}</td></tr>
-      <tr><th>Comment</th><td>{{ match.comment|default:"—" }}</td></tr>
-    </tbody>
+      {% include "soccer/_match_edit_result_rows.html" %}
   </table>
 
   <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Back to dashboard</a>

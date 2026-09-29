@@ -1,13 +1,8 @@
-"""Import published matches from a CatiGoal tournament into this app.
-
-Usage:
-  manage.py import_catigoal <SLUG> --region <region-slug> [--dry-run]
-      [--default-country XX] [--timezone IANA] [--actor-email a@b.c]
-      [--base-url https://catigoal.com] [--replace-imported]
-"""
+"""Import published matches from a CatiGoal tournament (see --help for flags)."""
 
 import zoneinfo
 
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Region
@@ -43,10 +38,7 @@ class Command(BaseCommand):
         if not Region.objects.filter(slug=opts["region"]).exists():
             raise CommandError(f"Region {opts['region']!r} does not exist.")
 
-        # The web form constrains the timezone to a choices list; the CLI does
-        # not, so validate an override up front — otherwise a typo would raise
-        # an uncaught ZoneInfoNotFoundError deep in commit_plan's date parsing.
-        if opts["timezone"]:
+        if opts["timezone"]:  # the web form offers a choices list; the CLI must validate
             try:
                 zoneinfo.ZoneInfo(opts["timezone"])
             except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
@@ -68,6 +60,7 @@ class Command(BaseCommand):
         )
         snap = load_snapshot(slug)
         plan = build_plan(feed, params, snap)
+        kinds = {w.kind for w in plan.warnings}
 
         flagged = [w for w in plan.warnings if w.kind == "country_unresolved"]
         if flagged and not params.default_country:
@@ -76,7 +69,7 @@ class Command(BaseCommand):
                 f"{len(flagged)} team(s) have no resolvable country; pass --default-country XX."
             )
 
-        if any(w.kind == "timezone_missing" for w in plan.warnings) and not params.timezone:
+        if "timezone_missing" in kinds and not params.timezone:
             raise CommandError(
                 f"CatiGoal published no timezone for {slug!r}; pass --timezone "
                 f"(e.g. --timezone Europe/Rome)."
@@ -116,8 +109,6 @@ class Command(BaseCommand):
                 self.stdout.write(f"    [{w.kind}] {w.message}")
 
     def _resolve_actor(self, email):
-        from django.contrib.auth import get_user_model
-
         User = get_user_model()
         if email:
             try:

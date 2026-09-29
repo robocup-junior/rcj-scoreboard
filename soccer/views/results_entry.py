@@ -1,0 +1,201 @@
+"""Results-entry grid: the editor cockpit plus its per-row JSON submit endpoint."""
+
+from __future__ import annotations
+
+import datetime
+from contextlib import suppress
+from itertools import groupby
+from operator import attrgetter
+
+from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.generic import View
+
+from core.mixins import EditorRequiredMixin
+from soccer.inspection import team_inspection_statuses, tournament_tz
+from soccer.models import LeagueInspectionProfile, Match
+from soccer.services.match_writes import (
+    SCHEDULED_WITH_TEAMS,
+    commit_match_result_cas,
+    completion_payload,
+    current_state,
+    invalid_response,
+    parse_json_body,
+    parse_score_fields,
+    resolve_downstream_placeholders_best_effort,
+    result_body,
+    shadow_validate_match_payload,
+)
+
+
+class DashboardJumpToMatchView(EditorRequiredMixin, View):
+    def post(self, request, *args, **kwargs):
+        code = (request.POST.get("code") or "").strip()
+        if not code:
+            messages.error(request, "Enter a match code.")
+        elif not Match.objects.filter(
+            stage__league__tournament=self.tournament, code=code
+        ).exists():
+            messages.error(request, f"No match with code {code!r} in this tournament.")
+        else:
+            return redirect(self.url("soccer:match_edit", code=code))
+        return redirect(self.url("soccer:results_entry"))
+
+
+class MatchResultsEntryView(EditorRequiredMixin, View):
+    """Scheduled matches with inline submit forms; rows with unresolved placeholders are inert."""
+
+    def get(self, request, *args, **kwargs):
+        tournament = self.tournament
+        tz = tournament_tz(tournament)
+        scheduled = Match.objects.filter(
+            stage__league__tournament=tournament, status=Match.Status.SCHEDULED
+        )
+        filters, lookups = self._parse_filters(request.GET, tz)
+        rows = list(
+            scheduled.filter(**lookups)
+            .select_related("home_team", "away_team", "venue", "stage__league")
+            .order_by("scheduled_start", "stage__order", "sequence")
+        )
+        self._annotate_rows(rows, tz)
+
+        next_match_day = None
+        if not rows and filters["date"] is not None:
+            earliest = (
+                scheduled.filter(scheduled_start__isnull=False)
+                .order_by("scheduled_start")
+                .values_list("scheduled_start", flat=True)
+                .first()
+            )
+            if earliest is not None:
+                next_match_day = earliest.astimezone(tz).date()
+
+        context = self.get_context_data(
+            rows=rows,
+            time_groups=self._time_groups(rows),
+            total_count=len(rows),
+            remaining_count=sum(1 for m in rows if m.is_submittable),
+            leagues=tournament.leagues.order_by("order", "name"),
+            venues=tournament.venues.order_by("name"),
+            filter_league=filters["league"],
+            filter_venue=filters["venue_id"],
+            filter_date=filters["date"].isoformat() if filters["date"] else "all",
+            active_filters=bool(lookups),
+            effective_date=filters["date"],
+            next_match_day=next_match_day,
+            display_tz=tz,
+        )
+        return render(request, "soccer/match_results_entry.html", context)
+
+    @staticmethod
+    def _parse_filters(params, tz):
+        """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
+        league = params.get("league") or ""
+        venue_raw = params.get("venue") or ""
+        venue_id = int(venue_raw) if venue_raw.isdecimal() else None
+        date = None
+        with suppress(ValueError):
+            date = datetime.date.fromisoformat(params.get("date") or "")
+        lookups = {}
+        if league:
+            lookups["stage__league__abbrev"] = league
+        if venue_id is not None:
+            lookups["venue_id"] = venue_id
+        if date is not None:
+            start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
+            lookups["scheduled_start__gte"] = start
+            lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
+        return {"league": league, "venue_id": venue_id, "date": date}, lookups
+
+    def _annotate_rows(self, rows, tz):
+        """Per-row ``is_submittable``, ``time_label`` and soft inspection flags.
+
+        Only profiled leagues are flagged, and only up to today: recording is today-only,
+        so a future row could never be cleared.
+        """
+        profiles = {
+            p.league_id: p
+            for p in LeagueInspectionProfile.objects.filter(league__tournament=self.tournament)
+        }
+        today = timezone.now().astimezone(tz).date()
+        pairs, profile_by_team = set(), {}
+        for m in rows:
+            m.is_submittable = bool(m.home_team_id and m.away_team_id)
+            local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
+            m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
+            m.inspection_date = None
+            profile = profiles.get(m.stage.league_id)
+            if profile and local and local.date() <= today and m.is_submittable:
+                m.inspection_date = local.date()
+                for team_id in (m.home_team_id, m.away_team_id):
+                    profile_by_team[team_id] = profile
+                    pairs.add((team_id, m.inspection_date))
+        statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
+        for m in rows:
+            m.home_inspection = m.away_inspection = None
+            if m.inspection_date is not None:
+                m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
+                m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
+
+    @staticmethod
+    def _time_groups(rows):
+        """Consecutive rows sharing a ``time_label`` (rows arrive ordered by start)."""
+        return [
+            {"label": label, "matches": list(group)}
+            for label, group in groupby(rows, key=attrgetter("time_label"))
+        ]
+
+
+class MatchResultJSONView(EditorRequiredMixin, View):
+    """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
+
+    def post(self, request, *args, **kwargs):
+        match = get_object_or_404(
+            Match.objects.select_related("stage__league__tournament"),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
+        edit_url = self.url("soccer:match_edit", code=match.code)
+        if match.status != Match.Status.SCHEDULED:
+            return JsonResponse(
+                {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409
+            )
+        if not (match.home_team_id and match.away_team_id):
+            return invalid_response({"__all__": ["match has unresolved placeholders"]})
+        body = parse_json_body(request)
+        if body is None:
+            return invalid_response({"__all__": ["malformed body"]})
+        errors = {}
+        home, away, version, comment = parse_score_fields(body, errors)
+        if errors:
+            return invalid_response(errors)
+
+        payload = completion_payload(match, home, away, comment, request.user)
+        model_errors = shadow_validate_match_payload(match, payload)
+        if model_errors:
+            return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})
+        # The WHERE clause repeats the pre-checks so a row that changed under us
+        # cannot be silently overwritten.
+        if not commit_match_result_cas(
+            match=match,
+            payload=payload,
+            submitted_version=version,
+            actor=request.user,
+            extra_filters=SCHEDULED_WITH_TEAMS,
+        ):
+            current = Match.objects.get(pk=match.pk)
+            return JsonResponse(
+                {
+                    "ok": False,
+                    "reason": "conflict",
+                    "edit_url": edit_url,
+                    "current": current_state(current),
+                },
+                status=409,
+            )
+        propagation_failed = not resolve_downstream_placeholders_best_effort(
+            match, actor=request.user, expected_feeder_version=match.version
+        )
+        return JsonResponse(result_body(match, propagation_failed))

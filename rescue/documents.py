@@ -56,7 +56,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, _LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
 from core.scopes import can_edit_tournament
@@ -562,7 +562,7 @@ class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
         return ctx
 
 
-class RescueDocumentConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateView):
+class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for RescueDocumentConfig. See this
     module's docstring's "Host config builder note" for the visual
     block/question builder's scope."""
@@ -570,7 +570,7 @@ class RescueDocumentConfigView(HostRequiredMixin, _LeagueScopedMixin, TemplateVi
     template_name = "rescue/document_config.html"
 
     def _get_or_create_config(self):
-        league = _require_rescue_league(self.get_league())
+        league = _require_rescue_league(self.league)
         config, _created = RescueDocumentConfig.objects.get_or_create(
             league=league, defaults={"tournament": self.tournament}
         )

@@ -29,10 +29,7 @@
   {% endif %}
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
   <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
-  {# Inspection is a soccer-only scorekeeper tool (robot inspection has no #}
-  {# Rescue/OnStage counterpart yet), gated like the other editor links, #}
-  {# and only shown for leagues a Host opted into inspection (has a #}
-  {# profile). #}
+  {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
     {% if league.inspection_profile %}
       {% if nav_can_enter_results %}
@@ -40,7 +37,6 @@
            href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
       {% endif %}
     {% elif can_edit %}
-      {# No profile yet: a Host can set one up to turn this league inspectable. #}
       <a class="btn"
          href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up inspection</a>
     {% endif %}
@@ -97,9 +93,9 @@
               <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
             </td>
             <td data-label="Status" style="white-space:nowrap">
-              {# Live status derived from fixture_summary; the stale stage.status field is never updated by any view. #}
+              {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
-                <span class="pill mute" title="Generate fixtures from Manage entries">○ Pending fixtures</span>
+                <span class="pill mute" title="Generate fixtures from Teams &amp; fixtures">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
                 <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.match_count }} done</span>
               {% else %}
@@ -110,14 +106,13 @@
               {% if stage.fixture_summary %}
                 <span class="mono" style="color:var(--mute)">{{ stage.fixture_summary.match_count }} match{{ stage.fixture_summary.match_count|pluralize:"es" }}{% if stage.fixture_summary.round_count %} · {{ stage.fixture_summary.round_count }} round{{ stage.fixture_summary.round_count|pluralize }}{% endif %}</span>
                 {% if stage.has_frozen_entries %}
-                  <span class="pill warn" title="Entries are frozen — fixtures generated" style="margin-left:6px">❄</span>
+                  <span class="pill warn" title="Teams are locked — fixtures generated" style="margin-left:6px">❄</span>
                 {% endif %}
               {% else %}
                 <span style="color:var(--dim)">—</span>
               {% endif %}
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
-              {# Primary, day-of-event actions — surfaced first on every screen. #}
               <span class="row-actions">
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
@@ -133,15 +128,17 @@
                       Advance to {{ stage.advance_target_name }}
                     </a>
                   {% endif %}{% endwith %}{% endif %}
+                  {% if stage.can_generate_next %}
+                    <a class="btn btn-sm btn-primary"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next stage</a>
+                  {% endif %}
                 {% endif %}
               </span>
-              {# Secondary / admin actions tucked behind a no-JS disclosure so #}
-              {# the row stays readable on phones (and uncluttered on desktop). #}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
                   <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Manage entries</a>
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
                   {% if can_edit and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.reason == "source_incomplete" %}
                       <a class="btn btn-sm btn-outline-muted"

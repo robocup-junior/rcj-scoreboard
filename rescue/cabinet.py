@@ -41,7 +41,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, _TournamentScopedMixin
+from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import League, Team
 from rescue.portal import TeamPortalMixin
 
@@ -186,7 +186,7 @@ from rescue.forms import CabinetFileUploadForm  # noqa: E402, I001
 # ---------------------------------------------------------------------------
 
 
-class CabinetBrowseView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+class CabinetBrowseView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
     """Tournament-wide folder picker: one card per league, one card per
     team -- mirrors the source's two-grid ``admin.pug`` cabinet page.
 
@@ -213,7 +213,7 @@ class CabinetBrowseView(HostRequiredMixin, _TournamentScopedMixin, TemplateView)
         return ctx
 
 
-class CabinetFolderView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
     """One league's or one team's Cabinet folder: file list (size/
     uploader/date), upload (multipart POST), delete (POST).
 
@@ -306,7 +306,7 @@ class CabinetFolderView(HostRequiredMixin, _TournamentScopedMixin, TemplateView)
         return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
 
 
-class CabinetServeView(HostRequiredMixin, _TournamentScopedMixin, View):
+class CabinetServeView(HostRequiredMixin, TournamentScopedMixin, View):
     """Stream a Cabinet file to a host. Mirrors RobotPhotoServeView: a
     direct MEDIA_URL link would bypass authorization entirely, and
     production has no media route outside DEBUG.

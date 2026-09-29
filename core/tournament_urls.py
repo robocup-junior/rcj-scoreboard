@@ -1,301 +1,155 @@
-"""URL routes mounted at /t/<slug>/ for tournament-scope views (#10).
+"""Tournament-scoped routes under /t/<slug>/ (namespace ``tournament``)."""
 
-Replaces the vacated public.urls mount; #30 will re-introduce public
-pages (standings / schedule / matches) under a fresh mounting strategy.
-"""
+from django.urls import include, path
 
-from django.urls import path
-
-from core import (
-    auto_seed_views,
-    autoplace_views,
-    catigoal_import_views,
-    fixture_generation_views,
-    league_views,
-    mail_views,
-    referee_views,
-    stage_entry_views,
-    swiss_round_views,
-    team_import_views,
-    team_views,
-    tournament_views,
-    venue_views,
+from core import mail_views
+from core.views import (
+    catigoal_import,
+    league,
+    referee,
+    stage,
+    stage_entry,
+    team,
+    team_import,
+    tournament,
+    venue,
 )
+from soccer.views import autoplace, fixtures, seeding, swiss
 
 app_name = "tournament"
 
-urlpatterns = [
+entry_patterns = [
+    path("", stage_entry.StageEntryListView.as_view(), name="entry_list"),
+    path("new/", stage_entry.StageEntryCreateView.as_view(), name="entry_create"),
     path(
-        "",
-        tournament_views.TournamentDashboardView.as_view(),
-        name="dashboard",
-    ),
-    path(
-        "edit/",
-        tournament_views.TournamentUpdateView.as_view(),
-        name="edit",
-    ),
-    path(
-        "delete/",
-        tournament_views.TournamentDeleteView.as_view(),
-        name="delete",
-    ),
-    path(
-        "refresh-catigoal/",
-        catigoal_import_views.CatigoalRefreshView.as_view(),
-        name="catigoal_refresh",
-    ),
-    path(
-        "leagues/",
-        league_views.LeagueListView.as_view(),
-        name="league_list",
-    ),
-    path(
-        "leagues/new/",
-        league_views.LeagueCreateView.as_view(),
-        name="league_create",
-    ),
-    path(
-        "leagues/reorder/",
-        league_views.LeagueReorderView.as_view(),
-        name="league_reorder",
-    ),
-    path(
-        "leagues/<str:abbrev>/",
-        league_views.LeagueDetailView.as_view(),
-        name="league_detail",
-    ),
-    path(
-        "leagues/<str:abbrev>/edit/",
-        league_views.LeagueUpdateView.as_view(),
-        name="league_edit",
-    ),
-    path(
-        "leagues/<str:abbrev>/delete/",
-        league_views.LeagueDeleteView.as_view(),
-        name="league_delete",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/new/",
-        league_views.StageCreateView.as_view(),
-        name="stage_create",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/reorder/",
-        league_views.StageReorderView.as_view(),
-        name="stage_reorder",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/edit/",
-        league_views.StageUpdateView.as_view(),
-        name="stage_edit",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/delete/",
-        league_views.StageDeleteView.as_view(),
-        name="stage_delete",
-    ),
-    # --- StageEntry management (per-stage sub-resource) -----------------
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/",
-        stage_entry_views.StageEntryListView.as_view(),
-        name="entry_list",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/new/",
-        stage_entry_views.StageEntryCreateView.as_view(),
-        name="entry_create",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/copy-from-league/",
-        stage_entry_views.StageEntryBulkCopyView.as_view(),
+        "copy-from-league/",
+        stage_entry.StageEntryBulkCopyView.as_view(),
         name="entry_copy_from_league",
     ),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/edit/",
-        stage_entry_views.StageEntryUpdateView.as_view(),
-        name="entry_edit",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/delete/",
-        stage_entry_views.StageEntryDeleteView.as_view(),
-        name="entry_delete",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/withdraw/",
-        stage_entry_views.StageEntryWithdrawView.as_view(),
-        name="entry_withdraw",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/<int:eid>/activate/",
-        stage_entry_views.StageEntryActivateView.as_view(),
-        name="entry_activate",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/entries/populate-from-source/",
-        auto_seed_views.StageEntryPopulateFromSourceView.as_view(),
+        "populate-from-source/",
+        seeding.StageEntryPopulateFromSourceView.as_view(),
         name="entry_populate_from_source",
     ),
+    path("<int:eid>/edit/", stage_entry.StageEntryUpdateView.as_view(), name="entry_edit"),
+    path("<int:eid>/delete/", stage_entry.StageEntryDeleteView.as_view(), name="entry_delete"),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/unfreeze/",
-        stage_entry_views.StageUnfreezeView.as_view(),
-        name="stage_unfreeze",
+        "<int:eid>/withdraw/", stage_entry.StageEntryWithdrawView.as_view(), name="entry_withdraw"
     ),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/fixtures/new/",
-        fixture_generation_views.StageGenerateFixturesView.as_view(),
+        "<int:eid>/activate/", stage_entry.StageEntryActivateView.as_view(), name="entry_activate"
+    ),
+]
+
+stage_patterns = [
+    path("edit/", stage.StageUpdateView.as_view(), name="stage_edit"),
+    path("delete/", stage.StageDeleteView.as_view(), name="stage_delete"),
+    path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
+    path("entries/", include(entry_patterns)),
+    path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
+    path(
+        "fixtures/new/",
+        fixtures.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
     ),
+    path("rounds/next/", swiss.StageNextRoundView.as_view(), name="stage_next_round"),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/rounds/next/confirm/",
-        swiss_round_views.StageNextRoundView.as_view(),
+        "rounds/next/confirm/",
+        swiss.StageNextRoundView.as_view(),
         name="stage_next_round_confirm",
     ),
+    path("autoplace/new/", autoplace.StageAutoplaceView.as_view(), name="stage_autoplace_confirm"),
     path(
-        "leagues/<str:abbrev>/stages/<int:pk>/rounds/next/",
-        swiss_round_views.StageNextRoundView.as_view(),
-        name="stage_next_round",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/autoplace/new/",
-        autoplace_views.StageAutoplaceView.as_view(),
-        name="stage_autoplace_confirm",
-    ),
-    path(
-        "leagues/<str:abbrev>/stages/<int:pk>/autoplace/report/",
-        autoplace_views.StageAutoplaceReportView.as_view(),
+        "autoplace/report/",
+        autoplace.StageAutoplaceReportView.as_view(),
         name="stage_autoplace_report",
     ),
+]
+
+venue_patterns = [
+    path("", venue.VenueListView.as_view(), name="venue_list"),
+    path("new/", venue.VenueCreateView.as_view(), name="venue_create"),
+    path("<int:pk>/", venue.VenueDetailView.as_view(), name="venue_detail"),
+    path("<int:pk>/edit/", venue.VenueUpdateView.as_view(), name="venue_edit"),
+    path("<int:pk>/delete/", venue.VenueDeleteView.as_view(), name="venue_delete"),
     path(
-        "teams/",
-        team_views.TournamentTeamListView.as_view(),
-        name="team_list_all",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/",
-        team_views.TeamListView.as_view(),
-        name="team_list",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/new/",
-        team_views.TeamCreateView.as_view(),
-        name="team_create",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/<int:pk>/edit/",
-        team_views.TeamUpdateView.as_view(),
-        name="team_edit",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/<int:pk>/delete/",
-        team_views.TeamDeleteView.as_view(),
-        name="team_delete",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/import/",
-        team_import_views.TeamImportUploadView.as_view(),
-        name="team_import",
-    ),
-    path(
-        "leagues/<str:abbrev>/teams/import/confirm/",
-        team_import_views.TeamImportConfirmView.as_view(),
-        name="team_import_confirm",
-    ),
-    # --- Venues (per-league) --------------------------------------------
-    path(
-        "leagues/<str:abbrev>/venues/",
-        venue_views.VenueListView.as_view(),
-        name="venue_list",
-    ),
-    path(
-        "leagues/<str:abbrev>/venues/new/",
-        venue_views.VenueCreateView.as_view(),
-        name="venue_create",
-    ),
-    path(
-        "leagues/<str:abbrev>/venues/<int:pk>/",
-        venue_views.VenueDetailView.as_view(),
-        name="venue_detail",
-    ),
-    path(
-        "leagues/<str:abbrev>/venues/<int:pk>/edit/",
-        venue_views.VenueUpdateView.as_view(),
-        name="venue_edit",
-    ),
-    path(
-        "leagues/<str:abbrev>/venues/<int:pk>/delete/",
-        venue_views.VenueDeleteView.as_view(),
-        name="venue_delete",
-    ),
-    # --- Availability (per-venue sub-resource) --------------------------
-    path(
-        "leagues/<str:abbrev>/venues/<int:pk>/availability/new/",
-        venue_views.AvailabilityCreateView.as_view(),
+        "<int:pk>/availability/new/",
+        venue.AvailabilityCreateView.as_view(),
         name="availability_create",
     ),
     path(
-        "leagues/<str:abbrev>/venues/<int:pk>/availability/<int:aid>/edit/",
-        venue_views.AvailabilityUpdateView.as_view(),
+        "<int:pk>/availability/<int:aid>/edit/",
+        venue.AvailabilityUpdateView.as_view(),
         name="availability_edit",
     ),
     path(
-        "leagues/<str:abbrev>/venues/<int:pk>/availability/<int:aid>/delete/",
-        venue_views.AvailabilityDeleteView.as_view(),
+        "<int:pk>/availability/<int:aid>/delete/",
+        venue.AvailabilityDeleteView.as_view(),
         name="availability_delete",
     ),
-    # --- Referees (tournament-scoped) -----------------------------------
+]
+
+league_patterns = [
+    path("", league.LeagueDetailView.as_view(), name="league_detail"),
+    path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
+    path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
+    path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
+    path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
+    path("stages/<int:pk>/", include(stage_patterns)),
+    path("teams/", team.TeamListView.as_view(), name="team_list"),
+    path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
+    path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
+    path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
-        "referees/",
-        referee_views.RefereeListView.as_view(),
-        name="referee_list",
+        "teams/import/confirm/",
+        team_import.TeamImportConfirmView.as_view(),
+        name="team_import_confirm",
     ),
+    path("venues/", include(venue_patterns)),
+]
+
+referee_patterns = [
+    path("", referee.RefereeListView.as_view(), name="referee_list"),
+    path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
+    path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
+    path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
+    path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
+    path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
-        "referees/new/",
-        referee_views.RefereeCreateView.as_view(),
-        name="referee_create",
-    ),
-    path(
-        "referees/<int:pk>/",
-        referee_views.RefereeDetailView.as_view(),
-        name="referee_detail",
-    ),
-    path(
-        "referees/<int:pk>/matches/",
-        referee_views.RefereeMatchesView.as_view(),
-        name="referee_matches",
-    ),
-    path(
-        "my-matches/",
-        referee_views.MyMatchesView.as_view(),
-        name="my_matches",
-    ),
-    path(
-        "referees/<int:pk>/edit/",
-        referee_views.RefereeUpdateView.as_view(),
-        name="referee_edit",
-    ),
-    path(
-        "referees/<int:pk>/delete/",
-        referee_views.RefereeDeleteView.as_view(),
-        name="referee_delete",
-    ),
-    # --- Referee availability (per-referee sub-resource) ----------------
-    path(
-        "referees/<int:pk>/availability/new/",
-        referee_views.RefereeAvailabilityCreateView.as_view(),
+        "<int:pk>/availability/new/",
+        referee.RefereeAvailabilityCreateView.as_view(),
         name="referee_availability_create",
     ),
     path(
-        "referees/<int:pk>/availability/<int:aid>/edit/",
-        referee_views.RefereeAvailabilityUpdateView.as_view(),
+        "<int:pk>/availability/<int:aid>/edit/",
+        referee.RefereeAvailabilityUpdateView.as_view(),
         name="referee_availability_edit",
     ),
     path(
-        "referees/<int:pk>/availability/<int:aid>/delete/",
-        referee_views.RefereeAvailabilityDeleteView.as_view(),
+        "<int:pk>/availability/<int:aid>/delete/",
+        referee.RefereeAvailabilityDeleteView.as_view(),
         name="referee_availability_delete",
     ),
-    # --- Mail (tournament-scoped host admin) -----------------------------
+]
+
+urlpatterns = [
+    path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
+    path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
+    path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
+    path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
+    path(
+        "refresh-catigoal/",
+        catigoal_import.CatigoalRefreshView.as_view(),
+        name="catigoal_refresh",
+    ),
+    path("leagues/", league.LeagueListView.as_view(), name="league_list"),
+    path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
+    path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
+    path("leagues/<str:abbrev>/", include(league_patterns)),
+    path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("referees/", include(referee_patterns)),
+    path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
         "mail/",
         mail_views.MailComposeView.as_view(),

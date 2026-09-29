@@ -42,7 +42,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, _StageScopedMixin
+from core.mixins import EditorRequiredMixin, StageScopedMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import calculate_simulation_score
 from rescue.models import RescueRun
@@ -90,7 +90,7 @@ class SimulationJudgeForm(forms.Form):
         return self.cleaned_data.get("seconds") or 0
 
 
-class RescueSimulationJudgeView(EditorRequiredMixin, _StageScopedMixin, View):
+class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
     """Judge scoring page for one Rescue Simulation run.
 
     Same permission as the manual ``RescueRunEditView``
@@ -109,14 +109,14 @@ class RescueSimulationJudgeView(EditorRequiredMixin, _StageScopedMixin, View):
         return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
 
     def get(self, request, *args, **kwargs):
-        stage = _require_simulation_stage(self.get_stage())
+        stage = _require_simulation_stage(self.stage)
         run = self._get_run(stage)
         initial = self._initial_from_run(run)
         form = SimulationJudgeForm(initial=initial)
         return render(request, self.template_name, self._context(stage, run, form))
 
     def post(self, request, *args, **kwargs):
-        stage = _require_simulation_stage(self.get_stage())
+        stage = _require_simulation_stage(self.stage)
         run = self._get_run(stage)
 
         if run.status in LOCKED_JUDGE_RUN_STATUSES:

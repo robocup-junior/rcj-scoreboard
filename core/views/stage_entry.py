@@ -1,0 +1,334 @@
+"""StageEntry list / CRUD / withdraw / bulk-copy / unfreeze views.
+
+Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
+re-checks the freeze under it; the pre-lock freeze redirects are UX only.
+Lock order is always Stage -> StageEntry.
+"""
+
+from django.contrib import messages
+from django.db import connection, transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.defaultfilters import pluralize
+from django.urls import reverse
+from django.views import View
+from django.views.generic import ListView
+from django.views.generic.edit import CreateView, UpdateView
+
+from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.forms.tournament import StageEntryForm
+from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
+from core.models import Stage, StageEntry, StageRound
+from core.scopes import can_edit_tournament
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+
+# Statuses owned by the fixtures pipeline; the UI never overwrites them.
+_PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
+
+
+def _stage_has_frozen_entries(stage) -> bool:
+    return stage.entries.filter(frozen_at__isnull=False).exists()
+
+
+def _lock_stage_for_write(stage):
+    """Row-lock the stage; every StageEntry writer (and fixture generation) takes it."""
+    # select_for_update is silently a no-op outside a transaction on SQLite,
+    # so guard explicitly to catch a broken call site in tests too.
+    if not connection.in_atomic_block:
+        raise RuntimeError(
+            "_lock_stage_for_write() must be called inside transaction.atomic(); "
+            "callers depend on the lock serialising with the subsequent write."
+        )
+    Stage.objects.select_for_update().filter(pk=stage.pk).get()
+
+
+def _populate_gate(stage, *, can_edit):
+    """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
+    config = getattr(stage, "soccer_config", None)
+    if (
+        not can_edit
+        or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
+        or config is None
+        or config.seed_source_stage_id is None
+        or Match.objects.filter(stage=stage).exists()
+    ):
+        return False, None
+    return True, config.seed_source_stage
+
+
+class _EntryPageMixin(HostRequiredMixin, StageScopedMixin):
+    pk_url_kwarg = "eid"
+
+    def list_url(self):
+        return self.url("tournament:entry_list")
+
+    def get_success_url(self):
+        return self.list_url()
+
+    def entry_breadcrumbs(self, label):
+        league_kwargs = {"slug": self.tournament.slug, "abbrev": self.league.abbrev}
+        return [
+            (self.league.abbrev, reverse("tournament:league_detail", kwargs=league_kwargs)),
+            (self.stage.name, self.list_url()),
+            (label, None),
+        ]
+
+
+class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
+    template_name = "stage_entry/list.html"
+    context_object_name = "entries"
+
+    def get_queryset(self):
+        return self.stage.entries.select_related("team").order_by("group", "seed", "id")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        can_edit = can_edit_tournament(self.request.user, self.tournament)
+        ctx["can_edit"] = can_edit
+        ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
+        ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
+        ctx["pipeline_statuses"] = _PIPELINE_STATUSES
+        ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
+            self.stage, can_edit=can_edit
+        )
+        return ctx
+
+
+class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
+    # No PUT/PATCH: ProcessFormView.put delegates to post and would skip the freeze gate.
+    http_method_names = ["get", "post", "head", "options"]
+    form_class = StageEntryForm
+    frozen_outcome = ""
+
+    def frozen_redirect(self):
+        if not _stage_has_frozen_entries(self.stage):
+            return None
+        messages.error(
+            self.request,
+            "This stage is frozen. Withdraw teams instead, or use 'Unfreeze' on the "
+            "league page if you intend to regenerate fixtures.",
+        )
+        return redirect(self.list_url())
+
+    def get(self, request, *args, **kwargs):
+        return self.frozen_redirect() or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self.frozen_redirect() or super().post(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "stage": self.stage}
+
+    def get_breadcrumbs(self):
+        return self.entry_breadcrumbs(self.get_form_title())
+
+    def frozen_refusal(self, form):
+        """Take the stage lock (inside the caller's transaction) and re-check the freeze."""
+        _lock_stage_for_write(self.stage)
+        if not _stage_has_frozen_entries(self.stage):
+            return None
+        form.add_error(
+            None,
+            "This stage was frozen while you were editing. "
+            f"Reload the page; {self.frozen_outcome}.",
+        )
+        return self.form_invalid(form)
+
+
+class StageEntryCreateView(_EntryFormMixin, UniqueRaceMixin, CreateView):
+    submit_label = "Add"
+    frozen_outcome = "the entry was not created"
+    integrity_error_message = "This team is already entered in this stage."
+
+    def get_form_title(self):
+        return f"Add team to {self.stage.name}"
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            return self.frozen_refusal(form) or super().form_valid(form)
+
+
+class StageEntryUpdateView(_EntryFormMixin, UpdateView):
+    """Edits ``group`` / ``seed`` only; the form drops ``team`` on update."""
+
+    frozen_outcome = "no changes were saved"
+
+    def get_queryset(self):
+        return self.stage.entries.all()
+
+    def get_form_title(self):
+        return f"Edit entry: {self.object.team.name}"
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            refusal = self.frozen_refusal(form)
+            if refusal:
+                return refusal
+            # Re-fetch under the lock: a concurrent delete 404s instead of an
+            # UPDATE-of-nothing resurrecting the row, and update_fields keeps a
+            # concurrent status flip intact.
+            locked = get_object_or_404(self.stage.entries.select_for_update(), pk=self.object.pk)
+            locked.group = form.cleaned_data.get("group")
+            locked.seed = form.cleaned_data.get("seed")
+            locked.save(update_fields=["group", "seed"])
+            self.object = locked
+        return redirect(self.list_url())
+
+
+class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
+    """Hard delete, pre-freeze only; once frozen the host must Withdraw instead."""
+
+    submit_label = "Remove entry"
+
+    def get_queryset(self):
+        return self.stage.entries.select_related("team")
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            _lock_stage_for_write(self.stage)
+            return super().post(request, *args, **kwargs)
+
+    def check_deletable(self):
+        if _stage_has_frozen_entries(self.stage):
+            return (
+                "This stage is frozen. Hard delete is unavailable once fixtures have been "
+                "generated — withdraw the team instead (their already-played matches stay "
+                "intact)."
+            )
+        return None
+
+    def get_confirm_heading(self):
+        return f"Remove {self.object.team.name} from {self.stage.name}?"
+
+    def get_confirm_warning(self):
+        return (
+            "This hard-deletes the entry. If fixtures have already been generated, use "
+            "Withdraw instead so already-played matches keep their results."
+        )
+
+    def get_breadcrumbs(self):
+        return self.entry_breadcrumbs("Remove entry")
+
+
+class _EntryStatusView(_EntryPageMixin, View):
+    """POST-only status flip; works pre- and post-freeze (withdraw is the escape hatch)."""
+
+    http_method_names = ["post", "options"]
+    target_status = None
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            _lock_stage_for_write(self.stage)
+            entry = get_object_or_404(
+                self.stage.entries.select_for_update().select_related("team"),
+                pk=kwargs["eid"],
+            )
+            status_label = entry.get_status_display().lower()
+            if entry.status in _PIPELINE_STATUSES:
+                messages.error(
+                    request,
+                    f"Cannot change status of {entry.team.name}: the fixtures pipeline "
+                    f"marked it '{status_label}'. Override manually through the admin only "
+                    "if you know the invariant is still satisfied.",
+                )
+            elif entry.status == self.target_status:
+                messages.info(request, f"{entry.team.name} is already {status_label}.")
+            else:
+                entry.status = self.target_status
+                entry.save(update_fields=["status"])
+        return redirect(self.list_url())
+
+
+class StageEntryWithdrawView(_EntryStatusView):
+    target_status = StageEntry.Status.WITHDRAWN
+
+
+class StageEntryActivateView(_EntryStatusView):
+    target_status = StageEntry.Status.ACTIVE
+
+
+class StageEntryBulkCopyView(_EntryPageMixin, View):
+    """Enter every league team not yet in the stage; idempotent, pre-freeze only.
+
+    ``bulk_create`` deliberately skips auditlog: per-row entries for a
+    convenience copy would be noise.
+    """
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        stage = self.stage
+        with transaction.atomic():
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                messages.error(
+                    request,
+                    "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
+                )
+                return redirect(self.list_url())
+            new_entries = [
+                StageEntry(stage=stage, team=team)
+                for team in stage.league.teams.exclude(stage_entries__stage=stage)
+            ]
+            # ignore_conflicts covers a racing manual create where the lock is
+            # weaker (SQLite); the reported count may then overcount slightly.
+            StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
+
+        abbrev = stage.league.abbrev
+        if new_entries:
+            messages.success(
+                request, f"Copied {len(new_entries)} team(s) from {abbrev} into {stage.name}."
+            )
+        else:
+            messages.info(
+                request, f"No new teams to copy — every team in {abbrev} is already entered."
+            )
+        return redirect(self.list_url())
+
+
+class StageUnfreezeView(_EntryPageMixin, View):
+    """GET confirms, POST deletes the stage's matches and rounds and clears ``frozen_at``."""
+
+    http_method_names = ["get", "post", "head", "options"]
+    template_name = "stage_entry/unfreeze_confirm.html"
+
+    def get(self, request, *args, **kwargs):
+        stage = self.stage
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.scope_context(),
+                "breadcrumbs": self.entry_breadcrumbs("Unfreeze"),
+                "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
+                "match_count": Match.objects.filter(stage=stage).count(),
+            },
+        )
+
+    def post(self, request, *args, **kwargs):
+        stage = self.stage
+        with transaction.atomic():
+            _lock_stage_for_write(stage)
+            match_count = Match.objects.filter(stage=stage).count()
+            # StageRound does not cascade from Match (the FK points the other way).
+            Match.objects.filter(stage=stage).delete()
+            StageRound.objects.filter(stage=stage).delete()
+            # Per-row save, not update(), so auditlog records who unfroze what.
+            entries = list(stage.entries.select_for_update().filter(frozen_at__isnull=False))
+            for entry in entries:
+                entry.frozen_at = None
+                entry.save(update_fields=["frozen_at"])
+
+        count = len(entries)
+        if count == 0 and match_count == 0:
+            messages.info(request, "Nothing to unfreeze on this stage.")
+        elif match_count == 0:
+            messages.success(
+                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Entries."
+            )
+        else:
+            messages.success(
+                request,
+                f"Unfroze {count} entry/entries and removed {match_count} "
+                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Entries.",
+            )
+        return redirect(self.list_url())

@@ -5,27 +5,25 @@
 
 {% block content %}
 <div class="container py-3">
-  <h1 class="h3 mb-3">
-    <span class="lg-code">{{ match.code }}</span>
-    {{ match.stage.league.name }} · {{ match.stage.name }}
-  </h1>
-
   {% include "soccer/_match_edit_meta.html" %}
 
   {% if can_reopen %}
     <div class="mb-3">
-      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug code=match.code %}"
-         class="btn btn-warning">Reopen match</a>
+      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug code=match.code %}" class="btn btn-warning">Reopen match</a>
     </div>
   {% endif %}
 
   {% if match.status == "scheduled" %}
-    <form method="post" class="mb-3"
-          action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
+    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-outline-primary">
-        Open in referee app <span aria-hidden="true">↗</span>
-      </button>
+      <button type="submit" class="btn btn-outline-primary">Open in referee app <span aria-hidden="true">↗</span></button>
+    </form>
+  {% endif %}
+
+  {% if has_revocable_app_tokens %}
+    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug code=match.code %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-danger">Revoke referee app links</button>
     </form>
   {% endif %}
 

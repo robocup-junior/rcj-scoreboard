@@ -95,7 +95,7 @@ Header block at the top of main. Grid of eyebrow + h1 + sub + actions.
 <div class="main-head">
   <div>
     <div class="eyebrow">league · order 1</div>
-    <h1><span class="lg-code">SCC</span> Soccer Lightweight</h1>
+    <h1><span class="lg-code">IR</span> Infrared</h1>
     <div class="sub">24 teams · 3 stages</div>
   </div>
   <div class="main-head-actions">
@@ -157,7 +157,7 @@ League abbreviation chip. Bigger than a pill; used beside league
 names on headings.
 
 ```html
-<span class="lg-code">SCC</span>
+<span class="lg-code">IR</span>
 ```
 
 ### `.kbd`

@@ -94,7 +94,7 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     the source's ``ensureSuperApi``/``ensureAdmin`` gate (config/pass.js:
     83-118). This is a site-wide tool with no tournament in scope, so
     none of ``core.mixins``' tournament-scoped mixins
-    (``_TournamentScopedMixin``/``HostRequiredMixin``/...) apply, and
+    (``TournamentScopedMixin``/``HostRequiredMixin``/...) apply, and
     ``TournamentMembership.Role`` (HOST/EDITOR only) is irrelevant here.
 
     MRO note: ``LoginRequiredMixin`` runs first (anonymous -> redirect

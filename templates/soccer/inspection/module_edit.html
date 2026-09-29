@@ -1,4 +1,4 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "crud/form.html" %}
 {% load static %}
 
 {% block topbar_crumbs_extra %}
@@ -8,23 +8,4 @@
   <span class="cur">Edit</span>
 {% endblock %}
 
-{% block tournament_heading %}Edit module{% endblock %}
-
-{% block tournament_content %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">{{ module.mac_address }}</div>
-    </div>
-    <form method="post" novalidate class="panel-body">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ back_url }}">
-      <div class="form-grid">
-        {{ form }}
-      </div>
-      <button type="submit" class="btn btn-primary">Save changes</button>
-      <a class="btn btn-outline-secondary" href="{{ back_url }}">Cancel</a>
-    </form>
-  </div>
-
-  <script src="{% static 'js/mac_input.js' %}" defer></script>
-{% endblock %}
+{% block form_after %}<script src="{% static 'js/mac_input.js' %}" defer></script>{% endblock %}

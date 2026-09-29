@@ -1,31 +1,7 @@
-# Portainer stack for rcj-scoreboard (issue #37).
+# Portainer production stack; see docs/deploy.md and .env.portainer.example.
 #
-# Deploy as a Portainer "Stack" pointed at this repository; enable the
-# stack webhook and wire it to the GitHub Actions deploy job (see
-# docs/deploy.md). Set the variables below in Portainer's
-# "Environment variables" section (.env.portainer.example documents
-# them all).
-#
-# Required:
-#   POSTGRES_PASSWORD    - Database password (used by db and web)
-#   DJANGO_SECRET_KEY    - Django secret key (not the dev default)
-#   ALLOWED_HOSTS        - Comma-separated hostnames the app serves
-#   CSRF_TRUSTED_ORIGINS - e.g. https://scores.example.org
-#
-# Email (magic-link login emails — the relay requires auth + TLS):
-#   EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD,
-#   DEFAULT_FROM_EMAIL, and exactly one of EMAIL_USE_SSL (port 465) or
-#   EMAIL_USE_TLS (port 587)
-#
-# Optional:
-#   APP_PORT             - Host port (default 8000)
-#   DJANGO_LOG_LEVEL     - Logging level (default INFO)
-#   GUNICORN_WORKERS     - gunicorn worker count (default 2)
-#
-# The reverse proxy in front of this stack MUST cap request body size
-# (e.g. nginx `client_max_body_size 12m`): robot photo uploads are
-# limited to 10 MB at the form layer, but Django only enforces that
-# after the body has been parsed to temp storage.
+# The reverse proxy MUST cap request bodies (e.g. `client_max_body_size 12m`):
+# Django only enforces the 10 MB photo limit after spooling the upload.
 
 services:
   db:
@@ -63,27 +39,20 @@ services:
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL}"
       DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
-      # The TLS-terminating proxy in front of this stack must set (and
-      # strip inbound) X-Forwarded-Proto for this to be safe.
+      # Safe only because the TLS proxy sets (and strips inbound) X-Forwarded-Proto.
       USE_X_FORWARDED_PROTO: "1"
-      # Robot inspection photos — must live on the mounted volume so
-      # uploads survive image redeploys (settings.MEDIA_ROOT).
+      # Rate-limit counters live in the stack's Postgres (start-web.sh creates the table).
+      # DB-cache increments are not atomic, so limits are approximate under concurrency.
+      CACHE_URL: "${CACHE_URL:-dbcache://rcj_cache_table}"
+      # The TLS proxy adds exactly one X-Forwarded-For hop; raise this only if you chain more.
+      TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       MEDIA_ROOT: /data/media
-      # Optional: lets the app show which commit is live (footer badge).
-      # start-web.sh asks the Portainer API for this stack's deployed
-      # commit. All three must be set or the badge is simply hidden.
+      # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"
       PORTAINER_API_KEY: "${PORTAINER_API_KEY:-}"
       PORTAINER_STACK_ID: "${PORTAINER_STACK_ID:-}"
-      # Referee app universal/app links. These populate the
-      # /.well-known/apple-app-site-association and assetlinks.json
-      # files (soccer/views.py). Without forwarding them here the app
-      # only sees the in-code defaults, so the AASA `details` array is
-      # blank (see issue #79). The two list vars default to [] in
-      # settings.py, so an empty value parses back to [] safely. The
-      # two scalar vars carry meaningful in-code defaults, so we repeat
-      # them here — an empty "" would clobber the default rather than
-      # fall back to it (django-environ treats set-but-empty as a value).
+      # Referee app links (.well-known files). Scalar defaults are repeated here
+      # because django-environ treats a set-but-empty value as a value.
       REFEREE_APP_IOS_APP_IDS: "${REFEREE_APP_IOS_APP_IDS:-}"
       REFEREE_APP_ANDROID_SHA256_FINGERPRINTS: "${REFEREE_APP_ANDROID_SHA256_FINGERPRINTS:-}"
       REFEREE_APP_ANDROID_PACKAGE: "${REFEREE_APP_ANDROID_PACKAGE:-com.robocup.rcj_soccer}"
@@ -93,20 +62,11 @@ services:
       - media_data:/data/media
     ports:
       - "${APP_PORT:-8000}:8000"
-    # Short-list form (not the long `condition: service_healthy` map):
-    # Portainer's stack parser rejects the map form on deploy. Ordering
-    # is enough here — scripts/start-web.sh waits for Postgres before
-    # migrating, so it doesn't rely on Compose health-gating.
+    # Portainer rejects the `condition:` map form; start-web.sh waits for Postgres.
     depends_on:
       - db
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/')",
-        ]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/')"]
       interval: 30s
       timeout: 10s
       retries: 3

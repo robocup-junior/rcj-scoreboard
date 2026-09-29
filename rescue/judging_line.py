@@ -24,7 +24,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, _StageScopedMixin
+from core.mixins import EditorRequiredMixin, StageScopedMixin
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.forms import normalize_line_map_definition
 from rescue.judging import calculate_line_score
@@ -103,11 +103,11 @@ def _clean_rescue_order(raw):
     return cleaned
 
 
-class RescueRunJudgeLineView(EditorRequiredMixin, _StageScopedMixin, View):
+class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
     """Tile-by-tile judge scoring for one Rescue Line run.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
-    (``EditorRequiredMixin`` + ``_StageScopedMixin``, run looked up
+    (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the extra ``LOCKED_JUDGE_RUN_STATUSES``
     guard documented above.
     """
@@ -115,7 +115,7 @@ class RescueRunJudgeLineView(EditorRequiredMixin, _StageScopedMixin, View):
     template_name = "rescue/judge_line.html"
 
     def _get_stage(self):
-        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.get_stage())))
+        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.stage)))
 
     def _get_run(self, stage):
         return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)

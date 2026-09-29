@@ -1,0 +1,231 @@
+"""Referee + RefereeAvailability views (tournament-scoped). Mutations are host-only."""
+
+import zoneinfo
+from functools import cached_property
+
+from django.db import transaction
+from django.db.models import Count, F
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView, UpdateView
+
+from core.crud import ConfirmDeleteView, FormPageMixin
+from core.forms.referee import RefereeAvailabilityForm, RefereeForm
+from core.mixins import (
+    HostRequiredMixin,
+    LoginRequiredVisibleMixin,
+    PublicOrMemberMixin,
+    TournamentScopedMixin,
+)
+from core.nav import NextUrlMixin, safe_next_url
+from core.schedule import partition_assignments, referee_assignments_qs
+from soccer.models import Referee
+
+
+def _full_name(referee) -> str:
+    return f"{referee.first_name} {referee.last_name}"
+
+
+class _RefereeScopedMixin(TournamentScopedMixin):
+    @cached_property
+    def referee(self) -> Referee:
+        # Scoped to the URL tournament so a foreign referee pk 404s.
+        return get_object_or_404(self.tournament.referees, pk=self.kwargs["pk"])
+
+    def referee_detail_url(self) -> str:
+        return self.url("tournament:referee_detail", pk=self.referee.pk)
+
+
+class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
+    template_name = "referee/list.html"
+    context_object_name = "referees"
+
+    def get_queryset(self):
+        # annotate() drops Meta.ordering, so re-apply it (nulls_last keeps SQLite
+        # and Postgres ordering NULL positions the same way).
+        return (
+            self.tournament.referees.annotate(availability_count=Count("availability"))
+            .prefetch_related("league_eligibilities__league")
+            .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
+        )
+
+
+class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+    template_name = "referee/detail.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.referee
+        ctx["referee"] = referee
+        ctx["eligible_leagues"] = [
+            elig.league for elig in referee.league_eligibilities.select_related("league")
+        ]
+        ctx["availability"] = referee.availability.order_by("starts_at")
+        if ctx["can_edit"]:
+            # Inline "add window" form; errors re-render the dedicated create page.
+            ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
+        return ctx
+
+
+class _ScheduleMixin:
+    template_name = "referee/matches.html"
+    title_prefix = ""
+
+    def get_referee(self) -> Referee:
+        raise NotImplementedError
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        referee = self.get_referee()
+        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        ctx.update(
+            referee=referee,
+            schedule_title=self.title_prefix + _full_name(referee),
+            upcoming=upcoming,
+            unscheduled=unscheduled,
+            past=past,
+        )
+        return ctx
+
+
+class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
+    def get_referee(self):
+        return self.referee
+
+
+class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
+    """The logged-in user's own schedule in this tournament."""
+
+    title_prefix = "My matches — "
+
+    def get_referee(self):
+        referee = self.tournament.referees.filter(user=self.request.user).first()
+        if referee is None:
+            raise Http404("You are not a referee in this tournament.")
+        return referee
+
+
+class _RefereeFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+    form_class = RefereeForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            self.object = form.save()
+            form.sync_eligibility(self.object)
+        return redirect(self.get_success_url())
+
+    def get_success_url(self):
+        # A new referee still needs a window, so the detail page carries ``next`` on.
+        return self.with_next(self.url("tournament:referee_detail", pk=self.object.pk))
+
+    def get_cancel_url(self):
+        return self.with_next(self.url("tournament:referee_list"))
+
+
+class RefereeCreateView(_RefereeFormMixin, CreateView):
+    submit_label = "Create"
+
+    def get_form_title(self):
+        return "New referee"
+
+
+class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
+    def get_object(self, queryset=None):
+        return self.referee
+
+    def get_form_title(self):
+        return f"Edit referee: {_full_name(self.object)}"
+
+
+class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+    protected_message = (
+        "This referee cannot be deleted because they are assigned to one or more "
+        "matches. Remove those assignments first."
+    )
+
+    def get_object(self, queryset=None):
+        return self.referee
+
+    def get_success_url(self):
+        return self.url("tournament:referee_list")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        assignments = self.object.match_assignments.count()
+        if assignments:
+            warning = (
+                f"This referee is assigned to {assignments} match(es); remove those "
+                "assignments first or the delete will be refused."
+            )
+        else:
+            warning = "Their league eligibility and availability windows will be removed too."
+        ctx.update(
+            confirm_heading=f"Delete referee: {_full_name(self.object)}",
+            confirm_warning=warning,
+            submit_label="Delete referee",
+        )
+        return ctx
+
+
+class _RefereeAvailabilityMixin(HostRequiredMixin, _RefereeScopedMixin):
+    pk_url_kwarg = "aid"
+    context_object_name = "window"
+
+    def get_queryset(self):
+        return self.referee.availability.all()
+
+    def get_success_url(self):
+        return self.referee_detail_url()
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(referee=self.referee, **kwargs)
+
+
+class _RefereeAvailabilityFormMixin(FormPageMixin, _RefereeAvailabilityMixin):
+    form_class = RefereeAvailabilityForm
+    template_name = "referee/availability_form.html"
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "referee": self.referee}
+
+    def get_cancel_url(self):
+        return self.referee_detail_url()
+
+
+class RefereeAvailabilityCreateView(NextUrlMixin, _RefereeAvailabilityFormMixin, CreateView):
+    submit_label = "Create"
+
+    def get_form_title(self):
+        return f"New window for {_full_name(self.referee)}"
+
+    def get_cancel_url(self):
+        return self.with_next(self.referee_detail_url())
+
+    def get_success_url(self):
+        # Adding a window completes the round-trip: consume ``next``.
+        return safe_next_url(self.request) or self.referee_detail_url()
+
+
+class RefereeAvailabilityUpdateView(_RefereeAvailabilityFormMixin, UpdateView):
+    def get_form_title(self):
+        return "Edit availability window"
+
+
+class RefereeAvailabilityDeleteView(_RefereeAvailabilityMixin, ConfirmDeleteView):
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        starts = self.object.starts_at.astimezone(tz)
+        ends = self.object.ends_at.astimezone(tz)
+        ctx.update(
+            confirm_heading=(
+                f"Delete availability window on {starts:%Y-%m-%d} ({starts:%H:%M}-{ends:%H:%M})"
+            ),
+            confirm_warning="The referee will lose this window of availability.",
+            submit_label="Delete window",
+        )
+        return ctx

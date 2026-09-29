@@ -1,13 +1,6 @@
 {% extends "base.html" %}
 
-{% comment %}
-Django renders this template (name fixed by CSRF_FAILURE_TEMPLATE_NAME)
-on any CSRF failure — most commonly "CSRF cookie not set", which means
-the browser sent no session/CSRF cookie. That is almost always a cookie-
-delivery problem (reached the site over an insecure link so the `Secure`
-cookie was dropped, or cookies disabled), NOT a bug in the form. This
-page says so plainly instead of Django's opaque default. See #130.
-{% endcomment %}
+{# Rendered by Django on CSRF failure; usually a dropped Secure cookie, not a form bug. #}
 
 {% block title %}Security check failed · RCJ Scoreboard{% endblock %}
 

@@ -1,0 +1,225 @@
+"""CatiGoal import: region-admin preview -> confirm, and the host's one-click refresh.
+
+Confirm re-runs fetch -> plan -> commit from the stashed form data instead of
+serialising the Plan; last_published diffing keeps a feed that changed between
+preview and confirm safe.
+"""
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views import View
+from django.views.generic import FormView
+
+from core.forms.catigoal import CatigoalImportForm
+from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
+from core.models import League, Region
+from core.scopes import can_create_tournament_in_region
+from soccer.catigoal.client import CatigoalError, fetch_feed
+from soccer.catigoal.committer import ImportConflict, commit_plan
+from soccer.catigoal.dto import parse_feed
+from soccer.catigoal.params import ImportParams
+from soccer.catigoal.planner import build_plan
+from soccer.catigoal.presenter import plan_to_context
+from soccer.catigoal.snapshot import load_snapshot
+
+SESSION_KEY = "catigoal_import"
+
+# The upstream fetch blocks a web worker, so cap it below the CLI's 30s.
+WEB_FETCH_TIMEOUT = 20
+
+_STASHED_FIELDS = (
+    "timezone",
+    "default_country",
+    "points_win",
+    "points_draw",
+    "points_loss",
+    "is_public",
+    "replace_imported",
+    "import_scores",
+)
+
+
+def _plan(slug, params):
+    """``(plan, snapshot)`` for the live feed; raises CatigoalError."""
+    feed = parse_feed(fetch_feed(slug, timeout=WEB_FETCH_TIMEOUT))
+    snapshot = load_snapshot(slug)
+    return build_plan(feed, params, snapshot), snapshot
+
+
+def _blocking_warning(plan, params):
+    """``(field, message)`` for operator input the plan still needs, else None.
+
+    Confirm re-fetches the feed, so it re-runs this gate: a feed that changed
+    since the preview must not commit blank countries or a UTC-defaulted schedule.
+    """
+    kinds = {w.kind for w in plan.warnings}
+    if "country_unresolved" in kinds and not params.default_country:
+        return ("default_country", "Some teams have no resolvable country; pick a default country.")
+    if "timezone_missing" in kinds and not params.timezone:
+        return ("timezone", "CatiGoal published no timezone for this tournament; choose one.")
+    return None
+
+
+def _build_params(data, raw_slug, region_slug):
+    return ImportParams(
+        region_slug=region_slug,
+        slug=raw_slug.upper(),
+        timezone=data["timezone"] or None,
+        default_country=data["default_country"],
+        points_win=data["points_win"],
+        points_draw=data["points_draw"],
+        points_loss=data["points_loss"],
+        is_public=data["is_public"],
+        replace_imported=data["replace_imported"],
+        # A stash from before this field existed must still confirm.
+        import_scores=data.get("import_scores", False),
+    )
+
+
+class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
+    template_name = "catigoal/import_form.html"
+    form_class = CatigoalImportForm
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "user": self.request.user}
+
+    def form_valid(self, form):
+        cd = form.cleaned_data
+        raw_slug = cd["slug"].strip()
+        region = cd["region"]
+        params = _build_params(cd, raw_slug, region.slug)
+        try:
+            plan, snapshot = _plan(raw_slug, params)
+        except CatigoalError as exc:
+            form.add_error("slug", f"Could not fetch the CatiGoal feed: {exc}")
+            return self.form_invalid(form)
+        blocker = _blocking_warning(plan, params)
+        if blocker:
+            form.add_error(*blocker)
+            return self.form_invalid(form)
+
+        self.request.session[SESSION_KEY] = {
+            "raw_slug": raw_slug,
+            "region_slug": region.slug,
+            **{name: cd[name] for name in _STASHED_FIELDS},
+        }
+        has_local = snapshot.has_non_catigoal_matches
+        ctx = {
+            **plan_to_context(plan),
+            "region": region,
+            "raw_slug": raw_slug,
+            "has_non_catigoal": has_local,
+            "needs_replace_ack": has_local and not params.replace_imported,
+        }
+        return render(self.request, "catigoal/import_preview.html", ctx)
+
+
+def _restart(request, message):
+    messages.error(request, message)
+    return redirect("core:catigoal_import")
+
+
+class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        stash = request.session.get(SESSION_KEY)
+        if not stash:
+            return _restart(request, "Import session expired; please start again.")
+        # One stash per session: a stale preview tab must not confirm a newer preview.
+        posted_slug = request.POST.get("preview_slug")
+        if posted_slug is not None and posted_slug != stash["raw_slug"]:
+            return _restart(
+                request, "This preview is out of date (a newer import was previewed). Start again."
+            )
+        region = get_object_or_404(Region, slug=stash["region_slug"])
+        if not can_create_tournament_in_region(request.user, region):
+            raise PermissionDenied
+
+        raw_slug = stash["raw_slug"]
+        params = _build_params(stash, raw_slug, region.slug)
+        try:
+            plan, snapshot = _plan(raw_slug, params)
+        except CatigoalError as exc:
+            return _restart(request, f"Could not fetch the CatiGoal feed: {exc}")
+        if snapshot.has_non_catigoal_matches and not params.replace_imported:
+            return _restart(
+                request,
+                "This tournament has local non-CatiGoal matches; enable the "
+                "merge option and try again.",
+            )
+        blocker = _blocking_warning(plan, params)
+        if blocker:
+            return _restart(request, f"{blocker[1]} Start the import again.")
+        try:
+            result = commit_plan(plan, params, actor=request.user)
+        except ImportConflict as exc:
+            return _restart(request, str(exc))
+        request.session.pop(SESSION_KEY, None)
+
+        messages.success(
+            request,
+            f"Imported {result.created.get('matches', 0)} new match(es) from "
+            f"CatiGoal ({raw_slug}).",
+        )
+        # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
+        return redirect("tournament:dashboard", slug=result.tournament_slug)
+
+
+class CatigoalRefreshView(HostRequiredMixin, View):
+    """Re-sync an imported tournament from the settings persisted at import time.
+
+    No preview: an unchanged feed is a near no-op and results played here are
+    never overwritten (the committer only syncs still-scheduled rows).
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        dashboard = redirect("tournament:dashboard", slug=tournament.slug)
+        cat = (tournament.external_ref or {}).get("catigoal") or {}
+        slug = cat.get("slug")
+        if not slug:
+            messages.error(request, "This tournament was not imported from CatiGoal.")
+            return dashboard
+
+        soccer_league = (
+            tournament.leagues.filter(league_type=League.Type.SOCCER)
+            .order_by("order", "name")
+            .first()
+        )
+        scoring = soccer_league.scoring() if soccer_league is not None else tournament
+        params = ImportParams(
+            region_slug=tournament.region.slug,
+            slug=slug,
+            # Pinned so a feed without a timezone does not re-trigger the missing-timezone gate.
+            timezone=tournament.timezone,
+            default_country=cat.get("default_country", ""),
+            points_win=scoring.points_win,
+            points_draw=scoring.points_draw,
+            points_loss=scoring.points_loss,
+            is_public=tournament.is_public,
+            import_scores=cat.get("import_scores", False),
+            # Refresh only touches CatiGoal-keyed rows, so hand-added matches are safe.
+            replace_imported=True,
+        )
+        try:
+            plan, _ = _plan(slug, params)
+            result = commit_plan(plan, params, actor=request.user)
+        except CatigoalError as exc:
+            messages.error(request, f"Could not refresh from CatiGoal: {exc}")
+            return dashboard
+        except ImportConflict as exc:
+            messages.error(request, str(exc))
+            return dashboard
+
+        messages.success(
+            request,
+            f"Refreshed from CatiGoal ({slug}): "
+            f"{result.created.get('matches', 0)} new, "
+            f"{result.updated.get('matches', 0)} updated, "
+            f"{result.skipped.get('matches', 0)} unchanged.",
+        )
+        return redirect("tournament:dashboard", slug=result.tournament_slug)

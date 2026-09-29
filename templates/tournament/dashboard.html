@@ -1,8 +1,10 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
+    <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
     {% if is_catigoal_import %}
       <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
             class="d-inline">
@@ -52,7 +54,7 @@
         <span class="pill mute">private</span>
       {% endif %}
       {% if tournament.is_archived %}
-        <span class="pill mute" title="Archived {{ tournament.archived_at|date:'Y-m-d' }}">archived</span>
+        <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'Y-m-d' }}{% endtimezone %}">archived</span>
       {% endif %}
     </dd>
 

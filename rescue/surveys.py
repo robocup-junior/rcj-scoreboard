@@ -80,7 +80,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, _TournamentScopedMixin
+from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import Team
 from core.scopes import can_edit_tournament
 from rescue.portal import TeamPortalMixin
@@ -343,7 +343,7 @@ def _delete_survey_file_answer(sender, instance, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyListView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a survey targets leagues/
     teams via M2M) list of surveys, plus a name-only create form that
     mints a blank Survey and redirects straight into the builder."""
@@ -380,7 +380,7 @@ class RescueSurveyListView(HostRequiredMixin, _TournamentScopedMixin, TemplateVi
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyBuilderView(HostRequiredMixin, _TournamentScopedMixin, View):
+class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
     """See this module's docstring for the "raw JSON textarea, not
     drag-and-drop" simplification note (same as RescueDocumentConfigView)."""
 
@@ -416,7 +416,7 @@ class RescueSurveyBuilderView(HostRequiredMixin, _TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyAnswersView(HostRequiredMixin, _TournamentScopedMixin, TemplateView):
+class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
     """One row per team targeted by the survey (including teams that
     haven't answered yet, matching the source's "see who hasn't responded"
     purpose), one column per non-``explanationOnly`` question, plus a
