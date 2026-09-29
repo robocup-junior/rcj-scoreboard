@@ -43,5 +43,6 @@ USER app
 EXPOSE 8000
 
 # scripts/start-web.sh wraps this with migrations in the compose stack.
+# sh -c only to expand GUNICORN_WORKERS (as start-web.sh does); exec keeps gunicorn PID 1.
 # --no-control-socket: its default path under /app is not writable by `app`.
-CMD ["gunicorn", "--bind", ":8000", "--workers", "2", "--no-control-socket", "rcj_scoreboard.wsgi"]
+CMD ["sh", "-c", "exec gunicorn --bind :8000 --workers ${GUNICORN_WORKERS:-2} --no-control-socket rcj_scoreboard.wsgi"]
