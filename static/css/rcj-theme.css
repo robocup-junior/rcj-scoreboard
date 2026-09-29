@@ -1442,3 +1442,25 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .mac-scan-video { width: 100%; max-height: 70vh; border-radius: 0.5rem; background: #000; object-fit: cover; }
 .mac-scan-hint, .mac-scan-error { color: #fff; margin: 0; text-align: center; }
+
+/* Public "next matches" big-screen display */
+.display { max-width: 1600px; margin: 0 auto; padding: clamp(16px, 2vw, 40px); }
+.display-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: .75rem; margin-bottom: clamp(12px, 1.5vw, 28px);
+}
+.display-title { margin: 0; font-size: clamp(1.6rem, 3vw, 3rem); color: var(--emphasis); }
+.display-sub { font-weight: 400; color: var(--mute); }
+.display-updated { font-size: clamp(.8rem, 1vw, 1.1rem); color: var(--mute); font-variant-numeric: tabular-nums; }
+.display-grid { display: grid; gap: clamp(12px, 1.5vw, 28px); }
+.display-grid.is-multi { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.display .panel { margin: 0; }
+.display .display-now { border-left: 4px solid var(--accent); margin-bottom: clamp(12px, 1.5vw, 28px); }
+.display .upnext-row { font-size: clamp(1rem, 1.4vw, 1.6rem); }
+.display .upnext-link { grid-template-columns: auto 1fr auto; }
+.display .upnext-time { font-size: inherit; }
+.display .upnext-row.is-now { font-weight: 600; }
+.display-empty {
+  padding: clamp(24px, 5vw, 80px); text-align: center;
+  color: var(--mute); font-size: clamp(1.2rem, 2vw, 2rem);
+}

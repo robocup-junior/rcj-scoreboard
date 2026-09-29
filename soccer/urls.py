@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from soccer.views import (
     advance,
+    display,
     inspection,
     match_edit,
     progress,
@@ -77,6 +78,7 @@ league_patterns = [
         name="inspection_scan_robot",
     ),
     path("inspection/teams/<int:team_pk>/robots/<int:number>/", include(robot_patterns)),
+    path("display/", display.LeagueNextMatchesView.as_view(), name="league_next_matches"),
     path("standings/", standings.LeagueStandingsRedirectView.as_view(), name="league_standings"),
     path(
         "stages/<int:pk>/standings/", standings.StageStandingsView.as_view(), name="stage_standings"
@@ -96,6 +98,7 @@ league_patterns = [
 ]
 
 urlpatterns = [
+    path("display/", display.NextMatchesView.as_view(), name="next_matches"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<str:code>/", include(match_patterns)),
     path(

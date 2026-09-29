@@ -1,0 +1,60 @@
+{% load static tz %}<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="{{ refresh_seconds }}">
+    <title>Next matches · {{ tournament.name }}{% if league %} · {{ league.name }}{% endif %}</title>
+    <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
+  </head>
+  <body>
+    <main class="display">
+      {% timezone tournament.timezone %}
+      <header class="display-head">
+        <h1 class="display-title">
+          {{ tournament.name }}{% if league %} <span class="display-sub">· {{ league.name }}</span>{% endif %}
+        </h1>
+        <div class="display-updated">Next matches · updated {{ generated_at|date:"H:i" }}</div>
+      </header>
+
+      {% if now_playing %}
+        <section class="panel display-now">
+          <div class="panel-head"><div class="panel-title">Now playing</div></div>
+          <ul class="upnext">
+            {% for m in now_playing %}
+              <li class="upnext-row is-now">
+                <div class="upnext-link">
+                  {% include "soccer/_display_row.html" with venue_pill=True %}
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
+      {% if venue_groups %}
+        <section class="display-grid{% if multi_venue %} is-multi{% endif %}">
+          {% for venue, matches in venue_groups %}
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">{% if venue %}{{ venue.short_name|default:venue.name }}{% else %}Unassigned{% endif %}</div>
+              </div>
+              <ul class="upnext">
+                {% for m in matches %}
+                  <li class="upnext-row">
+                    <div class="upnext-link">
+                      {% include "soccer/_display_row.html" with venue_pill=False %}
+                    </div>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endfor %}
+        </section>
+      {% elif not now_playing %}
+        <div class="display-empty">No matches scheduled.</div>
+      {% endif %}
+      {% endtimezone %}
+    </main>
+  </body>
+</html>
