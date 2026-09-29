@@ -3,7 +3,7 @@
 import threading
 
 import pytest
-from django.db import connection, transaction
+from django.db import connection, connections, transaction
 
 from core.models import Stage
 from core.tests.factories import LeagueFactory, TournamentFactory
@@ -210,6 +210,9 @@ def test_concurrent_semis_both_land_in_the_final():
                 resolve_downstream_placeholders(Match.objects.select_for_update().get(pk=pk))
         except Exception as exc:
             errors.append(exc)
+        finally:
+            # Threads open their own connection; psycopg warns if it leaks.
+            connections.close_all()
 
     threads = [threading.Thread(target=resolve, args=(m[label].pk,)) for label in ("SF1", "SF2")]
     for thread in threads:
