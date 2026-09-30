@@ -19,11 +19,16 @@ def stubs(tmp_path):
     """A bin dir whose pg_dump writes a marker (or fails), and whose psql answers a query."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    # A failing dump still writes half a file first, as a real one would.
     (bin_dir / "pg_dump").write_text(
-        '#!/bin/sh\n[ -n "$STUB_PG_DUMP_FAIL" ] && exit 1\n'
+        "#!/bin/sh\n"
         'while [ $# -gt 0 ]; do [ "$1" = -f ] && echo dump > "$2"; shift; done\n'
+        '[ -z "$STUB_PG_DUMP_FAIL" ]\n'
     )
-    (bin_dir / "psql").write_text('#!/bin/sh\necho "${STUB_PSQL_ANSWER:-f}"\n')
+    (bin_dir / "psql").write_text(
+        '#!/bin/sh\n[ -n "$STUB_PSQL_FAIL" ] && { echo "psql: error" >&2; exit 2; }\n'
+        'echo "${STUB_PSQL_ANSWER:-f}"\n'
+    )
     for stub in bin_dir.iterdir():
         stub.chmod(0o755)
     return bin_dir
@@ -40,6 +45,8 @@ def run(stubs, tmp_path, *args, **env):
         },
         capture_output=True,
         text=True,
+        # `loop` never returns on its own; a bug there should fail, not hang.
+        timeout=30,
     )
 
 
@@ -62,8 +69,11 @@ def test_daily_run_writes_a_custom_format_dump_and_first_monthly(stubs, tmp_path
     [daily] = dumps(tmp_path, "daily")
     assert daily.startswith("rcj_scoreboard-") and daily.endswith(".dump")
     assert (tmp_path / "backups" / "daily" / daily).read_text() == "dump\n"
-    # The first daily dump of a month is also kept as that month's monthly.
+    # The first daily dump of a month is also kept as that month's monthly,
+    # as a hard link rather than a second copy.
     assert dumps(tmp_path, "monthly") == [daily]
+    backups = tmp_path / "backups"
+    assert (backups / "daily" / daily).stat().st_ino == (backups / "monthly" / daily).stat().st_ino
 
 
 def test_daily_run_adds_no_second_monthly_in_the_same_month(stubs, tmp_path):
@@ -143,6 +153,35 @@ def test_daily_run_archives_media_when_configured(stubs, tmp_path):
     assert "robots/photo.jpg" in listing
 
 
+def stub_tar(stubs, exit_code):
+    """A tar that writes its archive, then exits like GNU tar with EXIT_CODE."""
+    (stubs / "tar").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -cf ] && echo tar > "$2"; shift; done\n'
+        f"exit {exit_code}\n"
+    )
+    (stubs / "tar").chmod(0o755)
+
+
+def test_media_archive_survives_files_changing_under_tar(stubs, tmp_path):
+    # GNU tar exits 1 when a photo is written mid-archive; that is only a warning.
+    stub_tar(stubs, 1)
+    media = tmp_path / "media"
+    media.mkdir()
+    result = run(stubs, tmp_path, "run", "daily", MEDIA_DIR=str(media))
+    assert result.returncode == 0, result.stderr
+    assert len(dumps(tmp_path, "media")) == 1
+    assert "changed" in result.stderr
+
+
+def test_media_archive_fails_on_a_tar_error(stubs, tmp_path):
+    stub_tar(stubs, 2)
+    media = tmp_path / "media"
+    media.mkdir()
+    result = run(stubs, tmp_path, "run", "daily", MEDIA_DIR=str(media))
+    assert result.returncode != 0
+    assert dumps(tmp_path, "media") == []
+
+
 def test_hourly_run_skips_media(stubs, tmp_path):
     media = tmp_path / "media"
     media.mkdir()
@@ -166,16 +205,54 @@ def test_hourly_mode(stubs, tmp_path, mode, psql_answer, expected):
     assert result.returncode == expected, result.stderr
 
 
-def test_tick_at_nightly_hour_takes_a_daily(stubs, tmp_path):
-    result = run(stubs, tmp_path, "tick", "03", BACKUP_NIGHTLY_HOUR="3", BACKUP_HOURLY="on")
+def test_hourly_mode_falls_back_to_on_when_the_window_query_fails(stubs, tmp_path):
+    result = run(stubs, tmp_path, "hourly-enabled", BACKUP_HOURLY="auto", STUB_PSQL_FAIL="1")
     assert result.returncode == 0, result.stderr
-    assert len(dumps(tmp_path, "daily")) == 1
+    assert "psql: error" in result.stderr
+    assert "window" in result.stderr
+
+
+@pytest.mark.parametrize("hour", ["03", "08"])
+def test_tick_at_nightly_hour_takes_a_daily(stubs, tmp_path, hour):
+    # Even with a fresh daily on disk, the nightly hour always dumps.
+    seed(tmp_path, "daily", 1)
+    result = run(
+        stubs, tmp_path, "tick", hour, BACKUP_NIGHTLY_HOUR=str(int(hour)), BACKUP_HOURLY="on"
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(dumps(tmp_path, "daily")) == 2
     assert dumps(tmp_path, "hourly") == []
 
 
 @pytest.mark.parametrize(("mode", "count"), [("on", 1), ("off", 0)])
 def test_tick_off_hours_follows_hourly_mode(stubs, tmp_path, mode, count):
+    seed(tmp_path, "daily", 1)  # written just now, so no daily is due
     result = run(stubs, tmp_path, "tick", "14", BACKUP_NIGHTLY_HOUR="3", BACKUP_HOURLY=mode)
     assert result.returncode == 0, result.stderr
     assert len(dumps(tmp_path, "hourly")) == count
+    assert len(dumps(tmp_path, "daily")) == 1
+
+
+@pytest.mark.parametrize("mode", ["on", "off"])
+def test_tick_off_hours_retries_an_overdue_daily(stubs, tmp_path, mode):
+    # The nightly dump failed (or never ran): the next hour takes it instead.
+    seed(tmp_path, "daily", 1)
+    [old] = (tmp_path / "backups" / "daily").iterdir()
+    two_days_ago = datetime.now(UTC).timestamp() - 2 * 86400
+    os.utime(old, (two_days_ago, two_days_ago))
+    result = run(stubs, tmp_path, "tick", "04", BACKUP_NIGHTLY_HOUR="3", BACKUP_HOURLY=mode)
+    assert result.returncode == 0, result.stderr
+    assert len(dumps(tmp_path, "daily")) == 2
+    assert dumps(tmp_path, "hourly") == []
+
+
+@pytest.mark.parametrize("hour", ["3am", "03:00", "24", "-1"])
+@pytest.mark.parametrize("args", [("tick", "03"), ("loop",)])
+def test_invalid_nightly_hour_is_rejected(stubs, tmp_path, args, hour):
+    # A database that never comes up: `loop` must fail before waiting for it.
+    (stubs / "pg_isready").write_text("#!/bin/sh\nexit 1\n")
+    (stubs / "pg_isready").chmod(0o755)
+    result = run(stubs, tmp_path, *args, BACKUP_NIGHTLY_HOUR=hour, BACKUP_HOURLY="on")
+    assert result.returncode != 0
+    assert "BACKUP_NIGHTLY_HOUR" in result.stderr
     assert dumps(tmp_path, "daily") == []

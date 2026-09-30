@@ -88,6 +88,31 @@ jobs:
           $PG restore.sh verify "$DUMP"
           $PG restore.sh restore "$DUMP" rcj_restored
           test "$($PG psql -XtA -d rcj_restored -c 'SELECT count(*) > 0 FROM django_migrations')" = t
+          # A truncated dump must fail without touching the target or
+          # leaving a scratch database behind.
+          $PG psql -X -v ON_ERROR_STOP=1 -d rcj_restored -c 'CREATE TABLE sentinel ()'
+          $PG sh -c "head -c \$((\$(wc -c < $DUMP) * 3 / 4)) $DUMP > /tmp/truncated.dump"
+          if $PG restore.sh restore /tmp/truncated.dump rcj_restored; then
+            echo "restore.sh accepted a truncated dump"; exit 1
+          fi
+          test "$($PG psql -XtA -d rcj_restored -c "SELECT to_regclass('sentinel') IS NOT NULL")" = t
+          test "$($PG psql -XtA -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'restore\_%'")" = 0
+          # Auto hourly mode's tournament-window query, against the real schema.
+          if $PG backup.sh hourly-enabled; then
+            echo "hourly mode on with no tournament"; exit 1
+          fi
+          DEBUG=1 DJANGO_SECRET_KEY=ci-backup-smoke ALLOWED_HOSTS=localhost \
+            uv run python manage.py shell -c "
+          import datetime
+          from core.models import Region, Tournament
+          tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+          region = Region.objects.create(name='CI', slug='ci')
+          Tournament.objects.create(name='CI', slug='ci', region=region,
+                                    start_date=tomorrow, end_date=tomorrow)"
+          $PG env BACKUP_WINDOW_DAYS=1 backup.sh hourly-enabled
+          if $PG env BACKUP_WINDOW_DAYS=0 backup.sh hourly-enabled; then
+            echo "hourly mode on outside the window"; exit 1
+          fi
 
       - name: Stop Postgres
         if: always()

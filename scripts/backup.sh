@@ -78,11 +78,16 @@ run() {
 archive_media() {
   local dir="$BACKUP_DIR/media" name="media-$1.tar"
   mkdir -p "$dir"
-  if ! tar --numeric-owner -cf "$dir/$name.partial" -C "$MEDIA_DIR" .; then
+  local rc=0
+  tar --numeric-owner -cf "$dir/$name.partial" -C "$MEDIA_DIR" . || rc=$?
+  # GNU tar exits 1 when a file changed while it was read (a photo uploaded
+  # mid-archive); only that file may be inconsistent, so keep the archive.
+  if [ "$rc" -gt 1 ]; then
     rm -f "$dir/$name.partial"
     log "media archive failed"
     return 1
   fi
+  [ "$rc" -eq 0 ] || log "some media files changed during the archive"
   mv "$dir/$name.partial" "$dir/$name"
   log "wrote $dir/$name"
   prune "$dir" "$BACKUP_KEEP_MEDIA"
@@ -99,10 +104,16 @@ hourly_enabled() {
           return 1
           ;;
       esac
-      # Missing table (fresh DB) or unreachable DB just means "no window".
-      [ "$(psql -XtAc "SELECT EXISTS (SELECT 1 FROM core_tournament
+      local answer
+      # psql's own error goes to the log. An unanswerable query must not
+      # silently stop hourly dumps mid-tournament, so it errs towards "on".
+      if ! answer="$(psql -XtAc "SELECT EXISTS (SELECT 1 FROM core_tournament
             WHERE CURRENT_DATE BETWEEN start_date - ${BACKUP_WINDOW_DAYS}
-                                   AND end_date + ${BACKUP_WINDOW_DAYS})" 2>/dev/null)" = t ]
+                                   AND end_date + ${BACKUP_WINDOW_DAYS})")"; then
+        log "tournament window check failed; taking hourly dumps anyway"
+        return 0
+      fi
+      [ "$answer" = t ]
       ;;
     *)
       log "BACKUP_HOURLY must be on, off or auto (got '$BACKUP_HOURLY')"
@@ -111,9 +122,25 @@ hourly_enabled() {
   esac
 }
 
+# Checked up front: a bad value would otherwise abort the shell mid-arithmetic.
+check_nightly_hour() {
+  case "$BACKUP_NIGHTLY_HOUR" in
+    '' | *[!0-9]*) ;;
+    *) [ "$((10#$BACKUP_NIGHTLY_HOUR))" -gt 23 ] || return 0 ;;
+  esac
+  log "BACKUP_NIGHTLY_HOUR must be a UTC hour from 0 to 23 (got '$BACKUP_NIGHTLY_HOUR')"
+  return 1
+}
+
+# No daily dump in the last 24 hours (a failed nightly, or a fresh volume).
+daily_overdue() {
+  [ -z "$(find "$BACKUP_DIR/daily" -name '*.dump' -mmin -1440 2>/dev/null)" ]
+}
+
 tick() {
+  check_nightly_hour || return 1
   # 10# so "08"/"09" are not read as octal.
-  if [ "$((10#$1))" -eq "$((10#$BACKUP_NIGHTLY_HOUR))" ]; then
+  if [ "$((10#$1))" -eq "$((10#$BACKUP_NIGHTLY_HOUR))" ] || daily_overdue; then
     run daily
   elif hourly_enabled; then
     run hourly
@@ -123,19 +150,21 @@ tick() {
 loop() {
   # As PID 1 bash ignores SIGTERM unless trapped; `sleep & wait` lets the trap fire.
   trap 'exit 0' TERM INT
+  check_nightly_hour
   log "waiting for the database"
   until pg_isready -q; do
     sleep 2 &
     wait $!
   done
   # A (re)deploy should not leave the stack without a dump until the next night.
-  if [ -z "$(find "$BACKUP_DIR/daily" -name '*.dump' -mmin -1440 2>/dev/null)" ]; then
+  if daily_overdue; then
     run daily || true
   fi
   while true; do
     sleep "$((3600 - $(date -u +%s) % 3600))" &
     wait $!
-    # A failed dump is logged; the next hour tries again.
+    # A failed dump is logged; the next hour tries again (tick retakes an
+    # overdue daily at any hour).
     tick "$(date -u +%H)" || true
   done
 }

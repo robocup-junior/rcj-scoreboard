@@ -42,12 +42,18 @@ verify() {
 }
 
 restore() {
+  local dump="$1" target="$2"
   # Not derived from $target: a long name plus a suffix could truncate back to $target.
-  local dump="$1" target="$2" scratch="restore_new_$$"
-  load_scratch "$dump" "$scratch"
+  # Globals, as the EXIT traps may fire after this function has returned.
+  SCRATCH="restore_new_$$" TARGET="$target"
+  trap 'dropdb --if-exists --force --maintenance-db=postgres "$SCRATCH"' EXIT
+  load_scratch "$dump" "$SCRATCH"
+  # From here the scratch database may hold the only copy: never drop it.
+  trap 'log "restore did not finish; the restored data is in database $SCRATCH (if $TARGET is gone, rename it to $TARGET by hand)"' EXIT
   log "replacing database $target"
   dropdb --if-exists --force --maintenance-db=postgres "$target"
-  psql -X -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$scratch\" RENAME TO \"$target\""
+  psql -X -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$SCRATCH\" RENAME TO \"$target\""
+  trap - EXIT
   report "$target"
   log "restored $dump into $target"
 }

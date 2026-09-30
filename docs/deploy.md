@@ -102,10 +102,12 @@ volume:
 - **Hourly mode** (`BACKUP_HOURLY`): `auto` (default) turns it on while
   any tournament's `start_date`–`end_date` lies within
   `BACKUP_WINDOW_DAYS` (default 1) of today, so no one has to remember
-  to flip it; `on` / `off` force it either way.
-- On start (every redeploy) the service takes a daily dump if the newest
-  one is over 24 hours old. Its healthcheck turns *unhealthy* once the
-  newest daily dump is over 25 hours old — watch for that in Portainer.
+  to flip it; `on` / `off` force it either way. If the tournament query
+  itself fails, `auto` logs the error and takes the hourly dump anyway.
+- On start (every redeploy), and on any hour after a failed nightly
+  dump, the service takes a daily dump if the newest one is over 24
+  hours old. Its healthcheck turns *unhealthy* once the newest daily
+  dump is over 25 hours old — watch for that in Portainer.
 - Dumps are written as `*.partial` and renamed when complete, so a
   `*.dump` file is never truncated.
 - **Media** is covered by the nightly tar only (not hourly): photos
@@ -155,7 +157,11 @@ database is not touched. CI runs the same round trip on every push
    The dump is loaded into a scratch database first; only if
    that succeeds is `rcj_scoreboard` dropped and the new copy renamed
    into place. A broken dump therefore leaves the live database as it
-   was. To inspect an old state without replacing anything, restore
+   was. Should the swap itself fail (dropping `rcj_scoreboard` or the
+   rename), the script names the scratch database that holds the
+   restored data; if `rcj_scoreboard` is gone, rename it by hand with
+   `ALTER DATABASE ... RENAME`.
+   To inspect an old state without replacing anything, restore
    into another name instead (e.g. `... rcj_scoreboard_20260930`) and
    drop it afterwards with `dropdb`.
 3. **Start `web`** again. `start-web.sh` runs `migrate`, so an older
