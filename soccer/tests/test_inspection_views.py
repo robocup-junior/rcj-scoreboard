@@ -1,6 +1,7 @@
 """Inspection pages: profile, dashboard, QR forward, per-robot recording, modules, nav."""
 
 import datetime
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -135,6 +136,24 @@ class TestDashboard:
         assert "Upcoming" in future_page
         assert future.isoformat() in future_page
         assert robot_url(team) not in future_page
+
+    def test_marks_each_robots_result_for_the_day(self, editor_client, profile, team):
+        profile.robots_per_team = 3
+        profile.save()
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        editor_client.get(url)
+        today = tournament_today(profile.league.tournament)
+        robots = {robot.number: robot for robot in team.robots.all()}
+        InspectionFactory(robot=robots[1], inspection_date=today, result=PASS)
+        InspectionFactory(robot=robots[2], inspection_date=today, result=FAIL)
+        # Yesterday's pass must not leak into today's marks.
+        InspectionFactory(robot=robots[3], inspection_date=today - datetime.timedelta(days=1))
+
+        page = html(editor_client.get(url))
+        assert re.search(r'Robot 1\s*<span class="insp-mark ok"[^>]*>✔', page)
+        assert re.search(r'Robot 2\s*<span class="insp-mark failed"[^>]*>✕', page)
+        assert re.search(r"Robot 3\s*</a>", page)
+        assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
 
     def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
         page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))

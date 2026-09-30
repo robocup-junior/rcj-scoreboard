@@ -1281,6 +1281,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .row-actions form { display: inline; margin: 0; }
 
+/* Per-robot inspection result on the inspection dashboard */
+.insp-mark { font-weight: 600; margin-left: 2px; }
+.insp-mark.ok { color: var(--ok); }
+.insp-mark.failed { color: var(--danger); }
+
 /* Wide tables: horizontal-scroll fallback for tables not converted to .stack cards. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-wrap > .table { margin-bottom: 0; }

@@ -24,6 +24,7 @@ from soccer.inspection import (
     day_bounds,
     ensure_robots,
     normalize_mac,
+    team_inspection_robots,
     team_inspection_status,
     tournament_today,
     tournament_tz,
@@ -84,14 +85,16 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
     def get_context_data(self, **kwargs):
         today = tournament_today(self.tournament)
         view_date = _requested_date(self.request, today)
-        rows = [
-            {
-                "team": team,
-                "robots": list(ensure_robots(team)),
-                "status": team_inspection_status(team, view_date),
-            }
-            for team in self.league.teams.order_by("name")
-        ]
+        rows = []
+        for team in self.league.teams.order_by("name"):
+            ensure_robots(team)
+            rows.append(
+                {
+                    "team": team,
+                    "robots": team_inspection_robots(team, view_date),
+                    "status": team_inspection_status(team, view_date),
+                }
+            )
         return super().get_context_data(
             view_date=view_date,
             is_today=view_date == today,
