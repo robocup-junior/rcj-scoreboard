@@ -27,7 +27,7 @@ from soccer.inspection import (
     first_match_starts,
     normalize_mac,
     team_inspection_robots,
-    team_inspection_status,
+    team_inspection_statuses,
     tournament_today,
     tournament_tz,
 )
@@ -91,16 +91,21 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
         is_today = view_date == today
         teams = list(self.league.teams.order_by("name"))
         starts = first_match_starts((team.pk for team in teams), view_date, tz)
+        for team in teams:
+            ensure_robots(team)
+        profile = getattr(self.league, "inspection_profile", None)
+        statuses = team_inspection_statuses(
+            [(team.pk, view_date) for team in teams], {team.pk: profile for team in teams}
+        )
         now = timezone.now()
         rows = []
         for team in teams:
-            ensure_robots(team)
             first_match = starts.get(team.pk)
             rows.append(
                 {
                     "team": team,
                     "robots": team_inspection_robots(team, view_date),
-                    "status": team_inspection_status(team, view_date),
+                    "status": statuses[(team.pk, view_date)],
                     "first_match": first_match,
                     "started": is_today and first_match is not None and first_match <= now,
                 }
@@ -114,7 +119,7 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
             is_future=view_date > today,
             rows=rows,
             display_tz=tz,
-            has_profile=hasattr(self.league, "inspection_profile"),
+            has_profile=profile is not None,
             **kwargs,
         )
 
