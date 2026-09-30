@@ -1,7 +1,8 @@
 """Apply a Plan in one transaction.
 
-Parents go through get_or_create; new matches are bulk_created and only the
-changed slice is saved per row, so audit and optimistic-lock versioning apply.
+Parents go through get_or_create; new matches are bulk_created and only rows
+whose fields moved are saved, so audit and optimistic-lock versioning apply.
+Bookkeeping-only changes (``external_ref``) are written without a version bump.
 """
 
 import datetime
@@ -52,6 +53,17 @@ def _parse_dt(value, tzname):
 
 def _catigoal_number(match_external_ref):
     return ((match_external_ref or {}).get("catigoal") or {}).get("number")
+
+
+def _apply_changes(obj, values):
+    """Set ``values`` on ``obj``; whether any stored column moved (FKs compare by id)."""
+    changed = False
+    for name, value in values.items():
+        attname = Match._meta.get_field(name).attname
+        before = getattr(obj, attname)
+        setattr(obj, name, value)
+        changed |= getattr(obj, attname) != before
+    return changed
 
 
 def _ensure_soccer_config(stage, ps):
@@ -323,16 +335,19 @@ def commit_plan(plan, params, *, actor):
                 # Moved into a stage rename adoption could not resolve; never duplicate it.
                 counts[Action.SKIP] += 1
                 continue
-            obj.external_ref = ext
             # A result played here is ours: only an unplayed fixture takes the feed's fields.
+            incoming = {}
             if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
-                for name, value in fixture.items():
-                    setattr(obj, name, value)
-                if completed:
-                    for name, value in result.items():
-                        setattr(obj, name, value)
-            obj.save()
-            counts[Action.UPDATE] += 1
+                incoming = {**fixture, **(result if completed else {})}
+            if _apply_changes(obj, incoming):
+                obj.external_ref = ext
+                obj.save()
+                counts[Action.UPDATE] += 1
+                continue
+            # Bookkeeping only: save() would bump version and 409 a referee app's submission.
+            if obj.external_ref != ext:
+                Match.objects.filter(pk=obj.pk).update(external_ref=ext)
+            counts[Action.SKIP] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""

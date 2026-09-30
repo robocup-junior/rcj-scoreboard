@@ -144,12 +144,57 @@ def test_unchanged_reimport_is_a_noop(actor):
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
+def _versions():
+    return dict(Match.objects.values_list("pk", "version"))
+
+
+def _republish_all(payload):
+    for row in payload["matches"]:
+        row["last_published"] = REPUBLISHED
+
+
 def test_reimport_syncs_republished_fixture(actor):
     _import(actor, "RCJE26")
+    before = _versions()
     changed = feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00"))
     result = _import(actor, "RCJE26", changed)
     assert result.updated["matches"] == 1
-    assert _match("rcje26", 1).scheduled_start.year == 2099
+    match = _match("rcje26", 1)
+    assert match.scheduled_start.year == 2099
+    assert _versions() == {**before, match.pk: before[match.pk] + 1}
+
+
+@pytest.mark.parametrize("edit", [None, _republish_all])
+def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
+    """A re-published but otherwise identical feed must not 409 a referee app."""
+    _import(actor, "RCJE26", import_scores=True)
+    before = _versions()
+    result = _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit), import_scores=True)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert _versions() == before
+    if edit is not None:
+        # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
+        assert set(
+            Match.objects.values_list("external_ref__catigoal__last_published", flat=True)
+        ) == {REPUBLISHED}
+
+
+def test_republished_row_played_here_keeps_its_version(actor):
+    _import(actor, "RCJE26")
+    played_here = _match("rcje26", 1)
+    played_here.status = Match.Status.COMPLETED
+    played_here.home_goals, played_here.away_goals = 7, 1
+    played_here.reported_by, played_here.reported_at = actor, timezone.now()
+    played_here.save()
+    version = played_here.version
+
+    changed = feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00"))
+    result = _import(actor, "RCJE26", changed)
+    assert result.updated["matches"] == 0
+    played_here.refresh_from_db()
+    assert played_here.version == version
+    assert played_here.external_ref["catigoal"]["last_published"] == REPUBLISHED
+    assert played_here.scheduled_start.year != 2099
 
 
 def test_scores_land_on_unplayed_fixtures_only(actor):
