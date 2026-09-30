@@ -97,7 +97,8 @@ def test_row_shows_code_teams_kickoff_venue_referees_and_score(client, auckland,
     )
 
     html = get_html(client, schedule_url(auckland))
-    for text in ("IR-7", "Home Bots", "Away Bots", "09:30", "Field 07", "Completed"):
+    # Kickoffs carry the zone suffix so a printout is unambiguous (NZST in June).
+    for text in ("IR-7", "Home Bots", "Away Bots", "09:30 NZST", "Field 07", "Completed"):
         assert text in html
     assert "3\N{EN DASH}1" in html
     assert re.search(r"Ada Ng \(Main\),\s*Bo Li \(Assistant\)", html)
