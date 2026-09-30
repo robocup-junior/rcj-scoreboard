@@ -1,14 +1,24 @@
 """``audit_context`` / ``actor_context`` layer on the request's auditlog context."""
 
 import pytest
-from auditlog.context import set_extra_data
+from auditlog.context import auditlog_value, set_extra_data
 from auditlog.models import LogEntry
 from django.db.models.signals import pre_save
 
 from core.tests.factories import UserFactory, VenueFactory
 from soccer.fixtures.common import actor_context, audit_context
+from soccer.services.match_writes import log_result_change, snapshot
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _no_outer_audit_context():
+    # auditlog's context managers never reset the ContextVar, so each test starts and ends unset.
+    token = auditlog_value.set(None)
+    yield
+    auditlog_value.reset(token)
 
 
 def _latest_entry():
@@ -39,6 +49,25 @@ def test_actor_context_without_an_outer_context():
     user = UserFactory()
     with actor_context(user):
         VenueFactory()
-    assert _latest_entry().actor_id == user.pk
+    entry = _latest_entry()
+    assert (entry.actor_id, entry.remote_addr) == (user.pk, None)
     VenueFactory()
     assert _latest_entry().actor_id is None
+
+
+def test_nested_additional_data_merges_with_the_outer_one():
+    with (
+        audit_context(additional_data={"via": "referee_app"}),
+        audit_context(additional_data={"event": "x"}),
+    ):
+        VenueFactory()
+    assert _latest_entry().additional_data == {"via": "referee_app", "event": "x"}
+
+
+def test_explicit_result_marker_survives_an_active_context():
+    match = MatchFactory()
+    before = snapshot(match)
+    match.home_goals = (match.home_goals or 0) + 1
+    with audit_context(additional_data={"via": "referee_app"}):
+        log_result_change(match, before, None, additional_data={"event": "match_reopen"})
+    assert _latest_entry().additional_data == {"via": "referee_app", "event": "match_reopen"}

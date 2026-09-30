@@ -15,8 +15,12 @@ from soccer.models.match import Match
 
 
 def redact_for_audit(value: str) -> str:
-    """auditlog ``mask_callable``: the default one keeps the second half of the text."""
-    return "[redacted]"
+    """auditlog ``mask_callable``: the default one keeps the second half of the text.
+
+    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
+    visible so the trail tells adding or clearing the text apart from editing it.
+    """
+    return value if value in ("", "None") else "[redacted]"
 
 
 class Referee(models.Model):

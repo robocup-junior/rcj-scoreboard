@@ -29,9 +29,13 @@ def audit_context(**extra):
 
     auditlog's own context managers replace the request's context (dropping its remote
     address) and never restore it, stranding the middleware's ``pre_save`` receiver.
+    A nested ``additional_data`` merges into the outer one. The context's value replaces
+    any ``additional_data=`` passed to ``log_create``, so explicit markers go through here.
     """
     outer = auditlog_value.get(None)
     inherited = {k: v for k, v in (outer or {}).items() if k != "signal_duid"}
+    if "additional_data" in extra and inherited.get("additional_data"):
+        extra["additional_data"] = {**inherited["additional_data"], **extra["additional_data"]}
     reset = auditlog_value.set(outer)
     try:
         with set_extra_data({**inherited, **extra}):

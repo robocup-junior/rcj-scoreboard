@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from contextlib import nullcontext
 
 from auditlog.models import LogEntry
 from django.db import transaction
@@ -14,6 +15,7 @@ from django.utils import timezone
 
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
+from soccer.fixtures.common import audit_context
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
@@ -91,16 +93,18 @@ def snapshot(match):
     return {f: getattr(match, f) for f in MATCH_RESULT_AUDIT_FIELDS}
 
 
-def log_result_change(match, before, actor, **extra):
+def log_result_change(match, before, actor, additional_data=None):
     """Explicit auditlog UPDATE for the fields that moved since ``before``."""
     changes = {
         f: [str(before[f]), str(getattr(match, f))]
         for f in MATCH_RESULT_AUDIT_FIELDS
         if before[f] != getattr(match, f)
     }
-    LogEntry.objects.log_create(
-        match, action=LogEntry.Action.UPDATE, actor=actor, changes=changes, **extra
-    )
+    # An active auditlog context would overwrite a ``log_create`` kwarg; merge into it instead.
+    with audit_context(additional_data=additional_data) if additional_data else nullcontext():
+        LogEntry.objects.log_create(
+            match, action=LogEntry.Action.UPDATE, actor=actor, changes=changes
+        )
 
 
 def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):

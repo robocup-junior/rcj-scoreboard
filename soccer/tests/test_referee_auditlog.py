@@ -73,4 +73,23 @@ def test_host_only_free_text_is_redacted_in_the_log(factory, field):
     for entry in entries:
         assert "goalkeeper" not in str(entry.changes)
         assert "season" not in str(entry.changes)
-        assert "goalkeeper" not in str(entry.serialized_data)
+        assert "goalkeeper" not in entry.object_repr
+
+
+@pytest.mark.parametrize(
+    "factory, field",
+    [(RefereeTeamConflictFactory, "reason"), (RefereeFactory, "notes")],
+)
+def test_redaction_keeps_blank_values_visible(factory, field):
+    obj = factory(**{field: ""})
+    setattr(obj, field, "Sibling of the goalkeeper")
+    obj.save()
+    setattr(obj, field, "")
+    obj.save()
+
+    entries = LogEntry.objects.get_for_model(type(obj)).filter(object_pk=str(obj.pk)).order_by("pk")
+    assert [entry.changes_dict[field] for entry in entries] == [
+        ["None", ""],
+        ["", "[redacted]"],
+        ["[redacted]", ""],
+    ]
