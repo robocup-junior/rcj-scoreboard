@@ -14,6 +14,11 @@ from django.utils import timezone as dj_timezone
 from soccer.models.match import Match
 
 
+def redact_for_audit(value: str) -> str:
+    """auditlog ``mask_callable``: the default one keeps the second half of the text."""
+    return "[redacted]"
+
+
 class Referee(models.Model):
     """``notes`` is host-only free text; keep it out of list/search views."""
 

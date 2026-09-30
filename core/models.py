@@ -523,3 +523,4 @@ class PendingToast(models.Model):
 
 for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
     auditlog.register(_model)
+auditlog.register(Venue, m2m_fields={"leagues"})

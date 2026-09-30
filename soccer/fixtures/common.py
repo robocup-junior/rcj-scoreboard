@@ -1,8 +1,8 @@
 """Helpers shared by the round-robin / Swiss / single-elim generators."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
-from auditlog.context import set_actor
+from auditlog.context import auditlog_value, set_extra_data
 from django.db.models import F
 from django.utils import timezone
 
@@ -23,9 +23,26 @@ _TYPE_LABEL = {
 }
 
 
+@contextmanager
+def audit_context(**extra):
+    """auditlog ``set_extra_data`` layered on the active context, which is restored on exit.
+
+    auditlog's own context managers replace the request's context (dropping its remote
+    address) and never restore it, stranding the middleware's ``pre_save`` receiver.
+    """
+    outer = auditlog_value.get(None)
+    inherited = {k: v for k, v in (outer or {}).items() if k != "signal_duid"}
+    reset = auditlog_value.set(outer)
+    try:
+        with set_extra_data({**inherited, **extra}):
+            yield
+    finally:
+        auditlog_value.reset(reset)
+
+
 def actor_context(actor):
-    """auditlog ``set_actor`` when an actor is given, else a no-op context."""
-    return nullcontext() if actor is None else set_actor(actor)
+    """``audit_context`` attributing writes to ``actor`` when given, else a no-op context."""
+    return nullcontext() if actor is None else audit_context(actor=actor)
 
 
 def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):

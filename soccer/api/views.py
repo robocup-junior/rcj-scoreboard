@@ -14,6 +14,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
+from soccer.fixtures.common import audit_context
 from soccer.inspection import (
     team_inspection_notes,
     team_inspection_robots,
@@ -40,6 +41,10 @@ from .ratelimit import ADDRESS_RATE, capability_token_key
 from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 
 _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
+
+# ``LogEntry.additional_data`` on every audited write a submission makes, so the trail
+# tells the app apart from the web UI (both are attributed to ``token.created_by``).
+VIA_REFEREE_APP = {"via": "referee_app"}
 
 
 class _TokenRefused(Exception):
@@ -277,7 +282,9 @@ class MatchResultAPIView(View):
         if errors:
             return invalid_response(errors)
         try:
-            return self._submit(token, sub)
+            # Covers the result entry, propagated placeholders and reconciled modules.
+            with audit_context(actor=token.created_by, additional_data=VIA_REFEREE_APP):
+                return self._submit(token, sub)
         except _TokenRefused:
             return _json(401, ok=False, reason="unauthorized")
 

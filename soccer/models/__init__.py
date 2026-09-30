@@ -71,5 +71,13 @@ for model in (
     Inspection,
     InspectionMeasurement,
     RobotPhoto,
+    MatchReferee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
 ):
     auditlog.register(model)
+
+# Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
+_REDACT = "soccer.models.referee.redact_for_audit"
+auditlog.register(Referee, mask_fields=["notes"], mask_callable=_REDACT)
+auditlog.register(RefereeTeamConflict, mask_fields=["reason"], mask_callable=_REDACT)
