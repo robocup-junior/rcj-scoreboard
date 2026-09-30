@@ -143,8 +143,11 @@ seat layout each round is `[seats[0], *rotating]`.
 
 ### Odd `n` (phantom bye)
 
-Pad `seats` with a single `PHANTOM` sentinel at the end to make `n`
-even. Run the same rotation. Whenever a pairing contains `PHANTOM`,
+Pad `seats` with a single `PHANTOM` sentinel to make `n` even, placing
+it in the fixed seat 0 and moving the top seed to the end of the
+rotating seats (a swap, so round 0 pairs exactly as with the phantom
+appended). Run the same rotation, so the bye rotates through every
+team. Whenever a pairing contains `PHANTOM`,
 skip it — the opposing real team sits that round out. **No `Match`
 row is created.** This is *not* `is_bye=True` (reserved for Swiss).
 
@@ -166,12 +169,12 @@ The exact flip rule will be pinned by a unit test counting home
 appearances per team (`abs(home_count - away_count) ≤ 1` for every
 team in a single round-robin).
 
-**Known odd-n limitation.** For odd `n`, each team plays `n - 1`
-matches (even), so a `|H - A| = 0` balance is theoretically
-reachable. The current rule yields up to `|H - A| = 2` for some
-teams (e.g. `n = 3` gives one team 2 home / 0 away). Tighter
-balancing for odd `n` is tracked as a future improvement; tests
-assert `|H - A| <= 2` for odd `n` as the documented bound.
+**Odd `n`.** Each team plays `n - 1` matches (even), and with the
+phantom in seat 0 the fixed-seat pair is always the bye, so only the
+`i % 2` rule applies: every team strictly alternates home/away across
+its matches (the bye round included), giving exactly `|H - A| = 0`.
+Tests pin this for `n ∈ {3, 5, 7, 9, 11}` (issue #46; the phantom
+used to sit at the end of the rotation, which allowed `|H - A| = 2`).
 
 ### `rr_legs=2` (mirror)
 
