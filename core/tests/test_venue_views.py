@@ -83,14 +83,40 @@ def test_http_delete_is_rejected(host_client, league, window, name):
     assert host_client.delete(_url(name, league, window.venue, wid)).status_code == 405
 
 
-def test_list_shows_only_this_leagues_venues(host_client, tournament, league, venue):
+def test_list_shows_this_leagues_shared_and_universal_venues(
+    host_client, tournament, league, venue
+):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    VenueFactory(tournament=tournament, name="Universal")
+    VenueFactory(tournament=tournament, name="Universal 1")
+    shared = VenueFactory(tournament=tournament, name="Shared 1")
+    shared.leagues.set([league, vis])
     _pinned_venue(vis, name="VIS Field")
-    body = host_client.get(_url("venue_list", league)).content
-    assert b"Main Pitch" in body
-    assert b"Universal" not in body
-    assert b"VIS Field" not in body
+    response = host_client.get(_url("venue_list", league))
+    names = [v.name for v in response.context["venues"]]
+    assert names == ["Main Pitch", "Shared 1", "Universal 1"]
+    body = response.content.decode()
+    assert "VIS Field" not in body
+    assert "All leagues" in body
+    assert "Shared: IR, VIS" in body
+
+
+def test_list_counts_windows_once_per_shared_venue(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = VenueFactory(tournament=tournament, name="Shared 1")
+    shared.leagues.set([league, vis])
+    VenueAvailabilityFactory.create_batch(2, venue=shared)
+    (row,) = host_client.get(_url("venue_list", league)).context["venues"]
+    assert row.availability_count == 2
+
+
+def test_shared_and_universal_venues_resolve_under_each_league(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = VenueFactory(tournament=tournament, name="Shared 1")
+    shared.leagues.set([league, vis])
+    universal = VenueFactory(tournament=tournament, name="Universal 1")
+    for lg in (league, vis):
+        for v in (shared, universal):
+            assert host_client.get(_url("venue_detail", lg, v)).status_code == 200
 
 
 def test_other_league_venue_and_window_404(host_client, tournament, league, venue):
@@ -101,11 +127,37 @@ def test_other_league_venue_and_window_404(host_client, tournament, league, venu
     assert host_client.get(url).status_code == 404
 
 
+def test_other_tournament_universal_venue_404(host_client, league):
+    foreign = VenueFactory(tournament=TournamentFactory(), name="Foreign 1")
+    assert host_client.get(_url("venue_detail", league, foreign)).status_code == 404
+    assert b"Foreign 1" not in host_client.get(_url("venue_list", league)).content
+
+
+def test_create_form_defaults_to_this_league(host_client, league):
+    form = host_client.get(_url("venue_create", league)).context["form"]
+    assert form["leagues"].value() == [league.pk]
+
+
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
-    response = host_client.post(_url("venue_create", league), VENUE_DATA)
+    response = host_client.post(_url("venue_create", league), VENUE_DATA | {"leagues": league.pk})
     assert response.url == _url("venue_list", league)
     venue = tournament.venues.get(name="Field 01")
     assert list(venue.leagues.values_list("pk", flat=True)) == [league.pk]
+
+
+def test_create_with_no_leagues_is_universal(host_client, tournament, league):
+    host_client.post(_url("venue_create", league), VENUE_DATA)
+    assert not tournament.venues.get(name="Field 01").leagues.exists()
+
+
+def test_venue_moved_out_of_url_league_redirects_to_list(host_client, tournament, league, venue):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    data = {"name": "Moved 1", "short_name": "M1", "leagues": vis.pk, "next": BACK}
+    response = host_client.post(_url("venue_edit", league, venue), data)
+    assert response.url == append_next(_url("venue_list", league), BACK)
+    data = VENUE_DATA | {"leagues": vis.pk, "next": BACK}
+    response = host_client.post(_url("venue_create", league), data)
+    assert response.url == append_next(_url("venue_list", league), BACK)
 
 
 def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
@@ -119,12 +171,22 @@ def test_update_keeps_multi_league_membership(host_client, tournament, league):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     venue = VenueFactory(tournament=tournament, name="Shared 1")
     venue.leagues.set([league, vis])
-    data = {"name": "Shared 2", "short_name": "S2"}
-    response = host_client.post(_url("venue_edit", league, venue), data)
+    form = host_client.get(_url("venue_edit", vis, venue)).context["form"]
+    assert set(form["leagues"].value()) == {league.pk, vis.pk}
+    data = {"name": "Shared 2", "short_name": "S2", "leagues": [league.pk, vis.pk]}
+    response = host_client.post(_url("venue_edit", vis, venue), data)
     assert response.status_code == 302
     venue.refresh_from_db()
     assert venue.name == "Shared 2"
     assert set(venue.leagues.values_list("pk", flat=True)) == {league.pk, vis.pk}
+
+
+def test_delete_of_a_shared_venue_warns_it_affects_every_league(host_client, tournament, league):
+    shared = VenueFactory(tournament=tournament, name="Universal 1")
+    response = host_client.get(_url("venue_delete", league, shared))
+    assert "all leagues" in response.context["confirm_warning"]
+    response = host_client.get(_url("venue_delete", league, _pinned_venue(league)))
+    assert "all leagues" not in response.context["confirm_warning"]
 
 
 def test_delete_cascades_availability(host_client, league, window):

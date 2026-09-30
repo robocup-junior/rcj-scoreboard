@@ -6,29 +6,29 @@ from soccer.models import VenueAvailability
 
 
 class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
-    """On create, pins the venue to ``league`` (and its tournament).
+    """On create, pins the venue to ``league``'s tournament and preselects ``league``.
 
-    Edits leave ``tournament`` and ``leagues`` alone so admin-made
-    multi-league venues survive a per-league edit.
+    ``leagues`` offers only the tournament's leagues; none checked means any league.
     """
 
     pinned_field = "tournament"
 
     class Meta:
         model = Venue
-        fields = ["name", "short_name"]
+        fields = ["name", "short_name", "leagues"]
+        widgets = {"leagues": forms.CheckboxSelectMultiple}
+        help_texts = {
+            "leagues": "Leagues that may schedule matches here. Leave all unchecked for any league."
+        }
 
-    def __init__(self, *args, league=None, **kwargs):
+    def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
-        self._new_in_league = league if self.instance.pk is None else None
-        if self._new_in_league is not None:
+        if self.instance.pk is None:
             self.instance.tournament = league.tournament
-
-    def save(self, commit=True):
-        venue = super().save(commit=commit)
-        if commit and self._new_in_league is not None:
-            venue.leagues.set([self._new_in_league])
-        return venue
+            self.fields["leagues"].initial = [league.pk]
+        self.fields["leagues"].queryset = self.instance.tournament.leagues.order_by(
+            "order", "abbrev"
+        )
 
 
 class VenueAvailabilityForm(forms.ModelForm):

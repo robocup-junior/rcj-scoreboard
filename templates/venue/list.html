@@ -27,6 +27,7 @@
         <tr>
           <td class="stack-title">
             <a href="{% url_with_next 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">{{ venue.name }}</a>
+            {% include "venue/_sharing_badge.html" %}
           </td>
           <td data-label="Short"><code>{{ venue.short_name }}</code></td>
           <td class="text-end" data-label="Windows">{{ venue.availability_count }}</td>

@@ -1,0 +1,7 @@
+{% with leagues=venue.leagues.all %}
+  {% if not leagues %}
+    <span class="badge text-bg-light text-muted border">All leagues</span>
+  {% elif leagues|length > 1 %}
+    <span class="badge text-bg-light text-muted border">Shared: {% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+  {% endif %}
+{% endwith %}

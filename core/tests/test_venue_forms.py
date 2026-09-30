@@ -8,13 +8,50 @@ from core.tests.factories import LeagueFactory, VenueFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_venue_form_pins_tournament_and_league_on_create():
+def _data(**extra):
+    return {"name": "Field 01", "short_name": "F1", **extra}
+
+
+def test_venue_form_pins_tournament_and_defaults_to_league_on_create():
     league = LeagueFactory()
-    form = VenueForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
+    form = VenueForm(league=league)
+    assert form.fields["leagues"].initial == [league.pk]
+    form = VenueForm(data=_data(leagues=[league.pk]), league=league)
     assert form.is_valid(), form.errors
     venue = form.save()
     assert venue.tournament_id == league.tournament_id
     assert list(venue.leagues.all()) == [league]
+
+
+def test_venue_form_leagues_are_limited_to_the_tournament():
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    foreign = LeagueFactory()
+    form = VenueForm(league=league)
+    assert set(form.fields["leagues"].queryset) == {league, sibling}
+    form = VenueForm(data=_data(leagues=[league.pk, foreign.pk]), league=league)
+    assert not form.is_valid()
+    assert "leagues" in form.errors
+
+
+def test_venue_form_empty_leagues_makes_a_universal_venue():
+    league = LeagueFactory()
+    form = VenueForm(data=_data(), league=league)
+    assert form.is_valid(), form.errors
+    assert not form.save().leagues.exists()
+
+
+def test_venue_form_edit_sets_shared_leagues():
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    venue = VenueFactory(tournament=league.tournament)
+    venue.leagues.set([league])
+    form = VenueForm(instance=venue, league=league)
+    assert list(form["leagues"].value()) == [league.pk]
+    form = VenueForm(data=_data(leagues=[league.pk, sibling.pk]), instance=venue, league=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert set(venue.leagues.all()) == {league, sibling}
 
 
 @pytest.mark.parametrize(

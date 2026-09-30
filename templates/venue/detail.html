@@ -11,7 +11,8 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">{{ venue.name }} <small class="text-muted">({{ venue.short_name }})</small></h2>
+<h2 class="h4 mb-3">{{ venue.name }} <small class="text-muted">({{ venue.short_name }})</small>
+  {% include "venue/_sharing_badge.html" %}</h2>
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Availability</h3>
