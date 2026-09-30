@@ -327,6 +327,16 @@ class TestRecording:
         assert robot_url(team, 2) in page
         assert "Robot 2 →" in page and "Robot 1 →" not in page
 
+    def test_save_stays_on_robot_page_with_links_onward(self, editor_client, profile, team):
+        profile.robots_per_team = 2
+        profile.save()
+        resp = editor_client.post(robot_url(team), FULL_PASS, follow=True)
+        assert resp.redirect_chain == [(robot_url(team), 302)]
+        page = html(resp)
+        assert "Inspection saved for robot 1." in page
+        assert robot_url(team, 2) in page
+        assert league_url("soccer:inspection_dashboard", profile.league) in page
+
 
 class TestModules:
     def test_registry_registers_unassigned_module(self, client_for, public_tournament):
