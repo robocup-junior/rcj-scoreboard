@@ -160,10 +160,37 @@ class TestDashboard:
         InspectionFactory(robot=robots[3], inspection_date=today - datetime.timedelta(days=1))
 
         page = html(editor_client.get(url))
-        assert re.search(r'Robot 1\s*<span class="insp-mark ok"[^>]*>✔', page)
-        assert re.search(r'Robot 2\s*<span class="insp-mark failed"[^>]*>✕', page)
+        mark = r'<span class="inspection-marker inspection-{}"[^>]*>{}<span class="visually-hidden"> {}</span>'
+        assert re.search(r"Robot 1\s*" + mark.format("ok", "✔", "passed"), page)
+        assert re.search(r"Robot 2\s*" + mark.format("failed", "✕", "failed"), page)
         assert re.search(r"Robot 3\s*</a>", page)
         assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
+
+    def test_conditional_result_gets_the_ok_mark(self, editor_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        editor_client.get(url)
+        today = tournament_today(profile.league.tournament)
+        InspectionFactory(robot=team.robots.get(), inspection_date=today, result=CONDITIONAL)
+        page = html(editor_client.get(url))
+        assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-ok"', page)
+        assert "✓ Cleared" in page
+
+    def test_robot_queries_do_not_grow_with_team_count(self, editor_client, profile):
+        profile.robots_per_team = 2
+        profile.save()
+        url = league_url("soccer:inspection_dashboard", profile.league)
+
+        def robot_queries(team_count):
+            while profile.league.teams.count() < team_count:
+                TeamFactory(league=profile.league)
+            editor_client.get(url)  # the first visit mints robots one audited insert at a time
+            with CaptureQueriesContext(connection) as ctx:
+                editor_client.get(url)
+            tables = ('"soccer_robot"', '"soccer_inspection"')
+            return sum(any(t in q["sql"] for t in tables) for q in ctx.captured_queries)
+
+        one = robot_queries(1)
+        assert robot_queries(5) == one
 
     def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
         page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
@@ -230,6 +257,17 @@ class TestDashboardFirstMatch:
         ]:
             with mock.patch("soccer.inspection.timezone.now", return_value=now):
                 assert ("Started" in self.page(editor_client, league)) is started
+
+    def test_started_pill_is_amber_until_the_team_is_cleared(self, editor_client, tokyo, league):
+        cleared, pending = TeamFactory(league=league), TeamFactory(league=league)
+        self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
+        self.page(editor_client, league)
+        InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
+        with mock.patch("soccer.inspection.timezone.now", return_value=self.utc(2026, 6, 28, 2, 0)):
+            page = self.page(editor_client, league)
+        assert page.count('pill mute">Started') == 1
+        assert page.count('pill warn">Started') == 1
+        assert page.index('pill mute">Started') < page.index(f'"stack-title">{pending.name}<')
 
     def test_match_times_are_one_query_for_the_whole_league(self, editor_client, tokyo, league):
         teams = [TeamFactory(league=league) for _ in range(4)]

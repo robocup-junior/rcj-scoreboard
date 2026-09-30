@@ -1060,6 +1060,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .inspection-marker { display: inline-block; margin: 0 4px; font-size: 12px; line-height: 1; cursor: help; }
 .inspection-marker.inspection-missing { color: var(--warn); }
 .inspection-marker.inspection-failed { color: var(--danger); }
+.inspection-marker.inspection-ok { color: var(--ok); }
 .mre-score { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .mre-row .match-stepper {
   display: inline-flex;
@@ -1280,11 +1281,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .row-actions form { display: inline; margin: 0; }
-
-/* Per-robot inspection result on the inspection dashboard */
-.insp-mark { font-weight: 600; margin-left: 2px; }
-.insp-mark.ok { color: var(--ok); }
-.insp-mark.failed { color: var(--danger); }
 
 /* Wide tables: horizontal-scroll fallback for tables not converted to .stack cards. */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }

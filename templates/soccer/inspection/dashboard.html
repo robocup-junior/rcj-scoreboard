@@ -89,8 +89,9 @@
                     <span>Robot {{ robot.robot }}</span>
                   {% else %}
                     <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.robot %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.robot }}
-                      {% if robot.status == "ok" %}<span class="insp-mark ok" title="Passed">✔<span class="visually-hidden"> passed</span></span>
-                      {% elif robot.status == "failed" %}<span class="insp-mark failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>{% endif %}</a>
+                      {# Hidden text rather than aria-label: a link's name is built from its content. #}
+                      {% if robot.status == "ok" %}<span class="inspection-marker inspection-ok" title="Passed">✔<span class="visually-hidden"> passed</span></span>
+                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>{% endif %}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}

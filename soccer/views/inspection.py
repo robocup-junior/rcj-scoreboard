@@ -23,11 +23,11 @@ from core.nav import safe_next_url
 from soccer.inspection import (
     MAC_PATTERN,
     day_bounds,
-    ensure_robots,
     first_match_starts,
+    league_inspection_robots,
+    mint_robots,
     normalize_mac,
-    team_inspection_robots,
-    team_inspection_statuses,
+    rollup_status,
     tournament_today,
     tournament_tz,
 )
@@ -91,12 +91,10 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
         is_today = view_date == today
         teams = list(self.league.teams.order_by("name"))
         starts = first_match_starts((team.pk for team in teams), view_date, tz)
-        for team in teams:
-            ensure_robots(team)
         profile = getattr(self.league, "inspection_profile", None)
-        statuses = team_inspection_statuses(
-            [(team.pk, view_date) for team in teams], {team.pk: profile for team in teams}
-        )
+        if profile is not None:
+            mint_robots(teams, profile)
+        robots = league_inspection_robots(teams, profile, view_date)
         now = timezone.now()
         rows = []
         for team in teams:
@@ -104,8 +102,8 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
             rows.append(
                 {
                     "team": team,
-                    "robots": team_inspection_robots(team, view_date),
-                    "status": statuses[(team.pk, view_date)],
+                    "robots": robots[team.pk],
+                    "status": rollup_status(robots[team.pk]),
                     "first_match": first_match,
                     "started": is_today and first_match is not None and first_match <= now,
                 }
