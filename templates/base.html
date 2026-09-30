@@ -56,7 +56,10 @@
             {% if nav_can_enter_results %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
                     action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
-                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
+                {% if request.method == "GET" %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
                 <input name="code" type="text" autocomplete="off" placeholder="match code"
                        aria-label="Match code" required>
