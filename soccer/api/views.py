@@ -13,6 +13,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.models import Tournament
 from core.ratelimit import client_ip
 from soccer.inspection import (
     team_inspection_notes,
@@ -44,6 +45,10 @@ _STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "vers
 
 class _TokenRefused(Exception):
     """The token was revoked or expired after authentication; answer with the auth-failure shape."""
+
+
+class _Archived(Exception):
+    """The tournament was archived after the early check; answer 423 like that check."""
 
 
 def _json(status_code, **body):
@@ -280,6 +285,8 @@ class MatchResultAPIView(View):
             return self._submit(token, sub)
         except _TokenRefused:
             return _json(401, ok=False, reason="unauthorized")
+        except _Archived:
+            return _json(423, ok=False, reason="archived")
 
     def _submit(self, token, sub):
         replay = self._replay_response(token, sub)
@@ -287,6 +294,7 @@ class MatchResultAPIView(View):
             return replay
 
         # Replays above still answer: they report a write that landed before the archive.
+        # Fast path only; ``_commit`` re-checks under the tournament row lock.
         if token.match.stage.league.tournament.is_archived:
             return _json(423, ok=False, reason="archived")
 
@@ -341,8 +349,13 @@ class MatchResultAPIView(View):
     def _commit(self, match, payload, version, token):
         # The token lock spans the CAS: a revocation either commits first (nothing is
         # written) or waits and only governs later use. Expiry is not re-checked; it is
-        # not an operator action and the replay check already covers it.
+        # not an operator action and the replay check already covers it. The tournament
+        # row lock serialises the CAS with TournamentArchiveView the same way; it is taken
+        # first, as the tournament delete cascade does, so the two cannot deadlock.
         with transaction.atomic():
+            tournaments = Tournament.objects.select_for_update()
+            if tournaments.get(pk=match.stage.league.tournament_id).is_archived:
+                raise _Archived
             if _lock_token(token).revoked_at is not None:
                 raise _TokenRefused
             return commit_match_result_cas(

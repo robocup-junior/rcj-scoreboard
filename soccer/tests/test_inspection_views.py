@@ -137,6 +137,26 @@ class TestDashboard:
         assert robot_url(team) not in future_page
 
 
+class TestArchived:
+    """GETs on an archived tournament must not mint placeholder robots."""
+
+    @pytest.fixture(autouse=True)
+    def _archive(self, tournament):
+        tournament.is_archived = True
+        tournament.save()
+
+    def test_dashboard_mints_nothing(self, editor_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        assert editor_client.get(url).status_code == 200
+        assert not team.robots.exists()
+
+    def test_robot_page_needs_an_existing_row(self, editor_client, profile, team):
+        assert editor_client.get(robot_url(team)).status_code == 404
+        assert not team.robots.exists()
+        RobotFactory(team=team, number=1)
+        assert editor_client.get(robot_url(team)).status_code == 200
+
+
 class TestScanForward:
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])
     def test_assigned_module_redirects_to_robot(self, editor_client, profile, team, raw):

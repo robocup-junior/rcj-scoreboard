@@ -87,7 +87,7 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
         rows = [
             {
                 "team": team,
-                "robots": list(ensure_robots(team)),
+                "robots": list(ensure_robots(team, mint=not self.tournament.is_archived)),
                 "status": team_inspection_status(team, view_date),
             }
             for team in self.league.teams.order_by("name")
@@ -160,6 +160,8 @@ class _RobotScopedMixin(EditorRequiredMixin, LeagueScopedMixin):
         if not 1 <= number <= self.profile.robots_per_team:
             raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        if self.tournament.is_archived:  # read-only: a GET must not insert rows either
+            return get_object_or_404(Robot, team=team, number=number)
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 

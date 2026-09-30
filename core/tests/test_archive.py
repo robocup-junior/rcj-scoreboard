@@ -86,6 +86,15 @@ def test_lock_runs_after_the_role_check(client_for, tournament, match):
     assert_access(client_for, url, method="post", anon=404, viewer=404, editor=403, host=423)
 
 
+def test_unsupported_method_is_still_405(client_for, tournament):
+    # Nothing could be written, so the lock must not mask Django's method check.
+    _archive(tournament)
+    url = reverse(
+        "soccer:stage_progress", kwargs={"slug": tournament.slug, "abbrev": "IR", "pk": 1}
+    )
+    assert client_for("host").post(url).status_code == 405
+
+
 def test_reads_still_work_when_archived(host_client, tournament, league):
     _archive(tournament)
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
@@ -145,7 +154,7 @@ class TestArchiveAction:
         assert tournament.is_archived is False
 
     def test_confirm_page_offers_the_right_direction(self, host_client, tournament):
-        assert b"Archive " in host_client.get(self._url(tournament)).content
+        assert b'name="archive" value="1"' in host_client.get(self._url(tournament)).content
         _archive(tournament)
         body = host_client.get(self._url(tournament)).content
         assert b"Unarchive " in body
@@ -204,9 +213,14 @@ class TestBanner:
         archive_url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
         assert (archive_url.encode() in body.content) is shown
 
-    def test_unarchive_link_in_banner_for_hosts_only(self, client_for, tournament):
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("editor", False)])
+    def test_unarchive_link_in_banner_for_hosts_only(
+        self, client_for, tournament, league, role, shown
+    ):
         _archive(tournament)
-        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        # The team list has no dashboard Archive button, so only the banner can link it.
+        url = reverse("tournament:team_list", kwargs={"slug": tournament.slug, "abbrev": "IR"})
         archive_url = reverse("tournament:archive", kwargs={"slug": tournament.slug}).encode()
-        assert archive_url in client_for("host").get(url).content
-        assert archive_url not in client_for("editor").get(url).content
+        body = client_for(role).get(url).content
+        assert b'id="archived-banner"' in body
+        assert (archive_url in body) is shown

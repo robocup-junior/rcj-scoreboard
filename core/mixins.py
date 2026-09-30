@@ -133,12 +133,18 @@ class RoleRequiredMixin(TournamentScopedMixin):
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied
         if (
-            request.method not in _SAFE_METHODS
+            self._handles(request.method)
+            and request.method not in _SAFE_METHODS
             and self.tournament.is_archived
             and not self.allow_when_archived
         ):
             return archived_response(request, self.tournament)
         return super().dispatch(request, *args, **kwargs)
+
+    def _handles(self, method) -> bool:
+        """Whether View.dispatch would route ``method`` to a handler (else it is a 405)."""
+        method = method.lower()
+        return method in self.http_method_names and hasattr(self, method)
 
 
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
