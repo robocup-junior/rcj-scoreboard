@@ -25,6 +25,7 @@
 {% if can_edit and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
 {% if can_edit and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
+{% if can_see_availability %}
 <h3 class="h5 mt-4 mb-2">Availability</h3>
 {% if availability %}
   <div class="table-wrap">
@@ -64,6 +65,7 @@
   </div>
 {% else %}
   <p class="text-muted">No availability yet. Add at least one window so this referee can be scheduled.</p>
+{% endif %}
 {% endif %}
 
 {% if can_edit %}
