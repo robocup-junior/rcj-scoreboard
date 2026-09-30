@@ -3,9 +3,10 @@
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
+from core import setup_checklist
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import (
     ScheduleTemplateForm,
@@ -13,9 +14,14 @@ from core.forms.tournament import (
     TournamentUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, TournamentMembership
+from core.models import Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import tournaments_visible_to
+from core.scopes import (
+    can_create_tournaments,
+    can_edit_tournament,
+    reviewable_requests,
+    tournaments_visible_to,
+)
 
 
 class HomeView(TemplateView):
@@ -29,10 +35,12 @@ class HomeView(TemplateView):
         ctx["visible_tournaments"] = (
             tournaments_visible_to(user).select_related("region").order_by("-start_date")[:20]
         )
-        ctx["can_create_tournament"] = bool(
-            user.is_authenticated
-            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
-        )
+        ctx["can_create_tournament"] = can_create_tournaments(user)
+        if user.is_authenticated:
+            if ctx["can_create_tournament"]:
+                ctx["requests_to_review"] = reviewable_requests(user).count()
+            else:
+                ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["my_upcoming"] = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
@@ -53,34 +61,69 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
+        if can_edit_tournament(self.request.user, self.tournament):
+            steps = setup_checklist.checklist(self.tournament)
+            if not setup_checklist.is_complete(steps):
+                ctx["setup_incomplete"] = True
+                if not self.tournament.setup_checklist_hidden:
+                    ctx["setup_steps"] = steps
+                    ctx["setup_done"] = sum(step.done for step in steps)
         return ctx
 
 
+class SetupChecklistToggleView(HostRequiredMixin, View):
+    """POST ``hidden=1`` dismisses the dashboard checklist; anything else shows it again."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        self.tournament.setup_checklist_hidden = request.POST.get("hidden") == "1"
+        self.tournament.save(update_fields=["setup_checklist_hidden", "updated_at"])
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+
+SLUG_RACE_MESSAGE = "A tournament with this slug was just created. Try a different slug."
+
+
+def create_tournament(form: TournamentCreateForm, host) -> Tournament:
+    """Save ``form`` and make ``host`` (unless None) its Host, atomically.
+
+    Raises ``IntegrityError`` when a concurrent create took the slug:
+    validate_unique catches the usual duplicate, but two creates can both pass
+    it and race at the UNIQUE constraint.
+    """
+    with transaction.atomic():
+        tournament = form.save()
+        if host is not None:
+            TournamentMembership.objects.create(
+                user=host, tournament=tournament, role=TournamentMembership.Role.HOST
+            )
+    return tournament
+
+
 class TournamentCreateView(RegionAdminRequiredMixin, FormView):
-    """The creating region admin becomes host; site admins get no redundant membership."""
+    """The creating region admin becomes host; site admins get no redundant membership.
+
+    Signed-in users who administer no region are sent to the organizer request form.
+    """
 
     template_name = "tournament/create.html"
     form_class = TournamentCreateForm
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not can_create_tournaments(request.user):
+            return redirect("core:organizer_request_create")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "user": self.request.user}
 
     def form_valid(self, form):
-        # validate_unique catches the usual duplicate slug; two concurrent
-        # creates can still both pass it and race at the UNIQUE constraint.
+        user = self.request.user
         try:
-            with transaction.atomic():
-                tournament = form.save()
-                if not self.request.user.is_superuser:
-                    TournamentMembership.objects.create(
-                        user=self.request.user,
-                        tournament=tournament,
-                        role=TournamentMembership.Role.HOST,
-                    )
+            tournament = create_tournament(form, None if user.is_superuser else user)
         except IntegrityError:
-            form.add_error(
-                "slug", "A tournament with this slug was just created. Try a different slug."
-            )
+            form.add_error("slug", SLUG_RACE_MESSAGE)
             return self.form_invalid(form)
         return redirect("tournament:dashboard", slug=tournament.slug)
 

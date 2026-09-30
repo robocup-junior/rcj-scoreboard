@@ -47,6 +47,19 @@ class TournamentMembershipFactory(factory.django.DjangoModelFactory):
     role = "host"
 
 
+class OrganizerRequestFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.OrganizerRequest"
+
+    requester = factory.SubFactory(UserFactory)
+    region = factory.SubFactory(RegionFactory)
+    name = factory.Sequence(lambda n: f"Requested Cup {n}")
+    slug = factory.Sequence(lambda n: f"requested-cup-{n}")
+    start_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=60))
+    end_date = factory.LazyAttribute(lambda o: o.start_date + datetime.timedelta(days=1))
+    timezone = "Europe/Berlin"
+
+
 class LeagueFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.League"

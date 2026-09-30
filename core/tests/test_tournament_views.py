@@ -66,8 +66,8 @@ class TestHomeView:
         assert b"Open Cup" in body
         assert b"Secret Cup" not in body
 
-    def test_non_admin_is_told_who_creates_tournaments(self, client_for):
-        assert b"created by your region's admins" in client_for("viewer").get("/").content
+    def test_non_admin_is_told_tournaments_need_a_request(self, client_for):
+        assert b"Send your region's admins a request" in client_for("viewer").get("/").content
 
     def test_topbar_login_link_returns_to_the_current_page(self, client, public_tournament):
         url = f"/t/{public_tournament.slug}/"
@@ -154,7 +154,8 @@ def _create_payload(home_region, **overrides):
 
 class TestTournamentCreateView:
     def test_access(self, client_for):
-        assert_access(client_for, CREATE_URL, anon="login", viewer=403, region_admin=200)
+        assert_access(client_for, CREATE_URL, anon="login", viewer=302, region_admin=200)
+        assert client_for("viewer").get(CREATE_URL)["Location"] == "/tournaments/request/"
 
     def test_region_admin_becomes_host_and_create_is_audited(
         self, client, region_admin, tournament

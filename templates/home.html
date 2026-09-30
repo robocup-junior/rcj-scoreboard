@@ -61,12 +61,21 @@
       {% if not request.user.is_authenticated %}
         <a class="btn btn-primary" href="{{ login_url }}?next={{ create_url|urlencode }}">Sign in to organize</a>
       {% elif can_create_tournament %}
+        {% if requests_to_review %}
+          <a href="{% url 'core:organizer_request_list' %}">
+            {{ requests_to_review }} tournament request{{ requests_to_review|pluralize }} awaiting your review
+          </a>
+        {% endif %}
         <a class="btn btn-primary" href="{{ create_url }}">Create tournament</a>
       {% else %}
         <p class="text-muted">
-          Tournaments are created by your region's admins. Ask one of them to
-          set yours up and add you as host.
+          Tournaments belong to a region. Send your region's admins a request;
+          once approved, you are the tournament's host.
         </p>
+        {% if has_organizer_requests %}
+          <a href="{% url 'core:organizer_request_list' %}">Your requests</a>
+        {% endif %}
+        <a class="btn btn-primary" href="{% url 'core:organizer_request_create' %}">Request a tournament</a>
       {% endif %}
     </div>
   </section>

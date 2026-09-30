@@ -137,6 +137,11 @@ urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
+    path(
+        "setup-checklist/",
+        tournament.SetupChecklistToggleView.as_view(),
+        name="setup_checklist_toggle",
+    ),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path(
         "refresh-catigoal/",

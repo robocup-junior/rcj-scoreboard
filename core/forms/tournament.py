@@ -10,6 +10,7 @@ from core.models import (
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
     League,
+    OrganizerRequest,
     Region,
     Stage,
     StageEntry,
@@ -61,6 +62,44 @@ class TournamentCreateForm(forms.ModelForm):
         if not can_create_tournament_in_region(self._user, region):
             raise forms.ValidationError("You are not a region admin of the selected region.")
         return region
+
+
+class OrganizerRequestForm(forms.ModelForm):
+    """Any region may be requested; the requester is set by the view."""
+
+    class Meta:
+        model = OrganizerRequest
+        fields = [
+            "region",
+            "name",
+            "slug",
+            "start_date",
+            "end_date",
+            "timezone",
+            "description",
+            "message",
+        ]
+        labels = {"name": "Tournament name", "message": "Message to the region admins"}
+        help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "message": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["region"].queryset = Region.objects.order_by("name")
+
+    def clean_slug(self):
+        # Re-checked on approval; this catches the common clash early.
+        slug = self.cleaned_data["slug"]
+        if Tournament.objects.filter(slug=slug).exists():
+            raise forms.ValidationError("A tournament with this slug already exists.")
+        return slug
 
 
 class TournamentUpdateForm(forms.ModelForm):

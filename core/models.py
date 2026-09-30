@@ -152,6 +152,9 @@ class Tournament(models.Model):
     has_third_place_match = models.BooleanField(default=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
+    setup_checklist_hidden = models.BooleanField(
+        default=False, help_text="A host dismissed the dashboard's setup checklist."
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -219,6 +222,73 @@ class TournamentMembership(models.Model):
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
+
+
+class OrganizerRequest(models.Model):
+    """A non-admin's request for a tournament, decided by an admin of ``region``.
+
+    Carries the create-form fields so approval can prefill the create form;
+    the tournament itself only exists once approved.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+
+    requester = models.ForeignKey(User, on_delete=models.CASCADE, related_name="organizer_requests")
+    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="organizer_requests")
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(max_length=200)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    timezone = models.CharField(max_length=63, validators=[validate_timezone])
+    description = models.TextField(blank=True, default="")
+    message = models.TextField(
+        blank=True,
+        default="",
+        max_length=2000,
+        help_text="Anything the region admins should know, e.g. who you are and where the event takes place.",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    tournament = models.OneToOneField(
+        Tournament,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizer_request",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requester", "slug"],
+                condition=models.Q(status="pending"),
+                name="core_organizerrequest_one_pending_per_slug",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "declined"]),
+                name="core_organizerrequest_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="core_organizerrequest_end_date_gte_start_date",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} by {self.requester} ({self.get_status_display()})"
+
+    def clean(self):
+        super().clean()
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "End date cannot be before start date."})
 
 
 @dataclass(frozen=True)
@@ -558,7 +628,7 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
+for _model in (Tournament, OrganizerRequest, League, Stage, Team, StageEntry, StageRound):
     auditlog.register(_model)
 
 # Bare imports so migration autodetection sees models living in feature modules.
