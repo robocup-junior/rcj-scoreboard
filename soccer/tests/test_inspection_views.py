@@ -2,18 +2,28 @@
 
 import datetime
 import re
+from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.inspection import tournament_today
-from soccer.models import Inspection, InspectionMeasurement, LeagueInspectionProfile, Module
+from soccer.models import (
+    Inspection,
+    InspectionMeasurement,
+    LeagueInspectionProfile,
+    Match,
+    Module,
+)
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
+    MatchFactory,
     ModuleFactory,
     RobotFactory,
     RobotPhotoFactory,
@@ -161,6 +171,74 @@ class TestDashboard:
         assert f'<td class="stack-title">{team.name}</td>' in page
         for label in ("Status", "Robots"):
             assert f'data-label="{label}"' in page
+
+
+class TestDashboardFirstMatch:
+    """Each team's first match of the viewed day, in tournament time, soonest first."""
+
+    DAY = datetime.date(2026, 6, 28)
+
+    @pytest.fixture
+    def tokyo(self, league, profile):
+        league.tournament.timezone = "Asia/Tokyo"
+        league.tournament.save(update_fields=["timezone"])
+        return StageFactory(league=league)
+
+    def utc(self, *args):
+        return datetime.datetime(*args, tzinfo=datetime.UTC)
+
+    def match(self, stage, home, away, *utc, **extra):
+        return MatchFactory(
+            stage=stage, home_team=home, away_team=away, scheduled_start=self.utc(*utc), **extra
+        )
+
+    def page(self, client, league, **params):
+        url = league_url("soccer:inspection_dashboard", league)
+        return html(client.get(url, {"date": self.DAY.isoformat(), **params}))
+
+    def test_shows_local_first_start_and_sorts_soonest_first(self, editor_client, tokyo, league):
+        late, early, idle = (TeamFactory(league=league, name=n) for n in ("Alpha", "Bravo", "Idle"))
+        other = TeamFactory(league=league, name="Zulu")
+        # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo; 14:59 UTC is still the 27th.
+        self.match(tokyo, early, other, 2026, 6, 27, 23, 30)
+        self.match(tokyo, other, late, 2026, 6, 28, 5, 0)
+        self.match(tokyo, late, early, 2026, 6, 28, 7, 0)
+        self.match(tokyo, idle, other, 2026, 6, 27, 14, 59)
+
+        page = self.page(editor_client, league)
+        assert re.search(r'data-label="First match">\s*<span>08:30', page)
+        assert re.search(r'data-label="First match">\s*<span>14:00', page)
+        assert "23:30" not in page and "23:59" not in page and "16:00" not in page
+        order = [page.index(f'"stack-title">{t.name}<') for t in (early, other, late, idle)]
+        assert order == sorted(order)
+
+    def test_ignores_cancelled_matches_and_byes(self, editor_client, tokyo, league, team):
+        rival = TeamFactory(league=league)
+        self.match(tokyo, team, None, 2026, 6, 28, 0, 0, is_bye=True)
+        self.match(tokyo, team, rival, 2026, 6, 28, 1, 0, status=Match.Status.CANCELLED)
+        self.match(tokyo, team, rival, 2026, 6, 28, 3, 0)
+        page = self.page(editor_client, league)
+        assert re.search(r'data-label="First match">\s*<span>12:00', page)
+        assert "09:00" not in page and "10:00" not in page
+
+    def test_flags_started_matches_only_today(self, editor_client, tokyo, league, team):
+        self.match(tokyo, team, TeamFactory(league=league), 2026, 6, 28, 1, 0)
+        for now, started in [
+            (self.utc(2026, 6, 28, 2, 0), True),
+            (self.utc(2026, 6, 28, 0, 30), False),
+            (self.utc(2026, 6, 29, 2, 0), False),  # a past day: everything has started
+        ]:
+            with mock.patch("soccer.inspection.timezone.now", return_value=now):
+                assert ("Started" in self.page(editor_client, league)) is started
+
+    def test_match_times_are_one_query_for_the_whole_league(self, editor_client, tokyo, league):
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        self.match(tokyo, teams[0], teams[1], 2026, 6, 28, 0, 0)
+        self.match(tokyo, teams[2], teams[3], 2026, 6, 28, 1, 0)
+        with CaptureQueriesContext(connection) as ctx:
+            self.page(editor_client, league)
+        match_queries = [q for q in ctx.captured_queries if '"soccer_match"' in q["sql"]]
+        assert len(match_queries) == 1
 
 
 class TestScanForward:

@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from core.crud import FormPageMixin
@@ -23,6 +24,7 @@ from soccer.inspection import (
     MAC_PATTERN,
     day_bounds,
     ensure_robots,
+    first_match_starts,
     normalize_mac,
     team_inspection_robots,
     team_inspection_status,
@@ -83,24 +85,35 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
     template_name = "soccer/inspection/dashboard.html"
 
     def get_context_data(self, **kwargs):
+        tz = tournament_tz(self.tournament)
         today = tournament_today(self.tournament)
         view_date = _requested_date(self.request, today)
+        is_today = view_date == today
+        teams = list(self.league.teams.order_by("name"))
+        starts = first_match_starts((team.pk for team in teams), view_date, tz)
+        now = timezone.now()
         rows = []
-        for team in self.league.teams.order_by("name"):
+        for team in teams:
             ensure_robots(team)
+            first_match = starts.get(team.pk)
             rows.append(
                 {
                     "team": team,
                     "robots": team_inspection_robots(team, view_date),
                     "status": team_inspection_status(team, view_date),
+                    "first_match": first_match,
+                    "started": is_today and first_match is not None and first_match <= now,
                 }
             )
+        # Soonest first so teams about to play stand out; teams without a match that day last.
+        rows.sort(key=lambda row: (row["first_match"] is None, row["first_match"] or now))
         return super().get_context_data(
             view_date=view_date,
-            is_today=view_date == today,
+            is_today=is_today,
             is_past=view_date < today,
             is_future=view_date > today,
             rows=rows,
+            display_tz=tz,
             has_profile=hasattr(self.league, "inspection_profile"),
             **kwargs,
         )
