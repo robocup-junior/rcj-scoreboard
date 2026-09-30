@@ -174,7 +174,16 @@ class TestFilters:
         url = schedule_url(auckland, league="IR", date="2026-06-13", venue=matches["f2"].pk)
         assert self.shown(client, url) == {"IR-D2"}
 
-    @pytest.mark.parametrize("params", [{"date": "junk"}, {"venue": "x"}, {"date": "all"}])
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"date": "junk"},
+            {"venue": "x"},
+            {"date": "all"},
+            {"date": "9999-12-31"},
+            {"date": "0001-01-01"},
+        ],
+    )
     def test_junk_values_are_ignored(self, client, auckland, matches, params):
         assert self.shown(client, schedule_url(auckland, **params)) == set(self.CODES)
 

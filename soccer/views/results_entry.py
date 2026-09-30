@@ -31,22 +31,29 @@ from soccer.services.match_writes import (
 
 
 def parse_match_filters(params, tz):
-    """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
+    """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates.
+
+    A date at the edge of the calendar (``9999-12-31``) counts as junk: its day window
+    overflows ``datetime``.
+    """
     league = params.get("league") or ""
     venue_raw = params.get("venue") or ""
     venue_id = int(venue_raw) if venue_raw.isdecimal() else None
     date = None
-    with suppress(ValueError):
-        date = datetime.date.fromisoformat(params.get("date") or "")
     lookups = {}
+    with suppress(ValueError, OverflowError):
+        day = datetime.date.fromisoformat(params.get("date") or "")
+        start = timezone.make_aware(datetime.datetime.combine(day, datetime.time.min), tz)
+        # Both bounds must survive the UTC conversion the database layer does.
+        window = (start, start + datetime.timedelta(days=1))
+        for bound in window:
+            bound.astimezone(datetime.UTC)
+        date = day
+        lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = window
     if league:
         lookups["stage__league__abbrev"] = league
     if venue_id is not None:
         lookups["venue_id"] = venue_id
-    if date is not None:
-        start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
-        lookups["scheduled_start__gte"] = start
-        lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
     return {"league": league, "venue_id": venue_id, "date": date}, lookups
 
 
