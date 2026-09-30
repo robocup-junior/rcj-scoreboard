@@ -147,8 +147,8 @@ def build_plan(stage) -> AutoplacePlan:
     checks = plan.preconditions
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
     autoplace_url = reverse("tournament:stage_autoplace_confirm", kwargs={**scope, "pk": stage.pk})
-    # Only the venue/referee pages honour ``next`` (validated in core.nav), so only
-    # their fix links promise a round-trip back here.
+    # Only the venue/referee/schedule-settings pages honour ``next`` (validated in
+    # core.nav), so only their fix links promise a round-trip back here.
     generate = {
         "fix_url": reverse(
             "tournament:stage_generate_fixtures_confirm", kwargs={**scope, "pk": stage.pk}
@@ -183,6 +183,11 @@ def build_plan(stage) -> AutoplacePlan:
             template.autoplace_enabled,
             "Auto-placement enabled",
             fail_detail="Enable auto-placement on the tournament's schedule template.",
+            fix_url=append_next(
+                reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
+                autoplace_url,
+            ),
+            fix_label="Edit schedule settings",
         )
     try:
         zoneinfo.ZoneInfo(tournament.timezone)

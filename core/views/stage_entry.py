@@ -42,17 +42,23 @@ def _lock_stage_for_write(stage):
 
 
 def _populate_gate(stage, *, can_edit):
-    """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
+    """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
+
+    Only a host on a single-elim stage could expect the button, so only they get a
+    reason when it is hidden; everyone else gets ``(None, None)``.
+    """
+    if not can_edit or stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return None, None
     config = getattr(stage, "soccer_config", None)
-    if (
-        not can_edit
-        or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
-        or config is None
-        or config.seed_source_stage_id is None
-        or Match.objects.filter(stage=stage).exists()
-    ):
-        return False, None
-    return True, config.seed_source_stage
+    if config is None or config.seed_source_stage_id is None:
+        return None, (
+            "this stage has no seed source stage. Only a stage created with "
+            "“Generate next stage” on the league page is seeded automatically; "
+            "add its teams manually instead."
+        )
+    if Match.objects.filter(stage=stage).exists():
+        return None, "fixtures already exist for this stage. Unfreeze it to re-seed."
+    return config.seed_source_stage, None
 
 
 class _EntryPageMixin(HostRequiredMixin, StageScopedMixin):
@@ -87,7 +93,7 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
+        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
             self.stage, can_edit=can_edit
         )
         return ctx

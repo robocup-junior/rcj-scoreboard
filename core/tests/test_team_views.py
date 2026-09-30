@@ -88,6 +88,21 @@ def test_list_all_access_and_content(client_for, league):
     assert url in client_for("host").get(f"/t/{league.tournament.slug}/").content.decode()
 
 
+@pytest.mark.parametrize("has_league", [True, False])
+def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournament, has_league):
+    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    if has_league:
+        league = LeagueFactory(tournament=tournament, abbrev="IR")
+        target = _url("team_create", league)
+    else:
+        target = create_league
+    body = client_for("host").get(url).content.decode()
+    assert f'href="{target}"' in body
+    assert (f'href="{create_league}"' in body) is not has_league
+    assert f'href="{target}"' not in client_for("editor").get(url).content.decode()
+
+
 def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client_for("anon").get(url).content

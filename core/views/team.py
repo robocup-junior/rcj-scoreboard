@@ -48,6 +48,8 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
         for team in teams:
             groups.setdefault(team.league, []).append(team)
         ctx["teams_by_league"] = list(groups.items())
+        # Empty roster: name the leagues a host can add a team to (none: create one).
+        ctx["leagues"] = [] if groups else list(self.tournament.leagues.all())
         ctx["total_count"] = len(teams)
         return ctx
 

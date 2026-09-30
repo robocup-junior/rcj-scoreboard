@@ -327,6 +327,7 @@ def se_target(public_tournament, league):
 
 def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target):
     body = client_for("host").get(_url("entry_list", se_target)).content
+    assert _url("entry_populate_from_source", se_target).encode() in body
     assert b"Populate from" in body
     assert b"Source Groups" in body
 
@@ -357,7 +358,29 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
     if tweak:
         tweak(se_target)
     body = client_for(role).get(_url("entry_list", se_target)).content
-    assert b"Populate from" not in body
+    assert _url("entry_populate_from_source", se_target).encode() not in body
+
+
+@pytest.mark.parametrize(
+    ("role", "tweak", "reason"),
+    [
+        ("host", _no_seed_source, b"has no seed source stage"),
+        ("host", _add_match, b"fixtures already exist"),
+        ("host", _make_round_robin, None),
+        ("editor", _no_seed_source, None),
+        ("host", None, None),
+    ],
+)
+def test_populate_unavailable_reason_shown_to_hosts_on_se_stages(
+    client_for, se_target, role, tweak, reason
+):
+    # Only a host on a single-elim stage could expect the button, so only they get told why.
+    if tweak:
+        tweak(se_target)
+    body = client_for(role).get(_url("entry_list", se_target)).content
+    assert (b"Populate from source unavailable" in body) is (reason is not None)
+    if reason:
+        assert reason in body
 
 
 @pytest.mark.parametrize(

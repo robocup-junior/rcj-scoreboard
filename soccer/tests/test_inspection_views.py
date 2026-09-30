@@ -136,6 +136,14 @@ class TestDashboard:
         assert future.isoformat() in future_page
         assert robot_url(team) not in future_page
 
+    @pytest.mark.parametrize(("role", "linked"), [("host", True), ("editor", False)])
+    def test_missing_profile_links_hosts_to_set_one_up(self, client_for, league, role, linked):
+        page = html(client_for(role).get(league_url("soccer:inspection_dashboard", league)))
+        assert "No inspection profile configured for this league." in page
+        profile_link = f'<a href="{league_url("soccer:inspection_profile", league)}">'
+        assert (profile_link in page) is linked
+        assert ("Ask a tournament host" in page) is not linked
+
 
 class TestScanForward:
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])
@@ -445,6 +453,9 @@ class TestPageWiring:
         assert f'data-search="{MAC} comm comm-1 {team.name} #1"' in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
+        # Both lists' Edit links round-trip back to the page they sit on.
+        for listing in (modules_url(tournament), robot_url(team)):
+            assert f'href="{edit}?next={listing}"' in html(editor_client.get(listing))
         page = html(editor_client.get(edit))
         assert "js/mac_input.js" in page
         assert all(script not in page for script in self.SCANNER)

@@ -9,7 +9,15 @@ from django.db import IntegrityError
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 
-from core.actions import ActionPlan, Checklist, StageActionView, match_count
+from core.actions import (
+    ActionPlan,
+    Checklist,
+    StageActionView,
+    edit_stage_fix,
+    fix_link,
+    manage_teams_fix,
+    match_count,
+)
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
@@ -68,6 +76,9 @@ class NextRoundPlan(ActionPlan):
         ]
 
 
+_CONFIRM_URL_NAME = "tournament:stage_next_round_confirm"
+
+
 def _previous_round_check(stage, target_round_index, checks):
     prev = previous_round_status(stage, target_round_index)
     if prev.state == "none":
@@ -84,6 +95,7 @@ def _previous_round_check(stage, target_round_index, checks):
             label,
             f"Round {prev.previous_index} has {prev.outstanding} scheduled "
             f"match{pluralize(prev.outstanding, 'es')} outstanding.",
+            **fix_link(stage, "soccer:stage_progress", "Open stage progress"),
         )
     else:
         checks.ok(label)
@@ -125,14 +137,20 @@ def build_next_round_plan(stage) -> NextRoundPlan:
         "Number of Swiss rounds",
         f"{rounds_max} rounds planned.",
         "Set how many Swiss rounds the stage should run — edit the stage to choose a number.",
+        **edit_stage_fix(stage, _CONFIRM_URL_NAME),
     )
     checks.check(
-        active >= 2, "At least 2 active entries", f"{active} active", "Swiss needs 2+ active teams."
+        active >= 2,
+        "At least 2 active entries",
+        f"{active} active",
+        "Swiss needs 2+ active teams.",
+        **manage_teams_fix(stage),
     )
     checks.check(
         current >= 1,
         "Round 1 has been generated",
         fail_detail="Generate round 1 from Entries first.",
+        **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
     )
     _previous_round_check(stage, target, checks)
     if rounds_max is not None:
@@ -141,6 +159,7 @@ def build_next_round_plan(stage) -> NextRoundPlan:
             "Within max rounds",
             f"Generating round {target} of {rounds_max}.",
             f"Round {target} exceeds configured max of {rounds_max}.",
+            **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
     if needs_bye:
         # The bye alert already names the recipient; this row only says one exists.
@@ -149,6 +168,7 @@ def build_next_round_plan(stage) -> NextRoundPlan:
             "Bye candidate available",
             "An eligible bye recipient is available.",
             "Every active team has already received a bye; finish the stage early or drop a team.",
+            **manage_teams_fix(stage),
         )
 
     return NextRoundPlan(

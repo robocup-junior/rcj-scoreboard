@@ -10,6 +10,7 @@ from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import Stage
+from core.nav import NextUrlMixin
 from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
@@ -132,12 +133,19 @@ class StageCreateNextView(
         return super().form_valid(form)
 
 
-class StageUpdateView(HostRequiredMixin, StageScopedMixin, _StageFormMixin, UpdateView):
+class StageUpdateView(
+    HostRequiredMixin, StageScopedMixin, NextUrlMixin, _StageFormMixin, UpdateView
+):
+    """Honours ``next`` so a precondition's "Edit stage settings" link returns to its page."""
+
     def get_object(self, queryset=None):
         return self.stage
 
     def get_form_title(self):
         return f"Edit stage: {self.object.name}"
+
+    def get_success_url(self):
+        return self.get_next_url() or super().get_success_url()
 
 
 class StageDeleteView(HostRequiredMixin, StageScopedMixin, ConfirmDeleteView):

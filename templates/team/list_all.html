@@ -79,7 +79,15 @@
     <div class="panel-empty">
       No teams yet.
       {% if can_edit %}
-        Create a league first, then add teams to it from the league page.
+        {% if leagues %}
+          Add one to a league:
+          {% for lg in leagues %}
+            <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New {{ lg.abbrev }} team</a>{% if not forloop.last %} ·{% endif %}
+          {% endfor %}
+        {% else %}
+          <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
+          first, then add teams to it from the league page.
+        {% endif %}
       {% endif %}
     </div>
   </div>

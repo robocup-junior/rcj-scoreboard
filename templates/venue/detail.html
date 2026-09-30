@@ -54,7 +54,10 @@
 {% else %}
   <p class="text-muted">
     No availability yet.
-    {% if can_edit %}Add at least one window before the schedule runs.{% endif %}
+    {% if can_edit %}
+      <a href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">Add at least one window</a>
+      before the schedule runs.
+    {% endif %}
   </p>
 {% endif %}
 {% endblock %}
