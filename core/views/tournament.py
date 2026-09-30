@@ -26,7 +26,9 @@ class HomeView(TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
-        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
+        ctx["visible_tournaments"] = (
+            tournaments_visible_to(user).select_related("region").order_by("-start_date")[:20]
+        )
         ctx["can_create_tournament"] = bool(
             user.is_authenticated
             and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())

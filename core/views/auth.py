@@ -2,9 +2,10 @@
 
 The login POST stores a random nonce in the session and emails a link
 carrying the same nonce; verify accepts the sesame token only when the two
-match, so a forwarded link is useless on another device. Sesame's
-middleware stays disabled because it would authenticate ``?token=`` before
-this challenge check runs.
+match, so a forwarded link is useless on another device. A validated ``next``
+rides along in the same session so verify can return the user to the page
+that sent them. Sesame's middleware stays disabled because it would
+authenticate ``?token=`` before this challenge check runs.
 """
 
 import logging
@@ -25,12 +26,15 @@ from django.views.decorators.http import require_http_methods
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
+from core.nav import safe_next_url
 from core.ratelimit import client_ip
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
 SESSION_CHALLENGE_KEY = "login_challenge"
+# Where verify sends the user; set only from a ``safe_next_url``-validated value.
+SESSION_NEXT_KEY = "login_next"
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
 _GENERIC_SENT_MESSAGE = "If that email is registered, a login link has been sent."
@@ -92,7 +96,7 @@ def _send_login_link(request, user, email) -> bool:
 @ratelimit(key=_rate_limit_email_key, rate="5/h", method="POST", block=False)
 def login_view(request):
     if request.method == "GET":
-        return render(request, "accounts/login.html")
+        return render(request, "accounts/login.html", {"next_url": safe_next_url(request)})
     if getattr(request, "limited", False):
         return HttpResponse(
             "Too many login requests. Please try again later.",
@@ -103,9 +107,18 @@ def login_view(request):
     # Timing parity: a PBKDF2 hash on every path swamps the lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
     user = _get_or_create_user(email)
-    if user is not None:
-        _send_login_link(request, user, email)
+    if user is not None and _send_login_link(request, user, email):
+        _remember_next(request)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
+
+
+def _remember_next(request):
+    next_url = safe_next_url(request)
+    if next_url:
+        request.session[SESSION_NEXT_KEY] = next_url
+    else:
+        # A stale value from an earlier request must not hijack this login.
+        request.session.pop(SESSION_NEXT_KEY, None)
 
 
 def login_sent(request):
@@ -126,8 +139,10 @@ def verify_view(request):
     user = get_user(request)
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
+    # Popped before login(), which flushes the session when switching users.
+    next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user)
-    return HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
+    return HttpResponseRedirect(next_url or settings.LOGIN_REDIRECT_URL)
 
 
 @require_http_methods(["POST"])

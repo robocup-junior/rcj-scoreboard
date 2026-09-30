@@ -690,6 +690,26 @@ textarea.form-control { line-height: 1.5; }
 /* A meta-row directly inside a panel lines up with .panel-body's 16px. */
 .panel > .meta-row { padding-left: 16px; padding-right: 16px; }
 .panel-empty { padding: 22px 16px; color: var(--mute); text-align: center; font-size: 13px; }
+
+/* Start grid: a row of action panels (landing page) */
+.start-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 0 28px 20px;
+}
+.start-grid > .panel { margin: 0; display: flex; flex-direction: column; }
+.start-grid .panel-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.start-grid .panel-body p { margin: 0; }
+.start-grid .panel-body > :last-child { margin-top: auto; }
+.start-grid .panel-body > .btn { align-self: flex-start; }
 .module-search { display: flex; align-items: center; gap: 8px; }
 .module-search input[type="search"] { width: 260px; max-width: 100%; }
 .module-search-count { font-family: 'Geist Mono', monospace; font-size: 12px; white-space: nowrap; }
@@ -787,6 +807,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 @media (max-width: 760px) {
   .main-head, .meta-row, .panel { padding-left: 16px; padding-right: 16px; }
   .panel { margin-left: 14px; margin-right: 14px; }
+  .start-grid { margin-left: 14px; margin-right: 14px; }
   dl.kv { grid-template-columns: 110px 1fr; }
 }
 
