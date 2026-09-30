@@ -1,21 +1,27 @@
 """Public tournament-wide schedule, filterable by league / day / venue and grouped by local day."""
 
-from django.db.models import F
+from django.db.models import Case, F, Prefetch, Value, When
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
 from soccer.inspection import tournament_tz
-from soccer.models import Match
+from soccer.models import Match, MatchReferee
+from soccer.views.progress import _group_by
 from soccer.views.results_entry import parse_match_filters
+
+# Who officiates first, then who is on standby: the choices' declaration order.
+ROLE_RANK = Case(
+    *(When(role=role, then=Value(rank)) for rank, role in enumerate(MatchReferee.Role.values))
+)
 
 
 def group_by_day(matches, tz):
     """``(local date or None, matches)`` in input order; start-ordered input keeps ``None`` last."""
-    days = {}
-    for match in matches:
-        day = match.scheduled_start.astimezone(tz).date() if match.scheduled_start else None
-        days.setdefault(day, []).append(match)
-    return list(days.items())
+
+    def day(match):
+        return match.scheduled_start.astimezone(tz).date() if match.scheduled_start else None
+
+    return list(_group_by(matches, day).items())
 
 
 class ScheduleView(PublicOrMemberMixin, TemplateView):
@@ -30,7 +36,14 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             matches.filter(**lookups)
             .select_related("home_team", "away_team", "venue", "stage__league")
             # Names only: the referee's notes, availability and conflicts stay private.
-            .prefetch_related("match_referees__referee")
+            .prefetch_related(
+                Prefetch(
+                    "match_referees",
+                    queryset=MatchReferee.objects.select_related("referee").order_by(
+                        ROLE_RANK, "referee__last_name", "referee__first_name"
+                    ),
+                )
+            )
             .order_by(
                 F("scheduled_start").asc(nulls_last=True),
                 "venue__name",
@@ -47,6 +60,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             leagues=tournament.leagues.order_by("order", "name"),
             venues=tournament.venues.order_by("name"),
             days=[day.date() for day in days],
+            display_tz=tz,
             filter_league=filters["league"],
             filter_venue=filters["venue_id"],
             filter_date=filters["date"],

@@ -53,7 +53,7 @@
     {% if active_filters %}<a class="btn btn-sm btn-link" href="{% url 'soccer:schedule' slug=tournament.slug %}">Clear</a>{% endif %}
   </form>
 
-  {% timezone tournament.timezone %}
+  {% timezone display_tz %}
   {% for day, matches in day_groups %}
     <div class="panel">
       <div class="panel-head">
@@ -92,7 +92,7 @@
                   {% if m.venue %}<span class="mono">{{ m.venue.name }}</span>{% else %}<span class="progress-missing">No venue</span>{% endif %}
                 </td>
                 <td data-label="Referees">
-                  {% for mr in m.match_referees.all %}{{ mr.referee.first_name }} {{ mr.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="progress-missing">—</span>{% endfor %}
+                  {% for mr in m.match_referees.all %}{{ mr.referee.first_name }} {{ mr.referee.last_name }} ({{ mr.get_role_display }}){% if not forloop.last %}, {% endif %}{% empty %}<span class="progress-missing">—</span>{% endfor %}
                 </td>
                 <td data-label="Status / result">
                   <span class="progress-status-result">

@@ -72,6 +72,8 @@ def test_private_tournament_visible_to_members(client_for, tournament, stage):
 
 
 def test_row_shows_code_teams_kickoff_venue_referees_and_score(client, auckland, stage):
+    stage.name = "Group Alpha"
+    stage.save(update_fields=["name"])
     venue = VenueFactory(tournament=auckland, name="Field 07", short_name="F07")
     match = MatchFactory(
         stage=stage,
@@ -98,8 +100,34 @@ def test_row_shows_code_teams_kickoff_venue_referees_and_score(client, auckland,
     for text in ("IR-7", "Home Bots", "Away Bots", "09:30", "Field 07", "Completed"):
         assert text in html
     assert "3\N{EN DASH}1" in html
-    assert re.search(r"Ada Ng,\s*Bo Li", html)
-    assert "IR" in html
+    assert re.search(r"Ada Ng \(Main\),\s*Bo Li \(Assistant\)", html)
+    assert re.search(
+        rf'data-label="League"><span><span class="pill mute">{stage.league.abbrev}</span>'
+        r'\s*<span class="text-muted">Group Alpha</span>',
+        html,
+    )
+
+
+def test_referees_are_listed_main_then_assistant_then_reserve(client, public_tournament, stage):
+    match = MatchFactory(stage=stage, scheduled_start=local(12, 9))
+    # Created reserve-first so referee-id order would be the reverse of role order.
+    for role, name in (("reserve", "Rae"), ("assistant", "Asa"), ("main", "Max")):
+        referee = RefereeFactory(tournament=public_tournament, first_name=name, last_name="Ref")
+        MatchRefereeFactory(match=match, referee=referee, role=role)
+
+    html = get_html(client, schedule_url(public_tournament))
+    assert re.search(r"Max Ref \(Main\),\s*Asa Ref \(Assistant\),\s*Rae Ref \(Reserve\)", html)
+
+
+def test_invalid_tournament_timezone_falls_back_to_utc(client, public_tournament, stage):
+    type(public_tournament).objects.filter(pk=public_tournament.pk).update(
+        timezone="Not/A/Real/Zone"
+    )
+    MatchFactory(
+        stage=stage, code="IR-UTC", scheduled_start=dt.datetime(2026, 6, 12, 9, tzinfo=dt.UTC)
+    )
+    html = get_html(client, schedule_url(public_tournament))
+    assert "IR-UTC" in html and "09:00" in html
 
 
 def test_placeholders_and_missing_fields(client, public_tournament, stage):
@@ -228,11 +256,15 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
     assert "conflict" not in html.lower()
 
 
-def test_match_code_links_to_edit_only_for_editors(client_for, public_tournament, stage):
+@pytest.mark.parametrize(
+    ("role", "linked"), [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+)
+def test_match_code_links_to_edit_only_for_editors(
+    client_for, public_tournament, stage, role, linked
+):
     MatchFactory(stage=stage, code="IR-9")
     edit = reverse("soccer:match_edit", kwargs={"slug": public_tournament.slug, "code": "IR-9"})
-    assert edit not in get_html(client_for("anon"), schedule_url(public_tournament))
-    assert edit in get_html(client_for("editor"), schedule_url(public_tournament))
+    assert (edit in get_html(client_for(role), schedule_url(public_tournament))) is linked
 
 
 def test_query_count_does_not_grow_per_match(client, auckland, stage):
