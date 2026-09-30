@@ -171,10 +171,13 @@ team in a single round-robin).
 
 **Odd `n`.** Each team plays `n - 1` matches (even), and with the
 phantom in seat 0 the fixed-seat pair is always the bye, so only the
-`i % 2` rule applies: every team strictly alternates home/away across
-its matches (the bye round included), giving exactly `|H - A| = 0`.
-Tests pin this for `n ∈ {3, 5, 7, 9, 11}` (issue #46; the phantom
-used to sit at the end of the rotation, which allowed `|H - A| = 2`).
+`i % 2` rule applies: within each leg every team strictly alternates
+home/away across its matches (the bye round included), giving exactly
+`|H - A| = 0`. Tests pin this for `n ∈ {3, 5, 7, 9, 11}` (issue #46;
+the phantom used to sit at the end of the rotation, which allowed
+`|H - A| = 2`). With `rr_legs=2` the mirror leg swaps an even-length
+alternating run, so every team repeats a side once at the leg
+boundary; that single repeat is expected.
 
 ### `rr_legs=2` (mirror)
 

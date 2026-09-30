@@ -84,7 +84,8 @@ def _berger_pairings_for_group(entries, *, rr_legs):
 
     Seat 0 is fixed and its pair flips home/away every round; inner pairs orient by
     ``i % 2``, which keeps every team within +/-1 home/away for even n. Odd n puts the
-    phantom in seat 0, so the bye rotates and every team alternates home/away exactly.
+    phantom in seat 0, so the bye rotates and every team alternates home/away exactly
+    within each leg.
     """
     if len(entries) <= 1:
         return []

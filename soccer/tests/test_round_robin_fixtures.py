@@ -83,19 +83,24 @@ class TestBergerPairings:
         assert set(rounds_played.values()) == {4}
 
     # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
+    # rr_legs=2 is balanced by the mirror alone, so only the single leg is checked here.
     @pytest.mark.parametrize("n", range(3, 13))
-    @pytest.mark.parametrize("rr_legs", [1, 2])
-    def test_home_away_balance(self, n, rr_legs):
+    def test_home_away_balance(self, n):
         """Odd n plays an even n - 1 games each, so exact balance is reachable."""
-        assert _home_away_skew(_berger(n, rr_legs)) <= (1 if n % 2 == 0 and rr_legs == 1 else 0)
+        assert _home_away_skew(_berger(n)) <= (1 if n % 2 == 0 else 0)
 
     @pytest.mark.parametrize("n", [3, 5, 7, 9, 11])
-    def test_odd_n_every_team_alternates_home_and_away(self, n):
-        venues = {}
-        for _, home, away in _berger(n):
-            venues.setdefault(home, []).append("H")
-            venues.setdefault(away, []).append("A")
-        assert all("HH" not in "".join(v) and "AA" not in "".join(v) for v in venues.values())
+    @pytest.mark.parametrize("rr_legs", [1, 2])
+    def test_odd_n_every_team_alternates_home_and_away_within_each_leg(self, n, rr_legs):
+        """The mirror leg repeats one side at the leg boundary, so each leg is checked alone."""
+        pairs = _berger(n, rr_legs)
+        leg_size = len(pairs) // rr_legs
+        for leg in range(rr_legs):
+            venues = {}
+            for _, home, away in pairs[leg * leg_size : (leg + 1) * leg_size]:
+                venues.setdefault(home, []).append("H")
+                venues.setdefault(away, []).append("A")
+            assert all("HH" not in "".join(v) and "AA" not in "".join(v) for v in venues.values())
 
 
 @pytest.mark.django_db
