@@ -2,7 +2,8 @@
 
 Parents go through get_or_create; new matches are bulk_created and only rows
 whose fields moved are saved, so audit and optimistic-lock versioning apply.
-Bookkeeping-only changes (``external_ref``) are written without a version bump.
+Bookkeeping-only changes (``external_ref``) go through QuerySet.update(): no
+version bump, no audit entry and no ``updated_at`` touch.
 """
 
 import datetime

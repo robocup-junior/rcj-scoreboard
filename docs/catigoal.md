@@ -87,6 +87,10 @@ feed was re-published without a fixture change keeps its version (its
 result posted against the pre-refresh version is accepted. Against a
 row the refresh did change (e.g. a team reassignment), that result is
 rejected with a 409 conflict like any other stale write (#205, #148).
+The preview's match **Update** count is an upper bound: it counts every
+row CatiGoal re-published, and the committed result reports the rows
+that turned out unchanged as skipped. The bookkeeping-only write leaves
+no audit entry and does not touch `updated_at`.
 
 ## Configuration
 

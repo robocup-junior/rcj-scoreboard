@@ -263,7 +263,7 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
 # -- CAS misses and recovery -------------------------------------------------------
 
 
-def test_stale_version_is_409_even_when_only_bookkeeping_moved(submit, match, token):
+def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
     """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
     stale_version = match.version
     Match.objects.filter(pk=match.pk).update(version=stale_version + 1)
