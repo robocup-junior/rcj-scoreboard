@@ -136,6 +136,13 @@ class TestDashboard:
         assert future.isoformat() in future_page
         assert robot_url(team) not in future_page
 
+    def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
+        page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
+        assert 'class="table stack"' in page
+        assert f'<td class="stack-title">{team.name}</td>' in page
+        for label in ("Status", "Robots"):
+            assert f'data-label="{label}"' in page
+
 
 class TestScanForward:
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])

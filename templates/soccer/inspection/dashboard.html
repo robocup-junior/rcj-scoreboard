@@ -62,20 +62,20 @@
 
     {% if rows %}
       <div class="table-wrap">
-      <table class="table">
+      <table class="table stack">
         <thead>
-          <tr><th>Team</th><th>Status</th><th>Robots</th></tr>
+          <tr><th scope="col">Team</th><th scope="col">Status</th><th scope="col">Robots</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.team.name }}</td>
-              <td>
+              <td class="stack-title">{{ row.team.name }}</td>
+              <td data-label="Status">
                 {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
                 {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
                 {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
-              <td>
+              <td data-label="Robots">
                 {% for robot in row.robots %}
                   {% if is_future %}
                     <span>Robot {{ robot.number }}</span>
