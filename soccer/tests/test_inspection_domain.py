@@ -9,7 +9,13 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.inspection import ensure_robots, normalize_mac, team_inspection_status, tournament_today
+from soccer.inspection import (
+    ensure_robots,
+    normalize_mac,
+    team_inspection_robots,
+    team_inspection_status,
+    tournament_today,
+)
 from soccer.inspection_criteria import BOOL, NUMBER, Criterion, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
@@ -151,6 +157,41 @@ class TestRobotsAndStatus:
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "ok"
         assert team.robots.count() == 3
+
+    def test_robots_pending_per_slot_without_robots_or_inspections(self):
+        team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=2).league)
+        assert team_inspection_robots(team, DAY) == [
+            {"robot": 1, "status": "missing", "note": ""},
+            {"robot": 2, "status": "missing", "note": ""},
+        ]
+        assert not team.robots.exists()  # read-only: never mints Robot rows
+        assert team_inspection_robots(TeamFactory(), DAY) == []  # league without a profile
+
+    def test_robots_mix_cleared_failed_and_pending_on_the_date_only(self):
+        team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=3).league)
+        one, two, three = ensure_robots(team)
+        InspectionFactory(robot=one, inspection_date=DAY, result="conditional", notes="loose")
+        InspectionFactory(robot=two, inspection_date=DAY, result="fail", notes="too heavy")
+        # Other days never leak in, whether the robot is pending or recorded on DAY.
+        InspectionFactory(robot=three, inspection_date=DAY - datetime.timedelta(days=1))
+        InspectionFactory(robot=one, inspection_date=DAY + datetime.timedelta(days=1), notes="x")
+        assert team_inspection_robots(team, DAY) == [
+            {"robot": 1, "status": "ok", "note": "loose"},
+            {"robot": 2, "status": "failed", "note": "too heavy"},
+            {"robot": 3, "status": "missing", "note": ""},
+        ]
+
+    def test_robots_exclude_surplus_robots(self):
+        profile = LeagueInspectionProfileFactory(robots_per_team=2)
+        team = TeamFactory(league=profile.league)
+        first, surplus = ensure_robots(team)
+        InspectionFactory(robot=first, inspection_date=DAY, result="pass")
+        InspectionFactory(robot=surplus, inspection_date=DAY, result="fail", notes="surplus")
+        InspectionFactory(robot=RobotFactory(team=team, number=5), inspection_date=DAY)
+        profile.robots_per_team = 1  # robot 2 becomes surplus; its history is kept
+        profile.save()
+        team.refresh_from_db()
+        assert team_inspection_robots(team, DAY) == [{"robot": 1, "status": "ok", "note": ""}]
 
     def test_tournament_today_uses_tournament_timezone(self):
         fixed = datetime.datetime(2026, 6, 10, 23, 0, tzinfo=datetime.UTC)
