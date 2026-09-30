@@ -2,13 +2,15 @@ from django import forms
 
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import Venue
-from soccer.models import VenueAvailability
+from soccer.models import Match, VenueAvailability
 
 
 class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
     """On create, pins the venue to ``league``'s tournament and preselects ``league``.
 
     ``leagues`` offers only the tournament's leagues; none checked means any league.
+    An edit may not drop a league whose scheduled matches are placed here: they
+    would sit on a venue their league can no longer use or open.
     """
 
     pinned_field = "tournament"
@@ -29,6 +31,26 @@ class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.fields["leagues"].queryset = self.instance.tournament.leagues.order_by(
             "order", "abbrev"
         )
+
+    def clean_leagues(self):
+        leagues = self.cleaned_data["leagues"]
+        if self.instance.pk is None or not leagues:
+            return leagues
+        stranded = (
+            self.instance.matches.filter(
+                status=Match.Status.SCHEDULED, scheduled_start__isnull=False
+            )
+            .exclude(stage__league__in=leagues)
+            .values_list("stage__league__abbrev", flat=True)
+            .distinct()
+            .order_by("stage__league__abbrev")
+        )
+        if stranded:
+            raise forms.ValidationError(
+                f"Scheduled matches of {', '.join(stranded)} are placed on this venue. "
+                "Move them first, or keep those leagues checked."
+            )
+        return leagues
 
 
 class VenueAvailabilityForm(forms.ModelForm):

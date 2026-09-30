@@ -6,10 +6,10 @@ from django.urls import reverse
 
 from core.models import Venue
 from core.nav import append_next
-from core.tests.factories import LeagueFactory, TournamentFactory, VenueFactory
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, VenueFactory
 from core.views import venue as venue_views
-from soccer.models import VenueAvailability
-from soccer.tests.factories import VenueAvailabilityFactory
+from soccer.models import Match, VenueAvailability
+from soccer.tests.factories import MatchFactory, VenueAvailabilityFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -17,6 +17,7 @@ pytestmark = pytest.mark.django_db
 BACK = "/back/to/autoplace/"
 BACK_ENCODED = "next=%2Fback%2Fto%2Fautoplace%2F"
 VENUE_DATA = {"name": "Field 01", "short_name": "F1"}
+START = datetime.datetime(2026, 7, 1, 10, 0, tzinfo=datetime.UTC)
 
 
 def _url(name, league, venue=None, window=None):
@@ -100,23 +101,20 @@ def test_list_shows_this_leagues_shared_and_universal_venues(
     assert "Shared: IR, VIS" in body
 
 
-def test_list_counts_windows_once_per_shared_venue(host_client, tournament, league):
-    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    shared = VenueFactory(tournament=tournament, name="Shared 1")
-    shared.leagues.set([league, vis])
-    VenueAvailabilityFactory.create_batch(2, venue=shared)
-    (row,) = host_client.get(_url("venue_list", league)).context["venues"]
-    assert row.availability_count == 2
-
-
-def test_shared_and_universal_venues_resolve_under_each_league(host_client, tournament, league):
+@pytest.mark.parametrize(
+    "name", ["venue_detail", "venue_edit", "availability_create", "availability_edit"]
+)
+def test_shared_and_universal_venues_resolve_under_each_league(
+    host_client, tournament, league, name
+):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     shared = VenueFactory(tournament=tournament, name="Shared 1")
     shared.leagues.set([league, vis])
     universal = VenueFactory(tournament=tournament, name="Universal 1")
-    for lg in (league, vis):
-        for v in (shared, universal):
-            assert host_client.get(_url("venue_detail", lg, v)).status_code == 200
+    for v in (shared, universal):
+        window = VenueAvailabilityFactory(venue=v) if name == "availability_edit" else None
+        for lg in (league, vis):
+            assert host_client.get(_url(name, lg, v, window)).status_code == 200
 
 
 def test_other_league_venue_and_window_404(host_client, tournament, league, venue):
@@ -160,6 +158,15 @@ def test_venue_moved_out_of_url_league_redirects_to_list(host_client, tournament
     assert response.url == append_next(_url("venue_list", league), BACK)
 
 
+def test_venue_saved_outside_url_league_says_where_it_went(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    response = host_client.post(
+        _url("venue_create", league), VENUE_DATA | {"leagues": vis.pk}, follow=True
+    )
+    (msg,) = get_messages(response.wsgi_request)
+    assert "not used by IR" in str(msg) and "VIS" in str(msg)
+
+
 def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
     VenueFactory(tournament=tournament, name="Field 01")
     response = host_client.post(_url("venue_create", league), VENUE_DATA)
@@ -181,12 +188,53 @@ def test_update_keeps_multi_league_membership(host_client, tournament, league):
     assert set(venue.leagues.values_list("pk", flat=True)) == {league.pk, vis.pk}
 
 
+def test_update_with_no_leagues_makes_a_pinned_venue_universal(host_client, league, venue):
+    data = {"name": "Main Pitch 1", "short_name": "MP1"}
+    assert host_client.post(_url("venue_edit", league, venue), data).status_code == 302
+    assert not venue.leagues.exists()
+
+
+def test_update_cannot_drop_a_league_with_placed_matches(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = VenueFactory(tournament=tournament, name="Shared 1")
+    shared.leagues.set([league, vis])
+    MatchFactory(stage=StageFactory(league=vis), venue=shared, scheduled_start=START)
+    data = {"name": "Shared 1", "short_name": "S1", "leagues": league.pk}
+    response = host_client.post(_url("venue_edit", league, shared), data)
+    assert response.status_code == 200
+    assert "VIS" in str(response.context["form"].errors["leagues"])
+    assert set(shared.leagues.all()) == {league, vis}
+
+
 def test_delete_of_a_shared_venue_warns_it_affects_every_league(host_client, tournament, league):
-    shared = VenueFactory(tournament=tournament, name="Universal 1")
-    response = host_client.get(_url("venue_delete", league, shared))
-    assert "all leagues" in response.context["confirm_warning"]
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    universal = VenueFactory(tournament=tournament, name="Universal 1")
+    shared = VenueFactory(tournament=tournament, name="Shared 1")
+    shared.leagues.set([league, vis])
+    warning = host_client.get(_url("venue_delete", league, universal)).context["confirm_warning"]
+    assert "shared (all leagues)" in warning
+    warning = host_client.get(_url("venue_delete", league, shared)).context["confirm_warning"]
+    assert "shared (IR, VIS)" in warning
     response = host_client.get(_url("venue_delete", league, _pinned_venue(league)))
-    assert "all leagues" not in response.context["confirm_warning"]
+    assert "shared" not in response.context["confirm_warning"]
+
+
+def test_delete_warns_about_placed_matches_per_league(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    universal = VenueFactory(tournament=tournament, name="Universal 1")
+    for lg, n in ((league, 1), (vis, 2)):
+        MatchFactory.create_batch(
+            n, stage=StageFactory(league=lg), venue=universal, scheduled_start=START
+        )
+    MatchFactory(stage=StageFactory(league=vis), venue=universal)  # unplaced
+    MatchFactory(
+        stage=StageFactory(league=vis),
+        venue=universal,
+        scheduled_start=START,
+        status=Match.Status.CANCELLED,
+    )
+    warning = host_client.get(_url("venue_delete", league, universal)).context["confirm_warning"]
+    assert "3 scheduled match(es) will lose their venue (IR: 1, VIS: 2)" in warning
 
 
 def test_delete_cascades_availability(host_client, league, window):

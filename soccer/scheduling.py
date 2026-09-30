@@ -194,8 +194,7 @@ def _build_preload(stage):
 
     eligible_venues = []
     for venue in tournament.venues.prefetch_related("leagues", "availability"):
-        league_ids = [lg.id for lg in venue.leagues.all()]
-        if league_ids and stage.league_id not in league_ids:
+        if not venue.allows(stage.league_id):
             continue
         windows = [
             (

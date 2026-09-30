@@ -148,3 +148,16 @@ def test_venue_full_clean_rejects_links_written_past_the_signal():
     Venue.leagues.through.objects.create(venue=venue, league=LeagueFactory())
     with pytest.raises(ValidationError, match="Wrong tournament"):
         venue.full_clean()
+
+
+def test_venue_usable_by_and_allows_agree():
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    universal, pinned, shared, other = VenueFactory.create_batch(4, tournament=league.tournament)
+    pinned.leagues.set([league])
+    shared.leagues.set([league, sibling])
+    other.leagues.set([sibling])
+    usable = set(Venue.objects.filter(Venue.usable_by(league)))
+    assert usable == {universal, pinned, shared}
+    prefetched = Venue.objects.prefetch_related("leagues")
+    assert {v for v in prefetched if v.allows(league.pk)} == usable

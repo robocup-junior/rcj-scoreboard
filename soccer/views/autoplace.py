@@ -116,8 +116,7 @@ def _venue_window_summary(stage) -> tuple[int, float]:
     count = 0
     seconds = 0.0
     for venue in stage.league.tournament.venues.prefetch_related("leagues", "availability"):
-        league_ids = [league.id for league in venue.leagues.all()]
-        if league_ids and stage.league_id not in league_ids:
+        if not venue.allows(stage.league_id):
             continue
         for window in venue.availability.all():
             count += 1

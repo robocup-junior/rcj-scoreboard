@@ -1,14 +1,14 @@
 """Venue + VenueAvailability views. Reads are public-or-member; mutations are host-only.
 
-A league's venues are the tournament's venues linked to it or to no league
-(universal), mirroring scheduler eligibility. The tournament filter keeps a
+A league's venues are the tournament's venues it may schedule on
+(``Venue.usable_by``, shared with the scheduler). The tournament filter keeps a
 corrupt cross-tournament M2M row from leaking a foreign venue.
 """
 
 from functools import cached_property
 
 from django.contrib import messages
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
@@ -18,13 +18,12 @@ from core.forms.venue import VenueAvailabilityForm, VenueForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Venue
 from core.nav import NextUrlMixin, safe_next_url
+from soccer.models import Match
 
 
 class _VenueScopedMixin(LeagueScopedMixin):
     def league_venues(self):
-        return Venue.objects.filter(
-            Q(leagues=self.league) | Q(leagues__isnull=True), tournament_id=self.tournament.pk
-        ).distinct()
+        return Venue.objects.filter(Venue.usable_by(self.league), tournament_id=self.tournament.pk)
 
     @cached_property
     def venue(self) -> Venue:
@@ -41,7 +40,7 @@ class VenueListView(NextUrlMixin, PublicOrMemberMixin, _VenueScopedMixin, ListVi
     def get_queryset(self):
         return (
             self.league_venues()
-            .annotate(availability_count=Count("availability", distinct=True))
+            .annotate(availability_count=Count("availability"))
             .prefetch_related("leagues")
             # Meta.ordering is dropped from GROUP BY queries.
             .order_by("name", "id")
@@ -70,9 +69,20 @@ class _VenueFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, HostRequired
     def get_cancel_url(self):
         return self.with_next(self.url("tournament:venue_list"))
 
-    def still_in_league(self) -> bool:
-        """False once the saved leagues exclude the URL league (its detail URL would 404)."""
-        return self.league_venues().filter(pk=self.object.pk).exists()
+    def off_league_url(self) -> str | None:
+        """The list URL, with a note, once the saved leagues exclude the URL league.
+
+        The venue's detail URL under this league would 404.
+        """
+        if self.league_venues().filter(pk=self.object.pk).exists():
+            return None
+        used_by = ", ".join(self.object.leagues.values_list("abbrev", flat=True))
+        messages.info(
+            self.request,
+            f"Venue saved. It is not used by {self.league.abbrev}, "
+            f"so it is listed under {used_by}.",
+        )
+        return self.get_cancel_url()
 
 
 class VenueCreateView(_VenueFormMixin, _VenueScopedMixin, CreateView):
@@ -82,10 +92,10 @@ class VenueCreateView(_VenueFormMixin, _VenueScopedMixin, CreateView):
         return f"New venue in {self.league.abbrev}"
 
     def get_success_url(self):
+        if off_league := self.off_league_url():
+            return off_league
         # Mid round-trip, the new venue still needs a window: go to its detail page.
         if self.get_next_url():
-            if not self.still_in_league():
-                return self.get_cancel_url()
             return self.with_next(self.url("tournament:venue_detail", pk=self.object.pk))
         return self.url("tournament:venue_list")
 
@@ -98,9 +108,7 @@ class VenueUpdateView(_VenueFormMixin, _VenueScopedMixin, UpdateView):
         return f"Edit venue: {self.object.name}"
 
     def get_success_url(self):
-        if not self.still_in_league():
-            return self.get_cancel_url()
-        return self.with_next(self.venue_detail_url())
+        return self.off_league_url() or self.with_next(self.venue_detail_url())
 
 
 class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, ConfirmDeleteView):
@@ -124,6 +132,16 @@ class VenueDeleteView(HostRequiredMixin, _VenueScopedMixin, ConfirmDeleteView):
         if len(leagues) != 1:
             used_by = ", ".join(leagues) if leagues else "all leagues"
             warning += f" It is shared ({used_by}); deleting it removes it for all leagues."
+        placed = (
+            self.object.matches.filter(status=Match.Status.SCHEDULED, scheduled_start__isnull=False)
+            .values("stage__league__abbrev")
+            .annotate(n=Count("id"))
+            .order_by("stage__league__order", "stage__league__abbrev")
+        )
+        if placed:
+            per_league = ", ".join(f"{row['stage__league__abbrev']}: {row['n']}" for row in placed)
+            total = sum(row["n"] for row in placed)
+            warning += f" {total} scheduled match(es) will lose their venue ({per_league})."
         ctx.update(
             confirm_heading=f"Delete venue: {self.object.name}",
             confirm_warning=warning,

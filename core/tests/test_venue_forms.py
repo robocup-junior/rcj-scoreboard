@@ -3,9 +3,13 @@ import datetime
 import pytest
 
 from core.forms.venue import VenueAvailabilityForm, VenueForm
-from core.tests.factories import LeagueFactory, VenueFactory
+from core.tests.factories import LeagueFactory, StageFactory, VenueFactory
+from soccer.models import Match
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
+
+START = datetime.datetime(2026, 7, 1, 10, 0, tzinfo=datetime.UTC)
 
 
 def _data(**extra):
@@ -98,3 +102,24 @@ def test_availability_form_rejects_ends_at_not_after_starts_at():
     )
     assert not form.is_valid()
     assert "ends_at" in form.errors
+
+
+@pytest.mark.parametrize(
+    "status,start,blocked",
+    [
+        (Match.Status.SCHEDULED, START, True),
+        (Match.Status.SCHEDULED, None, False),
+        (Match.Status.COMPLETED, START, False),
+    ],
+)
+def test_venue_form_edit_cannot_drop_a_league_with_placed_matches(status, start, blocked):
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    venue = VenueFactory(tournament=league.tournament)
+    venue.leagues.set([league, sibling])
+    MatchFactory(stage=StageFactory(league=sibling), venue=venue, scheduled_start=start)
+    Match.objects.update(status=status)
+    form = VenueForm(data=_data(leagues=[league.pk]), instance=venue, league=league)
+    assert form.is_valid() is not blocked
+    # Emptying the set makes the venue universal, which keeps every placement valid.
+    assert VenueForm(data=_data(), instance=venue, league=league).is_valid()

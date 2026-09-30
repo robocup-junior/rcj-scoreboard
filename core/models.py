@@ -390,6 +390,19 @@ class Venue(models.Model):
     def __str__(self):
         return self.name
 
+    @staticmethod
+    def usable_by(league) -> models.Q:
+        """Filter for venues ``league`` may schedule on: linked to it or to no league.
+
+        At most one ``leagues`` join row matches per venue, so this never duplicates rows.
+        """
+        return models.Q(leagues=league) | models.Q(leagues__isnull=True)
+
+    def allows(self, league_id) -> bool:
+        """``usable_by`` over the (prefetchable) ``leagues`` of one venue."""
+        league_ids = [lg.id for lg in self.leagues.all()]
+        return not league_ids or league_id in league_ids
+
     def clean(self):
         # Catches links written past the m2m_changed guard (raw SQL, old data).
         super().clean()
