@@ -44,20 +44,25 @@ def _lock_stage_for_write(stage):
 def _populate_gate(stage, *, can_edit):
     """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
 
-    Only a host on a single-elim stage could expect the button, so only they get a
-    reason when it is hidden; everyone else gets ``(None, None)``.
+    Only a host on a single-elim stage with no fixtures could expect the button, and
+    only while it has no teams is a missing seed source worth explaining; everyone
+    else gets ``(None, None)``.
     """
-    if not can_edit or stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+    if (
+        not can_edit
+        or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
+        or Match.objects.filter(stage=stage).exists()
+    ):
         return None, None
     config = getattr(stage, "soccer_config", None)
     if config is None or config.seed_source_stage_id is None:
+        if stage.entries.exists():
+            return None, None
         return None, (
             "this stage has no seed source stage. Only a stage created with "
             "“Generate next stage” on the league page is seeded automatically; "
             "add its teams manually instead."
         )
-    if Match.objects.filter(stage=stage).exists():
-        return None, "fixtures already exist for this stage. Unfreeze it to re-seed."
     return config.seed_source_stage, None
 
 

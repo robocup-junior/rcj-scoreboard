@@ -1,6 +1,7 @@
 """Inspection pages: profile, dashboard, QR forward, per-robot recording, modules, nav."""
 
 import datetime
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -453,9 +454,13 @@ class TestPageWiring:
         assert f'data-search="{MAC} comm comm-1 {team.name} #1"' in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
-        # Both lists' Edit links round-trip back to the page they sit on.
-        for listing in (modules_url(tournament), robot_url(team)):
-            assert f'href="{edit}?next={listing}"' in html(editor_client.get(listing))
+        # Both lists' Edit links round-trip back to the page they sit on, query string
+        # included (the robot page reads ``?date=``).
+        dated_robot = f"{robot_url(team)}?date={tournament_today(tournament).isoformat()}"
+        for listing in (modules_url(tournament), dated_robot):
+            assert f'href="{edit}?next={quote(listing, safe="/")}"' in html(
+                editor_client.get(listing)
+            )
         page = html(editor_client.get(edit))
         assert "js/mac_input.js" in page
         assert all(script not in page for script in self.SCANNER)

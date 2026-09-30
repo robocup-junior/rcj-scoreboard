@@ -361,21 +361,29 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
     assert _url("entry_populate_from_source", se_target).encode() not in body
 
 
+def _add_entry(stage):
+    StageEntryFactory(stage=stage)
+
+
 @pytest.mark.parametrize(
-    ("role", "tweak", "reason"),
+    ("role", "tweaks", "reason"),
     [
-        ("host", _no_seed_source, b"has no seed source stage"),
-        ("host", _add_match, b"fixtures already exist"),
-        ("host", _make_round_robin, None),
-        ("editor", _no_seed_source, None),
-        ("host", None, None),
+        ("host", [_no_seed_source], b"has no seed source stage"),
+        # Once teams are in or fixtures exist the stage is past populating: no banner.
+        ("host", [_no_seed_source, _add_entry], None),
+        ("host", [_no_seed_source, _add_match], None),
+        ("host", [_add_match], None),
+        ("host", [_make_round_robin], None),
+        ("editor", [_no_seed_source], None),
+        ("host", [], None),
     ],
 )
 def test_populate_unavailable_reason_shown_to_hosts_on_se_stages(
-    client_for, se_target, role, tweak, reason
+    client_for, se_target, role, tweaks, reason
 ):
-    # Only a host on a single-elim stage could expect the button, so only they get told why.
-    if tweak:
+    # Only a host on an empty single-elim stage could expect the button, so only
+    # they get told why it is missing.
+    for tweak in tweaks:
         tweak(se_target)
     body = client_for(role).get(_url("entry_list", se_target)).content
     assert (b"Populate from source unavailable" in body) is (reason is not None)
