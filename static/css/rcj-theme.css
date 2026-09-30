@@ -257,7 +257,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink);
   outline: none;
 }
-.kbar input::placeholder { color: var(--dim); }
+.kbar input::placeholder { color: var(--mute); }
 .kbar button {
   appearance: none;
   border: 0;
