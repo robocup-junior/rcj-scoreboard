@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
@@ -26,6 +27,16 @@
   </div>
 
   <div class="page">
+    {% if tournament.is_archived %}
+      <div id="archived-banner" class="alert alert-secondary" role="status">
+        <strong>Archived</strong>
+        {% timezone tournament.timezone %}on {{ tournament.archived_at|date:"Y-m-d" }}{% endtimezone %}
+        — this tournament is read-only.
+        {% if can_edit %}
+          <a href="{% url 'tournament:archive' slug=tournament.slug %}">Unarchive</a> to make changes.
+        {% endif %}
+      </div>
+    {% endif %}
     {% block tournament_content %}{% endblock %}
   </div>
 {% endblock %}

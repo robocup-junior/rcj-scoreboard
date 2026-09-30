@@ -260,6 +260,36 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
+# -- archived tournament -----------------------------------------------------------
+
+
+def _archive(match):
+    tournament = match.stage.league.tournament
+    tournament.is_archived = True
+    tournament.save()
+
+
+def test_archived_tournament_refuses_new_results(submit, match, token):
+    _archive(match)
+    resp = submit()
+    assert resp.status_code == 423
+    assert resp.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    token.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
+def test_archived_tournament_still_replays_an_accepted_result(submit, match):
+    # The write landed before the archive; a retry that lost its reply must still hear 200.
+    first = submit()
+    _archive(match)
+    replay = submit()
+    assert replay.status_code == 200
+    assert replay.json() == first.json()
+
+
 # -- CAS misses and recovery -------------------------------------------------------
 
 

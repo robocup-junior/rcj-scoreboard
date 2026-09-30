@@ -1,7 +1,8 @@
-"""Home page plus tournament dashboard / create / edit / delete views."""
+"""Home page plus tournament dashboard / create / edit / delete / archive views."""
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
+from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
@@ -13,7 +14,7 @@ from core.forms.tournament import (
     TournamentUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, TournamentMembership
+from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 
@@ -147,3 +148,31 @@ class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
     def on_protected(self):
         messages.error(self.request, self.protected_message)
         return redirect(self.get_cancel_url())
+
+
+class TournamentArchiveView(HostRequiredMixin, TemplateView):
+    """GET confirms, POST sets the posted direction; auditlog records the toggle.
+
+    The form posts the target state rather than "toggle", so a stale second tab
+    cannot flip an archive straight back.
+    """
+
+    template_name = "tournament/archive_confirm.html"
+    allow_when_archived = True  # the unarchive switch must stay reachable
+
+    def post(self, request, *args, **kwargs):
+        target = {"1": True, "0": False}.get(request.POST.get("archive"))
+        if target is None:
+            return HttpResponseBadRequest("Missing archive direction.")
+        with transaction.atomic():
+            tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+            if tournament.is_archived != target:
+                tournament.is_archived = target
+                tournament.save(update_fields=["is_archived", "updated_at"])
+        messages.success(
+            request,
+            "Tournament archived; it is now read-only."
+            if target
+            else "Tournament unarchived; editing is enabled again.",
+        )
+        return redirect(self.url("tournament:dashboard"))

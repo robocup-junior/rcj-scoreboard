@@ -286,6 +286,10 @@ class MatchResultAPIView(View):
         if replay is not None:
             return replay
 
+        # Replays above still answer: they report a write that landed before the archive.
+        if token.match.stage.league.tournament.is_archived:
+            return _json(423, ok=False, reason="archived")
+
         # Past here is NEW work, so a spent token must be refused before the CAS:
         # otherwise a consumed token with a fresh key could overwrite a reopened match.
         # ``consumed_at`` was just re-read by the replay check above.

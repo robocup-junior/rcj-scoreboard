@@ -31,6 +31,8 @@ from soccer.services.match_writes import (
 
 
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
+    allow_when_archived = True  # a lookup-and-redirect; writes nothing
+
     def post(self, request, *args, **kwargs):
         code = (request.POST.get("code") or "").strip()
         if not code:

@@ -66,3 +66,12 @@ def test_refusals_from_fetch_and_commit_become_command_errors(monkeypatch):
     monkeypatch.setattr(FETCH, _fail_fetch)
     with pytest.raises(CommandError, match="Could not fetch"):
         _run("RCJE26")
+
+
+def test_archived_tournament_is_not_reimported():
+    _run("RCJE26")
+    Tournament.objects.filter(slug="rcje26").update(
+        is_archived=True, archived_at="2026-06-01T00:00Z"
+    )
+    with pytest.raises(CommandError, match="archived"):
+        _run("RCJE26")

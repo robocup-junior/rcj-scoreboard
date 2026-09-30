@@ -10,8 +10,8 @@ from functools import cached_property
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
-from django.http import Http404
-from django.shortcuts import get_object_or_404
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
@@ -99,8 +99,29 @@ class PublicOrMemberMixin(TournamentScopedMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def archived_response(request, tournament):
+    """423 Locked for a write to an archived tournament: JSON for fetch callers, else a page."""
+    wants_json = request.content_type == "application/json" or "application/json" in (
+        request.headers.get("Accept", "")
+    )
+    if wants_json:
+        return JsonResponse({"ok": False, "reason": "archived"}, status=423)
+    ctx = {"tournament": tournament, "can_edit": can_edit_tournament(request.user, tournament)}
+    return render(request, "tournament/archived.html", ctx, status=423)
+
+
 class RoleRequiredMixin(TournamentScopedMixin):
-    """Subclasses supply ``has_required_role``."""
+    """Subclasses supply ``has_required_role``.
+
+    Also the archive write lock: every tournament-scoped POST passes through here, so
+    an archived tournament refuses writes after the role check (outsiders still get
+    404/403). Only a POST that writes nothing may set ``allow_when_archived``.
+    """
+
+    allow_when_archived = False
 
     def has_required_role(self, user, tournament) -> bool:
         raise NotImplementedError
@@ -111,6 +132,12 @@ class RoleRequiredMixin(TournamentScopedMixin):
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied
+        if (
+            request.method not in _SAFE_METHODS
+            and self.tournament.is_archived
+            and not self.allow_when_archived
+        ):
+            return archived_response(request, self.tournament)
         return super().dispatch(request, *args, **kwargs)
 
 
