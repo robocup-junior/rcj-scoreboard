@@ -72,6 +72,23 @@ jobs:
       - name: pytest
         run: uv run pytest -v -n auto --cov
 
+      # Round-trip a real dump of the migrated schema through the backup
+      # service's scripts, using the Postgres container's own client tools
+      # (the runner has none). tests/test_backup_scripts.py covers the
+      # scheduling and retention logic against stubs.
+      - name: Backup/restore smoke test
+        run: |
+          DEBUG=1 DJANGO_SECRET_KEY=ci-backup-smoke ALLOWED_HOSTS=localhost \
+            uv run python manage.py migrate --noinput
+          docker cp scripts/backup.sh "$PG_CONTAINER":/usr/local/bin/
+          docker cp scripts/restore.sh "$PG_CONTAINER":/usr/local/bin/
+          PG="docker exec -e PGUSER=postgres -e PGDATABASE=rcj_scoreboard_ci -e BACKUP_DIR=/tmp/backups $PG_CONTAINER"
+          $PG backup.sh run daily
+          DUMP=$($PG sh -c 'ls /tmp/backups/daily/*.dump')
+          $PG restore.sh verify "$DUMP"
+          $PG restore.sh restore "$DUMP" rcj_restored
+          test "$($PG psql -XtA -d rcj_restored -c 'SELECT count(*) > 0 FROM django_migrations')" = t
+
       - name: Stop Postgres
         if: always()
         run: |

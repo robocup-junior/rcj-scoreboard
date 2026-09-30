@@ -72,6 +72,44 @@ services:
       retries: 3
       start_period: 20s
 
+  # Nightly (and tournament-window hourly) pg_dump + nightly media tar into the
+  # `backups` volume. That volume sits on this host: copying it off-host is an
+  # operator step, see docs/deploy.md.
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: rcj
+      PGPASSWORD: "${POSTGRES_PASSWORD}"
+      PGDATABASE: rcj_scoreboard
+      BACKUP_DIR: /backups
+      MEDIA_DIR: /data/media
+      # UTC hour of the daily dump; hourly dumps: on | off | auto (a tournament
+      # runs within BACKUP_WINDOW_DAYS of today).
+      BACKUP_NIGHTLY_HOUR: "${BACKUP_NIGHTLY_HOUR:-3}"
+      BACKUP_HOURLY: "${BACKUP_HOURLY:-auto}"
+      BACKUP_WINDOW_DAYS: "${BACKUP_WINDOW_DAYS:-1}"
+      BACKUP_KEEP_DAILY: "${BACKUP_KEEP_DAILY:-30}"
+      BACKUP_KEEP_MONTHLY: "${BACKUP_KEEP_MONTHLY:-12}"
+      BACKUP_KEEP_HOURLY: "${BACKUP_KEEP_HOURLY:-72}"
+      BACKUP_KEEP_MEDIA: "${BACKUP_KEEP_MEDIA:-7}"
+    volumes:
+      - backups:/backups
+      - media_data:/data/media:ro
+    depends_on:
+      - db
+    # Unhealthy once the newest daily dump is over 25 hours old.
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups/daily -name '*.dump' -mmin -1500 | grep -q ."]
+      interval: 1h
+      timeout: 10s
+      retries: 1
+      start_period: 15m
+
 volumes:
   postgres_data:
   media_data:
+  backups:

@@ -1,0 +1,9 @@
+# Backup sidecar for docker-compose.portainer.yml; see docs/deploy.md.
+# Same major as the `db` service, so pg_dump/pg_restore always match the server.
+FROM postgres:16
+
+COPY scripts/backup.sh scripts/restore.sh /usr/local/bin/
+
+# No postgres entrypoint: this container never runs a server of its own.
+ENTRYPOINT []
+CMD ["backup.sh", "loop"]

@@ -2,8 +2,9 @@
 
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
-WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded robot photos.
+WhiteNoise-compressed static files), a `db` container (Postgres 16)
+and a `backup` container (see [Backups](#backups)), with named volumes
+for the database, uploaded robot photos and backups.
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -73,9 +74,9 @@ House style matches `rcj-slot-manager`.
   `/data/media` (`MEDIA_ROOT`). They are private tournament content
   served through an authorization-checked Django view — the proxy must
   NOT serve `/media/` directly.
-- **Database** lives in the `postgres_data` volume. Backups (nightly
-  `pg_dump` + tournament-window hourly) are tracked separately in
-  issue #39 and are not part of this stack yet.
+- **Database** lives in the `postgres_data` volume; the `backup`
+  service dumps it (and the photos) into the `backups` volume, see
+  [Backups](#backups) below.
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn
@@ -84,3 +85,94 @@ House style matches `rcj-slot-manager`.
   projects deploy the same way. Revisit if/when something needs ASGI.
 - **Metrics** (`/metrics/`, issue #44) and **Sentry** are Phase 2 /
   opt-in items, not included here.
+
+## Backups
+
+The `backup` service (`Dockerfile.backup`: the `postgres:16` image plus
+`scripts/backup.sh` and `scripts/restore.sh`) writes into the `backups`
+volume:
+
+| Directory  | What                                                     | Kept (env)                  |
+|------------|----------------------------------------------------------|-----------------------------|
+| `daily/`   | `pg_dump -Fc` at `BACKUP_NIGHTLY_HOUR` (UTC, default 3)  | 30 (`BACKUP_KEEP_DAILY`)    |
+| `monthly/` | the first daily dump of each month (a hard link)         | 12 (`BACKUP_KEEP_MONTHLY`)  |
+| `hourly/`  | `pg_dump -Fc` on the hour while hourly mode is on        | 72 (`BACKUP_KEEP_HOURLY`)   |
+| `media/`   | `tar` of `/data/media` (robot photos), with each daily   | 7 (`BACKUP_KEEP_MEDIA`)     |
+
+- **Hourly mode** (`BACKUP_HOURLY`): `auto` (default) turns it on while
+  any tournament's `start_date`–`end_date` lies within
+  `BACKUP_WINDOW_DAYS` (default 1) of today, so no one has to remember
+  to flip it; `on` / `off` force it either way.
+- On start (every redeploy) the service takes a daily dump if the newest
+  one is over 24 hours old. Its healthcheck turns *unhealthy* once the
+  newest daily dump is over 25 hours old — watch for that in Portainer.
+- Dumps are written as `*.partial` and renamed when complete, so a
+  `*.dump` file is never truncated.
+- **Media** is covered by the nightly tar only (not hourly): photos
+  uploaded since the last night are lost if the host's disk is. Photos
+  are already JPEG-compressed, so the tar is uncompressed; mind the
+  volume size with large photo sets and lower `BACKUP_KEEP_MEDIA` if needed.
+
+### Off-host copy (operator step, required)
+
+The `backups` volume lives on the same Docker host as the database, so
+on its own it protects against mistakes (a bad migration, a deleted
+tournament), not against losing the host. Copy it off the host with
+whatever the server already uses, e.g. a host cron job running
+`rclone sync` or `restic backup` over the volume's directory
+(`docker volume inspect rcj-scoreboard_backups --format '{{ .Mountpoint }}'`;
+the prefix is the Portainer stack name). Retention on the remote side is
+configured there, not here.
+
+## Restoring from a backup
+
+All commands run in the `backup` container (Portainer → *Containers* →
+`backup` → *Console*, `/bin/bash`), which already has the database
+credentials. `ls /backups/*/` lists the available dumps.
+
+### Verify a dump (do this once a quarter)
+
+```sh
+pg_restore --list /backups/daily/rcj_scoreboard-<stamp>.dump | head  # archive readable?
+restore.sh verify /backups/daily/rcj_scoreboard-<stamp>.dump
+```
+
+`restore.sh verify` restores the dump into a throwaway database, prints
+the table / migration / tournament counts and drops it again; the live
+database is not touched. CI runs the same round trip on every push
+(the "Backup/restore smoke test" step).
+
+### Restore the database
+
+1. **Stop `web`** (Portainer → *Containers* → `web` → *Stop*) so nobody
+   writes while the data is swapped.
+2. In the `backup` console:
+
+   ```sh
+   restore.sh restore /backups/daily/rcj_scoreboard-<stamp>.dump rcj_scoreboard
+   ```
+
+   The dump is loaded into `rcj_scoreboard_restoring` first; only if
+   that succeeds is `rcj_scoreboard` dropped and the new copy renamed
+   into place. A broken dump therefore leaves the live database as it
+   was. To inspect an old state without replacing anything, restore
+   into another name instead (e.g. `... rcj_scoreboard_20260930`) and
+   drop it afterwards with `dropdb`.
+3. **Start `web`** again. `start-web.sh` runs `migrate`, so an older
+   dump is brought up to the deployed schema.
+
+### Restore photos
+
+The `backup` container mounts the photos read-only; extract with a
+one-off container from the Docker host instead (stack name prefix as
+above):
+
+```sh
+docker run --rm \
+  -v rcj-scoreboard_media_data:/data/media \
+  -v rcj-scoreboard_backups:/backups:ro \
+  postgres:16 tar --numeric-owner -xpf /backups/media/media-<stamp>.tar -C /data/media
+```
+
+`--numeric-owner` keeps the files' uid (the web image's `app` user), so the
+restored files stay readable by `web`.
