@@ -152,7 +152,7 @@ database is not touched. CI runs the same round trip on every push
    restore.sh restore /backups/daily/rcj_scoreboard-<stamp>.dump rcj_scoreboard
    ```
 
-   The dump is loaded into `rcj_scoreboard_restoring` first; only if
+   The dump is loaded into a scratch database first; only if
    that succeeds is `rcj_scoreboard` dropped and the new copy renamed
    into place. A broken dump therefore leaves the live database as it
    was. To inspect an old state without replacing anything, restore

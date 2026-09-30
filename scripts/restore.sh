@@ -42,7 +42,8 @@ verify() {
 }
 
 restore() {
-  local dump="$1" target="$2" scratch="${2}_restoring"
+  # Not derived from $target: a long name plus a suffix could truncate back to $target.
+  local dump="$1" target="$2" scratch="restore_new_$$"
   load_scratch "$dump" "$scratch"
   log "replacing database $target"
   dropdb --if-exists --force --maintenance-db=postgres "$target"
