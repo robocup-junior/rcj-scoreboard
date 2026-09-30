@@ -231,29 +231,44 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     white-space: nowrap;
   }
 }
+/* Top-bar match-code jump (GET form); same height as .topbar-enter-results. */
 .kbar {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
+  height: 30px;
+  margin: 0;
   border: 1px solid var(--line);
   background: var(--surface-2);
-  padding: 5px 10px;
   border-radius: 6px;
+  overflow: hidden;
   color: var(--mute);
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
-  min-width: 220px;
+}
+.kbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 98, 35, 0.15); }
+.kbar .kbar-prefix { display: inline-flex; align-items: center; padding: 0 4px 0 10px; }
+.kbar input {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 8px 0 4px;
+  width: 140px;
+  font: inherit;
+  color: var(--ink);
+  outline: none;
+}
+.kbar input::placeholder { color: var(--dim); }
+.kbar button {
+  appearance: none;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  padding: 0 10px;
+  font: inherit;
+  color: var(--ink-2);
   cursor: pointer;
 }
-.kbar .kbd {
-  border: 1px solid var(--line-2);
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  color: var(--ink-2);
-  background: var(--surface);
-  font-family: 'Geist Mono', monospace;
-}
+.kbar button:hover { color: var(--ink); }
 .avatar {
   width: 26px;
   height: 26px;
