@@ -9,6 +9,7 @@ from soccer.views import (
     match_edit,
     progress,
     results_entry,
+    schedule,
     standings,
 )
 
@@ -104,6 +105,7 @@ league_patterns = [
 
 urlpatterns = [
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
+    path("schedule/", schedule.ScheduleView.as_view(), name="schedule"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<str:code>/", include(match_patterns)),
     path(

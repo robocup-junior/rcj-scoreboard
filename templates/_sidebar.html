@@ -17,6 +17,9 @@
   <a class="side-item{% if view_name == 'tournament:team_list_all' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
     <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>
   </a>
+  <a class="side-item{% if view_name == 'soccer:schedule' %} active{% endif %}" href="{% url 'soccer:schedule' slug=tournament.slug %}">
+    <span class="icon">▤</span><span>Schedule</span>
+  </a>
   <a class="side-item{% if view_name == 'tournament:referee_list' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
     <span class="icon">⚑</span><span>Referees</span>
   </a>

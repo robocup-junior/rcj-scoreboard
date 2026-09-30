@@ -1,0 +1,277 @@
+"""Public tournament-wide schedule: filters, day grouping, privacy and query count."""
+
+import datetime as dt
+import re
+import zoneinfo
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, VenueFactory
+from soccer.models import Match
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    RefereeTeamConflictFactory,
+)
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+AUCKLAND = zoneinfo.ZoneInfo("Pacific/Auckland")
+
+
+def schedule_url(tournament, **params):
+    url = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
+    if params:
+        url += "?" + "&".join(f"{k}={v}" for k, v in params.items())
+    return url
+
+
+def get_html(client, url):
+    response = client.get(url)
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def local(day, hour, minute=0):
+    return dt.datetime(2026, 6, day, hour, minute, tzinfo=AUCKLAND)
+
+
+@pytest.fixture
+def auckland(public_tournament):
+    public_tournament.timezone = "Pacific/Auckland"
+    public_tournament.save(update_fields=["timezone"])
+    return public_tournament
+
+
+def test_url_pattern(tournament):
+    assert schedule_url(tournament) == f"/t/{tournament.slug}/schedule/"
+
+
+def test_public_to_everyone(client_for, public_tournament):
+    url = schedule_url(public_tournament)
+    assert_access(client_for, url, anon=200, viewer=200, editor=200, host=200)
+
+
+def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
+    MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Secret Home"))
+    response = client.get(schedule_url(tournament))
+    assert response.status_code == 404
+    assert b"Secret" not in response.content
+    assert tournament.name.encode() not in response.content
+
+
+def test_private_tournament_visible_to_members(client_for, tournament, stage):
+    MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Members Only"))
+    assert_access(client_for, schedule_url(tournament), anon=404, viewer=404, editor=200)
+    assert "Members Only" in get_html(client_for("host"), schedule_url(tournament))
+
+
+def test_row_shows_code_teams_kickoff_venue_referees_and_score(client, auckland, stage):
+    venue = VenueFactory(tournament=auckland, name="Field 07", short_name="F07")
+    match = MatchFactory(
+        stage=stage,
+        code="IR-7",
+        scheduled_start=local(12, 9, 30),
+        venue=venue,
+        home_team=TeamFactory(league=stage.league, name="Home Bots"),
+        away_team=TeamFactory(league=stage.league, name="Away Bots"),
+    )
+    MatchRefereeFactory(
+        match=match, referee=RefereeFactory(tournament=auckland, first_name="Ada", last_name="Ng")
+    )
+    MatchRefereeFactory(
+        match=match,
+        referee=RefereeFactory(tournament=auckland, first_name="Bo", last_name="Li"),
+        role="assistant",
+    )
+    # Past the referee checks: the reported-result invariants are not under test here.
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=3, away_goals=1
+    )
+
+    html = get_html(client, schedule_url(auckland))
+    for text in ("IR-7", "Home Bots", "Away Bots", "09:30", "Field 07", "Completed"):
+        assert text in html
+    assert "3\N{EN DASH}1" in html
+    assert re.search(r"Ada Ng,\s*Bo Li", html)
+    assert "IR" in html
+
+
+def test_placeholders_and_missing_fields(client, public_tournament, stage):
+    MatchFactory(
+        stage=stage,
+        home_team=None,
+        away_team=None,
+        home_placeholder="Winner A",
+        away_placeholder="Winner B",
+    )
+    html = get_html(client, schedule_url(public_tournament))
+    assert "Winner A" in html and "Winner B" in html
+    assert "No kickoff" in html
+
+
+def test_byes_and_other_tournaments_are_left_out(client, public_tournament, stage):
+    MatchFactory(stage=stage, is_bye=True, away_team=None, code="BYE-1")
+    MatchFactory(code="FOREIGN-1")
+    other_league = LeagueFactory(tournament=public_tournament, abbrev="VIS")
+    MatchFactory(stage=StageFactory(league=other_league), code="VIS-1")
+    html = get_html(client, schedule_url(public_tournament))
+    assert "VIS-1" in html
+    assert "BYE-1" not in html
+    assert "FOREIGN-1" not in html
+
+
+def test_groups_by_tournament_local_day_with_unscheduled_last(client, auckland, stage):
+    # 23:30 local on the 12th is already the 12th in UTC; 00:30 local on the 13th is the 12th in UTC.
+    MatchFactory(stage=stage, code="LATE", scheduled_start=local(12, 23, 30))
+    MatchFactory(stage=stage, code="EARLY", scheduled_start=local(13, 0, 30))
+    MatchFactory(stage=stage, code="FIRST", scheduled_start=local(12, 9))
+    MatchFactory(stage=stage, code="TBD-1", scheduled_start=None)
+
+    html = get_html(client, schedule_url(auckland))
+    heads = re.findall(r'class="panel-title schedule-day">\s*([^<]+?)\s*<', html)
+    assert heads == ["Friday 12 June", "Saturday 13 June", "Time to be scheduled"]
+    positions = [html.index(code) for code in ("FIRST", "LATE", "EARLY", "TBD-1")]
+    assert positions == sorted(positions)
+    assert "00:30" in html and "23:30" in html
+
+
+class TestFilters:
+    @pytest.fixture
+    def matches(self, auckland, stage):
+        vis = StageFactory(league=LeagueFactory(tournament=auckland, abbrev="VIS"))
+        f1 = VenueFactory(tournament=auckland, name="Field 01", short_name="F01")
+        f2 = VenueFactory(tournament=auckland, name="Field 02", short_name="F02")
+        MatchFactory(stage=stage, code="IR-D1", scheduled_start=local(12, 9), venue=f1)
+        MatchFactory(stage=stage, code="IR-D2", scheduled_start=local(13, 9), venue=f2)
+        MatchFactory(stage=vis, code="VIS-D1", scheduled_start=local(12, 10), venue=f2)
+        MatchFactory(stage=vis, code="VIS-TBD", scheduled_start=None)
+        return {"f1": f1, "f2": f2}
+
+    CODES = ("IR-D1", "IR-D2", "VIS-D1", "VIS-TBD")
+
+    def shown(self, client, url):
+        html = get_html(client, url)
+        return {code for code in self.CODES if code in html}
+
+    def test_league(self, client, auckland, matches):
+        assert self.shown(client, schedule_url(auckland, league="VIS")) == {"VIS-D1", "VIS-TBD"}
+
+    def test_venue(self, client, auckland, matches):
+        url = schedule_url(auckland, venue=matches["f2"].pk)
+        assert self.shown(client, url) == {"IR-D2", "VIS-D1"}
+
+    def test_day_uses_tournament_timezone(self, client, auckland, matches):
+        url = schedule_url(auckland, date="2026-06-12")
+        assert self.shown(client, url) == {"IR-D1", "VIS-D1"}
+
+    def test_combined(self, client, auckland, matches):
+        url = schedule_url(auckland, league="IR", date="2026-06-13", venue=matches["f2"].pk)
+        assert self.shown(client, url) == {"IR-D2"}
+
+    @pytest.mark.parametrize("params", [{"date": "junk"}, {"venue": "x"}, {"date": "all"}])
+    def test_junk_values_are_ignored(self, client, auckland, matches, params):
+        assert self.shown(client, schedule_url(auckland, **params)) == set(self.CODES)
+
+    def test_no_match_shows_empty_state(self, client, auckland, matches):
+        html = get_html(client, schedule_url(auckland, league="NOPE"))
+        assert "No matches match these filters." in html
+
+    def test_selects_list_options_and_mark_the_active_ones(self, client, auckland, matches):
+        url = schedule_url(auckland, league="VIS", date="2026-06-13", venue=matches["f1"].pk)
+        html = get_html(client, url)
+        assert re.search(r'<option value="VIS"\s+selected>', html)
+        assert re.search(r'<option value="2026-06-13"\s+selected>', html)
+        assert re.search(rf'<option value="{matches["f1"].pk}"\s+selected>', html)
+        assert '<option value="2026-06-12">' in html
+        assert "Field 02" in html
+
+
+def test_empty_tournament(client, public_tournament):
+    assert "No matches scheduled yet." in get_html(client, schedule_url(public_tournament))
+
+
+def test_never_renders_member_pii_or_referee_private_fields(client, public_tournament, stage):
+    team = TeamFactory(
+        league=stage.league,
+        name="Visible Team",
+        mentor_name="Mentor Secret",
+        mentor_email="mentor@secret.test",
+        members="Minor Secret",
+    )
+    match = MatchFactory(stage=stage, home_team=team, scheduled_start=local(12, 9))
+    referee = RefereeFactory(
+        tournament=public_tournament, first_name="Ref", last_name="Public", notes="Note Secret"
+    )
+    RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=stage.league), reason="Why")
+    MatchRefereeFactory(match=match, referee=referee)
+
+    html = get_html(client, schedule_url(public_tournament))
+    assert "Visible Team" in html and "Ref Public" in html
+    for secret in ("Mentor Secret", "mentor@secret.test", "Minor Secret", "Note Secret"):
+        assert secret not in html
+    assert "availab" not in html.lower()
+    assert "conflict" not in html.lower()
+
+
+def test_match_code_links_to_edit_only_for_editors(client_for, public_tournament, stage):
+    MatchFactory(stage=stage, code="IR-9")
+    edit = reverse("soccer:match_edit", kwargs={"slug": public_tournament.slug, "code": "IR-9"})
+    assert edit not in get_html(client_for("anon"), schedule_url(public_tournament))
+    assert edit in get_html(client_for("editor"), schedule_url(public_tournament))
+
+
+def test_query_count_does_not_grow_per_match(client, auckland, stage):
+    def add_match(i):
+        venue = VenueFactory(tournament=auckland)
+        match = MatchFactory(stage=stage, scheduled_start=local(12 + i % 2, 9 + i), venue=venue)
+        MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=auckland))
+
+    add_match(0)
+    url = schedule_url(auckland)
+    with CaptureQueriesContext(connection) as one:
+        client.get(url)
+    for i in range(1, 6):
+        add_match(i)
+    with CaptureQueriesContext(connection) as many:
+        client.get(url)
+    assert len(many) == len(one)
+
+
+def test_dashboard_links_to_schedule_for_anonymous(client, public_tournament):
+    html = get_html(
+        client, reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
+    )
+    assert f'href="{schedule_url(public_tournament)}"' in html
+
+
+def test_sidebar_links_to_schedule_and_marks_it_active(client_for, public_tournament):
+    html = get_html(client_for("viewer"), schedule_url(public_tournament))
+    assert re.search(
+        rf'class="side-item active" href="{re.escape(schedule_url(public_tournament))}"', html
+    )
+
+
+def test_league_up_next_links_to_its_filtered_schedule(client, public_tournament, stage):
+    MatchFactory(stage=stage, scheduled_start=local(12, 9))
+    league = stage.league
+    url = reverse(
+        "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev}
+    )
+    assert f'href="{schedule_url(public_tournament, league=league.abbrev)}"' in get_html(
+        client, url
+    )
+
+
+def test_heading_names_the_active_filters_for_print(client, auckland, stage):
+    venue = VenueFactory(tournament=auckland, name="Field 05", short_name="F05")
+    MatchFactory(stage=stage, scheduled_start=local(12, 9), venue=venue)
+    url = schedule_url(auckland, league="IR", date="2026-06-12", venue=venue.pk)
+    heading = re.search(r"<h1>(.*?)</h1>", get_html(client, url), re.DOTALL).group(1)
+    for text in ("IR", "Fri 12 Jun", "Field 05"):
+        assert text in heading

@@ -30,6 +30,26 @@ from soccer.services.match_writes import (
 )
 
 
+def parse_match_filters(params, tz):
+    """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
+    league = params.get("league") or ""
+    venue_raw = params.get("venue") or ""
+    venue_id = int(venue_raw) if venue_raw.isdecimal() else None
+    date = None
+    with suppress(ValueError):
+        date = datetime.date.fromisoformat(params.get("date") or "")
+    lookups = {}
+    if league:
+        lookups["stage__league__abbrev"] = league
+    if venue_id is not None:
+        lookups["venue_id"] = venue_id
+    if date is not None:
+        start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
+        lookups["scheduled_start__gte"] = start
+        lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
+    return {"league": league, "venue_id": venue_id, "date": date}, lookups
+
+
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         code = (request.POST.get("code") or "").strip()
@@ -53,7 +73,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         scheduled = Match.objects.filter(
             stage__league__tournament=tournament, status=Match.Status.SCHEDULED
         )
-        filters, lookups = self._parse_filters(request.GET, tz)
+        filters, lookups = parse_match_filters(request.GET, tz)
         rows = list(
             scheduled.filter(**lookups)
             .select_related("home_team", "away_team", "venue", "stage__league")
@@ -88,26 +108,6 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             display_tz=tz,
         )
         return render(request, "soccer/match_results_entry.html", context)
-
-    @staticmethod
-    def _parse_filters(params, tz):
-        """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates."""
-        league = params.get("league") or ""
-        venue_raw = params.get("venue") or ""
-        venue_id = int(venue_raw) if venue_raw.isdecimal() else None
-        date = None
-        with suppress(ValueError):
-            date = datetime.date.fromisoformat(params.get("date") or "")
-        lookups = {}
-        if league:
-            lookups["stage__league__abbrev"] = league
-        if venue_id is not None:
-            lookups["venue_id"] = venue_id
-        if date is not None:
-            start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
-            lookups["scheduled_start__gte"] = start
-            lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
-        return {"league": league, "venue_id": venue_id, "date": date}, lookups
 
     def _annotate_rows(self, rows, tz):
         """Per-row ``is_submittable``, ``time_label`` and soft inspection flags.
