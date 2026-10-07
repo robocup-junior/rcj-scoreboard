@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.audit import audited_update
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import League
 from core.scopes import can_edit_tournament
@@ -407,17 +408,10 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
                     match=match, revoked_at__isnull=True, expires_at__gt=now
                 )
             )
-            MatchCapabilityToken.objects.filter(pk__in=[t.pk for t in tokens]).update(
-                revoked_at=now
+            audited_update(
+                MatchCapabilityToken.objects.filter(pk__in=[t.pk for t in tokens]),
+                revoked_at=now,
             )
-            for token in tokens:
-                # The token model is not auditlog-registered and update() skips signals.
-                LogEntry.objects.log_create(
-                    token,
-                    action=LogEntry.Action.UPDATE,
-                    actor=request.user,
-                    changes={"revoked_at": ["None", str(now)]},
-                )
         if tokens:
             noun = "link" if len(tokens) == 1 else "links"
             messages.success(request, f"Revoked {len(tokens)} referee app {noun}.")

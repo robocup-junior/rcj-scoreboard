@@ -2,6 +2,7 @@ from io import StringIO
 from unittest.mock import patch
 
 import pytest
+from auditlog.models import LogEntry
 from django.core.management import call_command
 
 from core.tests.factories import TournamentFactory
@@ -55,12 +56,22 @@ def test_repair_creates_missing_templates_only():
 
 def test_repair_tolerates_concurrent_insert_race():
     [orphan] = _orphans(1)
-    real_bulk_create = ScheduleTemplate.objects.bulk_create
+    real_get_or_create = ScheduleTemplate.objects.get_or_create
 
-    def racing_bulk_create(objs, *args, **kwargs):
+    def racing_get_or_create(**kwargs):
         ScheduleTemplate.objects.create(tournament=orphan)
-        return real_bulk_create(objs, *args, **kwargs)
+        return real_get_or_create(**kwargs)
 
-    with patch.object(ScheduleTemplate.objects, "bulk_create", side_effect=racing_bulk_create):
+    with patch.object(ScheduleTemplate.objects, "get_or_create", side_effect=racing_get_or_create):
         _audit("--repair")
     assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1
+
+
+def test_repair_is_audited_per_template():
+    [orphan] = _orphans(1)
+    _audit("--repair")
+    template = ScheduleTemplate.objects.get(tournament=orphan)
+    # SQLite may reuse the deleted template's pk, so take the newest entry.
+    entry = LogEntry.objects.get_for_object(template).latest("id")
+    assert entry.action == LogEntry.Action.CREATE
+    assert entry.additional_data == {"event": "schedule_template_repair"}

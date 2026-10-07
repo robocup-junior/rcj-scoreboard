@@ -244,13 +244,20 @@ class TestSeeding:
         assert _seeded(result)[0] == ("T2", 1)
         assert target.entries.count() == 4
 
-    def test_bulk_create_writes_no_audit_rows_and_logs_a_summary(self, caplog):
+    def test_seeded_entries_are_audited_and_a_summary_is_logged(self, caplog):
         source, _ = _source(4)
         target = _target(source)
         user = UserFactory()
         with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
             auto_seed_from_source(target, actor=user)
-        assert not LogEntry.objects.get_for_object(target.entries.first()).exists()
+        for entry in target.entries.all():
+            created = LogEntry.objects.get_for_object(entry).get()
+            assert created.action == LogEntry.Action.CREATE
+            assert created.changes_dict["seed"] == ["None", str(entry.seed)]
+            assert (created.actor_id, created.additional_data) == (user.pk, {"event": "auto_seed"})
+        config = LogEntry.objects.get_for_object(target.soccer_config).latest("id")
+        assert "auto_seeded_at" in config.changes_dict
+        assert (config.actor_id, config.additional_data) == (user.pk, {"event": "auto_seed"})
         expected = [
             f"target={target.pk}",
             f"source={source.pk}",

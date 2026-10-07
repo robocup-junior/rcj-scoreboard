@@ -171,3 +171,18 @@ class TestRoundRobinGeneration:
         assert changes["away_team"][1] == str(match.away_team_id)
         assert changes["status"][1] == Match.Status.SCHEDULED
         assert changes["is_bye"][1] == "False"
+
+    def test_freezing_entries_is_audited_and_tagged(self):
+        user = UserFactory()
+        stage, entries = make_soccer_stage(entries=2)
+        [match] = generate_round_robin(stage, actor=user)
+        for entry in entries:
+            frozen = LogEntry.objects.get_for_object(entry).filter(action=LogEntry.Action.UPDATE)
+            entry_log = frozen.get()
+            assert entry_log.changes_dict["frozen_at"][0] == "None"
+            assert (entry_log.actor_id, entry_log.additional_data) == (
+                user.pk,
+                {"event": "fixture_generation"},
+            )
+        created = LogEntry.objects.get_for_object(match).get()
+        assert created.additional_data == {"event": "fixture_generation"}

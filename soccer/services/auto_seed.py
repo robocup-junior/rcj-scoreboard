@@ -7,9 +7,9 @@ from typing import NamedTuple
 from django.db import transaction
 from django.utils import timezone
 
+from core.audit import actor_context, audited_update, log_created
 from core.models import Stage, StageEntry, Team
 from soccer import standings
-from soccer.fixtures.common import actor_context
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def auto_seed_from_source(
     Raises ``AutoSeedTieAtCut`` when the fallback decided the cut and ``confirm_cut``
     does not match the live snapshot exactly.
     """
-    with transaction.atomic(), actor_context(actor):
+    with transaction.atomic(), actor_context(actor, event="auto_seed"):
         target = Stage.objects.select_for_update().get(pk=target_stage.pk)
         config = _target_config(target)
         # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
@@ -127,7 +127,9 @@ def auto_seed_from_source(
                 raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
 
         entries = _replace_target_entries(target, rows[:n])
-        SoccerStageConfig.objects.filter(pk=config.pk).update(auto_seeded_at=timezone.now())
+        audited_update(
+            SoccerStageConfig.objects.filter(pk=config.pk), auto_seeded_at=timezone.now()
+        )
         logger.info(
             "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
             target.pk,
@@ -207,7 +209,7 @@ def _lock_source(source):
 
 
 def _replace_target_entries(target, top_rows):
-    """Wholesale delete + ``bulk_create`` (no per-row audit); re-checks the league invariant."""
+    """Wholesale delete + ``bulk_create`` (audited per row); re-checks the league invariant."""
     leagues = dict(
         Team.objects.filter(pk__in=[row.team.pk for row in top_rows]).values_list("pk", "league_id")
     )
@@ -219,10 +221,12 @@ def _replace_target_entries(target, top_rows):
             f"league than target ({names}). Inspect source StageEntry rows."
         )
     target.entries.all().delete()
-    StageEntry.objects.bulk_create(
-        [
-            StageEntry(stage=target, team=row.team, seed=i, status=StageEntry.Status.ACTIVE)
-            for i, row in enumerate(top_rows, start=1)
-        ]
+    log_created(
+        StageEntry.objects.bulk_create(
+            [
+                StageEntry(stage=target, team=row.team, seed=i, status=StageEntry.Status.ACTIVE)
+                for i, row in enumerate(top_rows, start=1)
+            ]
+        )
     )
     return list(target.entries.select_related("team").order_by("seed", "id"))

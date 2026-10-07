@@ -5,9 +5,9 @@ from typing import NamedTuple
 
 from django.db import transaction
 
+from core.audit import actor_context
 from soccer.fixtures.common import (
     active_entries_by_seed,
-    actor_context,
     assert_no_existing_matches,
     freeze_active_entries,
     lock_stage,
@@ -29,7 +29,7 @@ def round_bucket(label: str) -> str:
 
 def generate_single_elim(stage, *, actor=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction."""
-    with transaction.atomic(), actor_context(actor):
+    with transaction.atomic(), actor_context(actor, event="fixture_generation"):
         stage, config = lock_stage(
             stage,
             STAGE_TYPE_SINGLE_ELIM,

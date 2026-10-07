@@ -3,6 +3,7 @@
 from unittest import mock
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.mixins import StageScopedMixin
@@ -171,6 +172,8 @@ def test_next_stage_single_elim_is_seeded_from_the_source_and_opens_advance(host
     assert (new.order, new.league_app) == (played.order + 1, "soccer")
     config = new.soccer_config
     assert (config.se_bracket_size, config.seed_source_stage) == (4, played)
+    seeded = LogEntry.objects.get_for_object(config).latest("id")
+    assert seeded.changes_dict["seed_source_stage"] == ["None", str(played.pk)]
     assert response["Location"] == reverse(
         "soccer:advance_preview",
         kwargs={"slug": new.league.tournament.slug, "abbrev": new.league.abbrev, "pk": new.pk},

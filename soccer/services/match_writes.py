@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import json
 import logging
-from contextlib import nullcontext
 
 from auditlog.models import LogEntry
 from django.db import transaction
@@ -13,9 +12,9 @@ from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 
+from core.audit import audit_context
 from core.models import Stage
 from soccer.fixtures import resolve_downstream_placeholders
-from soccer.fixtures.common import audit_context
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
@@ -101,7 +100,7 @@ def log_result_change(match, before, actor, additional_data=None):
         if before[f] != getattr(match, f)
     }
     # An active auditlog context would overwrite a ``log_create`` kwarg; merge into it instead.
-    with audit_context(additional_data=additional_data) if additional_data else nullcontext():
+    with audit_context(additional_data=additional_data):
         LogEntry.objects.log_create(
             match, action=LogEntry.Action.UPDATE, actor=actor, changes=changes
         )

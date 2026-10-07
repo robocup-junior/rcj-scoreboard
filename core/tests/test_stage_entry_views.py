@@ -227,17 +227,25 @@ def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
 # --- bulk copy -------------------------------------------------------------
 
 
-def test_bulk_copy_enters_missing_teams_idempotently_without_audit(host_client, entry):
+def test_bulk_copy_enters_missing_teams_idempotently_and_audits_each(host_client, host, entry):
     stage = entry.stage
     for _ in range(3):
         TeamFactory(league=stage.league)
     ct = ContentType.objects.get_for_model(StageEntry)
-    logs_before = LogEntry.objects.filter(content_type=ct).count()
     assert host_client.post(_url("entry_copy_from_league", stage)).status_code == 302
     assert stage.entries.count() == 4
+    copied = LogEntry.objects.filter(content_type=ct, action=LogEntry.Action.CREATE).exclude(
+        object_pk=str(entry.pk)
+    )
+    assert sorted(int(e.object_pk) for e in copied) == sorted(
+        stage.entries.exclude(pk=entry.pk).values_list("pk", flat=True)
+    )
+    assert {(e.actor_id, e.additional_data["event"]) for e in copied} == {
+        (host.pk, "stage_entry_copy")
+    }
+    logs_before = LogEntry.objects.filter(content_type=ct).count()
     host_client.post(_url("entry_copy_from_league", stage))
     assert stage.entries.count() == 4
-    # bulk_create deliberately skips auditlog.
     assert LogEntry.objects.filter(content_type=ct).count() == logs_before
 
 

@@ -185,7 +185,7 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     assert (resp.json()["home_confirmed"], resp.json()["away_confirmed"]) == (home, away)
     match.refresh_from_db()
     assert (match.home_confirmed, match.away_confirmed) == (home, away)
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
+    entry = LogEntry.objects.get_for_object(match).latest("id")
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 

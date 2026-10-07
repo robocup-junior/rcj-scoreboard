@@ -1,5 +1,8 @@
 import pytest
+from auditlog.models import LogEntry
 
+from core.audit import actor_context
+from core.tests.factories import UserFactory
 from soccer import assignments
 from soccer.models import MatchReferee
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
@@ -95,3 +98,13 @@ def test_remove_referee_deletes_only_once(match, bare_ref):
     assert assignments.remove_referee(match, mr.pk) is True
     assert not MatchReferee.objects.filter(pk=mr.pk).exists()
     assert assignments.remove_referee(match, mr.pk) is False
+
+
+def test_assign_writes_a_create_entry_despite_bulk_create(match, bare_ref):
+    user = UserFactory()
+    with actor_context(user):
+        row = assignments.assign_referee(match, bare_ref, MatchReferee.Role.ASSISTANT)
+    entry = LogEntry.objects.get_for_object(row).get()
+    assert (entry.action, entry.actor_id) == (LogEntry.Action.CREATE, user.pk)
+    assert entry.changes_dict["role"] == ["None", MatchReferee.Role.ASSISTANT]
+    assert entry.changes_dict["referee"] == ["None", str(bare_ref.pk)]

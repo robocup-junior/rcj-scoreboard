@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.audit import audited_update
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
@@ -81,7 +82,9 @@ class _NextStageMixin:
 
         response = super().form_valid(form)
         if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            SoccerStageConfig.objects.filter(stage=self.object).update(seed_source_stage=source)
+            audited_update(
+                SoccerStageConfig.objects.filter(stage=self.object), seed_source_stage=source
+            )
         else:
             messages.info(
                 self.request,

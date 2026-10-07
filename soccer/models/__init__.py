@@ -74,8 +74,13 @@ for model in (
     MatchReferee,
     RefereeAvailability,
     RefereeLeagueEligibility,
+    SoccerStageConfig,
+    VenueAvailability,
 ):
     auditlog.register(model)
+
+# The selector and secret hash identify a live bearer credential; the log never holds them.
+auditlog.register(MatchCapabilityToken, exclude_fields=["selector", "verifier_hash"])
 
 # Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
 _REDACT = "soccer.models.referee.redact_for_audit"

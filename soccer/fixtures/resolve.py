@@ -5,7 +5,7 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
-from soccer.fixtures.common import actor_context
+from core.audit import actor_context
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import Match
 

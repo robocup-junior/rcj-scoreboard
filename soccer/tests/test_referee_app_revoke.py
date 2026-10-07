@@ -27,9 +27,11 @@ def _url(name, match):
 
 
 def _audit(token):
+    """The token's UPDATE entries; minting it also logs a CREATE."""
     return LogEntry.objects.filter(
         content_type=ContentType.objects.get_for_model(MatchCapabilityToken),
         object_pk=str(token.pk),
+        action=LogEntry.Action.UPDATE,
     )
 
 

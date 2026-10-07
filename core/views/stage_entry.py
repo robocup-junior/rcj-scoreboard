@@ -14,6 +14,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.audit import audit_context, log_created
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
@@ -249,8 +250,7 @@ class StageEntryActivateView(_EntryStatusView):
 class StageEntryBulkCopyView(_EntryPageMixin, View):
     """Enter every league team not yet in the stage; idempotent, pre-freeze only.
 
-    ``bulk_create`` deliberately skips auditlog: per-row entries for a
-    convenience copy would be noise.
+    ``bulk_create`` skips auditlog's signal, so each new entry is logged explicitly.
     """
 
     http_method_names = ["post", "options"]
@@ -272,6 +272,11 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             # ignore_conflicts covers a racing manual create where the lock is
             # weaker (SQLite); the reported count may then overcount slightly.
             StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
+            # ignore_conflicts leaves pks unset, so log the rows as re-read.
+            with audit_context(additional_data={"event": "stage_entry_copy"}):
+                log_created(
+                    stage.entries.filter(team_id__in=[entry.team_id for entry in new_entries])
+                )
 
         abbrev = stage.league.abbrev
         if new_entries:
@@ -306,7 +311,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self.stage
-        with transaction.atomic():
+        with transaction.atomic(), audit_context(additional_data={"event": "stage_unfreeze"}):
             _lock_stage_for_write(stage)
             match_count = Match.objects.filter(stage=stage).count()
             # StageRound does not cascade from Match (the FK points the other way).

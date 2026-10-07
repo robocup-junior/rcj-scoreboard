@@ -13,8 +13,8 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.fixtures.common import audit_context
 from soccer.inspection import (
     team_inspection_notes,
     team_inspection_robots,

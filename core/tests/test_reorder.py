@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
@@ -98,3 +99,16 @@ def test_stage_reorder_404s_for_a_league_of_another_tournament(host_client, tour
     LeagueFactory(abbrev="IR")
     url = reverse("tournament:stage_reorder", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     assert _post(host_client, url, {"ordered_ids": []}).status_code == 404
+
+
+@KINDS
+def test_reorder_audits_each_net_move_once(host_client, host, tournament, kind):
+    url, rows, _ = _setup(kind, tournament)
+    unmoved = rows[1]
+    ordered = [rows[2], rows[1], rows[0]]
+    assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
+    for row, before, after in ((rows[0], 1, 3), (rows[2], 3, 1)):
+        entry = LogEntry.objects.get_for_object(row).get(action=LogEntry.Action.UPDATE)
+        assert entry.changes_dict == {"order": [str(before), str(after)]}
+        assert (entry.actor_id, entry.additional_data) == (host.pk, {"event": "reorder"})
+    assert not LogEntry.objects.get_for_object(unmoved).filter(action=LogEntry.Action.UPDATE)

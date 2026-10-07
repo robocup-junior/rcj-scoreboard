@@ -4,9 +4,9 @@ import logging
 
 from django.db import transaction
 
+from core.audit import actor_context
 from soccer.fixtures.common import (
     active_entries_by_seed,
-    actor_context,
     assert_no_existing_matches,
     freeze_active_entries,
     group_sort_key,
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 def generate_round_robin(stage, *, actor=None):
     """Generate every round-robin match for ``stage`` inside one locked transaction."""
-    with transaction.atomic(), actor_context(actor):
+    with transaction.atomic(), actor_context(actor, event="fixture_generation"):
         stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN, supported=SUPPORTED_RR_LEGS)
         assert_no_existing_matches(stage)
         groups = _active_entries_by_group(stage)

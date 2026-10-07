@@ -408,3 +408,35 @@ def test_local_venue_time_survives_non_utc_timezone():
     match.refresh_from_db()
     tz = zoneinfo.ZoneInfo("Europe/Bratislava")
     assert match.scheduled_start.astimezone(tz) == datetime.datetime(2026, 5, 1, 9, tzinfo=tz)
+
+
+def test_placed_referees_are_audited_and_tagged_with_the_run(stage, venue, ref):
+    actor = UserFactory()
+    match = pending_match(stage)
+    scheduling.autoplace_stage(stage, actor=actor)
+    row = MatchReferee.objects.get(match=match)
+    entry = LogEntry.objects.get_for_object(row).get()
+    assert entry.action == LogEntry.Action.CREATE
+    assert entry.changes_dict["referee"] == ["None", str(ref.pk)]
+    assert (entry.actor_id, entry.additional_data) == (
+        actor.pk,
+        {"event": "autoplace", "mode": "fill"},
+    )
+
+
+def test_reset_logs_the_cleared_slot_of_every_scheduled_match(stage, venue, ref):
+    actor = UserFactory()
+    match = scheduled_match(stage, venue=venue)
+    scheduling.autoplace_stage(stage, mode="reset", actor=actor)
+    cleared = [
+        e
+        for e in LogEntry.objects.get_for_object(match).filter(action=LogEntry.Action.UPDATE)
+        if e.changes_dict.get("scheduled_start", [None, None])[1] == "None"
+    ]
+    [entry] = cleared
+    assert entry.changes_dict["venue"] == [str(venue.pk), "None"]
+    assert entry.changes_dict["scheduled_start"][0] != "None"
+    assert (entry.actor_id, entry.additional_data) == (
+        actor.pk,
+        {"event": "autoplace", "mode": "reset"},
+    )

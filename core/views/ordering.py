@@ -10,6 +10,8 @@ from django.db import transaction
 from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
 
+from core.audit import audit_context, log_row_changes
+
 
 def _lock(row) -> None:
     type(row).objects.select_for_update().filter(pk=row.pk).get()
@@ -31,12 +33,17 @@ class AppendOrderMixin:
 
 def _reindex(queryset, ordered_ids) -> None:
     # Park every row above the current max first so the per-parent unique
-    # (order) constraint never fires mid-update, then assign 1..N.
+    # (order) constraint never fires mid-update, then assign 1..N. Only the
+    # net move is audited, not the parked values.
     temp_base = _max_order(queryset) + len(ordered_ids) + 1
-    for rank, pk in enumerate(ordered_ids, start=1):
-        queryset.filter(pk=pk).update(order=temp_base + rank)
-    for rank, pk in enumerate(ordered_ids, start=1):
-        queryset.filter(pk=pk).update(order=rank)
+    with (
+        audit_context(additional_data={"event": "reorder"}),
+        log_row_changes(queryset.filter(pk__in=ordered_ids)),
+    ):
+        for rank, pk in enumerate(ordered_ids, start=1):
+            queryset.filter(pk=pk).update(order=temp_base + rank)
+        for rank, pk in enumerate(ordered_ids, start=1):
+            queryset.filter(pk=pk).update(order=rank)
 
 
 class ReorderMixin:

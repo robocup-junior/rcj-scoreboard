@@ -2,6 +2,8 @@
 
 Parents go through get_or_create; new matches are bulk_created and only the
 changed slice is saved per row, so audit and optimistic-lock versioning apply.
+Bulk writes log their audit entries explicitly, and every entry is attributed to the
+importing actor and tagged ``{"event": "catigoal_import"}``.
 """
 
 import datetime
@@ -12,6 +14,7 @@ from dataclasses import dataclass, field
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.audit import actor_context, log_created, log_row_changes
 from core.models import (
     League,
     Region,
@@ -234,13 +237,20 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
     if to_delete:
         MatchReferee.objects.filter(pk__in=to_delete).delete()
     if to_create:
-        MatchReferee.objects.bulk_create(to_create, batch_size=500)
+        log_created(MatchReferee.objects.bulk_create(to_create, batch_size=500))
     if to_update:
-        MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
+        # The DB rows still hold the old role, which the snapshot diffs against.
+        with log_row_changes(MatchReferee.objects.filter(pk__in=[mr.pk for mr in to_update])):
+            MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
 
 
-@transaction.atomic
 def commit_plan(plan, params, *, actor):
+    # The management command runs outside any request, so the actor is set here.
+    with transaction.atomic(), actor_context(actor, event="catigoal_import"):
+        return _commit_plan(plan, params, actor)
+
+
+def _commit_plan(plan, params, actor):
     cat_slug = params.slug or plan.tournament.slug.upper()
     tournament = _resolve_tournament(plan, params, actor, cat_slug)
 
@@ -350,7 +360,7 @@ def commit_plan(plan, params, *, actor):
             )
         )
         counts[Action.CREATE] += 1
-    Match.objects.bulk_create(new_objs, batch_size=500)
+    log_created(Match.objects.bulk_create(new_objs, batch_size=500))
 
     _sync_match_referees(plan, stage_by_key, referee_by_name)
 

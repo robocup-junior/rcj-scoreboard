@@ -11,8 +11,8 @@ from typing import Literal, TypedDict
 
 from django.db import transaction
 
+from core.audit import actor_context, audited_update, log_created
 from core.models import Stage, User, Venue
-from soccer.fixtures.common import actor_context
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     Match,
@@ -298,8 +298,13 @@ def _place_match(placement: PlannedPlacement) -> None:
     match.scheduled_start = placement.start
     match.venue = placement.venue
     match.save(update_fields=["scheduled_start", "venue"])
-    MatchReferee.objects.bulk_create(
-        [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
+    log_created(
+        MatchReferee.objects.bulk_create(
+            [
+                MatchReferee(match=match, referee=ref, role=role)
+                for ref, role in placement.assignments
+            ]
+        )
     )
 
 
@@ -329,8 +334,10 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         MatchReferee.objects.filter(
             match__stage=stage, match__status=Match.Status.SCHEDULED
         ).delete()
-        Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
-            scheduled_start=None, venue=None
+        audited_update(
+            Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED),
+            scheduled_start=None,
+            venue=None,
         )
     state = _build_preload(stage)
     pending = (
@@ -385,7 +392,7 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
         persist,
     )
     if persist:
-        with transaction.atomic(), actor_context(actor):
+        with transaction.atomic(), actor_context(actor, event="autoplace", mode=mode):
             _lock_tournament_rows(stage)
             report = _fill(stage, n_referees_per_match, mode, persist)
     else:

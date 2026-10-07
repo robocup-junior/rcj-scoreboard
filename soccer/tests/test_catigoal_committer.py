@@ -1,6 +1,7 @@
 """Committing CatiGoal plans: first import, re-import sync and the refusal rules."""
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
@@ -198,6 +199,29 @@ class TestOfficials:
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
 
+    def test_reimport_audits_new_officials_and_role_changes(self, actor):
+        _import(actor, "RCJI25")
+        match = _match("rcji25", 1)
+        torda = MatchReferee.objects.get(match=match, referee__last_name="Torda")
+        officials = [
+            {"first_name": "Paulo", "last_name": "Torda"},
+            {"first_name": "Nora", "last_name": "Newby"},
+        ]
+        _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+        promoted = LogEntry.objects.get_for_object(torda).latest("id")
+        assert promoted.action == LogEntry.Action.UPDATE
+        assert promoted.changes_dict == {
+            "role": [MatchReferee.Role.ASSISTANT, MatchReferee.Role.MAIN]
+        }
+        newby = MatchReferee.objects.get(match=match, referee__last_name="Newby")
+        added = LogEntry.objects.get_for_object(newby).get()
+        assert added.action == LogEntry.Action.CREATE
+        for entry in (promoted, added):
+            assert (entry.actor_id, entry.additional_data) == (
+                actor.pk,
+                {"event": "catigoal_import"},
+            )
+
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []
 
@@ -339,3 +363,14 @@ def test_snapshot_reads_only_catigoal_keyed_rows():
     assert snapshot.tournament == t
     assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
     assert snapshot.team_pk_by_cid == {2163: team.pk}
+
+
+def test_imported_matches_are_audited_with_the_actor(actor):
+    _import(actor, "RCJI25")
+    match = _match("rcji25", 1)
+    entry = LogEntry.objects.get_for_object(match).get()
+    assert entry.action == LogEntry.Action.CREATE
+    assert entry.changes_dict["code"] == ["None", match.code]
+    assert (entry.actor_id, entry.additional_data) == (actor.pk, {"event": "catigoal_import"})
+    official = MatchReferee.objects.filter(match=match).first()
+    assert LogEntry.objects.get_for_object(official).get().actor_id == actor.pk

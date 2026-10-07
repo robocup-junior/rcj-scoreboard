@@ -8,9 +8,10 @@ from dataclasses import dataclass
 
 from django.db import transaction
 
+from core.audit import actor_context
 from core.models import StageEntry, StageRound
 from soccer import standings
-from soccer.fixtures.common import actor_context, freeze_active_entries, lock_stage
+from soccer.fixtures.common import freeze_active_entries, lock_stage
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SWISS, Match
 
@@ -26,7 +27,7 @@ _DFS_PAIR_CALL_LIMIT = 100_000
 
 def generate_swiss_round(stage, *, actor=None) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction."""
-    with transaction.atomic(), actor_context(actor):
+    with transaction.atomic(), actor_context(actor, event="fixture_generation"):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
         next_index = _next_round_index(stage, config)
         _assert_previous_round_complete(stage, next_index)
