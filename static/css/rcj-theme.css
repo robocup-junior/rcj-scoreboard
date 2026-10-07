@@ -1060,6 +1060,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .inspection-marker { display: inline-block; margin: 0 4px; font-size: 12px; line-height: 1; cursor: help; }
 .inspection-marker.inspection-missing { color: var(--warn); }
 .inspection-marker.inspection-failed { color: var(--danger); }
+.inspection-marker.inspection-ok { color: var(--ok); }
 .mre-score { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .mre-row .match-stepper {
   display: inline-flex;
