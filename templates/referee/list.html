@@ -19,7 +19,7 @@
         <th scope="col">Name</th>
         <th scope="col">Active</th>
         <th scope="col">Eligible leagues</th>
-        <th scope="col" class="text-end">Windows</th>
+        {% if can_enter_results %}<th scope="col" class="text-end">Windows</th>{% endif %}
         {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
@@ -33,7 +33,7 @@
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          <td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>
+          {% if can_enter_results %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
           {% if can_edit %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
