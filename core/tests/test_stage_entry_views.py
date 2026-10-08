@@ -7,8 +7,15 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
+from core.audit import actor_context
 from core.models import StageEntry, StageRound
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
 from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
@@ -255,19 +262,34 @@ def test_bulk_copy_blocked_on_a_frozen_stage(host_client, frozen_entry):
     assert frozen_entry.stage.entries.count() == 1
 
 
-def test_bulk_copy_ignores_conflicts(host_client, stage, monkeypatch):
-    # Safety net for a racing manual create where the stage lock is weaker (SQLite).
-    recorded = {}
-    original = StageEntry.objects.bulk_create
+def test_bulk_copy_does_not_claim_a_racing_insert(host_client, host, stage, monkeypatch):
+    # The CatiGoal import takes no stage lock, so a row can appear after the copy lists
+    # the missing teams; the copy must reuse it, not log it as its own creation.
+    raced, copied = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
+    importer = UserFactory()
+    original = StageEntry.objects.get_or_create
 
-    def spy(entries, **kwargs):
-        recorded.update(kwargs)
-        return original(entries, **kwargs)
+    def racing_get_or_create(**kwargs):
+        if kwargs["team"] == raced and not StageEntry.objects.filter(team=raced).exists():
+            with actor_context(importer, event="catigoal_import"):
+                StageEntry.objects.create(stage=stage, team=raced)
+        return original(**kwargs)
 
-    monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
-    TeamFactory(league=stage.league)
-    host_client.post(_url("entry_copy_from_league", stage))
-    assert recorded.get("ignore_conflicts") is True
+    monkeypatch.setattr(StageEntry.objects, "get_or_create", racing_get_or_create)
+    response = host_client.post(_url("entry_copy_from_league", stage), follow=True)
+
+    assert stage.entries.count() == 2
+    assert "Copied 1 team(s)" in response.content.decode()
+    raced_log = LogEntry.objects.get_for_object(stage.entries.get(team=raced)).get()
+    assert (raced_log.actor_id, raced_log.additional_data) == (
+        importer.pk,
+        {"event": "catigoal_import"},
+    )
+    copied_log = LogEntry.objects.get_for_object(stage.entries.get(team=copied)).get()
+    assert (copied_log.actor_id, copied_log.additional_data) == (
+        host.pk,
+        {"event": "stage_entry_copy"},
+    )
 
 
 # --- unfreeze --------------------------------------------------------------

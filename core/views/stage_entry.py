@@ -14,7 +14,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core.audit import audit_context, log_created
+from core.audit import audit_context
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
@@ -250,7 +250,9 @@ class StageEntryActivateView(_EntryStatusView):
 class StageEntryBulkCopyView(_EntryPageMixin, View):
     """Enter every league team not yet in the stage; idempotent, pre-freeze only.
 
-    ``bulk_create`` skips auditlog's signal, so each new entry is logged explicitly.
+    Per-row ``get_or_create`` rather than ``bulk_create``: auditlog's signal then logs
+    exactly the rows this request inserts, and a racing insert (the CatiGoal import
+    takes no stage lock) is reused instead of being logged as this copy's work.
     """
 
     http_method_names = ["post", "options"]
@@ -265,24 +267,15 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
                     "This stage is frozen. Unfreeze it first if you intend to regenerate fixtures.",
                 )
                 return redirect(self.list_url())
-            new_entries = [
-                StageEntry(stage=stage, team=team)
-                for team in stage.league.teams.exclude(stage_entries__stage=stage)
-            ]
-            # ignore_conflicts covers a racing manual create where the lock is
-            # weaker (SQLite); the reported count may then overcount slightly.
-            StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
-            # ignore_conflicts leaves pks unset, so log the rows as re-read.
+            missing = stage.league.teams.exclude(stage_entries__stage=stage)
             with audit_context(additional_data={"event": "stage_entry_copy"}):
-                log_created(
-                    stage.entries.filter(team_id__in=[entry.team_id for entry in new_entries])
+                copied = sum(
+                    StageEntry.objects.get_or_create(stage=stage, team=team)[1] for team in missing
                 )
 
         abbrev = stage.league.abbrev
-        if new_entries:
-            messages.success(
-                request, f"Copied {len(new_entries)} team(s) from {abbrev} into {stage.name}."
-            )
+        if copied:
+            messages.success(request, f"Copied {copied} team(s) from {abbrev} into {stage.name}.")
         else:
             messages.info(
                 request, f"No new teams to copy — every team in {abbrev} is already entered."
