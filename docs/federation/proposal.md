@@ -630,6 +630,18 @@ Research behind the volunteer port and the Cvent adapter:
 
 </details>
 
+## What it looks like
+
+![Full rendering of proposal.html in a browser](/docs/federation/screenshots/proposal-html-full.png?raw=true)
+Full page rendering of the local HTML document.
+
+![First sequence diagram (Flow 1)](/docs/federation/screenshots/proposal-html-flow1.png?raw=true)
+First sequence diagram showing "Flow 1 · A node joins".
+
+![html-preview.github.io result for the file](/docs/federation/screenshots/html-preview-blank.png?raw=true)
+html-preview.github.io shows a blank page (the service cannot access private repos).
+
+
 <details>
 <summary>Pinned for later</summary>
 
