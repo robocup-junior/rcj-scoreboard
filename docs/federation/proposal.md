@@ -32,10 +32,6 @@ requires it, so European data can move inside Europe without touching the hub.
 
 ![The federation shape: the RoboCup hub above a super-regional node, a regional node and an RCF or shared-infra node, each with its own people](screenshots/shape.png)
 
-Solid arrows go up, dashed come down, green goes sideways. The hub
-never holds a member's or volunteer's profile unless that person opted in. It
-holds one recovery email per team and nothing else about people.
-
 > Settled: hub-and-spoke, star trust · nodes only for official region
 > operators · node-to-node transfer only on a person's registration.
 
@@ -161,11 +157,6 @@ requires an act by the person (or their guardian) at the moment it becomes
 necessary, phrased as what it is: "this is needed for you to take part in X".
 
 ![Three columns: what stays on the home node, what goes to a host node directly when a person registers, and what reaches the hub](screenshots/personal-data.png)
-
-**Minors.** Members below the digital-consent age cannot agree to the middle
-column themselves; an adult mentor or guardian registered on the team confirms
-for them, and by default receives a copy of every email about the team so
-nothing is missed.
 
 > Settled: no per-person list on the hub · regional → super-regional transfer
 > stays inside the region's jurisdiction · display name separate from legal name.
