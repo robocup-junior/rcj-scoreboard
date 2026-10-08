@@ -30,36 +30,9 @@ apps. Nodes trust the hub's registry of nodes and keys. Nodes do not trust each
 other by default, but they do talk directly when a person's registration
 requires it, so European data can move inside Europe without touching the hub.
 
-```mermaid
-flowchart TB
-  Hub["Hub · RoboCup<br/>node registry · regions & leagues · team identities<br/>event log of every tournament · qualification · Cvent adapter"]
-  SR["Super-regional node<br/>e.g. EMEA, run by its committee<br/>tournaments · volunteers · people"]
-  R["Regional node<br/>e.g. Germany, own containers<br/>tournaments · volunteers · people"]
-  I["RCF or shared-infra node<br/>regions that prefer hosted<br/>same software, same rules"]
-  P1(["people: teams, mentors, volunteers"])
-  P2(["people: teams, mentors, volunteers"])
-  P3(["people: teams, mentors, volunteers"])
+![The federation shape: the RoboCup hub above a super-regional node, a regional node and an RCF or shared-infra node, each with its own people](screenshots/shape.png)
 
-  SR -- "results, audit events, tournaments,<br/>team identities, artifacts, certificate records" --> Hub
-  R -- "same" --> Hub
-  I -- "same" --> Hub
-  Hub -. "regions, leagues & rulesets, templates,<br/>endorsements, public team identities" .-> SR
-  Hub -. "same" .-> R
-  Hub -. "same" .-> I
-  R == "member data on registration, direct" ==> SR
-  P1 --- SR
-  P2 --- R
-  P3 --- I
-
-  classDef hub fill:#f5e8e8,stroke:#4d0b18,color:#2c1a10
-  classDef node fill:#fdf2f0,stroke:#f26223,color:#2c1a10
-  classDef person fill:#e7f4ea,stroke:#15803d,color:#2c1a10
-  class Hub hub
-  class SR,R,I node
-  class P1,P2,P3 person
-```
-
-Solid arrows go up, dashed come down, the thick arrow goes sideways. The hub
+Solid arrows go up, dashed come down, green goes sideways. The hub
 never holds a member's or volunteer's profile unless that person opted in. It
 holds one recovery email per team and nothing else about people.
 
@@ -187,40 +160,7 @@ Three destinations, three triggers. Everything to the right of the home node
 requires an act by the person (or their guardian) at the moment it becomes
 necessary, phrased as what it is: "this is needed for you to take part in X".
 
-```mermaid
-flowchart LR
-  subgraph HOME["🟩 Stays on the home node — default for everyone, always"]
-    direction TB
-    h1["full profile, email, legal name"]
-    h2["team roster, guardians"]
-    h3["consents, per purpose and version"]
-    h4["volunteer applications, support cases"]
-    h5["staff notes"]
-    h6["recipients ledger: who got what, when, why"]
-  end
-  subgraph HOST["🟧 Goes to a host node, directly, never via the hub"]
-    direction TB
-    o1["what that event needs: legal name,<br/>birth year, roles, dietary, T-shirt size"]
-    o2["display name and roles for sign-in"]
-    o3["full audit trail incl. names, to the<br/>tournament a team can qualify into"]
-  end
-  subgraph HUB["🟥 Reaches the hub — no email list, no roles, no consent flags"]
-    direction TB
-    u1["one recovery email per team"]
-    u2["full profile, only for people who ticked<br/>'put me on the central node'"]
-    u3["actor pseudonyms (pid) on every audit event,<br/>names only if known"]
-    u4["certificate records without names"]
-  end
-  HOME -- "when the team registers or the volunteer applies:<br/>each member confirms, a guardian confirms for minors" --> HOST
-  HOST -- "only what is listed on the right" --> HUB
-
-  classDef hub fill:#f5e8e8,stroke:#4d0b18,color:#2c1a10
-  classDef node fill:#fdf2f0,stroke:#f26223,color:#2c1a10
-  classDef person fill:#e7f4ea,stroke:#15803d,color:#2c1a10
-  class h1,h2,h3,h4,h5,h6 person
-  class o1,o2,o3 node
-  class u1,u2,u3,u4 hub
-```
+![Three columns: what stays on the home node, what goes to a host node directly when a person registers, and what reaches the hub](screenshots/personal-data.png)
 
 **Minors.** Members below the digital-consent age cannot agree to the middle
 column themselves; an adult mentor or guardian registered on the team confirms
@@ -629,18 +569,6 @@ Research behind the volunteer port and the Cvent adapter:
 - Artifact size limits, allowed types, retention.
 
 </details>
-
-## What it looks like
-
-![Full rendering of proposal.html in a browser](/docs/federation/screenshots/proposal-html-full.png?raw=true)
-Full page rendering of the local HTML document.
-
-![First sequence diagram (Flow 1)](/docs/federation/screenshots/proposal-html-flow1.png?raw=true)
-First sequence diagram showing "Flow 1 · A node joins".
-
-![html-preview.github.io result for the file](/docs/federation/screenshots/html-preview-blank.png?raw=true)
-html-preview.github.io shows a blank page (the service cannot access private repos).
-
 
 <details>
 <summary>Pinned for later</summary>
