@@ -30,7 +30,7 @@ apps. Nodes trust the hub's registry of nodes and keys. Nodes do not trust each
 other by default, but they do talk directly when a person's registration
 requires it, so European data can move inside Europe without touching the hub.
 
-![The federation shape: the RoboCup hub above a super-regional node, a regional node and an RCF or shared-infra node, each with its own people](screenshots/shape.png)
+![The federation shape: the RoboCup hub above a super-regional node, a regional node and an RCF or shared-infra node, each with its own people](screenshots/01-shape.png)
 
 > Settled: hub-and-spoke, star trust · nodes only for official region
 > operators · node-to-node transfer only on a person's registration.
@@ -156,7 +156,7 @@ Three destinations, three triggers. Everything to the right of the home node
 requires an act by the person (or their guardian) at the moment it becomes
 necessary, phrased as what it is: "this is needed for you to take part in X".
 
-![Three columns: what stays on the home node, what goes to a host node directly when a person registers, and what reaches the hub](screenshots/personal-data.png)
+![Three columns: what stays on the home node, what goes to a host node directly when a person registers, and what reaches the hub](screenshots/03-personal-data.png)
 
 > Settled: no per-person list on the hub · regional → super-regional transfer
 > stays inside the region's jurisdiction · display name separate from legal name.
