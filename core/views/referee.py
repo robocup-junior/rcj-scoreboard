@@ -20,6 +20,7 @@ from core.mixins import (
 )
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
+from core.scopes import can_enter_results
 from soccer.models import Referee
 
 
@@ -61,7 +62,13 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         ctx["eligible_leagues"] = [
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
-        ctx["availability"] = referee.availability.order_by("starts_at")
+        # Availability is private: members and the referee themself only (#198).
+        user = self.request.user
+        ctx["can_see_availability"] = user.is_authenticated and (
+            referee.user_id == user.pk or can_enter_results(user, self.tournament)
+        )
+        if ctx["can_see_availability"]:
+            ctx["availability"] = referee.availability.order_by("starts_at")
         if ctx["can_edit"]:
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
