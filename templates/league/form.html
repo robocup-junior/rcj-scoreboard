@@ -21,12 +21,16 @@
     <div class="panel-head">
       <div class="panel-title">Rescue league</div>
     </div>
-    <p class="muted">
-      A Rescue league competes in exactly one of the five source leagues.
-      Choosing one creates a "Main competition" stage (matching type) and
-      a "Technical Challenge" stage automatically.
-    </p>
-    {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
+    {% if form.rescue_subleague %}
+      <p class="muted">
+        A Rescue league competes in exactly one of the five source leagues.
+        Choosing one creates a "Main competition" stage (matching type) and
+        a "Technical Challenge" stage automatically. It cannot be changed later.
+      </p>
+      {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
+    {% elif object.rescue_config %}
+      <p class="muted">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong> (fixed at creation).</p>
+    {% endif %}
   </div>
 {% endblock %}
 

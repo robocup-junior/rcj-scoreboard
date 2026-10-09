@@ -1030,3 +1030,87 @@ def test_sidebar_routes_rescue_stage_to_rescue_and_exposes_rescue_landing(client
     assert f'href="{rescue_stage_url}"' in html
     assert "Line run" in html
     assert soccer_progress_url not in html
+
+
+# ---------------------------------------------------------------------------
+# Delete guards and schedule name validation
+# ---------------------------------------------------------------------------
+
+
+def _error_messages(resp):
+    return [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
+
+
+def test_round_and_field_delete_refused_when_pending_run_references_them(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    round_ = RescueRoundFactory(tournament=tournament)
+    field = RescueFieldFactory(tournament=tournament)
+    RescueRunFactory(stage=stage, round=round_, field=field, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        reverse("rescue:round_delete", kwargs={"slug": tournament.slug, "pk": round_.pk})
+    )
+    assert resp.status_code in (302, 303)
+    assert _error_messages(resp)
+    assert RescueRound.objects.filter(pk=round_.pk).exists()
+
+    resp = client.post(
+        reverse("rescue:field_delete", kwargs={"slug": tournament.slug, "pk": field.pk})
+    )
+    assert resp.status_code in (302, 303)
+    assert _error_messages(resp)
+    assert RescueField.objects.filter(pk=field.pk).exists()
+
+
+def test_map_delete_refused_when_pending_run_references_it(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage)
+    RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    url = reverse(
+        "rescue:stage_map_delete",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "map_pk": map_.pk,
+        },
+    )
+    resp = client.post(url)
+    assert resp.status_code in (302, 303)
+    assert _error_messages(resp)
+    assert RescueMap.objects.filter(pk=map_.pk).exists()
+
+
+def test_csv_execute_skips_rows_with_unknown_team_or_round(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    team = TeamFactory(league=stage.league, name="Team0")
+    round_ = RescueRoundFactory(tournament=tournament, name="R1")
+    field = RescueFieldFactory(tournament=tournament, name="F1")
+    map_ = RescueMapFactory(stage=stage, name="M1")
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    csv_content = (
+        "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
+        f"{round_.name},Typo Team,{map_.name},{field.name},2026-07-17T09:00,1\n"
+        f"Typo Round,{team.name},{map_.name},{field.name},2026-07-17T09:10,1\n"
+        f",,{map_.name},{field.name},2026-07-17T09:20,1\n"
+    ).encode()
+    upload = io.BytesIO(csv_content)
+    upload.name = "schedule.csv"
+    client.post(
+        _schedule_url(tournament, stage.league, stage), {"action": "import_csv", "file": upload}
+    )
+    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "execute"})
+
+    runs = list(RescueRun.objects.filter(stage=stage))
+    assert len(runs) == 1
+    assert runs[0].team is None and runs[0].round is None
+    warnings = " ".join(str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "warning")
+    assert "Typo Team" in warnings
+    assert "Typo Round" in warnings

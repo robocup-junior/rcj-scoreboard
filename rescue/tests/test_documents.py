@@ -261,6 +261,50 @@ def test_validate_blocks_shape_rejects_non_list():
     assert validate_blocks_shape({"not": "a list"}) == ["blocks must be a JSON array."]
 
 
+def test_validate_blocks_shape_question_id_length_boundary():
+    blocks = _full_blocks()
+    blocks[0]["questions"][1]["question_id"] = "q" * 64
+    assert validate_blocks_shape(blocks) == []
+
+    blocks[0]["questions"][1]["question_id"] = "q" * 65
+    errors = validate_blocks_shape(blocks)
+    assert any("question_id" in e for e in errors)
+
+
+def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, tmp_path):
+    """A max-length question id must not push the storage name past
+    FileField's 100-char max_length (SuspiciousFileOperation / DataError)."""
+    settings.MEDIA_ROOT = tmp_path
+    qid = "q" * 64
+    tournament, team, profile = _setup({**PDF_QUESTION, "question_id": qid})
+
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token),
+        {qid: _pdf_upload("a-rather-long-original-file-name-for-the-team-description.pdf")},
+    )
+
+    assert resp.status_code == 302
+    stored = RescueDocumentFile.objects.get(question_id=qid)
+    assert len(stored.file.name) <= RescueDocumentFile._meta.get_field("file").max_length
+    assert stored.file.name.endswith(".pdf")
+    assert stored.original_name.startswith("a-rather-long")
+
+
+def test_upload_image_for_64_char_question_id_fits_image_field(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    qid = "q" * 64
+    tournament, team, profile = _setup({**REQUIRED_TEXT_QUESTION, "question_id": qid})
+
+    resp = client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": qid, "file": _png_upload("a-long-pasted-screenshot-name.png")},
+    )
+
+    assert resp.status_code == 200
+    image = RescueDocumentAnswerImage.objects.get(question_id=qid)
+    assert len(image.file.name) <= RescueDocumentAnswerImage._meta.get_field("file").max_length
+
+
 def test_config_save_rejects_invalid_blocks_at_model_layer():
     tournament = TournamentFactory()
     league = _rescue_league(tournament)
@@ -753,10 +797,72 @@ def test_upload_image_accepts_valid_png_for_input_question(client, settings, tmp
     )
 
     assert resp.status_code == 200
-    body = resp.json()
+    url = resp.json()["url"]
     document = RescueTeamDocument.objects.get(profile=profile)
     image = RescueDocumentAnswerImage.objects.get(document=document, question_id="q_text")
-    assert body["url"] == image.file.url
+    # A relative capability URL keyed by access_key: no portal token, no /media/.
+    assert url == _answer_image_url(tournament, image.access_key)
+    assert profile.access_token not in url
+
+
+def _answer_image_url(tournament, key):
+    return reverse("rescue:document_answer_image", kwargs={"slug": tournament.slug, "key": key})
+
+
+def test_answer_image_url_returned_by_upload_serves_the_image_anonymously(
+    client, settings, tmp_path
+):
+    """The capability URL works for anyone holding it (team, host, or a
+    reviewer without tournament membership), even on a private tournament."""
+    settings.MEDIA_ROOT = tmp_path
+    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    url = client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": "q_text", "file": _png_upload()},
+    ).json()["url"]
+
+    resp = client.get(url)
+
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "image/png"
+    assert b"".join(resp.streaming_content).startswith(b"\x89PNG")
+    resp.close()
+
+
+def test_answer_image_unknown_key_or_other_tournament_404s(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
+    client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": "q_text", "file": _png_upload()},
+    )
+    image = RescueDocumentAnswerImage.objects.get()
+    other = TournamentFactory(is_public=True)
+
+    assert client.get(_answer_image_url(tournament, "x" * 43)).status_code == 404
+    assert client.get(_answer_image_url(other, image.access_key)).status_code == 404
+
+
+def test_answer_image_uploaded_url_survives_answer_sanitization(client, settings, tmp_path):
+    """Round trip: the URL the upload endpoint returns is kept by the
+    answer sanitizer when the team saves HTML embedding it, while an
+    external image in the same answer is dropped."""
+    settings.MEDIA_ROOT = tmp_path
+    question = {**REQUIRED_TEXT_QUESTION, "max_length": None}
+    tournament, team, profile = _setup(question)
+    url = client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": "q_text", "file": _png_upload()},
+    ).json()["url"]
+
+    client.post(
+        _team_document_url(tournament, team, profile.access_token),
+        {"q_text": f'<p>hi<img src="{url}"><img src="https://evil.example/p.png"></p>'},
+    )
+
+    answer = RescueTeamDocument.objects.get(profile=profile).answers["q_text"]
+    assert f'src="{url}"' in answer
+    assert "evil.example" not in answer
 
 
 def test_upload_image_rejects_unknown_question_id(client, settings, tmp_path):

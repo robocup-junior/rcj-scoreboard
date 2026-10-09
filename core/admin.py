@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from core.forms.tournament import clean_league_type_scoring
+from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
 from core.models import (
     League,
     Region,
@@ -101,6 +101,8 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
 
 
 class _LeagueAdminForm(forms.ModelForm):
+    rescue_subleague = rescue_subleague_field()
+
     class Meta:
         model = League
         fields = (
@@ -113,7 +115,6 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
-            "rescue_subleague",
         )
 
     def clean(self):
@@ -142,6 +143,28 @@ class LeagueModelAdmin(admin.ModelAdmin):
         ),
         ("Timestamps", {"fields": ("created_at",)}),
     )
+
+    def get_fieldsets(self, request, obj=None):
+        # The subleague is chosen once, on create; type is immutable afterwards.
+        if obj is not None:
+            return self.fieldsets
+        return (
+            *self.fieldsets[:2],
+            ("Rescue", {"fields": ("rescue_subleague",)}),
+            *self.fieldsets[2:],
+        )
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None:
+            return (*self.readonly_fields, "league_type")
+        return self.readonly_fields
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change and obj.league_type == League.Type.RESCUE:
+            from rescue.league_provisioning import provision_rescue_league
+
+            provision_rescue_league(obj, form.cleaned_data["rescue_subleague"])
 
 
 @admin.register(Stage)

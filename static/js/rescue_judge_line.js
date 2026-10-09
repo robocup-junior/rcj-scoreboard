@@ -1,18 +1,19 @@
 /**
  * Interactive tile-by-tile judge scoring UI for Rescue Line runs.
  *
- * Records raw scoring events (which tiles had which scored items, LoP
- * counts, victim-evacuation order, exit-bonus/showed-up flags) as the
- * judge works through the run, then serializes them into the hidden
- * `judge_log_json` field on submit. The server (rescue.judging_line)
- * recomputes the authoritative score from this raw log via
- * rescue.judging.calculate_line_score -- this file does NOT reimplement
- * the scoring formula; there is no live client-side score preview by
- * design (see rescue/judging_line.py's module docstring / the migration
- * plan's judge-scoring assignment for why that's an accepted v1 tradeoff).
+ * Records raw scoring events (which items were scored at each path
+ * position, LoP counts, victim-evacuation order, exit-bonus/showed-up
+ * flags) as the judge works through the run, then serializes them into
+ * the hidden `judge_log_json` field on submit. The server
+ * (rescue.judging_line) recomputes the authoritative score from this raw
+ * log via rescue.judging.calculate_line_score -- this file does NOT
+ * reimplement the scoring formula; there is no live client-side score
+ * preview by design.
  *
- * Tile ordering mirrors rescue.judging_line._ordered_scoring_tiles:
- * every tile with a non-empty `index` array, sorted by `index[0]`.
+ * The path rows come from the server (rescue.judging_line.
+ * build_line_path_tiles): one row per path index, so a tile the path
+ * crosses twice is scored once per visit. The payload's `tiles` maps a
+ * path index to the list of item names scored there.
  */
 (function () {
   "use strict";
@@ -20,63 +21,57 @@
   const root = document.querySelector("[data-line-judge]");
   if (!root) return;
 
-  const mapDefinition = JSON.parse(document.getElementById("map-definition-data").textContent);
+  const pathTiles = JSON.parse(document.getElementById("path-tiles-data").textContent) || [];
   const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
   const checkpointCount = parseInt(root.dataset.checkpointCount || "0", 10);
+  const maxVictims = {
+    LIVE: parseInt(root.dataset.maxLiveVictims || "0", 10),
+    DEAD: parseInt(root.dataset.maxDeadVictims || "0", 10),
+  };
 
-  // --- Ordered tile list (path order), same rule as the server's
-  // _ordered_scoring_tiles: only tiles with a non-empty `index`. ---
-  const tiles = Object.entries(mapDefinition.tiles || {})
-    .map(([key, tile]) => ({ key, tile, order: (tile.index && tile.index[0]) }))
-    .filter((entry) => entry.order !== undefined && entry.order !== null)
-    .sort((a, b) => a.order - b.order);
-
-  // key -> Set of scored item names, seeded from the saved judge_log (resume).
-  const scoredByTile = {};
-  const savedTiles = savedLog.tiles || {};
-  for (const key of Object.keys(savedTiles)) {
-    scoredByTile[key] = new Set((savedTiles[key] || []).map((entry) => entry.item));
+  // path index -> scored item names, seeded from the saved judge_log (resume).
+  const savedTiles = savedLog.tiles && typeof savedLog.tiles === "object" ? savedLog.tiles : {};
+  function savedScored(index) {
+    const names = savedTiles[String(index)];
+    return new Set(Array.isArray(names) ? names : []);
   }
 
-  // --- Available item toggles per tile, derived from its static definition. ---
-  function availableItems(tile) {
-    const items = [];
-    if (tile.checkPoint) items.push({ item: "checkpoint", label: "Checkpoint" });
-    const tileType = tile.tileType || {};
-    if ((tileType.gaps || 0) > 0) items.push({ item: "gap", label: "Gap" });
-    if ((tileType.intersections || 0) > 0) {
-      items.push({ item: "intersection", label: `Intersection (\u00d7${tileType.intersections})`, count: tileType.intersections });
+  const ITEM_LABELS = {
+    checkpoint: "Checkpoint",
+    gap: "Gap",
+    intersection: "Intersection",
+    seesaw: "Seesaw",
+    obstacle: "Obstacle",
+    speedbump: "Speed bump",
+    ramp: "Ramp",
+  };
+
+  function itemLabel(it) {
+    const label = ITEM_LABELS[it.item] || it.item;
+    if (["intersection", "seesaw", "obstacle"].includes(it.item) && it.count > 1) {
+      return `${label} (\u00d7${it.count})`;
     }
-    if ((tileType.seesaw || 0) > 0) {
-      items.push({ item: "seesaw", label: `Seesaw (\u00d7${tileType.seesaw})`, count: tileType.seesaw });
-    }
-    const tileItems = tile.items || {};
-    if ((tileItems.obstacles || 0) > 0) {
-      items.push({ item: "obstacle", label: `Obstacle (\u00d7${tileItems.obstacles})`, count: tileItems.obstacles });
-    }
-    if ((tileItems.speedbumps || 0) > 0) items.push({ item: "speedbump", label: "Speed bump" });
-    if (tileItems.rampPoints) items.push({ item: "ramp", label: "Ramp", count: 1 });
-    return items;
+    return label;
   }
 
-  // --- Render the tile table. ---
+  // --- Render the path table: one row per path index. ---
   const tbody = root.querySelector("[data-tiles-body]");
-  tiles.forEach((entry, i) => {
+  pathTiles.forEach((entry) => {
     const row = document.createElement("tr");
-    const items = availableItems(entry.tile);
-    const scored = scoredByTile[entry.key] || new Set();
+    const scored = savedScored(entry.index);
+    const isCheckpoint = entry.items.some((it) => it.item === "checkpoint");
 
-    const cells = items
+    const cells = entry.items
       .map((it) => {
         const checked = scored.has(it.item) ? "checked" : "";
         return `<label class="form-check form-check-inline">
-          <input type="checkbox" class="form-check-input" data-tile-item data-tile-key="${entry.key}" data-item="${it.item}" data-count="${it.count || ""}" ${checked}>
-          <span class="form-check-label">${it.label}</span>
+          <input type="checkbox" class="form-check-input" data-tile-item data-path-index="${entry.index}" data-item="${it.item}" ${checked}>
+          <span class="form-check-label">${itemLabel(it)}</span>
         </label>`;
       })
       .join(" ");
 
-    row.innerHTML = `<td>${i + 1}</td><td>${entry.tile.checkPoint ? "\u{1F3C1} " : ""}${entry.key}</td><td>${cells || '<span class="muted">&mdash;</span>'}</td>`;
+    row.innerHTML = `<td>${entry.index + 1}</td><td>${isCheckpoint ? "\u{1F3C1} " : ""}${entry.key || "&mdash;"}</td><td>${cells || '<span class="muted">&mdash;</span>'}</td>`;
     tbody.appendChild(row);
   });
 
@@ -95,9 +90,14 @@
   root.querySelector("[data-exit-bonus]").checked = !!savedLog.exitBonus;
   root.querySelector("[data-showed-up]").checked = !!savedLog.showedUp;
 
-  // --- Victim evacuation order builder. ---
+  // --- Victim evacuation order builder (capped at the map's victim counts,
+  // same as the server and the source UI's addVictim). ---
   const rescueOrderList = root.querySelector("[data-rescue-order-list]");
   let rescueOrder = Array.isArray(savedLog.rescueOrder) ? savedLog.rescueOrder.slice() : [];
+
+  function countVictims(victimType) {
+    return rescueOrder.filter((entry) => entry.victimType === victimType).length;
+  }
 
   function renderRescueOrder() {
     rescueOrderList.innerHTML = "";
@@ -114,6 +114,7 @@
   root.querySelector("[data-add-rescue]").addEventListener("click", () => {
     const victimType = root.querySelector("[data-victim-type]").value;
     const zoneType = root.querySelector("[data-zone-type]").value;
+    if (countVictims(victimType) >= (maxVictims[victimType] || 0)) return;
     rescueOrder.push({ victimType, zoneType });
     renderRescueOrder();
   });
@@ -130,11 +131,9 @@
     const tilesPayload = {};
     root.querySelectorAll("[data-tile-item]").forEach((checkbox) => {
       if (!checkbox.checked) return;
-      const key = checkbox.dataset.tileKey;
-      const entry = { item: checkbox.dataset.item, scored: 1 };
-      if (checkbox.dataset.count) entry.count = parseInt(checkbox.dataset.count, 10);
-      if (!tilesPayload[key]) tilesPayload[key] = [];
-      tilesPayload[key].push(entry);
+      const index = checkbox.dataset.pathIndex;
+      if (!tilesPayload[index]) tilesPayload[index] = [];
+      tilesPayload[index].push(checkbox.dataset.item);
     });
 
     const lops = Array.from(root.querySelectorAll("[data-lop-input]")).map((input) =>

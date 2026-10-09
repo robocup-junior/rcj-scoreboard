@@ -40,14 +40,6 @@ class MailComposeForm(forms.Form):
         label="Plain-text body",
         help_text="Leave blank to auto-derive from the HTML body.",
     )
-    reserved_for = forms.DateTimeField(
-        required=False,
-        label="Send at (optional)",
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
-        help_text="Leave blank to send immediately. KNOWN LIMITATION: no background "
-        "scheduler exists yet, so a future time only marks the rows Queued and does "
-        "NOT send them — nothing currently drains scheduled sends.",
-    )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)

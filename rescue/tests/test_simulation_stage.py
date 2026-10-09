@@ -373,7 +373,13 @@ def test_ranking_view_computes_standings_for_simulation_stage(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league, name="Alpha")
     RescueRun.objects.create(
-        stage=stage, field=field, team=team, score=50, time_seconds=90, normalization_group="G"
+        stage=stage,
+        field=field,
+        team=team,
+        score=50,
+        time_seconds=90,
+        normalization_group="G",
+        status=RescueRun.Status.SCORED,
     )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 

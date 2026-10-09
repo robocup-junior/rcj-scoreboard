@@ -39,12 +39,11 @@ import smtplib
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import DetailView, TemplateView, View
 
@@ -79,7 +78,10 @@ def render_template(text: str, variables: dict) -> str:
     return _VAR_RE.sub(lambda m: str(variables.get(m.group(1), "")), text)
 
 
-def send_outbound_email(outbound_email: OutboundEmail) -> None:
+_SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
+
+
+def send_outbound_email(outbound_email: OutboundEmail, connection=None) -> None:
     """Synchronous send via ``EmailMultiAlternatives`` (HTML + plain-text
     alternative — an improvement on ``core.auth_views``'s ``send_mail``,
     which is plain-text only; fine for a one-line magic link, not for a
@@ -91,23 +93,39 @@ def send_outbound_email(outbound_email: OutboundEmail) -> None:
     Caller creates the row (status QUEUED) and appends the "queued"
     event before calling this; this function appends exactly one more
     event ("sent" or "error") and advances status to match.
+
+    ``connection`` lets a bulk send reuse one open backend connection; on a
+    send error it is reset so the next message starts on a fresh one.
     """
     message = EmailMultiAlternatives(
         subject=outbound_email.subject,
         body=outbound_email.plain_body,
         to=[outbound_email.to_email],
+        connection=connection,
     )
     message.attach_alternative(outbound_email.html_body, "text/html")
     try:
         message.send(fail_silently=False)
-    except (ValueError, smtplib.SMTPException, OSError) as exc:
+    except _SEND_ERRORS as exc:
         # ValueError: header-injection guard (see auth_views for the same
         # belt-and-braces note). SMTPException/OSError: backend down, DNS
         # failure, connection refused, etc.
         logger.warning("send_outbound_email failed for %s: %s", outbound_email.to_email, exc)
         outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
+        if connection is not None:
+            connection.close()
+            _open_connection(connection)
     else:
         outbound_email.record_event("sent", status=OutboundEmail.Status.SENT)
+
+
+def _open_connection(connection) -> None:
+    """Open ``connection`` for reuse; a failure here is left for the next send
+    to surface (and record) per message."""
+    try:
+        connection.open()
+    except _SEND_ERRORS as exc:
+        logger.warning("Opening mail connection failed: %s", exc)
 
 
 def _build_variables(team, tournament) -> dict:
@@ -155,21 +173,14 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
-def _report_compose_result(request, *, sent, errors, scheduled, skipped) -> None:
+def _report_compose_result(request, *, sent, errors, skipped) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
-    if scheduled:
-        messages.info(
-            request,
-            f"{scheduled} email(s) queued for a future send time. Known limitation: no "
-            "background scheduler exists yet, so these will NOT send automatically — "
-            "nothing currently drains scheduled sends.",
-        )
     if errors:
         messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
     if skipped:
         messages.warning(request, f"Skipped {skipped} team(s) with no mentor email on file.")
-    if not (sent or errors or scheduled or skipped):
+    if not (sent or errors or skipped):
         messages.warning(request, "No recipients selected.")
 
 
@@ -219,56 +230,50 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
         plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
-        reserved_for = form.cleaned_data["reserved_for"]
-        now = timezone.now()
+        sent = errors = skipped = 0
 
-        sent = errors = scheduled = skipped = 0
+        connection = get_connection()
+        _open_connection(connection)
+        try:
+            for team in teams:
+                if not team.mentor_email:
+                    skipped += 1
+                    continue
 
-        for team in teams:
-            if not team.mentor_email:
-                skipped += 1
-                continue
+                tracking_token = secrets.token_urlsafe(32)
+                variables = _build_variables(team, self.tournament)
+                portal_value, click_map = _prepare_portal_link(
+                    request, team, tracking_token, subject_raw, html_raw, plain_raw
+                )
+                variables["portal_url"] = portal_value
 
-            tracking_token = secrets.token_urlsafe(32)
-            variables = _build_variables(team, self.tournament)
-            portal_value, click_map = _prepare_portal_link(
-                request, team, tracking_token, subject_raw, html_raw, plain_raw
-            )
-            variables["portal_url"] = portal_value
+                subject = render_template(subject_raw, variables)
+                html_body = render_template(html_raw, variables)
+                plain_body = render_template(plain_raw, variables)
+                html_body = _append_open_pixel(html_body, request, tracking_token)
 
-            subject = render_template(subject_raw, variables)
-            html_body = render_template(html_raw, variables)
-            plain_body = render_template(plain_raw, variables)
-            html_body = _append_open_pixel(html_body, request, tracking_token)
+                outbound = OutboundEmail.objects.create(
+                    tournament=self.tournament,
+                    team=team,
+                    tracking_token=tracking_token,
+                    to_email=team.mentor_email,
+                    subject=subject,
+                    html_body=html_body,
+                    plain_body=plain_body,
+                    status=OutboundEmail.Status.QUEUED,
+                    click_map=click_map,
+                )
+                outbound.record_event("queued")
 
-            outbound = OutboundEmail.objects.create(
-                tournament=self.tournament,
-                team=team,
-                tracking_token=tracking_token,
-                to_email=team.mentor_email,
-                subject=subject,
-                html_body=html_body,
-                plain_body=plain_body,
-                status=OutboundEmail.Status.QUEUED,
-                reserved_for=reserved_for,
-                click_map=click_map,
-            )
-            outbound.record_event("queued")
+                send_outbound_email(outbound, connection=connection)
+                if outbound.status == OutboundEmail.Status.ERROR:
+                    errors += 1
+                else:
+                    sent += 1
+        finally:
+            connection.close()
 
-            if reserved_for and reserved_for > now:
-                # No scheduler drains this yet — leave it QUEUED and move on.
-                scheduled += 1
-                continue
-
-            send_outbound_email(outbound)
-            if outbound.status == OutboundEmail.Status.ERROR:
-                errors += 1
-            else:
-                sent += 1
-
-        _report_compose_result(
-            request, sent=sent, errors=errors, scheduled=scheduled, skipped=skipped
-        )
+        _report_compose_result(request, sent=sent, errors=errors, skipped=skipped)
         return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
 
 

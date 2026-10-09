@@ -56,21 +56,24 @@ Two allowlist tiers, matching the two current call sites' trust levels:
   not a feature worth parity with).
 - :func:`sanitize_answer_html` -- Rescue Document Submission free-text
   answers. Authored by a competition TEAM through a bearer-token portal
-  (no account, effectively anonymous) and later re-displayed to hosts --
-  a stored-XSS path if unsanitized. Includes ``img`` (this surface has a
-  real, validated upload endpoint --
-  ``rescue.documents.RescueDocumentAnswerImageUploadView`` -- so ``src``
-  always points at our own storage, never an attacker-controlled URL
-  chosen at sanitize time; bleach's protocol allowlist still restricts
-  it to http/https as defense in depth). External links forced to
+  (no account, effectively anonymous) and later re-displayed to hosts and
+  reviewers -- a stored-XSS path if unsanitized. Includes ``img``, but the
+  team posts the raw HTML, so ``src`` is whatever the client sent: it is
+  kept only when it is a relative path resolving to the
+  ``rescue:document_answer_image`` capability route (what
+  ``rescue.documents.RescueDocumentAnswerImageUploadView`` returns), so a
+  submitted answer can never hotlink an external host (tracking pixels,
+  content swapped after review, mixed content). External links forced to
   ``rel="noopener noreferrer nofollow" target="_blank"`` so a submitted
   link can never window.open-hijack a host's tab.
 """
 
 import re
+from urllib.parse import urlsplit
 
 import bleach
 from bleach.css_sanitizer import CSSSanitizer
+from django.urls import Resolver404, get_script_prefix, resolve
 
 _COMMON_TAGS = [
     "p",
@@ -159,10 +162,37 @@ _HOST_ALLOWED_ATTRS = {
 }
 
 
+#: The one URL name an answer ``<img src>`` may point at -- see the module
+#: docstring. Resolved, not prefix-matched, so ``..``/encoded tricks that
+#: land anywhere else are rejected.
+ANSWER_IMAGE_URL_NAME = "rescue:document_answer_image"
+
+
+def _is_answer_image_src(value: str) -> bool:
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc or parts.query or parts.fragment:
+        return False
+    path = parts.path
+    prefix = get_script_prefix()
+    if not path.startswith(prefix):
+        return False
+    try:
+        match = resolve("/" + path[len(prefix) :])
+    except Resolver404:
+        return False
+    return match.view_name == ANSWER_IMAGE_URL_NAME
+
+
+def _answer_img_attr_ok(tag, name, value):
+    if name in ("width", "height"):
+        return True
+    return name == "src" and _is_answer_image_src(value)
+
+
 _ANSWER_ALLOWED_ATTRS = {
     **_HOST_ALLOWED_ATTRS,
     "a": ["href"],
-    "img": ["src", "width", "height"],
+    "img": _answer_img_attr_ok,
 }
 
 _SAFE_PROTOCOLS = ["http", "https", "mailto"]

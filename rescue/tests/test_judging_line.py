@@ -1,9 +1,9 @@
 """View-layer tests for the Rescue Line tile-by-tile judge scoring page
 (rescue/judging_line.py). Scoring-formula correctness is covered
 separately in rescue/tests/test_judging.py (pure-function, no DB);
-these tests only exercise the view's HTTP contract: permission gating,
-locked-run rejection, and that a valid POST recomputes and persists
-score/raw_score/judge_log via rescue.judging.calculate_line_score.
+these tests exercise the view's HTTP contract (permission gating,
+locked-run rejection, persisted score/raw_score/judge_log/status) and the
+server-side rebuild of the scorable path from the stored map.
 """
 
 import json
@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
+from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.test_views import _cms_map_definition, _member, _run_stage
@@ -142,6 +143,44 @@ def _map_with_two_checkpoints():
     return definition
 
 
+def _line_tile(x, index, *, checkpoint=False, intersections=0, ramp=False):
+    return {
+        "x": x,
+        "y": 0,
+        "z": 0,
+        "rot": 0,
+        "tileType": {
+            "_id": f"t{x}",
+            "image": f"t{x}.png",
+            "gaps": 0,
+            "intersections": intersections,
+            "seesaw": 0,
+            "paths": [],
+        },
+        "items": {"obstacles": 0, "speedbumps": 0, "rampPoints": ramp},
+        "checkPoint": checkpoint,
+        "index": index,
+        "next": [],
+        "next_dir": [],
+    }
+
+
+def _post(client, tournament, stage, run, payload):
+    return client.post(
+        _judge_url(tournament, stage.league, stage, run),
+        {"judge_log_json": json.dumps(payload)},
+    )
+
+
+def _scored_setup(client, definition):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, definition=definition)
+    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    return tournament, stage, run
+
+
 def test_judge_line_get_renders_for_editor(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -179,10 +218,7 @@ def test_judge_line_post_computes_and_persists_score(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     payload = {
-        "tiles": {
-            "1,0,0": [{"item": "checkpoint", "scored": 1}],
-            "4,0,0": [{"item": "checkpoint", "scored": 1}],
-        },
+        "tiles": {"1": ["checkpoint"], "4": ["checkpoint"]},
         "LoPs": [0, 0],
         "rescueOrder": [],
         "exitBonus": False,
@@ -204,6 +240,122 @@ def test_judge_line_post_computes_and_persists_score(client):
     # zero, doesn't affect the checkpoint segments actually scored above.
     assert run.judge_log["LoPs"] == [0, 0, 0]
     assert run.judge_log["tiles"] == payload["tiles"]
+    assert run.status == RescueRun.Status.SCORED
+
+
+def test_judge_line_unscored_checkpoint_still_advances_segment(client):
+    """Source initRunData.js lists every checkpoint (scored or not), so an
+    unreached CP1 contributes 0 but CP2's distance is measured from CP1."""
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [0, 0]})
+    run.refresh_from_db()
+    # CP1 -> 0; CP2: (4-1)*5 = 15; +5 -> 20.
+    assert run.raw_score == 20
+
+
+def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [3, 0]})
+    run.refresh_from_db()
+    # CP1's 3 LoPs do not reduce CP2's segment: 15 + 5.
+    assert run.raw_score == 20
+
+
+def test_judge_line_tile_crossed_twice_scores_per_visit(client):
+    definition = _cms_map_definition(
+        tiles={
+            "0,0,0": _line_tile(0, [0]),
+            "1,0,0": _line_tile(1, [1, 3], intersections=1),
+            "2,0,0": _line_tile(2, [2]),
+            "3,0,0": _line_tile(3, [4], checkpoint=True),
+        },
+        victims={"live": 0, "dead": 0},
+        EvacuationAreaLoPIndex=0,
+    )
+    tournament, stage, run = _scored_setup(client, definition)
+
+    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"], "3": ["intersection"]}})
+    run.refresh_from_db()
+    assert run.raw_score == 25  # 2 x 10 + 5
+
+    _post(client, tournament, stage, run, {"tiles": {"1": ["intersection"]}})
+    run.refresh_from_db()
+    assert run.raw_score == 15
+
+
+@pytest.mark.parametrize(
+    "tiles",
+    [
+        {"0": ["checkpoint"]},  # no checkpoint on that path position
+        {"9": ["checkpoint"]},  # path index out of range
+        {"1,0,0": ["checkpoint"]},  # not a path index
+        {"1": "checkpoint"},  # not a list
+        {"1": [{"item": "checkpoint", "scored": "1"}]},  # not an item name
+        ["checkpoint"],  # not an object
+    ],
+)
+def test_judge_line_rejects_items_not_on_the_map(client, tiles):
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    resp = _post(client, tournament, stage, run, {"tiles": tiles, "LoPs": [0, 0]})
+    assert resp.status_code in (302, 303)
+    assert resp.url == _judge_url(tournament, stage.league, stage, run)
+    run.refresh_from_db()
+    assert run.score == 0
+    assert run.status == RescueRun.Status.PENDING
+
+
+def test_judge_line_malformed_lops_do_not_error(client):
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
+    assert resp.status_code in (302, 303)
+    run.refresh_from_db()
+    assert run.raw_score == 10
+
+
+def test_judge_line_caps_rescues_at_map_victim_counts(client):
+    definition = _map_with_two_checkpoints()
+    definition["victims"] = {"live": 1, "dead": 1}
+    tournament, stage, run = _scored_setup(client, definition)
+
+    _post(
+        client,
+        tournament,
+        stage,
+        run,
+        {
+            "tiles": {},
+            "LoPs": [0, 0, 0],
+            "showedUp": True,
+            "rescueOrder": [{"victimType": "LIVE", "zoneType": "GREEN"}] * 3
+            + [{"victimType": "DEAD", "zoneType": "RED"}] * 2,
+        },
+    )
+    run.refresh_from_db()
+    # Only 1 LIVE + 1 DEAD count: 5 * 1.4 * 1.4 = 9.8 -> 10.
+    assert run.raw_score == 5
+    assert run.score == 10
+    assert len(run.judge_log["rescueOrder"]) == 2
+
+
+def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
+    definition = {
+        "tiles": {
+            "0,0,0": _line_tile(0, [0]),
+            "1,0,0": _line_tile(1, [1], ramp=True),
+            "2,0,0": _line_tile(2, [2], ramp=True),
+            "3,0,0": _line_tile(3, [3]),
+        }
+    }
+
+    def ramp_positions(path):
+        return [e["index"] for e in path for it in e["items"] if it["item"] == "ramp"]
+
+    assert ramp_positions(build_line_path_tiles(definition)) == [1, 2]
+    assert ramp_positions(build_line_path_tiles(definition, entry_rules=True)) == [2]
 
 
 def test_judge_line_post_rejected_for_non_editor(client):

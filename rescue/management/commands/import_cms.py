@@ -11,22 +11,25 @@ Source of truth for every field mapping below is ``rcj-rescue-cms-1``
 - ``models/lineRun.js`` / ``models/mazeRun.js`` -- run scoring.
 - ``leagues.json`` -- the CMS league-id -> {type, display name} table.
 
-This command is read-only against Mongo (never writes back) and touches
-no existing scoreboard file -- every model it writes to
-(``core.Tournament`` (lookup only), ``core.League``, ``core.Stage``,
-``core.Team``, ``rescue.RescueRound``, ``rescue.RescueField``,
-``rescue.RescueMap``, ``rescue.RescueRun``, ``rescue.RescueRankingConfig``)
-already exists on disk.
+This command is read-only against Mongo (never writes back). It writes
+``core.Tournament`` (provenance stamp only), ``core.League`` (new leagues
+only, provisioned through ``rescue.league_provisioning.provision_rescue_league``
+exactly like a hand-created league, so they get ``rescue.RescueLeagueConfig``
+plus the Main competition and Technical Challenge stages), ``core.Team``,
+``rescue.RescueRound``, ``rescue.RescueField``, ``rescue.RescueMap``,
+``rescue.RescueRun`` and ``rescue.RescueRankingConfig``. An existing
+same-name league is reused only if it is already a Rescue league of the
+same subleague; it is never converted or renamed, and its stages are
+never retyped.
 
 Scope: a source Competition's ``leagues[]`` may include Rescue Line,
 Rescue Line Entry, Rescue Maze, Rescue Maze Entry, and Rescue Simulation
-(Erebus). Only the first four have any scoreboard-side model
-(``rescue.RescueMap``/``RescueRun`` are Line/Maze-only, see
-``rescue/constants.py``); Simulation leagues -- and every whole CMS
-collection with no scoreboard-side model at all (documents, surveys,
-mail, reservations, short URLs, technical challenges, signage, CMS user
-accounts) -- are skipped and named in the final summary, never silently
-dropped.
+(Erebus). Only the first four are imported: this command's team/run
+import does not cover Simulation (``simruns``). Simulation leagues --
+and every whole CMS collection this command does not import (documents,
+surveys, mail, reservations, short URLs, technical challenges, signage,
+CMS user accounts) -- are skipped and named in the final summary, never
+silently dropped.
 
 Usage::
 
@@ -44,9 +47,10 @@ tournament can only ever be linked to one source competition.
 ``--dry-run`` runs the entire import inside a savepoint and rolls it
 back at the end, after printing the summary that WOULD have been
 committed. ``--strict`` turns any single row-level mapping failure (an
-unresolved ObjectId reference, a cross-model validation error) into a
-hard abort instead of the default skip-and-report-in-the-summary
-behaviour.
+unresolved ObjectId reference, a cross-model validation error, a unique
+constraint clash, an existing league that is not the expected Rescue
+subleague) into a hard abort instead of the default
+skip-and-report-in-the-summary behaviour.
 """
 
 import re
@@ -64,43 +68,37 @@ from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
 from core.models import League, Stage, Team, Tournament
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
-from rescue.models import RescueField, RescueMap, RescueRankingConfig, RescueRound, RescueRun
+from rescue.league_provisioning import (
+    MAIN_STAGE_NAME,
+    SUBLEAGUE_STAGE_TYPES,
+    provision_rescue_league,
+)
+from rescue.models import (
+    RescueField,
+    RescueLeagueConfig,
+    RescueMap,
+    RescueRankingConfig,
+    RescueRound,
+    RescueRun,
+)
 
-# CMS league id -> (scoreboard stage_type, display name). Source of truth:
-# rcj-rescue-cms-1/leagues.json (2026 ruleset). "Erebus" (Rescue
-# Simulation) is deliberately absent: scoreboard's rescue app *does* have
-# a Simulation run/schedule/ranking path now (rescue.constants.
-# RUN_STAGE_TYPES includes it, closed 2026-08-01), but this command's
-# team/run import (simruns/teams collections) was never extended to it --
-# a Phase 2 import gap, not a Phase 3 model gap. Simulation leagues/
-# teams/maps/runs are still skipped and reported here, never imported.
+# CMS league id -> (RescueLeagueConfig.Subleague, display name). Source of
+# truth: rcj-rescue-cms-1/leagues.json (2026 ruleset). The subleague is the
+# same one a host would pick by hand on LeagueCreateView, so the import and
+# manual creation paths share one idea of what a Rescue league "is"; the
+# Main competition stage type follows from it via SUBLEAGUE_STAGE_TYPES.
+# "Erebus" (Rescue Simulation) is deliberately absent: scoreboard's rescue
+# app has a Simulation run/schedule/ranking path, but this command's
+# team/run import (simruns/teams collections) was never extended to it.
+# Simulation leagues/teams/runs are skipped and reported, never imported.
 _CMS_LEAGUE_INFO = {
-    "Line": (RESCUE_STAGE_TYPE_LINE, "Rescue Line"),
-    "LineNL": (RESCUE_STAGE_TYPE_LINE, "Rescue Line Entry"),
-    "Maze": (RESCUE_STAGE_TYPE_MAZE, "Rescue Maze"),
-    "MazeNL": (RESCUE_STAGE_TYPE_MAZE, "Rescue Maze Entry"),
+    "Line": (RescueLeagueConfig.Subleague.LINE, "Rescue Line"),
+    "LineNL": (RescueLeagueConfig.Subleague.LINE_ENTRY, "Rescue Line Entry"),
+    "Maze": (RescueLeagueConfig.Subleague.MAZE, "Rescue Maze"),
+    "MazeNL": (RescueLeagueConfig.Subleague.MAZE_ENTRY, "Rescue Maze Entry"),
 }
-
-# CMS league id -> League.RescueSubleague value, so imported leagues carry
-# the same deterministic subleague a host would pick by hand on
-# LeagueCreateView (core.forms.LeagueForm) -- keeps the import and manual
-# creation paths from drifting into two different ideas of what a Rescue
-# league "is".
-_CMS_LEAGUE_SUBLEAGUE = {
-    "Line": League.RescueSubleague.LINE,
-    "LineNL": League.RescueSubleague.LINE_ENTRY,
-    "Maze": League.RescueSubleague.MAZE,
-    "MazeNL": League.RescueSubleague.MAZE_ENTRY,
-}
-
-# Every Rescue league gets exactly one Stage here -- mirrors the source
-# CMS exactly: Round/Field/Map are keyed by (competition[, league]), not
-# by any notion of "stage", so one "Main competition" stage per imported
-# league is the natural owner (see rescue/models.py's RescueMap
-# docstring, Decision D3).
-_STAGE_NAME = "Main competition"
 
 # CMS ranking modes scoreboard doesn't support yet (they need per-team
 # document/technical-challenge scores -- see
@@ -112,21 +110,22 @@ _SUPPORTED_RANKING_MODES = {
     RescueRankingConfig.Mode.MEAN_OF_NORMALIZED_BEST_N_GAMES,
 }
 
-# Whole Mongo collections this command never queries, because nothing on
-# the scoreboard side represents them (yet, or ever). Printed verbatim in
-# every run's summary so an operator always sees what was left behind,
-# per the "never silently drop a collection" requirement.
+# Whole Mongo collections this command never queries -- either nothing on
+# the scoreboard side represents them, or the scoreboard feature exists
+# but this command does not import into it. Printed verbatim in every
+# run's summary so an operator always sees what was left behind, per the
+# "never silently drop a collection" requirement.
 _SKIPPED_COLLECTIONS = {
     "signages": "Signage/sponsor-board config -- no scoreboard-side model.",
-    "technicalchallenges": "Technical Challenge scores -- rescue.technical_challenge.RescueTechnicalChallengeScore exists but this command doesn't import into it yet (needs a decision on which Stage an imported score attaches to).",
-    "reviews": "Document review/reviewer assignments -- documents feature is out of this command's scope.",
+    "technicalchallenges": "Technical Challenge scores -- imported leagues get a Technical Challenge stage, but CMS scores are not imported into rescue.technical_challenge.RescueTechnicalChallengeScore; enter them in scoreboard.",
+    "reviews": "Document review/reviewer assignments -- rescue/review.py exists but is out of this command's scope.",
     "surveys": "Survey/questionnaire definitions -- rescue/surveys.py exists but is out of this command's scope.",
     "surveyanswers": "Survey answers -- see 'surveys' above.",
     "mails": "Outbound CMS mail log -- superseded by core.mail_models, not backfilled.",
     "mailauths": "CMS mail-auth tokens -- not applicable to scoreboard's auth model.",
-    "shorturls": "CMS short-link redirects -- no scoreboard-side model.",
-    "reservations": "Equipment/table reservation bookings -- no scoreboard-side model yet.",
-    "simruns": "Rescue Simulation (Erebus) runs -- Simulation has no map/run model in scoreboard's rescue app yet.",
+    "shorturls": "CMS short-link redirects -- not backfilled into core.shorturl.",
+    "reservations": "Equipment/table reservation bookings -- rescue/reservations.py exists but is out of this command's scope.",
+    "simruns": "Rescue Simulation (Erebus) runs -- scoreboard supports Simulation stages, but this command does not import Simulation leagues/runs.",
     "users": "CMS operator accounts/passwords -- not imported; grant scoreboard access via TournamentMembership.",
 }
 
@@ -260,14 +259,22 @@ def _stamp_tournament_provenance(tournament, competition_id, stats):
         stats.updated["tournament"] += 1
 
 
-def _import_leagues(competition_doc, tournament, stats):
+def _import_leagues(competition_doc, tournament, stats, *, strict):
     """competition.leagues[] -> core.League (Line/Maze only).
 
     Natural key: (tournament, name) -- the same pair core.League already
-    enforces via ``core_league_tournament_name_uniq``, so a second run
-    updates in place instead of duplicating.
+    enforces via ``core_league_tournament_name_uniq``. An existing league
+    with that name is reused as-is only if it is already a Rescue league
+    whose ``RescueLeagueConfig.subleague`` matches; anything else (a Soccer
+    league, a Rescue league of another subleague) is a row error -- the
+    import never converts or renames a league a host already owns. New
+    leagues go through ``provision_rescue_league``, the same path as
+    LeagueCreateView, so they also get the Technical Challenge stage.
+
+    Returns ``(leagues_by_code, created_codes)``.
     """
     leagues_by_code = {}
+    created_codes = set()
     next_order = (
         League.objects.filter(tournament=tournament).aggregate(Max("order"))["order__max"] or 0
     ) + 1
@@ -278,71 +285,99 @@ def _import_leagues(competition_doc, tournament, stats):
             _record_skip(
                 stats,
                 "league",
-                f"CMS league {code!r}: no scoreboard Rescue league type supports it yet "
-                "(Line/Maze only) -- league, its teams, maps and runs are all skipped.",
+                f"CMS league {code!r}: this command imports Line/Maze leagues only "
+                "-- league, its teams, maps and runs are all skipped.",
             )
             continue
-        _stage_type, display_name = info
-        subleague = _CMS_LEAGUE_SUBLEAGUE[code]
-        try:
-            league_obj = League.objects.get(tournament=tournament, name=display_name)
-            created = False
-            # Order is creation-time only (see below) -- never overwritten
-            # here, or two same-run updates could collide on the
-            # (tournament, order) unique constraint.
-            if (
-                league_obj.abbrev != _league_abbrev(code)
-                or league_obj.league_type != League.Type.RESCUE
-                or league_obj.rescue_subleague != subleague
-            ):
-                league_obj.abbrev = _league_abbrev(code)
-                league_obj.league_type = League.Type.RESCUE
-                league_obj.rescue_subleague = subleague
-                league_obj.save(update_fields=["abbrev", "league_type", "rescue_subleague"])
-        except League.DoesNotExist:
-            league_obj = League.objects.create(
-                tournament=tournament,
-                name=display_name,
-                abbrev=_league_abbrev(code),
-                league_type=League.Type.RESCUE,
-                rescue_subleague=subleague,
-                order=next_order,
-            )
-            next_order += 1
-            created = True
-        stats.created["league"] += 1 if created else 0
-        if not created:
+        subleague, display_name = info
+        league_obj = (
+            League.objects.select_related("rescue_config")
+            .filter(tournament=tournament, name=display_name)
+            .first()
+        )
+        if league_obj is not None:
+            config = getattr(league_obj, "rescue_config", None)
+            if league_obj.league_type != League.Type.RESCUE or config is None:
+                _handle_row_error(
+                    stats,
+                    strict,
+                    "league",
+                    f"CMS league {code!r}: existing league {display_name!r} is not a provisioned "
+                    f"Rescue league (league_type={league_obj.league_type!r}); refusing to convert "
+                    "it -- rename it or import into another tournament.",
+                )
+                continue
+            if config.subleague != subleague:
+                _handle_row_error(
+                    stats,
+                    strict,
+                    "league",
+                    f"CMS league {code!r}: existing league {display_name!r} is subleague "
+                    f"{config.subleague!r}, expected {subleague.value!r}; the subleague cannot "
+                    "change.",
+                )
+                continue
             stats.updated["league"] += 1
+        else:
+            try:
+                with transaction.atomic():
+                    league_obj = League.objects.create(
+                        tournament=tournament,
+                        name=display_name,
+                        abbrev=_league_abbrev(code),
+                        league_type=League.Type.RESCUE,
+                        order=next_order,
+                    )
+                    provision_rescue_league(league_obj, subleague)
+            except IntegrityError as exc:
+                _handle_row_error(
+                    stats, strict, "league", f"CMS league {code!r} ({display_name!r}): {exc}"
+                )
+                continue
+            next_order += 1
+            created_codes.add(code)
+            stats.created["league"] += 1
+            stats.created["stage"] += Stage.objects.filter(league=league_obj).count()
         leagues_by_code[code] = league_obj
-    return leagues_by_code
+    return leagues_by_code, created_codes
 
 
-def _import_stages(leagues_by_code, stats):
-    """One "Main competition" Stage per imported (Line/Maze) League."""
+def _import_stages(leagues_by_code, created_codes, stats, *, strict):
+    """The "Main competition" Stage of each imported (Line/Maze) League.
+
+    Newly created leagues already have it from ``provision_rescue_league``.
+    For an existing league it is looked up and, only if missing, created;
+    an existing stage of the wrong app/type is a row error and is never
+    retyped (it may own another app's config and matches).
+    """
     stages_by_code = {}
     for code, league_obj in leagues_by_code.items():
-        stage_type, _ = _CMS_LEAGUE_INFO[code]
-        try:
-            stage_obj = Stage.objects.get(league=league_obj, name=_STAGE_NAME)
-            created = False
-            if stage_obj.league_app != RESCUE_APP_LABEL or stage_obj.stage_type != stage_type:
-                stage_obj.league_app = RESCUE_APP_LABEL
-                stage_obj.stage_type = stage_type
-                stage_obj.save(update_fields=["league_app", "stage_type"])
-        except Stage.DoesNotExist:
+        subleague, _ = _CMS_LEAGUE_INFO[code]
+        stage_type = SUBLEAGUE_STAGE_TYPES[subleague]
+        stage_obj = Stage.objects.filter(league=league_obj, name=MAIN_STAGE_NAME).first()
+        if stage_obj is None:
             next_order = (
                 Stage.objects.filter(league=league_obj).aggregate(Max("order"))["order__max"] or 0
             ) + 1
             stage_obj = Stage.objects.create(
                 league=league_obj,
-                name=_STAGE_NAME,
+                name=MAIN_STAGE_NAME,
                 order=next_order,
                 league_app=RESCUE_APP_LABEL,
                 stage_type=stage_type,
             )
-            created = True
-        stats.created["stage"] += 1 if created else 0
-        if not created:
+            stats.created["stage"] += 1
+        elif stage_obj.league_app != RESCUE_APP_LABEL or stage_obj.stage_type != stage_type:
+            _handle_row_error(
+                stats,
+                strict,
+                "stage",
+                f"league {league_obj.name!r}: existing stage {MAIN_STAGE_NAME!r} is "
+                f"{stage_obj.league_app}/{stage_obj.stage_type}, expected "
+                f"{RESCUE_APP_LABEL}/{stage_type}; refusing to retype it.",
+            )
+            continue
+        elif code not in created_codes:
             stats.updated["stage"] += 1
         stages_by_code[code] = stage_obj
     return stages_by_code
@@ -438,7 +473,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
                 stats,
                 "team",
                 f"team {doc.get('name', doc['_id'])!r}: league {code!r} was not imported "
-                "(unsupported league type), team skipped.",
+                "(unsupported, or refused -- see above), team skipped.",
             )
             continue
 
@@ -468,17 +503,34 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
                 if getattr(team_obj, attr) != value:
                     setattr(team_obj, attr, value)
                     changed_fields.append(attr)
-            if team_obj.external_ref != external_ref:
-                team_obj.external_ref = external_ref
+            # Merge, never replace: other sync keys on the team survive.
+            # A teamCode removed in the CMS is dropped rather than left stale.
+            merged_ref = {**(team_obj.external_ref or {}), **external_ref}
+            if "cms_team_code" not in external_ref:
+                merged_ref.pop("cms_team_code", None)
+            if team_obj.external_ref != merged_ref:
+                team_obj.external_ref = merged_ref
                 changed_fields.append("external_ref")
             if changed_fields:
-                team_obj.save(update_fields=changed_fields)
+                try:
+                    with transaction.atomic():
+                        team_obj.save(update_fields=changed_fields)
+                except IntegrityError as exc:
+                    _handle_row_error(
+                        stats, strict, "team", f"team {name!r} in league {code!r}: {exc}"
+                    )
+                    # The team row itself exists and stays linkable for runs;
+                    # only this update is skipped.
+                    team_obj.refresh_from_db()
+                    teams_by_id[doc["_id"]] = team_obj
+                    continue
             stats.updated["team"] += 1
         else:
             try:
-                team_obj = Team.objects.create(
-                    league=league_obj, name=name, country=country, external_ref=external_ref
-                )
+                with transaction.atomic():
+                    team_obj = Team.objects.create(
+                        league=league_obj, name=name, country=country, external_ref=external_ref
+                    )
             except IntegrityError as exc:
                 _handle_row_error(stats, strict, "team", f"team {name!r} in league {code!r}: {exc}")
                 continue
@@ -596,11 +648,12 @@ def _import_runs(
 ):
     """Shared body for CMS ``LineRun``/``MazeRun`` -> RescueRun.
 
-    Natural key: (round, field, map) -- RescueRun has no unique
-    constraint of its own and no ``external_ref`` field (adding one would
-    be a model change, out of scope here), but a CMS run is uniquely a
-    "who ran on this map, in this round, on this field" slot, so this
-    triple is already a faithful, collision-free natural key.
+    Identity: the CMS run ``_id``, stored as
+    ``RescueRun.external_ref["cms_run_id"]`` and looked up within the
+    map's stage. Nothing else identifies a CMS run: round/field/map are
+    shared by every team scheduled on that map in that round, and runs
+    without a team (empty schedule slots) have no natural key at all.
+    A re-import updates the same run in place.
     """
     runs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
@@ -654,15 +707,29 @@ def _import_runs(
         }
 
         try:
-            run_obj = RescueRun.objects.get(round=round_obj, field=field_obj, map=map_obj)
+            run_obj = RescueRun.objects.get(stage=map_obj.stage, external_ref__cms_run_id=run_ref)
             created = False
-            for key, value in defaults.items():
-                setattr(run_obj, key, value)
         except RescueRun.DoesNotExist:
-            run_obj = RescueRun(
-                round=round_obj, field=field_obj, map=map_obj, stage=map_obj.stage, **defaults
-            )
+            run_obj = RescueRun(stage=map_obj.stage)
             created = True
+        except RescueRun.MultipleObjectsReturned:
+            _handle_row_error(
+                stats,
+                strict,
+                entity,
+                f"run {run_ref}: multiple existing rows already share cms_run_id={run_ref!r}.",
+            )
+            continue
+        run_obj.round = round_obj
+        run_obj.field = field_obj
+        run_obj.map = map_obj
+        for key, value in defaults.items():
+            setattr(run_obj, key, value)
+        run_obj.external_ref = {
+            **(run_obj.external_ref or {}),
+            "cms_run_id": run_ref,
+            "cms_competition_id": str(competition_id),
+        }
 
         try:
             run_obj.full_clean()
@@ -671,7 +738,12 @@ def _import_runs(
             _handle_row_error(stats, strict, entity, f"run {run_ref}: {message}")
             continue
 
-        run_obj.save()
+        try:
+            with transaction.atomic():
+                run_obj.save()
+        except IntegrityError as exc:
+            _handle_row_error(stats, strict, entity, f"run {run_ref}: {exc}")
+            continue
         stats.created[entity] += 1 if created else 0
         if not created:
             stats.updated[entity] += 1
@@ -749,8 +821,10 @@ class Command(BaseCommand):
 
             _stamp_tournament_provenance(tournament, competition_id, stats)
 
-            leagues_by_code = _import_leagues(competition_doc, tournament, stats)
-            stages_by_code = _import_stages(leagues_by_code, stats)
+            leagues_by_code, created_codes = _import_leagues(
+                competition_doc, tournament, stats, strict=strict
+            )
+            stages_by_code = _import_stages(leagues_by_code, created_codes, stats, strict=strict)
             _import_ranking_configs(competition_doc, stages_by_code, stats)
 
             rounds_by_id = _import_rounds(db, competition_id, tournament, stats, strict=strict)

@@ -30,7 +30,17 @@ to tally. Ranking by score/time is unaffected by this.
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 from rescue.models import RescueRankingConfig, RescueRun
+
+#: Only runs that actually took place count toward the ranking. PENDING/
+#: READY runs are still scheduled and CANCELLED runs never happened; letting
+#: their zero scores into the best-N list would drag down normalized means.
+RANKED_RUN_STATUSES = (
+    RescueRun.Status.RUNNING,
+    RescueRun.Status.SCORED,
+    RescueRun.Status.SIGNED,
+)
 
 
 @dataclass
@@ -58,6 +68,31 @@ def effective_score(run):
     return Decimal(run.score) * (Decimal(run.adjustment) + 100) / Decimal(100)
 
 
+def _document_scores(league):
+    """``{team_id: Decimal}`` document scores for the whole league, one pass."""
+    from rescue.review import _document_scores_for_league
+
+    return {
+        team_id: entry["score"] for team_id, entry in _document_scores_for_league(league).items()
+    }
+
+
+def _technical_challenge_scores(league):
+    """``{team_id: Decimal}`` normalized Technical Challenge scores, summed
+    across the league's challenge stages -- the league-wide equivalent of
+    ``rescue.technical_challenge.compute_technical_challenge_score``."""
+    from rescue.technical_challenge import compute_technical_challenge_scores
+
+    totals = {}
+    stages = league.stages.filter(
+        league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
+    )
+    for challenge_stage in stages:
+        for team_id, entry in compute_technical_challenge_scores(challenge_stage).items():
+            totals[team_id] = totals.get(team_id, Decimal(0)) + entry["score"]
+    return totals
+
+
 def compute_ranking(stage, *, config=None):
     """Return ``(rows, mode, best_n)`` for ``stage``.
 
@@ -79,8 +114,13 @@ def compute_ranking(stage, *, config=None):
     )
 
     runs = list(
-        RescueRun.objects.filter(stage=stage, team__isnull=False).select_related("team", "round")
+        RescueRun.objects.filter(
+            stage=stage, team__isnull=False, status__in=RANKED_RUN_STATUSES
+        ).select_related("team", "round")
     )
+
+    document_scores = _document_scores(stage.league) if document_blend or challenge_blend else {}
+    challenge_scores = _technical_challenge_scores(stage.league) if challenge_blend else {}
 
     effective = {run.pk: effective_score(run) for run in runs}
 
@@ -127,19 +167,13 @@ def compute_ranking(stage, *, config=None):
         else:
             final = sum((g.effective_score for g in best_games), Decimal(0))
 
+        team_id = team_runs[0].team_id
         if document_blend:
-            from rescue.review import compute_document_score
-
-            document_score = compute_document_score(team_runs[0].team, stage.league)["score"]
+            document_score = document_scores.get(team_id, Decimal(0))
             final = Decimal("0.8") * final + Decimal("0.2") * document_score
         elif challenge_blend:
-            from rescue.review import compute_document_score
-            from rescue.technical_challenge import compute_technical_challenge_score
-
-            document_score = compute_document_score(team_runs[0].team, stage.league)["score"]
-            challenge_score = compute_technical_challenge_score(team_runs[0].team, stage.league)[
-                "score"
-            ]
+            document_score = document_scores.get(team_id, Decimal(0))
+            challenge_score = challenge_scores.get(team_id, Decimal(0))
             final = (
                 Decimal("0.6") * final
                 + Decimal("0.2") * document_score

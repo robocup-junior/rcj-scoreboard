@@ -19,8 +19,8 @@
  *    source recomputes nothing (score is whatever the judge typed) --
  *    this port adds a real "live preview" that mirrors
  *    calculate_simulation_score's two clamps (score floor at -1000,
- *    time capped at the map's duration) so the number the judge sees
- *    while typing matches what "Finish & Save" will actually persist.
+ *    time capped at the source's fixed 600 s) so the number the judge
+ *    sees while typing matches what "Finish & Save" will actually persist.
  *
  * Deliberately out of scope (see the task's assignment): audio
  * feedback, the pre-start checkTeam/checkRound/checkMember checklist
@@ -43,8 +43,8 @@
   const clockReset = root.querySelector("[data-clock-reset]");
   const livePreview = root.querySelector("[data-live-preview]");
 
-  const maxTimeRaw = root.dataset.maxTimeSeconds;
-  const maxTimeSeconds = maxTimeRaw && maxTimeRaw.length ? parseInt(maxTimeRaw, 10) : null;
+  // Fixed 600 s Simulation cap, rendered from rescue.judging.SIMULATION_MAX_TIME_SECONDS.
+  const maxTimeSeconds = parseInt(root.dataset.maxTimeSeconds, 10) || 600;
 
   const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -122,9 +122,7 @@
   function calculateSimulationScorePreview(score, minutes, seconds, maxSeconds) {
     const clampedScore = Math.max(Math.trunc(score) || 0, -1000);
     let totalSeconds = Math.max((Math.trunc(minutes) || 0) * 60 + (Math.trunc(seconds) || 0), 0);
-    if (maxSeconds !== null && maxSeconds !== undefined) {
-      totalSeconds = Math.min(totalSeconds, Math.max(maxSeconds, 0));
-    }
+    totalSeconds = Math.min(totalSeconds, Math.max(maxSeconds, 0));
     return { rawScore: clampedScore, score: clampedScore, timeSeconds: totalSeconds };
   }
 

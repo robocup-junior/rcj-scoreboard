@@ -21,14 +21,17 @@ import io
 import pytest
 from django.contrib.messages import get_messages
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
 from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
-from rescue.models import RescueDocumentReview, RescueReviewAssignment
+from rescue.models import RescueDocumentFile, RescueDocumentReview, RescueReviewAssignment
+from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
+    RescueDocumentConfigFactory,
     RescueDocumentReviewerFactory,
     RescueDocumentReviewFactory,
     RescueReviewAssignmentFactory,
@@ -712,3 +715,181 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
     review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {}
     assert review.submitted_at is None
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewFormView -- read-only submission + file download
+# (RescueDocumentFileServeView)
+# ---------------------------------------------------------------------------
+
+
+def _submission(league, team):
+    """An enabled document config with a text + pdf question and a team
+    submission answering both."""
+    RescueDocumentConfigFactory(
+        league=league,
+        enabled=True,
+        blocks=[
+            {
+                "block_id": "b1",
+                "title": "General",
+                "questions": [
+                    {"question_id": "q_text", "type": "input", "title": "Describe"},
+                    {"question_id": "q_pdf", "type": "pdf", "title": "TDP"},
+                ],
+            }
+        ],
+    )
+    document = RescueTeamDocumentFactory(
+        profile=get_or_create_team_profile(team), answers={"q_text": "<p>Our robot</p>"}
+    )
+    return RescueDocumentFile.objects.create(
+        document=document,
+        question_id="q_pdf",
+        file=SimpleUploadedFile("tdp.pdf", b"%PDF-1.4 tdp"),
+        original_name="tdp.pdf",
+    )
+
+
+def _file_url(tournament, league, team, document_file):
+    return reverse(
+        "rescue:document_review_file",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "file_pk": document_file.pk,
+        },
+    )
+
+
+def _answers_by_qid(resp):
+    return {
+        q["question_id"]: q for block in resp.context["answer_blocks"] for q in block["questions"]
+    }
+
+
+def test_form_shows_submitted_answers_and_file_link_to_covering_reviewer(
+    client, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    document_file = _submission(league, team)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+
+    assert resp.status_code == 200
+    answers = _answers_by_qid(resp)
+    assert answers["q_text"]["answer"] == "<p>Our robot</p>"
+    assert answers["q_pdf"]["file"] == document_file
+    assert _file_url(tournament, league, team, document_file) in resp.content.decode()
+
+
+def test_form_hides_submission_from_reviewer_not_covering_team(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team, other_team = TeamFactory(league=league), TeamFactory(league=league)
+    _submission(league, team)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=other_team)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+
+    assert resp.status_code == 200
+    assert resp.context["answer_blocks"] is None
+    assert "Our robot" not in resp.content.decode()
+
+
+def _file_access_setup():
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team, other_team = TeamFactory(league=league), TeamFactory(league=league)
+    document_file = _submission(league, team)
+    return tournament, league, team, other_team, document_file
+
+
+def test_file_serve_host_downloads_original_file(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 200
+    assert b"".join(resp.streaming_content) == b"%PDF-1.4 tdp"
+    assert 'filename="tdp.pdf"' in resp["Content-Disposition"]
+    resp.close()
+
+
+@pytest.mark.parametrize("scope", ["unrestricted", "team", "all_teams"])
+def test_file_serve_reviewer_covering_team_allowed(client, settings, tmp_path, scope):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    if scope != "unrestricted":
+        RescueReviewAssignmentFactory(
+            review_block=RescueReviewBlockFactory(league=league),
+            reviewer=reviewer,
+            team=team if scope == "team" else None,
+        )
+    client.force_login(reviewer_user)
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 200
+    resp.close()
+
+
+def test_file_serve_reviewer_assigned_to_other_team_404(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, other_team, document_file = _file_access_setup()
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(
+        review_block=RescueReviewBlockFactory(league=league), reviewer=reviewer, team=other_team
+    )
+    client.force_login(reviewer_user)
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 404
+
+
+def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, other_team, document_file = _file_access_setup()
+    other_league = _rescue_league(tournament, abbrev="OTHR")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    assert client.get(_file_url(tournament, league, other_team, document_file)).status_code == 404
+    assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
+
+
+def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    url = _file_url(tournament, league, team, document_file)
+
+    other_reviewer = UserFactory()
+    other_league = _rescue_league(tournament, abbrev="OTHR")
+    RescueDocumentReviewerFactory(league=other_league, user=other_reviewer)
+    client.force_login(other_reviewer)
+    assert client.get(url).status_code == 404  # no membership, no grant here -> invisible
+
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    assert client.get(url).status_code == 403
+
+    client.logout()
+    assert client.get(url).status_code == 404

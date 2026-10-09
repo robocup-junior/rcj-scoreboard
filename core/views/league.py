@@ -17,7 +17,7 @@ from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixi
 from core.models import League, StageEntry, StageRound
 from core.scopes import can_edit_tournament
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from rescue.league_provisioning import provision_default_stages
+from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -168,7 +168,7 @@ class LeagueCreateView(
             response = super().form_valid(form)
             if self.object is not None and self.object.league_type == League.Type.RESCUE:
                 # A Rescue league's subleague fully determines the stages it needs.
-                provision_default_stages(self.object)
+                provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
         return response
 
 

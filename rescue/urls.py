@@ -167,6 +167,11 @@ urlpatterns = [
         name="team_document_upload_image",
     ),
     path(
+        "rescue/document-images/<str:key>/",
+        documents.RescueDocumentAnswerImageView.as_view(),
+        name="document_answer_image",
+    ),
+    path(
         "rescue/surveys/",
         surveys.RescueSurveyListView.as_view(),
         name="survey_list",
@@ -180,6 +185,11 @@ urlpatterns = [
         "rescue/surveys/<int:pk>/answers/",
         surveys.RescueSurveyAnswersView.as_view(),
         name="survey_answers",
+    ),
+    path(
+        "rescue/surveys/<int:pk>/answers/files/<int:file_pk>/",
+        surveys.RescueSurveyFileServeView.as_view(),
+        name="survey_answer_file",
     ),
     path(
         "rescue/team/<int:team_pk>/<str:token>/survey/<int:survey_pk>/",
@@ -245,6 +255,11 @@ urlpatterns = [
         "leagues/<str:abbrev>/rescue/document-config/review/<int:team_pk>/",
         review.RescueDocumentReviewFormView.as_view(),
         name="document_review_team",
+    ),
+    path(
+        "leagues/<str:abbrev>/rescue/document-config/review/<int:team_pk>/files/<int:file_pk>/",
+        review.RescueDocumentFileServeView.as_view(),
+        name="document_review_file",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/maps/<int:map_pk>/save-as/",

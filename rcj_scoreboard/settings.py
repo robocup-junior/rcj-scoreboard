@@ -175,6 +175,8 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+# Seconds before a blocking SMTP connect/send gives up.
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(

@@ -45,7 +45,7 @@
               {% for cell in row.cells %}
                 <td>
                   {% if cell.file %}
-                    <a href="{{ cell.file.file.url }}">{{ cell.file.original_name }}</a>
+                    <a href="{% url 'rescue:survey_answer_file' slug=tournament.slug pk=survey.pk file_pk=cell.file.pk %}">{{ cell.file.original_name }}</a>
                   {% elif cell.value is not None %}
                     {{ cell.value }}
                   {% else %}

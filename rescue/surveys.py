@@ -75,7 +75,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
-from django.http import Http404, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
@@ -83,6 +83,7 @@ from django.views.generic import TemplateView, View
 from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import Team
 from core.scopes import can_edit_tournament
+from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
 from rescue.portal import TeamPortalMixin
 
 logger = logging.getLogger(__name__)
@@ -106,7 +107,8 @@ def validate_questions_shape(questions):
 
     Question ids are minted by whoever authors the JSON (a UUID hex is a
     good default) -- there is no rich client-side builder here, see this
-    module's docstring.
+    module's docstring. At most ``QUESTION_ID_MAX_LENGTH`` characters (the
+    ``SurveyFileAnswer.question_id`` column width).
     """
     errors = []
     if not isinstance(questions, list):
@@ -123,6 +125,10 @@ def validate_questions_shape(questions):
         if not qid or not isinstance(qid, str):
             errors.append(
                 f"{prefix}: missing or invalid 'question_id' (must be a non-empty string)."
+            )
+        elif len(qid) > QUESTION_ID_MAX_LENGTH:
+            errors.append(
+                f"{prefix}: 'question_id' must be at most {QUESTION_ID_MAX_LENGTH} characters."
             )
         elif qid in seen_ids:
             errors.append(f"{prefix}: duplicate question_id '{qid}'.")
@@ -183,9 +189,12 @@ def validate_questions_shape(questions):
 
 
 def survey_answer_file_path(instance, filename):
-    """media/rescue-surveys/<tournament_id>/team/<team_id>/<question_id>/<filename>"""
+    """media/rescue-surveys/<tournament_id>/team/<team_id>/<question_id prefix>/<filename>
+
+    See ``rescue.documents.UPLOAD_PATH_QUESTION_ID_CHARS``."""
     team = instance.answer.team
-    return f"rescue-surveys/{team.league.tournament_id}/team/{team.id}/{instance.question_id}/{filename}"
+    qdir = instance.question_id[:UPLOAD_PATH_QUESTION_ID_CHARS]
+    return f"rescue-surveys/{team.league.tournament_id}/team/{team.id}/{qdir}/{filename}"
 
 
 class Survey(models.Model):
@@ -487,6 +496,30 @@ class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, Template
                     cell["value"] = answer.answers.get(qid)
             cells.append(cell)
         return cells
+
+
+class RescueSurveyFileServeView(HostRequiredMixin, TournamentScopedMixin, View):
+    """Stream one team's survey file answer to a host. Mirrors
+    ``rescue.cabinet.CabinetServeView``: a direct MEDIA_URL link would
+    bypass authorization, and production has no media route outside
+    DEBUG. Scoped through the survey's tournament, so a file pk from
+    another tournament (or another survey) 404s."""
+
+    def get(self, request, *args, **kwargs):
+        file_answer = get_object_or_404(
+            SurveyFileAnswer,
+            pk=kwargs["file_pk"],
+            answer__survey_id=kwargs["pk"],
+            answer__survey__tournament=self.tournament,
+        )
+        try:
+            return FileResponse(
+                file_answer.file.open("rb"),
+                filename=file_answer.original_name,
+                as_attachment=True,
+            )
+        except FileNotFoundError as exc:
+            raise Http404("Survey file is missing from storage.") from exc
 
 
 # ---------------------------------------------------------------------------

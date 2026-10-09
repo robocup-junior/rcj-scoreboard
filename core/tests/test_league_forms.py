@@ -5,6 +5,7 @@ import pytest
 from core.forms.tournament import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
+from rescue.models import RescueLeagueConfig
 
 pytestmark = pytest.mark.django_db
 
@@ -74,7 +75,24 @@ def test_rescue_league_requires_a_subleague():
 def test_non_soccer_league_clears_soccer_points(league_type, points):
     data = {"name": "Non Soccer", "abbrev": "NS", "league_type": league_type, **points}
     if league_type == League.Type.RESCUE:
-        data["rescue_subleague"] = League.RescueSubleague.LINE
+        data["rescue_subleague"] = RescueLeagueConfig.Subleague.LINE
     form = LeagueForm(data=data)
     assert form.is_valid(), form.errors
     assert [form.cleaned_data[f] for f in SCORING[:3]] == [None, None, None]
+
+
+def test_edit_form_fixes_league_type_and_omits_subleague():
+    form = LeagueForm(instance=LeagueFactory())
+    assert form.fields["league_type"].disabled
+    assert "rescue_subleague" not in form.fields
+
+
+def test_edit_ignores_a_submitted_league_type_change():
+    league = LeagueFactory()
+    form = LeagueForm(
+        instance=league,
+        data=_soccer(name=league.name, abbrev=league.abbrev, league_type=League.Type.RESCUE),
+    )
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["league_type"] == League.Type.SOCCER
+    assert [form.cleaned_data[f] for f in SCORING[:3]] == [3, 1, 0]

@@ -7,11 +7,12 @@ and rigor.
 import smtplib
 
 import pytest
+from django.conf import settings as django_settings
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.core.mail import EmailMultiAlternatives
+from django.core.mail import EmailMultiAlternatives, get_connection
+from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
-from django.utils import timezone
 
 from core.mail_views import render_template
 from core.models import MailTemplate, OutboundEmail, TournamentMembership
@@ -327,51 +328,65 @@ def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(clien
     assert any("Sent 1 email" in m for m in msgs)
 
 
-def test_compose_post_future_reserved_for_does_not_send(client):
+class FlakyBackend(BaseEmailBackend):
+    """Records opens/sends; the first send on each connection fails."""
+
+    opens = 0
+    sent_to = []
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.is_open = False
+        self.failed_once = False
+
+    def open(self):
+        if self.is_open:
+            return False
+        FlakyBackend.opens += 1
+        self.is_open = True
+        return True
+
+    def close(self):
+        self.is_open = False
+
+    def send_messages(self, email_messages):
+        assert self.is_open, "bulk send must reuse the already opened connection"
+        if not FlakyBackend.sent_to and not self.failed_once:
+            self.failed_once = True
+            raise smtplib.SMTPServerDisconnected("simulated drop")
+        FlakyBackend.sent_to.extend(m.to[0] for m in email_messages)
+        return len(email_messages)
+
+
+def test_compose_bulk_send_reuses_connection_and_continues_after_failure(client, settings):
+    settings.EMAIL_BACKEND = "core.tests.test_mail.FlakyBackend"
+    FlakyBackend.opens = 0
+    FlakyBackend.sent_to = []
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
-    team = TeamFactory(league=league, mentor_email="mentor@example.test")
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
+        for i in range(4)
+    ]
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    future = timezone.now() + timezone.timedelta(days=2)
-    resp = client.post(
-        _compose_url(tournament),
-        {
-            "teams": [team.pk],
-            "subject": "Later",
-            "html_body": "<p>Later</p>",
-            "reserved_for": future.strftime("%Y-%m-%dT%H:%M"),
-        },
-        follow=True,
-    )
-    assert resp.status_code == 200
-    assert len(mail.outbox) == 0
-    row = OutboundEmail.objects.get(team=team)
-    assert row.status == OutboundEmail.Status.QUEUED
-    assert row.reserved_for is not None
-    msgs = [str(m) for m in get_messages(resp.wsgi_request)]
-    assert any("queued for a future send time" in m for m in msgs)
-
-
-def test_compose_post_past_reserved_for_sends_immediately(client):
-    tournament = TournamentFactory(is_public=False)
-    league = LeagueFactory(tournament=tournament)
-    team = TeamFactory(league=league, mentor_email="mentor@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    past = timezone.now() - timezone.timedelta(days=2)
     client.post(
         _compose_url(tournament),
-        {
-            "teams": [team.pk],
-            "subject": "Now",
-            "html_body": "<p>Now</p>",
-            "reserved_for": past.strftime("%Y-%m-%dT%H:%M"),
-        },
+        {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
     )
-    assert len(mail.outbox) == 1
-    row = OutboundEmail.objects.get(team=team)
-    assert row.status == OutboundEmail.Status.SENT
+
+    statuses = list(OutboundEmail.objects.order_by("pk").values_list("status", flat=True))
+    assert statuses.count(OutboundEmail.Status.ERROR) == 1
+    assert statuses.count(OutboundEmail.Status.SENT) == 3
+    assert len(FlakyBackend.sent_to) == 3
+    # One connection for the batch, plus one reopen after the failed send.
+    assert FlakyBackend.opens == 2
+
+
+def test_smtp_backend_uses_bounded_email_timeout():
+    connection = get_connection("django.core.mail.backends.smtp.EmailBackend")
+    assert connection.timeout == django_settings.EMAIL_TIMEOUT
+    assert connection.timeout is not None and connection.timeout > 0
 
 
 # ---------------------------------------------------------------------------

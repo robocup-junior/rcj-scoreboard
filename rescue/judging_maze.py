@@ -63,19 +63,44 @@ def _ordered_scoring_tiles(definition):
     return entries
 
 
+class InvalidJudgeLog(ValueError):
+    """The browser-submitted judge log is structurally malformed."""
+
+
+def _count(value):
+    """Non-negative int from a judge-entered count; anything non-numeric is 0."""
+    try:
+        return max(int(value or 0), 0)
+    except TypeError, ValueError, OverflowError:
+        return 0
+
+
+def _as_dict(value):
+    return value if isinstance(value, dict) else {}
+
+
 def _build_tiles_payload(ordered_cells, judge_events_by_key):
     """Merge each tile's static map attributes with the judge's recorded
     events for that tile into the dict shape ``calculate_maze_score``
-    expects (see its docstring)."""
+    expects (see its docstring).
+
+    Raises :class:`InvalidJudgeLog` when a tile's events are not an object.
+    """
     tiles = []
     for tile_key, tile in ordered_cells:
-        events = judge_events_by_key.get(tile_key) or {}
+        events = judge_events_by_key.get(tile_key)
+        if events is None:
+            events = {}
+        elif not isinstance(events, dict):
+            raise InvalidJudgeLog
         victims = tile.get("victims") or {}
         cognitive_targets = tile.get("cognitiveTargets") or {}
         cognitive_rings = {
             edge: (cognitive_targets.get(edge) or {}).get("rings")
             for edge in RESCUE_MAZE_VICTIM_EDGES
         }
+        scored_victims = _as_dict(events.get("scored_victims"))
+        rescue_kits = _as_dict(events.get("rescue_kits"))
         tiles.append(
             {
                 "is_linear": bool(events.get("is_linear")),
@@ -88,13 +113,14 @@ def _build_tiles_payload(ordered_cells, judge_events_by_key):
                 "scored_speedbump": bool(events.get("scored_speedbump")),
                 "scored_ramp": bool(events.get("scored_ramp")),
                 "scored_steps": bool(events.get("scored_steps")),
-                "blue_visits": max(int(events.get("blue_visits") or 0), 0),
+                "blue_visits": _count(events.get("blue_visits")),
                 "victims": victims,
                 "cognitive_rings": cognitive_rings,
-                "scored_victims": events.get("scored_victims") or {},
+                "scored_victims": {
+                    edge: bool(scored_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                },
                 "rescue_kits": {
-                    edge: max(int((events.get("rescue_kits") or {}).get(edge, 0) or 0), 0)
-                    for edge in RESCUE_MAZE_VICTIM_EDGES
+                    edge: _count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
                 },
             }
         )
@@ -147,16 +173,14 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
         definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
         ordered_cells = _ordered_scoring_tiles(definition)
         judge_events_by_key = payload.get("tiles") if isinstance(payload.get("tiles"), dict) else {}
-        tiles = _build_tiles_payload(ordered_cells, judge_events_by_key)
+        try:
+            tiles = _build_tiles_payload(ordered_cells, judge_events_by_key)
+        except InvalidJudgeLog:
+            messages.error(request, "Judge log was not valid for this map.")
+            return redirect("rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, run))
 
-        try:
-            lops = max(int(payload.get("LoPs") or 0), 0)
-        except TypeError, ValueError:
-            lops = 0
-        try:
-            misidentification = max(int(payload.get("misidentification") or 0), 0)
-        except TypeError, ValueError:
-            misidentification = 0
+        lops = _count(payload.get("LoPs"))
+        misidentification = _count(payload.get("misidentification"))
         exit_bonus = bool(payload.get("exitBonus"))
 
         result = calculate_maze_score(
@@ -174,7 +198,8 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
         }
         run.raw_score = result["score"]
         run.score = result["score"]
-        run.save(update_fields=["judge_log", "raw_score", "score", "updated_at"])
+        run.status = RescueRun.Status.SCORED
+        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
         messages.success(request, "Run scored.")
         return redirect(
             "rescue:stage_runs",

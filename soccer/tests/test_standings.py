@@ -210,8 +210,8 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
     stage, teams = _stage("A", "B")
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, *goals, status=status, home_points=points[0], away_points=points[1])
-    stage.league.tournament.points_loss = 1  # stored points must win over the scheme
-    stage.league.tournament.save()
+    stage.league.points_loss = 1  # stored points must win over the league's scheme
+    stage.league.save()
     rows = _by_name(stage)
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 

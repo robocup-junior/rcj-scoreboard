@@ -21,6 +21,19 @@
 
 {% if not not_yet_open %}
   {% if editable %}
+{# One standalone form per file question, rendered OUTSIDE the main form #}
+{# (HTML forbids nesting: the parser drops a nested <form> start tag and #}
+{# its </form> closes the outer form). The in-place file input + Upload #}
+{# button join these via the HTML5 form="..." attribute. Uploading is a  #}
+{# draft action that never implicitly finalizes the whole survey.        #}
+    {% for question in questions %}
+      {% if question.type == "file" %}
+<form id="survey-upload-{{ forloop.counter }}" method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="upload_question_id" value="{{ question.question_id }}">
+</form>
+      {% endif %}
+    {% endfor %}
 <form method="post" novalidate>
   {% csrf_token %}
   {% endif %}
@@ -73,14 +86,10 @@
                 {% endfor %}
               </select>
             {% elif question.type == "file" %}
-              {# A separate, non-nested form: uploading a file is a draft #}
-              {# action that never implicitly finalizes the whole survey. #}
-              <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-center" novalidate>
-                {% csrf_token %}
-                <input type="hidden" name="upload_question_id" value="{{ question.question_id }}">
-                <input type="file" name="file" class="form-control">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Upload</button>
-              </form>
+              <div class="d-flex gap-2 align-items-center">
+                <input type="file" name="file" class="form-control" form="survey-upload-{{ forloop.counter }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary" form="survey-upload-{{ forloop.counter }}">Upload</button>
+              </div>
               {% if question.file %}<div class="form-text">Current file: {{ question.file.original_name }}</div>{% endif %}
             {% endif %}
           {% endif %}

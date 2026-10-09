@@ -42,7 +42,7 @@ from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
@@ -54,9 +54,12 @@ from core.richtext import sanitize_host_html
 from core.scopes import can_edit_tournament, tournaments_visible_to
 from rescue.documents import (
     MINIMUM_REVIEWER,
+    RescueDocumentConfig,
+    RescueDocumentFile,
     RescueDocumentReview,
     RescueDocumentReviewer,
     RescueTeamDocument,
+    _render_blocks,
     _require_rescue_league,
 )
 from rescue.portal import get_or_create_team_profile
@@ -952,6 +955,13 @@ def _assigned_block_ids(user, league, team=None):
     return set(qs.values_list("review_block_id", flat=True))
 
 
+def _covers_team(allowed_block_ids) -> bool:
+    """Whether an ``_assigned_block_ids(user, league, team=team)`` result
+    lets the reviewer see that team's submission: unrestricted (``None``)
+    or at least one block assigned for that team / all teams."""
+    return allowed_block_ids is None or bool(allowed_block_ids)
+
+
 def _review_questions(league, allowed_block_ids=None):
     """Every ``RescueReviewQuestion`` in ``league``'s review blocks, each
     paired with its parent block -- optionally restricted to
@@ -1140,6 +1150,15 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         allowed_block_ids=None,
     ):
         rows = rows if rows is not None else _review_questions(league, allowed_block_ids)
+        # The team's submission, read-only, for reviewers whose assignments
+        # cover this team (hosts always) -- the same flattening the team
+        # portal uses, so answers render identically.
+        config = RescueDocumentConfig.objects.filter(league=league).first()
+        answer_blocks = (
+            _render_blocks(config, document)
+            if config is not None and _covers_team(allowed_block_ids)
+            else None
+        )
         errors = errors or {}
         rendered = [
             {
@@ -1160,11 +1179,42 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
                 "document": document,
                 "review": review,
                 "questions": rendered,
+                "answer_blocks": answer_blocks,
                 "form_errors": errors.get("__all__") or [],
                 "unassigned": allowed_block_ids is not None and not allowed_block_ids,
             },
             status=status,
         )
+
+
+class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
+    """Stream one team's uploaded document file (picture/movie/pdf/zip) to
+    a host or to a reviewer whose assignments cover that team -- the same
+    rule that shows the answers on ``RescueDocumentReviewFormView``.
+    Mirrors ``rescue.cabinet.CabinetServeView`` (no media route outside
+    DEBUG; a MEDIA_URL link would bypass authorization). A file of another
+    league or team, or a reviewer not covering the team, 404s."""
+
+    def get(self, request, *args, **kwargs):
+        league = _require_rescue_league(self.league)
+        document_file = get_object_or_404(
+            RescueDocumentFile.objects.select_related("document__profile__team"),
+            pk=kwargs["file_pk"],
+            document__profile__team_id=kwargs["team_pk"],
+            document__profile__team__league=league,
+        )
+        if not can_edit_tournament(request.user, self.tournament) and not _covers_team(
+            _assigned_block_ids(request.user, league, team=document_file.document.profile.team)
+        ):
+            raise Http404
+        try:
+            return FileResponse(
+                document_file.file.open("rb"),
+                filename=document_file.original_name,
+                as_attachment=True,
+            )
+        except FileNotFoundError as exc:
+            raise Http404("Document file is missing from storage.") from exc
 
 
 # ---------------------------------------------------------------------------

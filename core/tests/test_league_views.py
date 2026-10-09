@@ -136,7 +136,7 @@ def test_create_rescue_league_provisions_main_and_tc_stages(
 ):
     assert host_client.post(_create_url(tournament), _rescue(subleague)).status_code == 302
     league = tournament.leagues.get(abbrev="RL")
-    assert league.rescue_subleague == subleague
+    assert league.rescue_config.subleague == subleague
     assert list(
         league.stages.order_by("order").values_list("name", "stage_type", "league_app")
     ) == [
@@ -162,6 +162,34 @@ def test_edit_duplicate_abbrev_re_renders(host_client, league):
     LeagueFactory(tournament=league.tournament, abbrev="VIS")
     url = _league_url("league_edit", league)
     assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 200
+
+
+def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):
+    league = stage.league
+    report_match(MatchFactory(stage=stage), 1, 0)
+    url = _league_url("league_edit", league)
+    data = _soccer(name=league.name, abbrev=league.abbrev, league_type="rescue")
+    response = host_client.post(url, {**data, "rescue_subleague": "line"})
+    assert response.status_code == 302
+    league.refresh_from_db()
+    assert league.league_type == "soccer"
+    assert (league.points_win, league.points_draw, league.points_loss) == (3, 1, 0)
+    assert not league.stages.filter(league_app="rescue").exists()
+    assert host_client.get(_league_url("league_detail", league)).status_code == 200
+
+
+def test_edit_keeps_rescue_subleague_and_stage_types(host_client, tournament):
+    host_client.post(_create_url(tournament), _rescue("line"))
+    league = tournament.leagues.get(abbrev="RL")
+    url = _league_url("league_edit", league)
+    assert host_client.get(url).status_code == 200
+    data = {**_soccer(name="Rescue Line 2", abbrev="RL"), "rescue_subleague": "maze"}
+    assert host_client.post(url, data).status_code == 302
+    league.refresh_from_db()
+    assert (league.name, league.league_type) == ("Rescue Line 2", "rescue")
+    assert league.points_win is None
+    assert league.rescue_config.subleague == "line"
+    assert league.stages.get(name="Main competition").stage_type == "line"
 
 
 # --- delete ----------------------------------------------------------------

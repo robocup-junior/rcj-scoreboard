@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -181,8 +181,12 @@ class RescueRoundListView(HostRequiredMixin, TemplateView):
 class RescueRoundDeleteView(HostRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         round_ = get_object_or_404(RescueRound, pk=kwargs["pk"], tournament=self.tournament)
-        round_.delete()
-        messages.success(request, "Round deleted.")
+        try:
+            round_.delete()
+        except ProtectedError:
+            messages.error(request, "Rounds used by a run cannot be deleted.")
+        else:
+            messages.success(request, "Round deleted.")
         return redirect("rescue:rounds", slug=self.tournament.slug)
 
 
@@ -210,8 +214,12 @@ class RescueFieldListView(HostRequiredMixin, TemplateView):
 class RescueFieldDeleteView(HostRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
-        field.delete()
-        messages.success(request, "Field deleted.")
+        try:
+            field.delete()
+        except ProtectedError:
+            messages.error(request, "Fields used by a run cannot be deleted.")
+        else:
+            messages.success(request, "Field deleted.")
         return redirect("rescue:fields", slug=self.tournament.slug)
 
 
@@ -430,8 +438,12 @@ class RescueMapDeleteView(EditorRequiredMixin, StageScopedMixin, View):
                 abbrev=stage.league.abbrev,
                 pk=stage.pk,
             )
-        map_.delete()
-        messages.success(request, "Map deleted.")
+        try:
+            map_.delete()
+        except ProtectedError:
+            messages.error(request, "Maps used by a run cannot be deleted.")
+        else:
+            messages.success(request, "Map deleted.")
         return redirect(
             "rescue:stage_maps", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )
@@ -912,14 +924,25 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         for row in preview:
             field = fields_by_name.get(row["field"])
             map_ = maps_by_name.get(row["map"]) if row["map"] else None
-            if field is None or (stage_needs_map and map_ is None):
-                skipped.append(row)
+            round_ = rounds_by_name.get(row["round"]) if row["round"] else None
+            team = teams_by_name.get(row["team"]) if row["team"] else None
+            reasons = []
+            if field is None:
+                reasons.append(f"unknown field '{row['field']}'")
+            if stage_needs_map and map_ is None:
+                reasons.append(f"unknown map '{row['map']}'")
+            if row["round"] and round_ is None:
+                reasons.append(f"unknown round '{row['round']}'")
+            if row["team"] and team is None:
+                reasons.append(f"unknown team '{row['team']}'")
+            if reasons:
+                skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
                 continue
             to_create.append(
                 RescueRun(
                     stage=stage,
-                    round=rounds_by_name.get(row["round"]),
-                    team=teams_by_name.get(row["team"]),
+                    round=round_,
+                    team=team,
                     field=field,
                     map=map_,
                     start_time=row["start_time"],
@@ -934,8 +957,8 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         if skipped:
             messages.warning(
                 request,
-                f"Committed {len(to_create)} runs. Skipped {len(skipped)} rows whose "
-                "field or map no longer exists.",
+                f"Committed {len(to_create)} runs. Skipped {len(skipped)} rows: "
+                + "; ".join(skipped),
             )
         else:
             messages.success(request, f"Committed {len(to_create)} runs.")

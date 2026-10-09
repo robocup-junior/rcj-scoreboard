@@ -44,7 +44,7 @@ from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin, StageScopedMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
-from rescue.judging import calculate_simulation_score
+from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.models import RescueRun
 
 #: Run statuses past which the judge UI (unlike the always-open manual
@@ -134,12 +134,10 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
 
         form = SimulationJudgeForm(request.POST)
         if form.is_valid():
-            max_time_seconds = run.map.duration_seconds if run.map_id else None
             result = calculate_simulation_score(
                 score=form.cleaned_data["score"],
                 minutes=form.cleaned_data["minutes"],
                 seconds=form.cleaned_data["seconds"],
-                max_time_seconds=max_time_seconds,
             )
             run.judge_log = {
                 "manual_entry": True,
@@ -189,6 +187,6 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "form": form,
-            "max_time_seconds": run.map.duration_seconds if run.map_id else None,
+            "max_time_seconds": SIMULATION_MAX_TIME_SECONDS,
             "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
         }

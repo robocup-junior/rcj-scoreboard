@@ -10,6 +10,7 @@ import copy
 import json
 import pathlib
 from datetime import timedelta
+from html.parser import HTMLParser
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -168,6 +169,16 @@ def test_validate_questions_shape_rejects_bad_teamvote_leagues():
 def test_validate_questions_shape_accepts_teamvote_leagues_list():
     questions = [{**TEAMVOTE_QUESTION, "teamvote_leagues": [1, 2]}]
     assert validate_questions_shape(questions) == []
+
+
+def test_validate_questions_shape_question_id_length_boundary():
+    questions = _full_questions()
+    questions[1]["question_id"] = "q" * 64
+    assert validate_questions_shape(questions) == []
+
+    questions[1]["question_id"] = "q" * 65
+    errors = validate_questions_shape(questions)
+    assert any("question_id" in e for e in errors)
 
 
 def test_survey_save_rejects_invalid_questions_at_model_layer():
@@ -526,6 +537,64 @@ def test_editor_forbidden_from_survey_answers(client):
     assert resp.status_code == 403
 
 
+def _survey_file_url(tournament, survey, file_answer):
+    return reverse(
+        "rescue:survey_answer_file",
+        kwargs={"slug": tournament.slug, "pk": survey.pk, "file_pk": file_answer.pk},
+    )
+
+
+def _uploaded_survey_file(client, settings, tmp_path):
+    """A team uploads one survey file through the portal; returns the
+    tournament, survey and stored SurveyFileAnswer."""
+    settings.MEDIA_ROOT = tmp_path
+    tournament, _league, team, survey, profile = _setup(FILE_QUESTION)
+    client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"upload_question_id": "q_file", "file": _upload(name="team.jpg")},
+    )
+    return tournament, survey, SurveyFileAnswer.objects.get()
+
+
+def test_answers_review_links_file_to_authorized_download(client, settings, tmp_path):
+    tournament, survey, file_answer = _uploaded_survey_file(client, settings, tmp_path)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    page = client.get(_answers_url(tournament, survey)).content.decode()
+    url = _survey_file_url(tournament, survey, file_answer)
+    assert f'href="{url}"' in page
+    assert "/media/" not in page
+
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert b"".join(resp.streaming_content) == b"fake image bytes"
+    assert 'filename="team.jpg"' in resp["Content-Disposition"]
+    resp.close()
+
+
+def test_survey_file_download_denied_to_non_hosts(client, settings, tmp_path):
+    tournament, survey, file_answer = _uploaded_survey_file(client, settings, tmp_path)
+    url = _survey_file_url(tournament, survey, file_answer)
+
+    assert client.get(url).status_code == 404  # anonymous, private tournament
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    assert client.get(url).status_code == 403
+
+
+def test_survey_file_download_cross_tournament_or_survey_404(client, settings, tmp_path):
+    tournament, _survey, file_answer = _uploaded_survey_file(client, settings, tmp_path)
+    other = TournamentFactory(is_public=False)
+    other_host = _member(other, TournamentMembership.Role.HOST)
+    other_survey = SurveyFactory(tournament=other)
+    client.force_login(other_host)
+    # Host of another tournament, addressing the file through their own tournament.
+    assert client.get(_survey_file_url(other, other_survey, file_answer)).status_code == 404
+
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    sibling_survey = SurveyFactory(tournament=tournament)
+    assert client.get(_survey_file_url(tournament, sibling_survey, file_answer)).status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Team portal: GET gating (not-yet-open / read-only / editable)
 # ---------------------------------------------------------------------------
@@ -798,6 +867,104 @@ def test_teamvote_unset_leagues_offers_whole_tournament():
 # ---------------------------------------------------------------------------
 # Team portal: file uploads (draft, never finalizes)
 # ---------------------------------------------------------------------------
+
+
+class _FormOwnership(HTMLParser):
+    """Minimal HTML form-owner model: records whether any ``<form>`` opens
+    inside another (browsers drop the nested start tag and let its
+    ``</form>`` close the OUTER form) and which form owns each control --
+    the ``form="id"`` attribute if present, else the enclosing form."""
+
+    CONTROLS = {"input", "button", "select", "textarea"}
+
+    def __init__(self):
+        super().__init__()
+        self.forms = []
+        self.controls = []
+        self.nested = False
+        self._open = []
+        self._button = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.nested = self.nested or bool(self._open)
+            self.forms.append(attrs)
+            self._open.append(len(self.forms) - 1)
+        elif tag in self.CONTROLS:
+            control = {"tag": tag, "attrs": attrs, "text": "", "enclosing": None}
+            if self._open:
+                control["enclosing"] = self._open[-1]
+            self.controls.append(control)
+            if tag == "button":
+                self._button = control
+
+    def handle_endtag(self, tag):
+        if tag == "form" and self._open:
+            self._open.pop()
+        elif tag == "button":
+            self._button = None
+
+    def handle_data(self, data):
+        if self._button is not None:
+            self._button["text"] += data.strip()
+
+    def owner(self, control):
+        form_id = control["attrs"].get("form")
+        if form_id is None:
+            return control["enclosing"]
+        matches = [i for i, f in enumerate(self.forms) if f.get("id") == form_id]
+        assert len(matches) == 1, f"form={form_id!r} must reference exactly one form"
+        return matches[0]
+
+    def owned_by(self, form_index):
+        return [c for c in self.controls if self.owner(c) == form_index]
+
+
+def test_portal_file_upload_forms_are_not_nested_in_main_form(client):
+    """C3 regression: a nested upload <form> stole the main form's Submit
+    button in real browsers. Each file question must have its own
+    multipart form, and Submit must belong to the main answer form."""
+    second_file = {**FILE_QUESTION, "question_id": "q_file2", "title": "Second"}
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"questions": [INPUT_QUESTION, FILE_QUESTION, second_file]}
+    )
+    resp = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
+    parser = _FormOwnership()
+    parser.feed(resp.content.decode())
+
+    assert parser.nested is False
+    by_name = {c["attrs"].get("name"): c for c in parser.controls}
+    main = parser.owner(by_name["q_text"])
+    submit = next(c for c in parser.controls if c["tag"] == "button" and c["text"] == "Submit")
+    assert parser.owner(submit) == main
+    assert not any(c["attrs"].get("name") == "upload_question_id" for c in parser.owned_by(main))
+
+    file_inputs = [c for c in parser.controls if c["attrs"].get("type") == "file"]
+    assert len(file_inputs) == 2
+    for qid, file_input in zip(["q_file", "q_file2"], file_inputs, strict=True):
+        upload_form = parser.owner(file_input)
+        assert upload_form is not None and upload_form != main
+        assert parser.forms[upload_form].get("enctype") == "multipart/form-data"
+        owned = parser.owned_by(upload_form)
+        hidden = [c["attrs"] for c in owned if c["attrs"].get("name") == "upload_question_id"]
+        assert hidden == [{"type": "hidden", "name": "upload_question_id", "value": qid}]
+        assert any(c["tag"] == "button" and c["text"] == "Upload" for c in owned)
+
+
+def test_file_upload_for_64_char_question_id_fits_file_field(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    qid = "q" * 64
+    tournament, _league, team, survey, profile = _setup({**FILE_QUESTION, "question_id": qid})
+
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"upload_question_id": qid, "file": _upload(name="a-fairly-long-team-photo-name.jpg")},
+    )
+
+    assert resp.status_code == 302
+    stored = SurveyFileAnswer.objects.get(question_id=qid)
+    assert len(stored.file.name) <= SurveyFileAnswer._meta.get_field("file").max_length
 
 
 def test_file_only_upload_does_not_set_fixed(client, settings, tmp_path):

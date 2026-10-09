@@ -129,11 +129,16 @@ def calculate_line_score(
     return {"raw_score": score, "score": final_score, "multiplier": multiplier}
 
 
+#: Source: ``models/simRun.js:26-27`` (minutes <= 10) and the judge
+#: stopwatch's auto-stop at 600 000 ms (``simulation_2026.js:129-144``).
+SIMULATION_MAX_TIME_SECONDS = 600
+
+
 def calculate_simulation_score(
     score: int,
     minutes: int,
     seconds: int,
-    max_time_seconds: int | None = None,
+    max_time_seconds: int = SIMULATION_MAX_TIME_SECONDS,
 ) -> dict:
     """Port of Rescue Simulation's scoring path.
 
@@ -162,22 +167,16 @@ def calculate_simulation_score(
       the instant elapsed time reaches ``600*1000`` ms (10:00), i.e. a
       hardcoded 600s cap.
 
-    This port generalises that hardcoded 600s to an optional
-    ``max_time_seconds`` (the run's ``RescueMap.duration_seconds``,
-    already a first-class configurable field on every league's map here)
-    instead of hardcoding 600 -- Simulation has no per-map duration
-    concept in the source, but reusing the field that already exists on
-    every ``RescueRun.map`` avoids a bespoke constant. Pass ``None`` to
-    skip the cap entirely (matches source behaviour when no map duration
-    is known).
+    Simulation has no maps (``rescue.models.MAP_STAGE_TYPES`` is Line/Maze
+    only), so the cap is the source's fixed 600s
+    (:data:`SIMULATION_MAX_TIME_SECONDS`), always applied.
 
     Args:
         score: Judge-entered raw point total.
         minutes: Judge-entered/timer-derived elapsed minutes.
         seconds: Judge-entered/timer-derived elapsed seconds.
-        max_time_seconds: Optional cap on the derived ``time_seconds``
-            (source hardcodes 600; see above for why this port takes it
-            as a parameter instead).
+        max_time_seconds: Cap on the derived ``time_seconds``; defaults
+            to the source's 600s.
 
     Returns:
         ``{"raw_score": int, "score": int, "time_seconds": int}``.
@@ -189,8 +188,7 @@ def calculate_simulation_score(
     """
     clamped_score = max(int(score), -1000)
     total_seconds = max(int(minutes) * 60 + int(seconds), 0)
-    if max_time_seconds is not None:
-        total_seconds = min(total_seconds, max(int(max_time_seconds), 0))
+    total_seconds = min(total_seconds, max(int(max_time_seconds), 0))
     return {"raw_score": clamped_score, "score": clamped_score, "time_seconds": total_seconds}
 
 

@@ -16,8 +16,16 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from core.models import League, Stage, Team
-from core.tests.factories import TournamentFactory
-from rescue.models import RescueField, RescueMap, RescueRankingConfig, RescueRound, RescueRun
+from core.tests.factories import LeagueFactory, TournamentFactory
+from rescue.league_provisioning import provision_rescue_league
+from rescue.models import (
+    RescueField,
+    RescueLeagueConfig,
+    RescueMap,
+    RescueRankingConfig,
+    RescueRound,
+    RescueRun,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -183,8 +191,10 @@ def test_full_import_creates_expected_rows(mongo_fixture):
     maze_league = League.objects.get(tournament=tournament, name="Rescue Maze")
     assert line_league.league_type == League.Type.RESCUE
     assert line_league.abbrev == "LINE"
-    assert line_league.rescue_subleague == League.RescueSubleague.LINE
-    assert maze_league.rescue_subleague == League.RescueSubleague.MAZE
+    assert line_league.rescue_config.subleague == RescueLeagueConfig.Subleague.LINE
+    assert maze_league.rescue_config.subleague == RescueLeagueConfig.Subleague.MAZE
+    # Same provisioning as a hand-created league: Technical Challenge too.
+    assert Stage.objects.filter(league=line_league, stage_type="technical_challenge").exists()
 
     line_stage = Stage.objects.get(league=line_league, name="Main competition")
     maze_stage = Stage.objects.get(league=maze_league, name="Main competition")
@@ -327,3 +337,172 @@ def test_same_competition_can_be_reimported_into_a_different_tournament(mongo_fi
 
     tournament_b.refresh_from_db()
     assert tournament_b.external_ref.get("cms_competition_id") == str(mongo_fixture)
+
+
+@pytest.fixture
+def mongo_db():
+    """Like ``mongo_fixture`` but also yields the mongomock db so a test
+    can add/change source documents between imports."""
+    client, competition_id = _seed_client()
+    with patch("rescue.management.commands.import_cms.get_mongo_client", return_value=client):
+        yield client.get_default_database(), competition_id
+
+
+def _add_second_line_run_on_same_slot(db, competition_id, *, score):
+    """A Line Beta run on the very same round/field/map as the fixture's
+    Line Alpha run -- the normal shape of a CMS schedule."""
+    existing = db.lineruns.find_one({"competition": competition_id, "score": 220})
+    beta = db.teams.find_one({"competition": competition_id, "name": "Line Beta"})
+    run_id = ObjectId()
+    db.lineruns.insert_one(
+        {
+            "_id": run_id,
+            "competition": competition_id,
+            "round": existing["round"],
+            "field": existing["field"],
+            "map": existing["map"],
+            "team": beta["_id"],
+            "score": score,
+            "time": {"minutes": 2, "seconds": 0},
+            "status": 3,
+            "adjustment": 0,
+        }
+    )
+    return run_id
+
+
+def test_runs_sharing_round_field_map_are_imported_separately(mongo_db):
+    db, competition_id = mongo_db
+    _add_second_line_run_on_same_slot(db, competition_id, score=180)
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)
+
+    line_map = RescueMap.objects.get(stage__league__tournament=tournament, name="Line Map 1")
+    scores = {run.team.name: run.score for run in RescueRun.objects.filter(map=line_map)}
+    assert scores == {"Line Alpha": 220, "Line Beta": 180}
+
+
+def test_reimport_updates_the_same_run_without_duplicating(mongo_db):
+    db, competition_id = mongo_db
+    beta_run_id = _add_second_line_run_on_same_slot(db, competition_id, score=180)
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)
+    run = RescueRun.objects.get(external_ref__cms_run_id=str(beta_run_id))
+
+    db.lineruns.update_one({"_id": beta_run_id}, {"$set": {"score": 195}})
+    _run_import(competition_id, tournament.slug)
+
+    line_map = RescueMap.objects.get(stage__league__tournament=tournament, name="Line Map 1")
+    assert RescueRun.objects.filter(map=line_map).count() == 2
+    run.refresh_from_db()
+    assert run.score == 195
+    assert run.team.name == "Line Beta"
+
+
+def test_existing_soccer_league_with_same_name_is_not_converted(mongo_fixture):
+    tournament = TournamentFactory()
+    soccer = LeagueFactory(tournament=tournament, name="Rescue Line", abbrev="RL")
+    soccer_stage = Stage.objects.create(
+        league=soccer,
+        name="Main competition",
+        order=1,
+        league_app="soccer",
+        stage_type="round_robin",
+    )
+    _run_import(mongo_fixture, tournament.slug)  # non-strict: reported, not raised
+
+    soccer.refresh_from_db()
+    soccer_stage.refresh_from_db()
+    assert soccer.league_type == League.Type.SOCCER
+    assert soccer.abbrev == "RL"
+    assert not RescueLeagueConfig.objects.filter(league=soccer).exists()
+    assert (soccer_stage.league_app, soccer_stage.stage_type) == ("soccer", "round_robin")
+    assert not Team.objects.filter(league=soccer).exists()
+    # The other league still imports.
+    assert Team.objects.filter(league__tournament=tournament, league__name="Rescue Maze").exists()
+
+
+def test_existing_soccer_league_with_same_name_aborts_in_strict_mode(mongo_db):
+    db, competition_id = mongo_db
+    db.lineruns.delete_many({"score": 10})  # drop the dangling-team run
+    tournament = TournamentFactory()
+    LeagueFactory(tournament=tournament, name="Rescue Line")
+    with pytest.raises(CommandError):
+        _run_import(competition_id, tournament.slug, strict=True)
+    assert not League.objects.filter(tournament=tournament, name="Rescue Maze").exists()
+
+
+def test_existing_rescue_league_of_other_subleague_is_refused(mongo_fixture):
+    tournament = TournamentFactory()
+    league = LeagueFactory(
+        tournament=tournament, name="Rescue Line", abbrev="RL", league_type=League.Type.RESCUE
+    )
+    provision_rescue_league(league, RescueLeagueConfig.Subleague.LINE_ENTRY)
+    _run_import(mongo_fixture, tournament.slug)
+
+    league.refresh_from_db()
+    assert league.rescue_config.subleague == RescueLeagueConfig.Subleague.LINE_ENTRY
+    assert not Team.objects.filter(league=league).exists()
+
+
+def test_existing_matching_rescue_league_is_reused_unchanged(mongo_fixture):
+    tournament = TournamentFactory()
+    league = LeagueFactory(
+        tournament=tournament, name="Rescue Line", abbrev="RL", league_type=League.Type.RESCUE
+    )
+    provision_rescue_league(league, RescueLeagueConfig.Subleague.LINE)
+    _run_import(mongo_fixture, tournament.slug)
+
+    league.refresh_from_db()
+    assert league.abbrev == "RL"
+    assert Team.objects.filter(league=league).count() == 2
+    assert RescueRun.objects.filter(stage__league=league).count() == 1
+
+
+def test_duplicate_team_name_is_skipped_without_aborting(mongo_db):
+    db, competition_id = mongo_db
+    db.teams.insert_one(
+        {
+            "_id": ObjectId(),
+            "competition": competition_id,
+            "league": "Line",
+            "name": "Line Alpha",  # same name, different CMS team
+            "country": "FR",
+        }
+    )
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)  # must not raise
+
+    line_teams = Team.objects.filter(league__tournament=tournament, league__name="Rescue Line")
+    assert sorted(line_teams.values_list("name", flat=True)) == ["Line Alpha", "Line Beta"]
+    # Later steps still ran in the same transaction.
+    assert RescueRun.objects.filter(stage__league__tournament=tournament).count() == 2
+
+
+def test_duplicate_team_name_aborts_in_strict_mode(mongo_db):
+    db, competition_id = mongo_db
+    db.lineruns.delete_many({"score": 10})  # drop the dangling-team run
+    db.teams.insert_one(
+        {"_id": ObjectId(), "competition": competition_id, "league": "Line", "name": "Line Alpha"}
+    )
+    tournament = TournamentFactory()
+    with pytest.raises(CommandError):
+        _run_import(competition_id, tournament.slug, strict=True)
+    assert not League.objects.filter(tournament=tournament).exists()
+
+
+def test_reimport_merges_team_external_ref(mongo_db):
+    db, competition_id = mongo_db
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)
+    alpha = Team.objects.get(league__tournament=tournament, name="Line Alpha")
+    alpha.external_ref = {**alpha.external_ref, "other_sync_id": "X1"}
+    alpha.save(update_fields=["external_ref"])
+
+    db.teams.update_one({"name": "Line Alpha"}, {"$unset": {"teamCode": ""}})
+    _run_import(competition_id, tournament.slug)
+
+    alpha.refresh_from_db()
+    assert alpha.external_ref["other_sync_id"] == "X1"
+    assert alpha.external_ref["cms_competition_id"] == str(competition_id)
+    assert "cms_team_code" not in alpha.external_ref

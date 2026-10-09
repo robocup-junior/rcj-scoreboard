@@ -253,22 +253,6 @@ class League(models.Model):
         help_text="Competition family this league belongs to.",
     )
 
-    class RescueSubleague(models.TextChoices):
-        """The one source-CMS league a Rescue league competes in; drives rescue.league_provisioning."""
-
-        LINE = "line", "Rescue Line"
-        LINE_ENTRY = "line_entry", "Rescue Line Entry"
-        MAZE = "maze", "Rescue Maze"
-        MAZE_ENTRY = "maze_entry", "Rescue Maze Entry"
-        SIMULATION = "simulation", "Rescue Simulation"
-
-    rescue_subleague = models.CharField(
-        max_length=16,
-        choices=RescueSubleague.choices,
-        blank=True,
-        default="",
-        help_text="Rescue only: which of the five source leagues this competes in.",
-    )
     # Soccer-only scoring; Rescue/OnStage leagues keep these NULL.
     points_win = models.PositiveSmallIntegerField(null=True, blank=True)
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)

@@ -80,6 +80,43 @@ class RescueTeamProfile(models.Model):
         self.save(update_fields=["access_token"])
 
 
+class RescueLeagueConfig(models.Model):
+    """Rescue-only settings for one ``core.League`` (league_type=RESCUE),
+    kept in the rescue app the same way ``soccer.LeagueInspectionProfile``
+    keeps Soccer settings out of ``core``.
+
+    ``subleague`` is the one source-CMS league (``leagues.json``) the
+    league competes in. It decides the Main competition stage type at
+    creation time (``rescue.league_provisioning``) and is immutable
+    afterwards: changing it would leave the provisioned stages, maps and
+    runs on the old discipline."""
+
+    class Subleague(models.TextChoices):
+        LINE = "line", "Rescue Line"
+        LINE_ENTRY = "line_entry", "Rescue Line Entry"
+        MAZE = "maze", "Rescue Maze"
+        MAZE_ENTRY = "maze_entry", "Rescue Maze Entry"
+        SIMULATION = "simulation", "Rescue Simulation"
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="rescue_config"
+    )
+    subleague = models.CharField(max_length=16, choices=Subleague.choices)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    subleague__in=["line", "line_entry", "maze", "maze_entry", "simulation"]
+                ),
+                name="rescue_leagueconfig_subleague_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.league}: {self.get_subleague_display()}"
+
+
 class RescueRound(models.Model):
     """A named competition round (e.g. "R1"), shared across a tournament's
     Rescue leagues/stages. Mirrors the source CMS ``Round`` model exactly:
@@ -222,6 +259,11 @@ class RescueRun(models.Model):
             "persistent per-run tiles/LoPs/rescueOrder fields, consumed by "
             "helper/scoreCalculatorRules/2026.js."
         ),
+    )
+    external_ref = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Source-system identifiers, e.g. {'cms_run_id': ...} for CMS-imported runs.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

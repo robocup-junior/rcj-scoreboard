@@ -1,7 +1,7 @@
 """View-layer tests for the Rescue Simulation judge scoring page
 (rescue/judging_simulation.py). Scoring-formula correctness (score floor
-at -1000, clock cap at the map's duration_seconds) is covered separately
-in rescue/tests/test_judging.py (pure-function, no DB); these tests only
+at -1000, fixed 600s clock cap) is covered separately in
+rescue/tests/test_judging.py (pure-function, no DB); these tests only
 exercise the view's HTTP contract.
 
 Simulation has no shared RUN_STAGE_TYPES wiring (see
@@ -17,7 +17,7 @@ from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TournamentFactory, UserFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRunFactory
+from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.test_views import _member, _rescue_league
 
 pytestmark = pytest.mark.django_db
@@ -32,9 +32,9 @@ def _simulation_stage(tournament=None):
 
 
 def _simulation_run(stage, **overrides):
-    map_ = RescueMapFactory(stage=stage, duration_seconds=480)
+    """Simulation runs never carry a map (MAP_STAGE_TYPES is Line/Maze only)."""
     field = RescueFieldFactory(tournament=stage.league.tournament)
-    return RescueRunFactory(stage=stage, map=map_, field=field, **overrides)
+    return RescueRunFactory(stage=stage, map=None, field=field, **overrides)
 
 
 def _judge_url(tournament, league, stage, run):
@@ -105,19 +105,19 @@ def test_judge_simulation_post_clamps_score_floor(client):
     assert run.score == -1000
 
 
-def test_judge_simulation_post_clamps_time_to_map_duration(client):
+def test_judge_simulation_post_clamps_time_to_600_seconds(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)  # map.duration_seconds=480
+    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(
         _judge_url(tournament, stage.league, stage, run),
-        {"score": 50, "minutes": 20, "seconds": 0},  # 1200s, well past 480s cap
+        {"score": 50, "minutes": 70, "seconds": 0},  # a "70" typo, well past 10:00
     )
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
-    assert run.time_seconds == 480
+    assert run.time_seconds == 600
 
 
 def test_judge_simulation_post_rejected_for_unaffiliated_user(client):

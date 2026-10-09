@@ -260,17 +260,19 @@ def commit_plan(plan, params, *, actor):
                 points_loss=params.points_loss,
             ),
         )
+        if not created and lg.league_type != League.Type.SOCCER:
+            # league_type is fixed at creation: converting would orphan the other app's stages.
+            raise ImportConflict(
+                f"League {abbrev_upper!r} already exists as a {lg.get_league_type_display()} "
+                f"league; refusing to import CatiGoal soccer data into it."
+            )
         if not created and (
-            lg.league_type != League.Type.SOCCER
-            or lg.points_win is None
-            or lg.points_draw is None
-            or lg.points_loss is None
+            lg.points_win is None or lg.points_draw is None or lg.points_loss is None
         ):
-            lg.league_type = League.Type.SOCCER
             lg.points_win = params.points_win
             lg.points_draw = params.points_draw
             lg.points_loss = params.points_loss
-            lg.save(update_fields=["league_type", "points_win", "points_draw", "points_loss"])
+            lg.save(update_fields=["points_win", "points_draw", "points_loss"])
         league_by_abbrev[pl.abbrev] = lg
     stage_by_key, round_by_stage_idx = _sync_stages(plan, league_by_abbrev)
 

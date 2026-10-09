@@ -7,7 +7,17 @@ vector that must not -- never a bare "it ran without raising" check.
 Pure functions, no DB: plain pytest functions, no ``pytestmark``.
 """
 
+import pytest
+from django.urls import reverse
+
 from core.richtext import sanitize_answer_html, sanitize_host_html
+
+_IMAGE_KEY = "A" * 43
+
+
+def _own_image_src(slug="cup", key=_IMAGE_KEY):
+    return reverse("rescue:document_answer_image", kwargs={"slug": slug, "key": key})
+
 
 # ---------------------------------------------------------------------------
 # 1. Tag allowlist
@@ -46,12 +56,30 @@ def test_semantic_tags_survive_sanitize_host_html():
     assert '<a href="https://example.com"' in out
 
 
-def test_img_survives_for_answer_html_only():
-    payload = '<img src="https://x.com/a.png">'
+def test_own_answer_image_survives_for_answer_html_only():
+    payload = f'<img src="{_own_image_src()}" width="20" height="10">'
     assert sanitize_answer_html(payload) == payload
     # Mail has no image support at all: the whole element disappears.
     assert sanitize_host_html(payload) == ""
-    assert "<img" not in sanitize_host_html(payload)
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "https://x.com/a.png",  # external host (tracking pixel / hotlink)
+        "http://x.com/a.png",
+        "//x.com" + "/t/cup/rescue/document-images/" + _IMAGE_KEY + "/",  # protocol-relative
+        "https://x.com/t/cup/rescue/document-images/" + _IMAGE_KEY + "/",  # own path, other host
+        "/media/rescue-documents/1/team/2/q/inline/a.png",  # raw storage path
+        "/t/cup/rescue/document-images/" + _IMAGE_KEY + "/?track=1",
+        "/t/cup/rescue/surveys/",  # own site, different route
+        "data:image/png;base64,iVBORw0KGgo=",
+    ],
+)
+def test_answer_img_src_not_pointing_at_own_image_route_is_dropped(src):
+    out = sanitize_answer_html(f'<img src="{src}" width="20">')
+    assert "src=" not in out
+    assert 'width="20"' in out
 
 
 # ---------------------------------------------------------------------------

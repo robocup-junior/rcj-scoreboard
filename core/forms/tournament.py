@@ -17,6 +17,7 @@ from core.models import (
     Tournament,
 )
 from core.scopes import can_create_tournament_in_region
+from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -105,8 +106,17 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
     """League-type/scoring contract shared by ``LeagueForm`` and the admin.
 
     Soccer needs every scoring field (``add_error`` reports a gap, else defaults fill
-    it); Rescue/OnStage clear the points. Only Rescue keeps ``rescue_subleague``.
+    it); Rescue/OnStage clear the points. ``league_type`` is fixed once the league
+    exists: it decides which app owns the league's stages, so a change would leave
+    stages owned by the wrong app (and Soccer scoring on a non-Soccer league).
+    On create, a Rescue league also needs ``rescue_subleague``.
     """
+    existing = instance is not None and instance.pk is not None
+    if existing:
+        submitted = cleaned_data.get("league_type")
+        if submitted is not None and submitted != instance.league_type and add_error is not None:
+            add_error("league_type", "The league type cannot be changed after creation.")
+        cleaned_data["league_type"] = instance.league_type
     league_type = cleaned_data.get("league_type")
     if league_type == League.Type.SOCCER:
         for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
@@ -123,12 +133,24 @@ def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
             current = getattr(instance, "bye_home_goals", None)
             cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
 
-    if league_type == League.Type.RESCUE and cleaned_data.get("rescue_subleague") in (None, ""):
-        if add_error is not None:
-            add_error("rescue_subleague", "Choose which Rescue league this competes in.")
-    elif league_type != League.Type.RESCUE:
-        cleaned_data["rescue_subleague"] = ""
+    if existing or league_type != League.Type.RESCUE:
+        cleaned_data.pop("rescue_subleague", None)
+    elif cleaned_data.get("rescue_subleague") in (None, "") and add_error is not None:
+        add_error("rescue_subleague", "Choose which Rescue league this competes in.")
     return cleaned_data
+
+
+def rescue_subleague_field():
+    """Create-only form field; the choice is stored by ``rescue.league_provisioning``."""
+    return forms.ChoiceField(
+        choices=[("", "---------"), *RescueLeagueConfig.Subleague.choices],
+        required=False,
+        help_text=(
+            "Rescue only: which of the five source leagues this competes in. A Main "
+            "competition stage and a Technical Challenge stage are created automatically. "
+            "Cannot be changed later."
+        ),
+    )
 
 
 class LeagueForm(forms.ModelForm):
@@ -144,7 +166,10 @@ class LeagueForm(forms.ModelForm):
     league_type = forms.ChoiceField(
         choices=League.Type.choices,
         initial=League.Type.SOCCER,
-        help_text="Choose Soccer, Rescue, or OnStage before setting app-specific options.",
+        help_text=(
+            "Choose Soccer, Rescue, or OnStage before setting app-specific options. "
+            "Cannot be changed after the league is created."
+        ),
     )
     points_win = forms.IntegerField(
         initial=SOCCER_POINTS_WIN_DEFAULT,
@@ -170,14 +195,7 @@ class LeagueForm(forms.ModelForm):
         min_value=0,
         help_text="Soccer only: goals credited to the team that gets a bye.",
     )
-    rescue_subleague = forms.ChoiceField(
-        choices=[("", "---------"), *League.RescueSubleague.choices],
-        required=False,
-        help_text=(
-            "Rescue only: which of the five source leagues this competes in. A Main "
-            "competition stage and a Technical Challenge stage are created automatically."
-        ),
-    )
+    rescue_subleague = rescue_subleague_field()
 
     class Meta:
         model = League
@@ -189,19 +207,18 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
-            "rescue_subleague",
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if (
-            not self.is_bound
-            and self.instance.pk
-            and self.instance.league_type == League.Type.SOCCER
-        ):
-            for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
-                if getattr(self.instance, field_name) is None:
-                    self.initial.setdefault(field_name, default)
+        if self.instance.pk:
+            # Type and subleague are fixed at creation (see clean_league_type_scoring).
+            self.fields["league_type"].disabled = True
+            del self.fields["rescue_subleague"]
+            if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
+                for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+                    if getattr(self.instance, field_name) is None:
+                        self.initial.setdefault(field_name, default)
 
     def clean(self):
         return clean_league_type_scoring(

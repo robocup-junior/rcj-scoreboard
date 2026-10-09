@@ -41,6 +41,7 @@ produced it.
 """
 
 import logging
+import secrets
 from uuid import uuid4
 
 from django.contrib import messages
@@ -49,14 +50,14 @@ from django.core.validators import MaxValueValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
-from django.http import Http404, HttpResponseForbidden, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, LeagueScopedMixin
+from core.mixins import HostRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
 from core.scopes import can_edit_tournament
@@ -78,6 +79,22 @@ DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip"})
 #: lowest raw score are dropped before averaging (an "Olympic trim") -- source:
 #: ``routes/api/ranking.js:18,791-797`` (``MINIMUM_REVIEWER = 5``).
 MINIMUM_REVIEWER = 5
+
+#: ``question_id`` is stored in ``CharField(max_length=64)`` columns
+#: (``RescueDocumentFile``/``RescueDocumentAnswerImage`` here,
+#: ``rescue.surveys.SurveyFileAnswer``) -- longer ids would pass on SQLite
+#: and fail with a DataError on PostgreSQL, so the shape validators reject
+#: them up front.
+QUESTION_ID_MAX_LENGTH = 64
+
+#: How much of ``question_id`` goes into an upload's storage directory.
+#: FileField's default ``max_length`` is 100, and a 64-char id plus the
+#: tournament/team prefix would leave no room for the filename (Django's
+#: storage raises SuspiciousFileOperation once the directory alone is too
+#: long). The storage name is never parsed back -- rows carry the full
+#: ``question_id`` -- so a prefix is enough to keep uploads grouped, and
+#: the storage backend truncates/uniquifies the filename to fit.
+UPLOAD_PATH_QUESTION_ID_CHARS = 32
 
 
 def _require_rescue_league(league):
@@ -106,7 +123,8 @@ def validate_blocks_shape(blocks):
     Block/question ids are minted by whoever authors the JSON (a UUID hex
     is a good default, e.g. ``uuid.uuid4().hex`` -- there is no rich
     client-side builder here to mint them automatically, see this module's
-    docstring). Any non-empty string id works; nothing here enforces UUID
+    docstring). Any non-empty string id of at most
+    ``QUESTION_ID_MAX_LENGTH`` characters works; nothing here enforces UUID
     format specifically.
 
     An optional ``weight`` key on a block (int or float, default 1 when
@@ -158,6 +176,10 @@ def validate_blocks_shape(blocks):
             if not question_id or not isinstance(question_id, str):
                 errors.append(
                     f"{qprefix}: missing or invalid 'question_id' (must be a non-empty string)."
+                )
+            elif len(question_id) > QUESTION_ID_MAX_LENGTH:
+                errors.append(
+                    f"{qprefix}: 'question_id' must be at most {QUESTION_ID_MAX_LENGTH} characters."
                 )
             elif question_id in seen_question_ids:
                 errors.append(f"{qprefix}: duplicate question_id '{question_id}'.")
@@ -212,9 +234,12 @@ def validate_blocks_shape(blocks):
 
 
 def rescue_document_file_path(instance, filename):
-    """media/rescue-documents/<tournament_id>/team/<team_id>/<question_id>/<filename>"""
+    """media/rescue-documents/<tournament_id>/team/<team_id>/<question_id prefix>/<filename>
+
+    See ``UPLOAD_PATH_QUESTION_ID_CHARS`` for why only a prefix of the id is used."""
     team = instance.document.profile.team
-    return f"rescue-documents/{team.league.tournament_id}/team/{team.id}/{instance.question_id}/{filename}"
+    qdir = instance.question_id[:UPLOAD_PATH_QUESTION_ID_CHARS]
+    return f"rescue-documents/{team.league.tournament_id}/team/{team.id}/{qdir}/{filename}"
 
 
 class RescueDocumentConfig(models.Model):
@@ -341,12 +366,21 @@ def _delete_rescue_document_file(sender, instance, **kwargs):
 
 
 def rescue_document_answer_image_path(instance, filename):
-    """media/rescue-documents/<tournament_id>/team/<team_id>/<question_id>/inline/<uuid>-<filename>"""
+    """media/rescue-documents/<tournament_id>/team/<team_id>/<question_id prefix>/inline/<hex>-<filename>
+
+    Only a short random prefix: the image is served through its
+    ``access_key`` capability URL, never by storage name, and the full
+    path has to fit FileField's 100-char ``max_length``."""
     team = instance.document.profile.team
+    qdir = instance.question_id[:UPLOAD_PATH_QUESTION_ID_CHARS]
     return (
         f"rescue-documents/{team.league.tournament_id}/team/{team.id}/"
-        f"{instance.question_id}/inline/{uuid4().hex}-{filename}"
+        f"{qdir}/inline/{uuid4().hex[:12]}-{filename}"
     )
+
+
+def _generate_answer_image_key():
+    return secrets.token_urlsafe(32)
 
 
 class RescueDocumentAnswerImage(models.Model):
@@ -371,6 +405,11 @@ class RescueDocumentAnswerImage(models.Model):
     )
     question_id = models.CharField(max_length=64)
     file = models.ImageField(upload_to=rescue_document_answer_image_path)
+    #: Capability key for the image-serving URL embedded in the answer HTML.
+    #: Unguessable so the stored HTML never needs the team portal token.
+    access_key = models.CharField(
+        max_length=43, unique=True, default=_generate_answer_image_key, editable=False
+    )
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -938,7 +977,9 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     upload validation rules as a ``picture``-type question
     (``RescueDocumentAnswerImageUploadForm``). Returns ``{"url": ...}`` on
     success for the client to insert into the Quill delta, matching the
-    source's ``res.url`` contract exactly."""
+    source's ``res.url`` contract -- the URL is the relative
+    ``RescueDocumentAnswerImageView`` capability path (keyed by the image's
+    ``access_key``), never a MEDIA_URL path and never the portal token."""
 
     def _caller_is_host(self, request):
         return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
@@ -971,4 +1012,31 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         image = RescueDocumentAnswerImage.objects.create(
             document=document, question_id=question_id, file=form.cleaned_data["file"]
         )
-        return JsonResponse({"url": image.file.url})
+        url = reverse(
+            "rescue:document_answer_image",
+            kwargs={"slug": self.tournament.slug, "key": image.access_key},
+        )
+        return JsonResponse({"url": url})
+
+
+class RescueDocumentAnswerImageView(TournamentScopedMixin, View):
+    """Serve one inline answer image by its unguessable ``access_key``.
+
+    The same stored answer HTML is shown to the team (portal token), hosts
+    and reviewers (session; reviewers may have no tournament membership),
+    so the URL itself is the capability: no session/visibility gate, and
+    no portal token embedded in the HTML (reviewers would otherwise hold an
+    edit token). A direct MEDIA_URL link would not work in production (no
+    media route outside DEBUG). The key must belong to an image in this
+    URL's tournament; anything else 404s."""
+
+    def get(self, request, *args, **kwargs):
+        image = get_object_or_404(
+            RescueDocumentAnswerImage,
+            access_key=kwargs["key"],
+            document__profile__team__league__tournament=self.tournament,
+        )
+        try:
+            return FileResponse(image.file.open("rb"))
+        except FileNotFoundError as exc:
+            raise Http404("Answer image is missing from storage.") from exc

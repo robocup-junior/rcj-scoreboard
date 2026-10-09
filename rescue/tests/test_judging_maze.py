@@ -87,6 +87,55 @@ def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
     assert run.raw_score == 10
     assert run.judge_log["LoPs"] == 0
     assert run.judge_log["tiles"] == payload["tiles"]
+    assert run.status == RescueRun.Status.SCORED
+
+
+def _post_maze(client, payload):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
+    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    resp = client.post(
+        _judge_url(tournament, stage.league, stage, run),
+        {"judge_log_json": json.dumps(payload)},
+    )
+    run.refresh_from_db()
+    return resp, run
+
+
+@pytest.mark.parametrize(
+    "noise",
+    [
+        {"rescue_kits": {"top": "x"}, "blue_visits": "abc"},
+        {"rescue_kits": [1], "blue_visits": [1]},
+        {"rescue_kits": {"top": None}, "blue_visits": None},
+    ],
+)
+def test_judge_maze_non_numeric_counts_score_as_zero(client, noise):
+    _resp, baseline = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": {"top": True}}}})
+
+    resp, run = _post_maze(
+        client, {"tiles": {"3,1,0": {"scored_victims": {"top": True}, **noise}}, "LoPs": "x"}
+    )
+    assert resp.status_code in (302, 303)
+    assert run.status == RescueRun.Status.SCORED
+    assert run.score == baseline.score
+
+
+def test_judge_maze_non_object_scored_victims_count_nothing(client):
+    resp, run = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": ["top"]}}})
+    assert resp.status_code in (302, 303)
+    assert run.score == 0
+
+
+@pytest.mark.parametrize("tile_events", [["scored_checkpoint"], "x", 1])
+def test_judge_maze_rejects_non_object_tile(client, tile_events):
+    resp, run = _post_maze(client, {"tiles": {"1,1,0": tile_events}})
+    assert resp.status_code in (302, 303)
+    assert "judge" in resp.url
+    assert run.score == 0
+    assert run.status == RescueRun.Status.PENDING
 
 
 def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):

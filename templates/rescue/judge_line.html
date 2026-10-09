@@ -34,9 +34,9 @@
     judge UI. Use "Manual edit instead" above for corrections.
   </div>
 {% else %}
-{{ map_definition|json_script:"map-definition-data" }}
+{{ path_tiles|json_script:"path-tiles-data" }}
 {{ judge_log|json_script:"judge-log-data" }}
-<div class="panel" data-line-judge data-checkpoint-count="{{ checkpoint_count }}">
+<div class="panel" data-line-judge data-checkpoint-count="{{ checkpoint_count }}" data-max-live-victims="{{ max_live_victims }}" data-max-dead-victims="{{ max_dead_victims }}">
   <div class="panel-body">
 
     <div class="row g-3 mb-3">

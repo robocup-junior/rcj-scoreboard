@@ -34,7 +34,7 @@
     judge UI. Use "Manual edit instead" above for corrections.
   </div>
 {% else %}
-<div class="panel" data-simulation-judge data-max-time-seconds="{{ max_time_seconds|default:'' }}">
+<div class="panel" data-simulation-judge data-max-time-seconds="{{ max_time_seconds }}">
   <form method="post" class="panel-body" novalidate data-simulation-judge-form>
     {% csrf_token %}
 

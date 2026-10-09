@@ -29,6 +29,7 @@ from rescue.models import (
     RescueReviewAssignment,
     RescueReviewBlock,
     RescueReviewQuestion,
+    RescueRun,
 )
 from rescue.portal import get_or_create_team_profile
 from rescue.ranking import compute_ranking
@@ -561,8 +562,9 @@ def test_compute_ranking_document_blend_mode_mixes_in_compute_document_score():
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
-    RescueRunFactory(stage=stage, team=team_a, score=100, adjustment=0, normalization_group="G")
-    RescueRunFactory(stage=stage, team=team_b, score=50, adjustment=0, normalization_group="G")
+    played = RescueRun.Status.SCORED
+    RescueRunFactory(stage=stage, team=team_a, score=100, normalization_group="G", status=played)
+    RescueRunFactory(stage=stage, team=team_b, score=50, normalization_group="G", status=played)
 
     block = RescueReviewBlockFactory(league=league, weight=1)
     question = RescueReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)

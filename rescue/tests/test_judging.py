@@ -21,11 +21,11 @@ from rescue.judging import calculate_line_score, calculate_maze_score, calculate
 def test_simulation_plain_entry_passes_through_unclamped():
     """A normal run: nothing near either clamp boundary.
 
-    7:23 = 443s, well under the 480s map duration; -1000 <= 340.
+    7:23 = 443s, well under the 600s cap; -1000 <= 340.
     Expect a straight passthrough: raw_score == score == 340,
     time_seconds == 7*60+23 == 443.
     """
-    result = calculate_simulation_score(score=340, minutes=7, seconds=23, max_time_seconds=480)
+    result = calculate_simulation_score(score=340, minutes=7, seconds=23)
     assert result == {"raw_score": 340, "score": 340, "time_seconds": 443}
 
 
@@ -40,23 +40,19 @@ def test_simulation_score_floor_clamps_at_minus_1000():
     assert result == {"raw_score": -1000, "score": -1000, "time_seconds": 180}
 
 
-def test_simulation_time_clamps_to_map_duration_cap():
+def test_simulation_time_clamps_to_600_seconds_by_default():
     """Source: simulation_2026.js:129-144 auto-stops the running stopwatch
-    at 600s (10:00) -- generalised here to the run's own
-    ``RescueMap.duration_seconds`` instead of a hardcoded 600 (see
-    calculate_simulation_score's docstring for why).
+    at 600s (10:00); models/simRun.js caps minutes at 10.
 
-    12:30 = 750s entered against a 600s map duration cap -> clamped to 600.
+    12:30 = 750s entered with no explicit cap -> clamped to 600.
     """
-    result = calculate_simulation_score(score=200, minutes=12, seconds=30, max_time_seconds=600)
+    result = calculate_simulation_score(score=200, minutes=12, seconds=30)
     assert result == {"raw_score": 200, "score": 200, "time_seconds": 600}
 
 
-def test_simulation_no_cap_when_max_time_seconds_omitted():
-    """``max_time_seconds=None`` (e.g. run has no map yet) skips the clock
-    cap entirely -- matches source behaviour when duration is unknown."""
-    result = calculate_simulation_score(score=50, minutes=20, seconds=0)
-    assert result == {"raw_score": 50, "score": 50, "time_seconds": 1200}
+def test_simulation_time_at_exactly_600_seconds_is_kept():
+    result = calculate_simulation_score(score=50, minutes=10, seconds=0)
+    assert result == {"raw_score": 50, "score": 50, "time_seconds": 600}
 
 
 # ---------------------------------------------------------------------------
