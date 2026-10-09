@@ -236,7 +236,8 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
         messages.success(request, f"Inspection saved for robot {self.robot.number}.")
-        return redirect(self.url("soccer:inspection_dashboard"))
+        # Stay put: inspectors check the robot's photos before moving on (#201).
+        return self.redirect_to_robot()
 
     def _initial_for(self, today):
         inspection = self.robot.inspections.filter(inspection_date=today).first()
