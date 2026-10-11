@@ -3,7 +3,7 @@
 Scope: ``RescueReviewBlock``/``RescueReviewQuestion``/``RescueReviewAssignment``
 model constraints and ``clean()`` validation, the
 ``validate_review_blocks_payload``/``sync_review_blocks`` config-builder
-pair, ``_document_scores_for_league``/``compute_document_score``
+pair, ``compute_document_scores``
 (Olympic-trimmed-mean score computation), and ``rescue.ranking``'s
 document-blend ranking mode.
 
@@ -35,8 +35,7 @@ from rescue.portal import get_or_create_team_profile
 from rescue.ranking import compute_ranking
 from rescue.review import (
     MINIMUM_REVIEWER,
-    _document_scores_for_league,
-    compute_document_score,
+    compute_document_scores,
     sync_review_blocks,
     validate_review_blocks_payload,
 )
@@ -437,7 +436,7 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
 
 
 # ---------------------------------------------------------------------------
-# _document_scores_for_league / compute_document_score
+# compute_document_scores
 # ---------------------------------------------------------------------------
 
 
@@ -448,7 +447,7 @@ def test_document_score_plain_average_below_minimum_reviewer_threshold():
     for score in (4, 6, 8):  # 3 reviewers (< MINIMUM_REVIEWER) -> plain average
         _submit_review(document, question, score, league=league)
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     assert result["block_titles"][0]["raw_score"] == Decimal(6)
     # sole team in the league -> normalizes against its own max -> 1.0
     assert result["score"] == Decimal(1)
@@ -463,7 +462,7 @@ def test_document_score_olympic_trims_min_and_max_at_minimum_reviewer_threshold(
     for score in scores:
         _submit_review(document, question, score, league=league)
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     # (1+5+6+7+10 - 1 - 10) / (5 - 2) == 18 / 3 == 6, not the plain mean (5.8)
     assert result["block_titles"][0]["raw_score"] == Decimal(6)
 
@@ -475,8 +474,8 @@ def test_document_score_normalizes_against_league_max_raw_score():
     _submit_review(_document_for(team_a), question, 10, league=league)
     _submit_review(_document_for(team_b), question, 5, league=league)
 
-    result_a = compute_document_score(team_a, league)
-    result_b = compute_document_score(team_b, league)
+    scores = compute_document_scores(league)
+    result_a, result_b = scores[team_a.id], scores[team_b.id]
     assert result_a["score"] == Decimal(1)
     assert result_b["score"] == Decimal("0.5")
 
@@ -488,7 +487,7 @@ def test_document_score_ignores_review_from_reviewer_since_revoked():
     reviewer_user = _submit_review(document, question, 10, league=league)
     RescueDocumentReviewer.objects.filter(user=reviewer_user, league=league).delete()
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     assert result["block_titles"][0]["raw_score"] == Decimal(0)
     assert result["score"] == Decimal(0)
 
@@ -499,7 +498,7 @@ def test_document_score_ignores_draft_review_without_submitted_at():
     document = _document_for(team)
     _submit_review(document, question, 10, league=league, submitted=False)
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     assert result["block_titles"][0]["raw_score"] == Decimal(0)
     assert result["score"] == Decimal(0)
 
@@ -510,7 +509,7 @@ def test_document_score_zero_weight_block_contributes_nothing():
     document = _document_for(team)
     _submit_review(document, question, 10, league=league)
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     assert result["score"] == Decimal(0)
     assert result["block_titles"] == []
 
@@ -521,13 +520,13 @@ def test_document_score_team_without_any_document_gets_zero_result_not_a_crash()
     team_without_doc = TeamFactory(league=league)
     _submit_review(_document_for(team_with_doc), question, 10, league=league)
 
-    result = compute_document_score(team_without_doc, league)
+    result = compute_document_scores(league)[team_without_doc.id]
     assert result["score"] == Decimal(0)
     assert result["block_titles"][0]["raw_score"] == Decimal(0)
     assert result["block_titles"][0]["normalized_score"] == Decimal(0)
 
     # the team that does have a document is unaffected by its neighbor.
-    assert compute_document_score(team_with_doc, league)["score"] == Decimal(1)
+    assert compute_document_scores(league)[team_with_doc.id]["score"] == Decimal(1)
 
 
 def test_document_score_applies_penalty_percent_multiplier():
@@ -536,7 +535,7 @@ def test_document_score_applies_penalty_percent_multiplier():
     document = _document_for(team, penalty_percent=20)
     _submit_review(document, question, 10, league=league)
 
-    result = compute_document_score(team, league)
+    result = compute_document_scores(league)[team.id]
     # 10 * (100 - 20) / 100 == 8; sole team -> normalizes to itself -> 1.0
     assert result["block_titles"][0]["raw_score"] == Decimal(8)
     assert result["score"] == Decimal(1)
@@ -547,9 +546,7 @@ def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
     gets a well-formed zero row, never a KeyError/crash."""
     league = LeagueFactory()
     team = TeamFactory(league=league)
-    assert _document_scores_for_league(league) == {
-        team.id: {"score": Decimal(0), "block_titles": []}
-    }
+    assert compute_document_scores(league) == {team.id: {"score": Decimal(0), "block_titles": []}}
 
 
 # ---------------------------------------------------------------------------
@@ -557,7 +554,7 @@ def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
 # ---------------------------------------------------------------------------
 
 
-def test_compute_ranking_document_blend_mode_mixes_in_compute_document_score():
+def test_compute_ranking_document_blend_mode_mixes_in_document_scores():
     stage = _run_stage()
     league = stage.league
     team_a = TeamFactory(league=league, name="A")

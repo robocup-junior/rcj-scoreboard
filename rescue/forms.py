@@ -720,6 +720,19 @@ class RescueRunForm(forms.ModelForm):
             self.add_error("field", "Field must belong to this tournament.")
         if map_ is not None and map_.stage_id != self.stage.pk:
             self.add_error("map", "Map must belong to this stage.")
+        status = cleaned.get("status")
+        has_result = cleaned.get("score") or cleaned.get("time_seconds")
+        if status in RescueRun.UNPLAYED_STATUSES and has_result:
+            if "status" in self.changed_data:
+                self.add_error(
+                    "status",
+                    "A run with a score or time is played: choose Running, Scored or Signed "
+                    "(unplayed runs are not ranked), or clear the score and time.",
+                )
+            else:
+                cleaned["status"] = RescueRun.status_for_result(
+                    status, cleaned.get("score"), cleaned.get("time_seconds")
+                )
         return cleaned
 
     def save(self, commit=True):

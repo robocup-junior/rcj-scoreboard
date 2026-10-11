@@ -109,27 +109,22 @@ def compute_technical_challenge_scores(stage):
     return result
 
 
-def compute_technical_challenge_score(team, league):
-    """Return ``{"raw": Decimal, "score": Decimal}`` for ``team`` in
-    ``league``, summed across every Technical challenge stage in the
-    league (normally at most one). ``score`` is 0..1 normalized, ready to
-    blend into ``GAMES_DOCUMENT_CHALLENGE``."""
+def compute_league_technical_challenge_scores(league):
+    """Return ``{team_id: {"raw": Decimal, "score": Decimal}}`` summed
+    across every Technical challenge stage in ``league`` (normally at most
+    one). ``score`` is 0..1 normalized per stage, ready to blend into
+    ``GAMES_DOCUMENT_CHALLENGE``; a league without such a stage yields
+    an empty dict."""
     stages = league.stages.filter(
         league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
     )
-    raw_total = Decimal(0)
-    score_total = Decimal(0)
-    found = False
+    totals = {}
     for stage in stages:
-        entry = compute_technical_challenge_scores(stage).get(team.id)
-        if entry is None:
-            continue
-        found = True
-        raw_total += entry["raw"]
-        score_total += entry["score"]
-    if not found:
-        return {"raw": Decimal(0), "score": Decimal(0)}
-    return {"raw": raw_total, "score": score_total}
+        for team_id, entry in compute_technical_challenge_scores(stage).items():
+            total = totals.setdefault(team_id, {"raw": Decimal(0), "score": Decimal(0)})
+            total["raw"] += entry["raw"]
+            total["score"] += entry["score"]
+    return totals
 
 
 class RescueTechnicalChallengeScoreForm(forms.Form):

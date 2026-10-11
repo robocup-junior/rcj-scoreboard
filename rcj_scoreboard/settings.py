@@ -177,6 +177,10 @@ EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 # Seconds before a blocking SMTP connect/send gives up.
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+# Wall-clock budget for one bulk mail request; teams not reached in time are
+# reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
+# gunicorn worker timeout (120 s in scripts/start-web.sh).
+MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(

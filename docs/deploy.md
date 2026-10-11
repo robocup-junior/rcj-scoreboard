@@ -3,7 +3,8 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded robot photos.
+with named volumes for the database and for uploaded files (robot photos,
+Rescue cabinet/document/survey uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -16,8 +17,11 @@ House style matches `rcj-slot-manager`.
    Required: `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, `ALLOWED_HOSTS`,
    `CSRF_TRUSTED_ORIGINS`, plus the mail settings (magic-link login
    sends email; without a working SMTP host nobody can log in).
-   Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds a stalled SMTP
-   connection so a bulk mail send cannot hang a web worker.
+   Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
+   connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
+   mail request: teams not reached in time are listed for a resend instead
+   of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
+   `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
@@ -109,10 +113,11 @@ House style matches `rcj-slot-manager`.
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
   spec §15). `DJANGO_LOG_LEVEL` controls verbosity; `LOG_JSON=0`
   switches back to plain lines if needed.
-- **Uploaded photos** live in the `media_data` volume mounted at
-  `/data/media` (`MEDIA_ROOT`). They are private tournament content
-  served through an authorization-checked Django view — the proxy must
-  NOT serve `/media/` directly.
+- **Uploaded files** (robot photos, Rescue cabinet, document and survey
+  uploads) live in the `media_data` volume mounted at `/data/media`
+  (`MEDIA_ROOT`). They are private tournament content served through
+  authorization-checked Django views — the proxy must NOT serve `/media/`
+  directly.
 - **Database** lives in the `postgres_data` volume. Backups (nightly
   `pg_dump` + tournament-window hourly) are tracked separately in
   issue #39 and are not part of this stack yet.

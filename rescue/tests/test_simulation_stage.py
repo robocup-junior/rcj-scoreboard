@@ -362,6 +362,72 @@ def test_run_edit_updates_simulation_run_without_map(client):
     assert run.map_id is None
 
 
+def _edit_url(tournament, stage, run):
+    return reverse(
+        "rescue:stage_run_edit",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+            "run_pk": run.pk,
+        },
+    )
+
+
+def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
+    """A typed result must not leave the run PENDING, where rankings ignore it."""
+    tournament = TournamentFactory(is_public=False)
+    stage = _sim_stage(tournament)
+    field = RescueFieldFactory(tournament=tournament)
+    run = RescueRun.objects.create(stage=stage, field=field, team=TeamFactory(league=stage.league))
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.post(
+        _edit_url(tournament, stage, run),
+        {
+            "field": field.pk,
+            "score": 42,
+            "time_seconds": 60,
+            "status": RescueRun.Status.PENDING,
+            "adjustment": 0,
+        },
+    )
+
+    assert resp.status_code in (302, 303), resp.content
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.SCORED
+
+
+def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _sim_stage(tournament)
+    field = RescueFieldFactory(tournament=tournament)
+    run = RescueRun.objects.create(
+        stage=stage,
+        field=field,
+        team=TeamFactory(league=stage.league),
+        score=5,
+        status=RescueRun.Status.SCORED,
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.post(
+        _edit_url(tournament, stage, run),
+        {
+            "field": field.pk,
+            "score": 5,
+            "time_seconds": 0,
+            "status": RescueRun.Status.PENDING,
+            "adjustment": 0,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert "status" in resp.context["form"].errors
+    run.refresh_from_db()
+    assert run.status == RescueRun.Status.SCORED
+
+
 # ---------------------------------------------------------------------------
 # Ranking works for a Simulation run stage (RUN_STAGE_TYPES already generic)
 # ---------------------------------------------------------------------------

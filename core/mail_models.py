@@ -12,11 +12,10 @@ Scoreboard has no async task runner (no Celery/RQ/django-q in
 send now") is to send inline in the request, exactly like
 ``core.auth_views``'s magic-link email — see ``core.mail_views`` for the
 send path. A bulk compose to N teams therefore sends N emails
-synchronously in one request (acceptable at tournament team-count scale).
-**Known limitation**: nothing drains ``reserved_for`` scheduled sends —
-there is no background worker, so a scheduled row is created ``QUEUED``
-and simply sits there until a future scheduler lands; this is documented
-here rather than silently pretended to work.
+synchronously in one request, bounded per SMTP operation by
+``EMAIL_TIMEOUT`` and per request by ``MAIL_BATCH_SECONDS``. There is no
+scheduled ("send later") sending: without a background worker nothing
+could drain it.
 
 Models physically live here (not ``core/models.py``) alongside their
 views (``core/mail_views.py``), matching the file-layout convention the
@@ -64,12 +63,6 @@ class OutboundEmail(models.Model):
     html_body = models.TextField()
     plain_body = models.TextField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
-    reserved_for = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Scheduled send time; null means send now. No scheduler drains this "
-        "yet — see module docstring.",
-    )
     click_map = models.JSONField(default=dict, blank=True)
     events = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

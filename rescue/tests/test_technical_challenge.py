@@ -23,7 +23,7 @@ from rescue.constants import (
 )
 from rescue.technical_challenge import (
     RescueTechnicalChallengeScore,
-    compute_technical_challenge_score,
+    compute_league_technical_challenge_scores,
     compute_technical_challenge_scores,
 )
 from rescue.tests.test_views import _member, _rescue_league, _run_stage
@@ -87,7 +87,7 @@ def test_score_unique_per_stage_and_team():
 
 
 # ---------------------------------------------------------------------------
-# compute_technical_challenge_scores / compute_technical_challenge_score
+# compute_technical_challenge_scores / compute_league_technical_challenge_scores
 # ---------------------------------------------------------------------------
 
 
@@ -133,25 +133,21 @@ def test_scores_all_zero_normalizes_everyone_to_one():
     assert result[team_b.id]["score"] == Decimal(1)
 
 
-def test_compute_technical_challenge_score_for_team_and_league():
+def test_league_technical_challenge_scores_cover_every_team():
     stage = _tc_stage()
     league = stage.league
     team = TeamFactory(league=league)
     RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(20))
 
-    assert compute_technical_challenge_score(team, league) == {
-        "raw": Decimal(20),
-        "score": Decimal(1),
+    assert compute_league_technical_challenge_scores(league) == {
+        team.id: {"raw": Decimal(20), "score": Decimal(1)}
     }
 
 
-def test_compute_technical_challenge_score_without_any_stage_returns_zero():
+def test_league_technical_challenge_scores_without_any_stage_are_empty():
     league = _rescue_league(TournamentFactory())
-    team = TeamFactory(league=league)
-    assert compute_technical_challenge_score(team, league) == {
-        "raw": Decimal(0),
-        "score": Decimal(0),
-    }
+    TeamFactory(league=league)
+    assert compute_league_technical_challenge_scores(league) == {}
 
 
 # ---------------------------------------------------------------------------

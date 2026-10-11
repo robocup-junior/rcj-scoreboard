@@ -284,6 +284,17 @@ class RescueRun(models.Model):
         minutes, seconds = divmod(self.time_seconds, 60)
         return f"{minutes:02d}:{seconds:02d}"
 
+    #: Statuses of a run that has not been played; such runs are not ranked.
+    UNPLAYED_STATUSES = (Status.PENDING, Status.READY)
+
+    @classmethod
+    def status_for_result(cls, status, score, time_seconds):
+        """A run that carries a result (score or time) counts as played: an
+        unplayed status is advanced to SCORED so the result is ranked."""
+        if status in cls.UNPLAYED_STATUSES and (score or time_seconds):
+            return cls.Status.SCORED
+        return status
+
     def clean(self):
         super().clean()
         if self.stage_id:
@@ -313,7 +324,7 @@ class RescueRankingConfig(models.Model):
     All four source ranking modes are offered. ``GAMES_DOCUMENT_CHALLENGE``
     blends in a Technical Challenge score (source:
     ``getTechnicalChallengeScore``, ``rescue.technical_challenge.
-    compute_technical_challenge_score``) alongside the document review
+    compute_league_technical_challenge_scores``) alongside the document review
     score. See ``rescue/ranking.py``.
     """
 

@@ -399,6 +399,17 @@ def test_reimport_updates_the_same_run_without_duplicating(mongo_db):
     assert run.team.name == "Line Beta"
 
 
+def test_imported_run_with_a_result_but_unstarted_status_is_ranked(mongo_db):
+    db, competition_id = mongo_db
+    run_id = _add_second_line_run_on_same_slot(db, competition_id, score=180)
+    db.lineruns.update_one({"_id": run_id}, {"$set": {"status": 0, "started": False}})
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)
+
+    run = RescueRun.objects.get(external_ref__cms_run_id=str(run_id))
+    assert run.status == RescueRun.Status.SCORED
+
+
 def test_existing_soccer_league_with_same_name_is_not_converted(mongo_fixture):
     tournament = TournamentFactory()
     soccer = LeagueFactory(tournament=tournament, name="Rescue Line", abbrev="RL")

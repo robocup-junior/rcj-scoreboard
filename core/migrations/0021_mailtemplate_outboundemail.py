@@ -35,7 +35,6 @@ class Migration(migrations.Migration):
                 ('html_body', models.TextField()),
                 ('plain_body', models.TextField()),
                 ('status', models.CharField(choices=[('queued', 'Queued'), ('sent', 'Sent'), ('opened', 'Opened'), ('clicked', 'Clicked'), ('error', 'Error')], default='queued', max_length=10)),
-                ('reserved_for', models.DateTimeField(blank=True, help_text='Scheduled send time; null means send now. No scheduler drains this yet — see module docstring.', null=True)),
                 ('click_map', models.JSONField(blank=True, default=dict)),
                 ('events', models.JSONField(blank=True, default=list)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),

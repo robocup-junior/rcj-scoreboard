@@ -1040,7 +1040,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
     so does a granted reviewer in a league that has never assigned
     *anyone* to *any* block yet (see ``_assigned_block_ids``'s
     docstring). Save-as-draft (``submitted_at`` stays null) / submit
-    (stamps ``submitted_at``) actions -- ``compute_document_score``
+    (stamps ``submitted_at``) actions -- ``compute_document_scores``
     counts submitted reviews only."""
 
     template_name = "rescue/document_review_form.html"
@@ -1222,21 +1222,20 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
 # ---------------------------------------------------------------------------
 
 
-def _document_scores_for_league(league):
+def compute_document_scores(league):
     """Compute every team's document score for ``league`` in one pass --
+    gated to submitted reviews from currently authorized reviewers,
     Olympic-trimmed-mean per question at/above ``MINIMUM_REVIEWER``
-    reviewers, plain-averaged below it, summed per block, penalty-
-    adjusted, normalized against the league's per-block maximum, and
-    weighted.
+    reviewers, plain-averaged below it, summed per block, penalty-adjusted
+    (``RescueTeamDocument.penalty_percent``), normalized against the
+    league's per-block maximum, and weighted.
 
-    Internal; ``compute_document_score`` and ``rescue.ranking`` both need
-    a single team's score, but the per-block normalization divides by
-    the MAX raw score across the *whole league*, so computing one team
-    in isolation would still require this whole pass -- callers should
-    go through ``compute_document_score``, not this function, unless
-    they genuinely need every team's score at once.
+    League-wide by necessity: the per-block normalization divides by the
+    MAX raw score across the whole league, so one team's score cannot be
+    computed in isolation.
 
-    Returns ``{team_id: {"score": Decimal, "block_titles": [...]}}``."""
+    Returns ``{team_id: {"score": Decimal, "block_titles": [...]}}`` with a
+    zero entry for every team in the league."""
     review_blocks = RescueReviewBlock.objects.filter(league=league).prefetch_related("questions")
     teams = list(league.teams.all())
     zero_result = {team.id: {"score": Decimal(0), "block_titles": []} for team in teams}
@@ -1326,15 +1325,3 @@ def _document_scores_for_league(league):
             )
         result[team.id] = {"score": total, "block_titles": block_titles}
     return result
-
-
-def compute_document_score(team, league):
-    """Return ``{"score": Decimal, "block_titles": [...]}`` for ``team``
-    in ``league``, gated to submitted reviews from currently authorized
-    reviewers only, Olympic-trimmed per question at/above
-    ``MINIMUM_REVIEWER`` reviewers, plain-averaged below it, summed per
-    block, penalty-adjusted (``RescueTeamDocument.penalty_percent``),
-    normalized against the league's per-block maximum, and weighted."""
-    return _document_scores_for_league(league).get(
-        team.id, {"score": Decimal(0), "block_titles": []}
-    )

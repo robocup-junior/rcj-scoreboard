@@ -389,6 +389,30 @@ def test_smtp_backend_uses_bounded_email_timeout():
     assert connection.timeout is not None and connection.timeout > 0
 
 
+def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settings, monkeypatch):
+    settings.MAIL_BATCH_SECONDS = 5
+    clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
+    monkeypatch.setattr("core.mail_views.time.monotonic", lambda: next(clock))
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
+        for i in range(3)
+    ]
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _compose_url(tournament),
+        {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
+        follow=True,
+    )
+
+    assert len(mail.outbox) == 1
+    assert OutboundEmail.objects.count() == 1
+    msgs = [str(m) for m in get_messages(resp.wsgi_request)]
+    assert any("2 team(s) were not emailed" in m for m in msgs)
+
+
 # ---------------------------------------------------------------------------
 # MailSentLogView / MailDetailView
 # ---------------------------------------------------------------------------

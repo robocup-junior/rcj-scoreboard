@@ -74,7 +74,7 @@ DOCUMENT_QUESTION_TYPES = frozenset(
 )
 DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip"})
 
-#: Below this many reviewers who scored a given question, compute_document_score
+#: Below this many reviewers who scored a given question, compute_document_scores
 #: falls back to a plain average; at or above it, the single highest and single
 #: lowest raw score are dropped before averaging (an "Olympic trim") -- source:
 #: ``routes/api/ranking.js:18,791-797`` (``MINIMUM_REVIEWER = 5``).
@@ -128,7 +128,7 @@ def validate_blocks_shape(blocks):
     format specifically.
 
     An optional ``weight`` key on a block (int or float, default 1 when
-    absent) feeds ``compute_document_score``'s per-block weighting -- a
+    absent) feeds ``compute_document_scores``'s per-block weighting -- a
     block with ``weight: 0`` is excluded from scoring entirely (source:
     ``routes/api/ranking.js:720``, ``if (block.weight == 0) continue;``).
     """
@@ -478,11 +478,11 @@ class RescueDocumentReview(models.Model):
     shape, but every value is the reviewer's raw numeric rating for a
     ``scale``-type question (source only ever scores ``type == "scale"``
     questions -- ``routes/api/ranking.js:727``; non-scale question ids are
-    simply never read by ``compute_document_score``). ``submitted_at`` is
+    simply never read by ``compute_document_scores``). ``submitted_at`` is
     scoreboard-only: the source review row is always "live" the instant
     it's saved, with no draft/final distinction -- adding one here lets a
     reviewer save partial progress without it counting toward
-    ``compute_document_score`` yet (see that function's
+    ``compute_document_scores`` yet (see that function's
     ``submitted_at__isnull=False`` filter).
 
     Unlike the source, this model has **no per-review penalty field**: the

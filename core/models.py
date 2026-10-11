@@ -141,6 +141,9 @@ class Tournament(models.Model):
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
+    # Deprecated: nothing reads these since scoring moved onto League
+    # (League.scoring() falls back to the SOCCER_POINTS_* defaults). Kept only
+    # until a follow-up migration drops them; do not add new readers.
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
@@ -273,6 +276,10 @@ class League(models.Model):
             ),
             models.UniqueConstraint(
                 fields=["tournament", "order"], name="core_league_tournament_order_uniq"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(league_type__in=["soccer", "rescue", "onstage"]),
+                name="core_league_type_valid",
             ),
         ]
 

@@ -22,6 +22,9 @@ def backfill_soccer_league_scoring(apps, schema_editor):
 
 
 def noop_reverse(apps, schema_editor):
+    # Leaves the copied points on the leagues: after a rollback they are
+    # indistinguishable from points set explicitly, which is harmless because
+    # the pre-0020 code reads the tournament's points and ignores league ones.
     pass
 
 
@@ -47,4 +50,11 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.RunPython(backfill_soccer_league_scoring, noop_reverse),
+        migrations.AddConstraint(
+            model_name="league",
+            constraint=models.CheckConstraint(
+                condition=models.Q(league_type__in=["soccer", "rescue", "onstage"]),
+                name="core_league_type_valid",
+            ),
+        ),
     ]

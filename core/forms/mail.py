@@ -8,7 +8,7 @@ from core.richtext import sanitize_host_html
 
 
 class MailComposeForm(forms.Form):
-    """Team picker + subject/body + optional schedule time. ``teams`` is a
+    """Team picker + subject/body. ``teams`` is a
     plain multi-select fallback (Teams' filter-chip UI, per
     templates/team/list_all.html, has not landed yet -- no chip markup to
     reuse) scoped to the current tournament's teams in ``__init__``.

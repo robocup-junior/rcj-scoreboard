@@ -12,25 +12,26 @@ All four source ranking modes are supported:
 - ``MEAN_OF_NORMALIZED_BEST_N_GAMES``
 - ``MEAN_OF_NORMALIZED_BEST_N_GAMES_NORMALIZED_DOCUMENT`` (0.8 * normalized
   game mean + 0.2 * document review score, both ~0..1-scaled -- source:
-  ``routes/api/ranking.js:210-211``; document score via
-  ``rescue.review.compute_document_score``)
+  ``routes/api/ranking.js:210-211``; document scores via
+  ``rescue.review.compute_document_scores``)
 - ``GAMES_DOCUMENT_CHALLENGE`` (0.6 * normalized game mean + 0.2 * document
   review score + 0.2 * Technical Challenge score, source:
-  ``routes/api/ranking.js:213-214``; Technical Challenge score via
-  ``rescue.technical_challenge.compute_technical_challenge_score``, itself
+  ``routes/api/ranking.js:213-214``; Technical Challenge scores via
+  ``rescue.technical_challenge.compute_league_technical_challenge_scores``,
   normalized 0..1 against the league's max raw score)
 
+Document and Technical Challenge scores are computed once per ranking for
+the whole league, not per team.
+
 Per-run victim tallies (the source's NL ``liveVictim``/``deadVictim`` lists
-and WL ``rescueOrder``) are also out of scope: scoreboard's ``RescueRun``
-stores a single aggregate ``score``/``raw_score`` per run (Phase 3's tile-
-by-tile judge-scoring UI was not ported), so there is no per-victim detail
-to tally. Ranking by score/time is unaffected by this.
+and WL ``rescueOrder``) are out of scope: the ranking reads only each
+run's aggregate ``score``/``time_seconds``; the judge event log
+(``RescueRun.judge_log``) is not tallied here.
 """
 
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 from rescue.models import RescueRankingConfig, RescueRun
 
 #: Only runs that actually took place count toward the ranking. PENDING/
@@ -70,27 +71,19 @@ def effective_score(run):
 
 def _document_scores(league):
     """``{team_id: Decimal}`` document scores for the whole league, one pass."""
-    from rescue.review import _document_scores_for_league
+    from rescue.review import compute_document_scores
 
-    return {
-        team_id: entry["score"] for team_id, entry in _document_scores_for_league(league).items()
-    }
+    return {team_id: entry["score"] for team_id, entry in compute_document_scores(league).items()}
 
 
 def _technical_challenge_scores(league):
-    """``{team_id: Decimal}`` normalized Technical Challenge scores, summed
-    across the league's challenge stages -- the league-wide equivalent of
-    ``rescue.technical_challenge.compute_technical_challenge_score``."""
-    from rescue.technical_challenge import compute_technical_challenge_scores
+    """``{team_id: Decimal}`` normalized Technical Challenge scores."""
+    from rescue.technical_challenge import compute_league_technical_challenge_scores
 
-    totals = {}
-    stages = league.stages.filter(
-        league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
-    )
-    for challenge_stage in stages:
-        for team_id, entry in compute_technical_challenge_scores(challenge_stage).items():
-            totals[team_id] = totals.get(team_id, Decimal(0)) + entry["score"]
-    return totals
+    return {
+        team_id: entry["score"]
+        for team_id, entry in compute_league_technical_challenge_scores(league).items()
+    }
 
 
 def compute_ranking(stage, *, config=None):

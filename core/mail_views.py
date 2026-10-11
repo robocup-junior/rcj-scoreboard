@@ -36,7 +36,9 @@ import logging
 import re
 import secrets
 import smtplib
+import time
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMultiAlternatives, get_connection
@@ -143,21 +145,13 @@ def _prepare_portal_link(request, team, tracking_token, *texts) -> tuple[str, di
     """If any of ``texts`` (the raw, not-yet-substituted template pieces)
     references ``${portal_url}``, mint a click-tracked redirect URL for
     the team's portal link and return ``(value, click_map)``. Otherwise
-    return ``("", {})`` — no need to touch ``rescue`` (and no need to
-    lazily create a ``RescueTeamProfile``, see ``rescue.portal``) for a
-    template that never uses the variable.
-
-    Local import: ``core`` must not hard-depend on ``rescue`` being
-    installed (matches the deferred-import precedent already used for
-    cross-app edges elsewhere in this codebase, e.g. ``rescue/portal.py``
-    itself deferring its own ``reverse`` import).
+    return ``("", {})`` — no need to lazily create a ``RescueTeamProfile``
+    (see ``rescue.portal``) for a template that never uses the variable.
     """
     if not any("${portal_url}" in (text or "") for text in texts):
         return "", {}
-    try:
-        from rescue.portal import team_portal_url
-    except ImportError:
-        return "", {}
+    from rescue.portal import team_portal_url
+
     raw_url = team_portal_url(request, team)
     link_key = secrets.token_urlsafe(8)
     click_url = request.build_absolute_uri(
@@ -173,14 +167,20 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
-def _report_compose_result(request, *, sent, errors, skipped) -> None:
+def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
     if errors:
         messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
     if skipped:
         messages.warning(request, f"Skipped {skipped} team(s) with no mentor email on file.")
-    if not (sent or errors or skipped):
+    if unsent:
+        messages.error(
+            request,
+            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} team(s) were not emailed. "
+            "Check the sent log and send again to the remaining teams.",
+        )
+    if not (sent or errors or skipped or unsent):
         messages.warning(request, "No recipients selected.")
 
 
@@ -196,6 +196,11 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
     picker (``?template=<pk>`` prefills subject/body) + subject/body
     fields. POST: sends synchronously to every selected team's
     ``mentor_email``, skipping and counting teams with none on file.
+
+    Each SMTP operation is bounded by ``EMAIL_TIMEOUT``; the whole batch by
+    ``MAIL_BATCH_SECONDS`` (kept below the gunicorn worker timeout). Teams
+    not reached before the deadline get no OutboundEmail row and are
+    reported, so the host can resend to exactly those.
     """
 
     template_name = "mail/compose.html"
@@ -230,7 +235,8 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
         plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
-        sent = errors = skipped = 0
+        sent = errors = skipped = unsent = 0
+        deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
 
         connection = get_connection()
         _open_connection(connection)
@@ -238,6 +244,9 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
             for team in teams:
                 if not team.mentor_email:
                     skipped += 1
+                    continue
+                if time.monotonic() >= deadline:
+                    unsent += 1
                     continue
 
                 tracking_token = secrets.token_urlsafe(32)
@@ -273,7 +282,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
         finally:
             connection.close()
 
-        _report_compose_result(request, sent=sent, errors=errors, skipped=skipped)
+        _report_compose_result(request, sent=sent, errors=errors, skipped=skipped, unsent=unsent)
         return redirect("tournament:mail_sent_log", slug=self.tournament.slug)
 
 

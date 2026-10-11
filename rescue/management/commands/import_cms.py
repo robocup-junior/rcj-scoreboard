@@ -696,7 +696,9 @@ def _import_runs(
             # fall back to score so an unadjusted maze run round-trips.
             "raw_score": int(doc.get("raw_score", doc.get("score", 0)) or 0),
             "time_seconds": time_seconds,
-            "status": _map_run_status(doc),
+            "status": RescueRun.status_for_result(
+                _map_run_status(doc), int(doc.get("score") or 0), time_seconds
+            ),
             "adjustment": adjustment,
             "comment": doc.get("comment") or "",
             # start_time is intentionally NOT set from CMS: CMS's
