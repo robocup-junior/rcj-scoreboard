@@ -1,12 +1,13 @@
 """Volunteer manager: host-configurable roles and past events, volunteer profiles,
-their ranked preferences, and the roles they were actually assigned.
+their ranked role preferences, and the roles they were actually assigned.
 
-Leagues are the tournament's own ``core.League`` rows, so staffing and competition
-never drift apart.
+Roles belong to the tournament's own ``core.League`` rows (or to none: general roles),
+so staffing and competition never drift apart. A volunteer never picks a league: their
+league family follows from their first league-bound role, unless a host overrides it.
 
 Lives beside ``core.models`` (which imports it, so Django registers these under the
 ``core`` app label) only to keep that module readable. FKs are declared as strings so
-this module never imports ``core.models`` back.
+this module never imports ``core.models`` back at import time.
 """
 
 from django.conf import settings
@@ -17,11 +18,18 @@ from django.core.validators import (
     MinValueValidator,
 )
 from django.db import models
+from django.db.models import F, OuterRef, Subquery, Value
+from django.db.models.functions import Coalesce, NullIf
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django_countries.fields import CountryField
 
-MAX_RANK = 20
+
+def league_type_choices():
+    """``League.Type``, read lazily: ``core.models`` imports this module."""
+    from core.models import League
+
+    return League.Type.choices
 
 
 class VolunteerRole(models.Model):
@@ -75,7 +83,12 @@ class VolunteerRole(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.league.name} · {self.name}" if self.league_id else self.name
+        return self.label
+
+    @property
+    def label(self) -> str:
+        """``RMZ Judge``: the league's short name in front; general roles stay bare."""
+        return f"{self.league.abbrev} {self.name}" if self.league_id else self.name
 
     def clean(self):
         super().clean()
@@ -107,6 +120,27 @@ class VolunteerEvent(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.year})"
+
+
+class VolunteerQuerySet(models.QuerySet):
+    def with_league_types(self):
+        """Annotate ``auto_league_type`` and ``effective_league_type``.
+
+        Auto is the league family of the best-ranked preferred role that has a league;
+        general roles say nothing about it, so they are skipped. A stored ``league_type``
+        (the host's override) wins. A subquery, because a join would multiply the rows.
+        """
+        return self.annotate(
+            auto_league_type=Subquery(
+                VolunteerRolePreference.objects.filter(
+                    volunteer=OuterRef("pk"), role__league__isnull=False
+                )
+                .order_by("rank")
+                .values("role__league__league_type")[:1]
+            )
+        ).annotate(
+            effective_league_type=Coalesce(NullIf(F("league_type"), Value("")), "auto_league_type")
+        )
 
 
 class Volunteer(models.Model):
@@ -179,19 +213,27 @@ class Volunteer(models.Model):
         related_name="volunteer_records",
         help_text="Login account, so the volunteer can be granted access to this tournament.",
     )
-    assigned_league = models.ForeignKey(
-        "core.League",
-        on_delete=models.SET_NULL,
-        null=True,
+    league_type = models.CharField(
+        max_length=16,
+        choices=league_type_choices,
         blank=True,
-        related_name="assigned_volunteers",
-        help_text="The league this volunteer actually works in, whatever they asked for.",
+        default="",
+        help_text=(
+            "Leave on Auto to follow the league of the first preferred role; pick one to "
+            "override it."
+        ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = VolunteerQuerySet.as_manager()
 
     class Meta:
         ordering = ["last_name", "first_name", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(league_type__in=["", "soccer", "rescue", "onstage"]),
+                name="core_volunteer_league_type_valid",
+            ),
             models.UniqueConstraint(
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
@@ -246,45 +288,8 @@ def next_external_id(tournament) -> str:
     return str(highest + 1)
 
 
-class VolunteerLeaguePreference(models.Model):
-    """A ranked league wish; 1 = first choice."""
-
-    volunteer = models.ForeignKey(
-        Volunteer, on_delete=models.CASCADE, related_name="league_preferences"
-    )
-    league = models.ForeignKey(
-        "core.League", on_delete=models.CASCADE, related_name="volunteer_preferences"
-    )
-    rank = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(1), MaxValueValidator(MAX_RANK)],
-        help_text="1 = first choice.",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["rank", "id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["volunteer", "league"], name="core_volleaguepref_volunteer_league_uniq"
-            ),
-            models.UniqueConstraint(
-                fields=["volunteer", "rank"], name="core_volleaguepref_volunteer_rank_uniq"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.volunteer} #{self.rank} {self.league}"
-
-    def clean(self):
-        super().clean()
-        if self.volunteer_id is None or self.league_id is None:
-            return
-        if self.league.tournament_id != self.volunteer.tournament_id:
-            raise ValidationError({"league": "League must belong to the volunteer's tournament."})
-
-
 class _VolunteerRoleLink(models.Model):
-    """Volunteer-to-role row: an unranked wish or an actual assignment."""
+    """Volunteer-to-role row: a ranked wish or an actual assignment."""
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -310,23 +315,43 @@ class _VolunteerRoleLink(models.Model):
 
 
 class VolunteerRolePreference(_VolunteerRoleLink):
-    """Unranked: within the leagues they picked, a volunteer simply ticks what they can do."""
+    """A ranked role wish; 1 = first choice. The first league-bound one sets the league type."""
 
     volunteer = models.ForeignKey(
         Volunteer, on_delete=models.CASCADE, related_name="role_preferences"
     )
     role = models.ForeignKey(VolunteerRole, on_delete=models.CASCADE, related_name="preferences")
+    rank = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)], help_text="1 = first choice."
+    )
 
     class Meta:
-        ordering = ["role", "id"]
+        ordering = ["rank", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["volunteer", "role"], name="core_volrolepref_volunteer_role_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["volunteer", "rank"], name="core_volrolepref_volunteer_rank_uniq"
             ),
         ]
 
     def __str__(self):
         return f"{self.volunteer} wants {self.role}"
+
+    @classmethod
+    def sync(cls, volunteer, wanted) -> None:
+        """Make ``volunteer``'s wishes exactly the role pks in ``wanted``, ranked in its order."""
+        wanted = list(dict.fromkeys(wanted))
+        rows = cls.objects.filter(volunteer=volunteer)
+        if wanted == list(rows.order_by("rank").values_list("role_id", flat=True)):
+            return
+        # Replaced wholesale: re-ranking in place would trip the unique rank index.
+        rows.delete()
+        cls.objects.bulk_create(
+            cls(volunteer=volunteer, role_id=pk, rank=rank)
+            for rank, pk in enumerate(wanted, start=1)
+        )
 
 
 class VolunteerAssignment(_VolunteerRoleLink):

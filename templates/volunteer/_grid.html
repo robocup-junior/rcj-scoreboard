@@ -1,9 +1,9 @@
 {% load nav_extras %}
 {% comment %}
-  Assignment grid: one row per volunteer, one checkbox column per sub-league and role.
-  Posts the same row_league_<pk> / row_roles_<pk> fields as the table layout, so the
-  inline-assign endpoint and the autosave in volunteer.js serve both. Highlighted cells
-  are what the volunteer asked for (the number is their sub-league rank).
+  Assignment grid: one row per volunteer, the league type, then one checkbox column per
+  role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> fields as the
+  table layout, so the inline-assign endpoint and the autosave in volunteer.js serve both.
+  Highlighted cells are what the volunteer asked for; the number is their rank.
   Context: volunteers (with grid_cells), grid_groups (core.views.volunteer).
 {% endcomment %}
 <div class="table-wrap volunteer-grid-wrap">
@@ -13,22 +13,18 @@
     <thead>
       <tr>
         <th scope="col" rowspan="2" class="grid-name">Volunteer</th>
+        <th scope="col" rowspan="2" class="grid-type">League</th>
         {% for group in grid_groups %}
-          <th scope="colgroup" class="grid-group grid-group-start"
-              colspan="{% if group.league %}{{ group.roles|length|add:1 }}{% else %}{{ group.roles|length }}{% endif %}">
+          <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ group.roles|length }}">
             {{ group.label }}
           </th>
         {% endfor %}
       </tr>
       <tr>
         {% for group in grid_groups %}
-          {% if group.league %}
-            <th scope="col" class="grid-col grid-col-league grid-group-start"
-                title="Assigned to {{ group.label }}"><span>Assigned</span></th>
-          {% endif %}
           {% for role in group.roles %}
-            <th scope="col" class="grid-col{% if not group.league and forloop.first %} grid-group-start{% endif %}"
-                title="{{ role }}"><span>{{ role.name }}</span></th>
+            <th scope="col" class="grid-col{% if forloop.first %} grid-group-start{% endif %}"
+                title="{{ role.label }}"><span>{{ role.name }}</span></th>
           {% endfor %}
         {% endfor %}
       </tr>
@@ -41,30 +37,18 @@
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
           <a href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
         </th>
+        <td class="grid-type">{% include "volunteer/_type_select.html" %}</td>
         {% for cell in volunteer.grid_cells %}
-          {% if cell.kind == "league" %}
-            <td class="grid-cell grid-cell-league grid-group-start{% if cell.rank %} grid-pref{% endif %}"
-                {% if cell.rank %}title="Sub-league choice {{ cell.rank }}"{% endif %}>
-              <label class="grid-hit">
-                <input class="form-check-input" type="checkbox" data-grid-league
-                       name="row_league_{{ volunteer.pk }}" value="{{ cell.pk }}"
-                       aria-label="Assign {{ volunteer.full_name }} to {{ cell.label }}"
-                       {% if cell.checked %}checked{% endif %}>
-                {% if cell.rank %}<span class="grid-rank">{{ cell.rank }}</span>{% endif %}
-              </label>
-            </td>
-          {% else %}
-            <td class="grid-cell{% if cell.group_start %} grid-group-start{% endif %}{% if cell.preferred %} grid-pref{% endif %}"
-                {% if cell.preferred %}title="Preferred role"{% endif %}>
-              <label class="grid-hit">
-                <input class="form-check-input" type="checkbox"
-                       name="row_roles_{{ volunteer.pk }}" value="{{ cell.pk }}"
-                       data-role-league="{{ cell.league_id|default_if_none:'' }}"
-                       aria-label="{{ cell.label }} for {{ volunteer.full_name }}"
-                       {% if cell.checked %}checked{% endif %}>
-              </label>
-            </td>
-          {% endif %}
+          <td class="grid-cell{% if cell.group_start %} grid-group-start{% endif %}{% if cell.rank %} grid-pref{% endif %}"
+              {% if cell.rank %}title="Preferred role #{{ cell.rank }}"{% endif %}>
+            <label class="grid-hit">
+              <input class="form-check-input" type="checkbox"
+                     name="row_roles_{{ volunteer.pk }}" value="{{ cell.pk }}" data-role-type
+                     aria-label="{{ cell.label }} for {{ volunteer.full_name }}"
+                     {% if cell.checked %}checked{% endif %}>
+              {% if cell.rank %}<span class="grid-rank">{{ cell.rank }}</span>{% endif %}
+            </label>
+          </td>
         {% endfor %}
       </tr>
       {% endfor %}
@@ -72,6 +56,6 @@
   </table>
 </div>
 <p class="form-text mt-2 mb-0">
-  <span class="grid-legend grid-pref"></span> What the volunteer asked for; the number is their sub-league rank.
-  Ticking a sub-league role assigns that sub-league too; general roles apply only to volunteers without one.
+  <span class="grid-legend grid-pref"></span> What the volunteer asked for; the number is their preference rank.
+  Any role can be ticked for anyone, whatever their league.
 </p>

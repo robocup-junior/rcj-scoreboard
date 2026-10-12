@@ -13,27 +13,20 @@
   {% include "tournament/_form_field.html" with field=form.experience %}
 
   <h3 class="h6 mt-4">Preferences</h3>
-  {% if form.pref_leagues or form.pref_roles %}
-    <p class="form-text mt-0">Which league this volunteer would like to work in, and what they
-      would like to do there; leave a select on “—” to skip it.</p>
-    {% if form.pref_leagues %}
-      <div class="row g-2">
-        <div class="col-md-4">{% include "tournament/_form_field.html" with field=form.league_choice_1 %}</div>
-        <div class="col-md-4">{% include "tournament/_form_field.html" with field=form.league_choice_2 %}</div>
+  {% with role_groups=form.role_pref_groups %}
+    {% if role_groups %}
+      <div class="mb-1">
+        <span class="form-label">{{ form.role_preferences.label }}</span>
+        <div class="form-text mt-0">{{ form.role_preferences.help_text }}</div>
       </div>
-    {% endif %}
-    {% with role_groups=form.role_pref_groups %}
-      {% if role_groups %}
-        <div class="mb-1">
-          <span class="form-label">{{ form.role_preferences.label }}</span>
-          <div class="form-text mt-0">{{ form.role_preferences.help_text }}</div>
-        </div>
-        {% if form.role_preferences.errors %}
-          <div class="alert alert-danger py-2">{{ form.role_preferences.errors }}</div>
-        {% endif %}
-        {# data-role-group lets static/js/volunteer.js show only the picked leagues. #}
+      {% if form.role_preferences.errors %}
+        <div class="alert alert-danger py-2">{{ form.role_preferences.errors }}</div>
+      {% endif %}
+      {# static/js/volunteer.js numbers the ticked boxes and fills role_order. #}
+      <div data-role-ranking>
+        {{ form.role_order }}
         {% for group in role_groups %}
-          <fieldset class="mb-2" data-role-group="{{ group.league_pk }}">
+          <fieldset class="mb-2">
             <legend class="h6 mb-1">{{ group.label }}</legend>
             <div class="row g-1">
               {% for box in group.boxes %}
@@ -41,21 +34,22 @@
                   <label class="form-check">
                     {{ box.tag }}
                     <span class="form-check-label">{{ box.choice_label }}</span>
+                    <span class="pref-rank" data-pref-rank hidden></span>
                   </label>
                 </div>
               {% endfor %}
             </div>
           </fieldset>
         {% endfor %}
-      {% endif %}
-    {% endwith %}
-  {% else %}
-    <p class="text-muted">
-      This tournament has no leagues or volunteer roles yet, so there is nothing to prefer.
-      Add leagues under <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-      and roles under <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>.
-    </p>
-  {% endif %}
+      </div>
+    {% else %}
+      <p class="text-muted">
+        This tournament has no volunteer roles yet, so there is nothing to prefer.
+        Add them under <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>.
+      </p>
+    {% endif %}
+  {% endwith %}
+  {% include "tournament/_form_field.html" with field=form.league_type %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
   {% include "tournament/_form_field.html" with field=form.assigned_roles %}

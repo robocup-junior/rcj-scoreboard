@@ -35,7 +35,6 @@ COLUMN_ORDER = (
     "country",
     "english_proficiency",
     "experience",
-    "league_preferences",
     "role_preferences",
     "assigned_roles",
     "notes",
@@ -95,9 +94,17 @@ class _Catalog:
             _put(self.leagues, league.abbrev, league.pk)
 
         self.roles: dict[str, object] = {}
+        # Display labels ("RMZ Judge"), consulted only when no role has that bare name,
+        # so an exact general-role name always wins. Values: (pk, league pk, name).
+        self.role_labels: dict[str, object] = {}
         for role in tournament.volunteer_roles.all():
             for token in league_tokens.get(role.league_id, ()):
                 _put(self.roles, _role_key(token, role.name), role.pk)
+            if role.league_id is not None:
+                abbrev = league_tokens[role.league_id][1]
+                _put(
+                    self.role_labels, f"{abbrev} {role.name}", (role.pk, role.league_id, role.name)
+                )
             _put(self.roles, role.name, role.pk)
 
         self.by_external_id: dict[str, int] = {}
@@ -175,6 +182,12 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
                 continue
 
         existing = catalog.roles.get(_role_key(league_name, role_name).lower())
+        if existing is None and not league_name:
+            labelled = catalog.role_labels.get(role_name.lower())
+            if labelled is _AMBIGUOUS:
+                existing = _AMBIGUOUS
+            elif labelled is not None:
+                existing, league_pk, role_name = labelled
         if existing is _AMBIGUOUS:
             errors.setdefault(
                 field_name,
@@ -255,14 +268,6 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
             "event",
             errors,
             hint="Add it under Volunteers → Setup first.",
-        ),
-        "league_pref_pks": _resolve_list(
-            _split_list(cell("league_preferences")),
-            catalog.leagues,
-            "league_preferences",
-            "league",
-            errors,
-            hint="Add the league to the tournament first.",
         ),
         "role_pref_specs": _resolve_roles(
             _split_list(cell("role_preferences")), catalog, "role_preferences", errors
@@ -391,7 +396,6 @@ def csv_template(tournament) -> str:
         "country": "GB",
         "english_proficiency": "fluent",
         "experience": str(event) if event else "",
-        "league_preferences": LIST_SEPARATOR.join(names),
         "role_preferences": LIST_SEPARATOR.join(roles),
         "assigned_roles": roles[0] if roles else "Registration Desk",
         "notes": "Available from Friday",

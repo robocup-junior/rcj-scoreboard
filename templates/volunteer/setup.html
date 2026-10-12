@@ -26,13 +26,17 @@
 {% endif %}
 
 <h3 class="h5 mt-4 mb-2">Roles</h3>
-<p class="text-muted">Roles without a league are general roles usable for access control.</p>
+<p class="text-muted">
+  A role belongs to one league and is shown with its short name in front (e.g. “RMZ Judge”).
+  When creating a role you can tick several leagues at once. Roles without a league are
+  general roles: anyone can be given them, whatever their league.
+</p>
 {% if volunteer_roles %}
   <div class="table-wrap">
     <table class="table table-sm align-middle">
       <thead>
         <tr>
-          <th scope="col">Role</th>
+          <th scope="col">Shown as</th>
           <th scope="col">League</th>
           <th scope="col">Position</th>
           <th scope="col" class="text-end">Actions</th>
@@ -41,7 +45,7 @@
       <tbody>
         {% for role in volunteer_roles %}
         <tr>
-          <td>{{ role.name }}</td>
+          <td>{{ role.label }}</td>
           <td>{% if role.league %}{{ role.league.name }}{% else %}General{% endif %}</td>
           <td>{{ role.position }}</td>
           <td class="text-end stack-actions" data-label="">

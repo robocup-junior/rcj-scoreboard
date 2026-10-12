@@ -1,24 +1,27 @@
 """Volunteer profile + the two host-configurable setup tables.
 
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
-two ranked league selects, preferred and assigned roles, and an opt-in login account.
-The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction.
+ranked preferred roles, assigned roles, and an opt-in login account. The view pins
+``tournament`` and calls :meth:`VolunteerForm.sync_related` after save, inside its
+transaction.
 """
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.db import transaction
 
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
+    League,
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
-    VolunteerLeaguePreference,
     VolunteerRole,
     VolunteerRolePreference,
 )
 from core.models_volunteer import next_external_id
+
+AUTO_LEAGUE_TYPE_LABEL = "Auto (from 1st preferred role)"
 
 
 def league_label(league) -> str:
@@ -37,6 +40,8 @@ class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
 
 
 class VolunteerRoleForm(_TournamentPinnedForm):
+    """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`."""
+
     class Meta:
         model = VolunteerRole
         fields = ["league", "name", "position"]
@@ -47,6 +52,66 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         league_field.queryset = tournament.leagues.all()
         league_field.empty_label = "— general role (no league) —"
         league_field.label_from_instance = league_label
+
+
+class VolunteerRoleCreateForm(forms.Form):
+    """One name, any number of leagues: a role per ticked league, or one general role."""
+
+    name = forms.CharField(
+        max_length=VolunteerRole._meta.get_field("name").max_length,
+        help_text="Shown with each league's short name in front, e.g. 'RMZ Judge'.",
+    )
+    leagues = forms.ModelMultipleChoiceField(
+        queryset=League.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        help_text=(
+            "One role is created per ticked league. Tick none for a general role "
+            "(registration desk, IT, ...), which anyone can be given."
+        ),
+    )
+    position = forms.IntegerField(
+        min_value=0,
+        initial=0,
+        help_text=VolunteerRole._meta.get_field("position").help_text,
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+        self.fields["leagues"].queryset = tournament.leagues.all()
+        self.fields["leagues"].label_from_instance = league_label
+
+    def clean(self):
+        cleaned = super().clean()
+        name = (cleaned.get("name") or "").strip()
+        if not name or "leagues" not in cleaned:
+            return cleaned
+        cleaned["name"] = name
+        # The unique constraints would only catch these one at a time, mid-create.
+        same_name = self.tournament.volunteer_roles.filter(name=name)
+        leagues = cleaned["leagues"]
+        if leagues:
+            taken = same_name.filter(league__in=leagues).select_related("league")
+            if taken:
+                abbrevs = ", ".join(role.league.abbrev for role in taken)
+                self.add_error("leagues", f"{name!r} already exists in: {abbrevs}.")
+        elif same_name.filter(league__isnull=True).exists():
+            self.add_error("name", "There is already a general role with that name.")
+        return cleaned
+
+    def save(self) -> list[VolunteerRole]:
+        data = self.cleaned_data
+        with transaction.atomic():
+            return VolunteerRole.objects.bulk_create(
+                VolunteerRole(
+                    tournament=self.tournament,
+                    league=league,
+                    name=data["name"],
+                    position=data["position"],
+                )
+                for league in (list(data["leagues"]) or [None])
+            )
 
 
 class VolunteerEventForm(_TournamentPinnedForm):
@@ -63,25 +128,19 @@ class VolunteerForm(_TournamentPinnedForm):
         label="RoboCup experience",
         help_text="Tick every past event this volunteer worked at.",
     )
-    league_choice_1 = forms.ModelChoiceField(
-        queryset=None,
-        required=False,
-        label="Preferred league — 1st choice",
-        empty_label="— no preference —",
-    )
-    league_choice_2 = forms.ModelChoiceField(
-        queryset=None,
-        required=False,
-        label="Preferred league — 2nd choice",
-        empty_label="— none —",
-    )
     role_preferences = forms.ModelMultipleChoiceField(
         queryset=VolunteerRole.objects.none(),
         widget=forms.CheckboxSelectMultiple,
         required=False,
         label="Preferred roles",
-        help_text="Tick everything this volunteer would be happy to do.",
+        help_text=(
+            "Tick in order of preference: the first role ticked is the first choice, and "
+            "its league sets the volunteer's league type."
+        ),
     )
+    # The click order as comma-separated role pks; volunteer.js keeps it in step. Without
+    # JS it stays as rendered and newly ticked roles rank after it in page order.
+    role_order = forms.CharField(required=False, widget=forms.HiddenInput)
     assigned_roles = forms.ModelMultipleChoiceField(
         queryset=VolunteerRole.objects.none(),
         widget=forms.CheckboxSelectMultiple,
@@ -108,8 +167,8 @@ class VolunteerForm(_TournamentPinnedForm):
             "age",
             "country",
             "english_proficiency",
-            "assigned_league",
             "notes",
+            "league_type",
         ]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
@@ -123,21 +182,16 @@ class VolunteerForm(_TournamentPinnedForm):
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.fields["assigned_roles"].queryset = roles
         self.fields["role_preferences"].queryset = roles
-        for name in ("league_choice_1", "league_choice_2", "assigned_league"):
-            self.fields[name].queryset = tournament.leagues.all()
-            self.fields[name].label_from_instance = league_label
-        self.fields["assigned_league"].empty_label = "— not assigned yet —"
+        self.fields["league_type"].choices = [("", AUTO_LEAGUE_TYPE_LABEL), *League.Type.choices]
 
         volunteer = self.instance
         if volunteer.pk is not None:
-            # Only the top two ranks are editable here; an import may have stored more.
-            stored = dict(volunteer.league_preferences.values_list("rank", "league_id"))
+            ranked = list(
+                volunteer.role_preferences.order_by("rank").values_list("role_id", flat=True)
+            )
             initial = {
-                "league_choice_1": stored.get(1),
-                "league_choice_2": stored.get(2),
-                "role_preferences": list(
-                    volunteer.role_preferences.values_list("role_id", flat=True)
-                ),
+                "role_preferences": ranked,
+                "role_order": ",".join(map(str, ranked)),
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": list(volunteer.assignments.values_list("role_id", flat=True)),
                 "link_account": volunteer.user_id is not None,
@@ -154,26 +208,25 @@ class VolunteerForm(_TournamentPinnedForm):
             )
 
     def profile_fields(self):
-        """The model's own columns, rendered as a plain block above the grouped extras."""
-        return [self[name] for name in self._meta.fields]
+        """The model's own columns, rendered as a plain block above the grouped extras.
+
+        ``league_type`` sits with the preferences it is derived from instead.
+        """
+        return [self[name] for name in self._meta.fields if name != "league_type"]
 
     def role_pref_groups(self):
-        """Role checkboxes grouped by league, one block per league plus the general roles.
-
-        Each group carries its league pk so the page can show only the groups matching the
-        two league selects; ``clean`` re-checks that server-side.
-        """
+        """Role checkboxes grouped by league, one block per league plus the general roles."""
         subwidgets = self["role_preferences"].subwidgets
         by_league: dict[int | None, list] = {}
         for role, box in zip(self.pref_roles, subwidgets, strict=True):
             by_league.setdefault(role.league_id, []).append(box)
         groups = [
-            {"league_pk": league.pk, "label": league_label(league), "boxes": by_league[league.pk]}
+            {"label": league_label(league), "boxes": by_league[league.pk]}
             for league in self.pref_leagues
             if league.pk in by_league
         ]
         if None in by_league:
-            groups.append({"league_pk": "", "label": "General roles", "boxes": by_league[None]})
+            groups.append({"label": "General roles", "boxes": by_league[None]})
         return groups
 
     def _taken(self, **lookup) -> bool:
@@ -184,27 +237,24 @@ class VolunteerForm(_TournamentPinnedForm):
             .exists()
         )
 
+    def _ranked(self, roles) -> list:
+        """``roles`` in click order; any the order does not mention follow in page order."""
+        order = [
+            int(pk)
+            for pk in (self.cleaned_data.get("role_order") or "").split(",")
+            if pk.strip().isdigit()
+        ]
+        clicked = {pk: index for index, pk in reversed(list(enumerate(order)))}
+        # As role_pref_groups lays them out: league blocks first, general roles last.
+        on_page = {
+            role.pk: (role.league_id is None, index) for index, role in enumerate(self.pref_roles)
+        }
+        return sorted(roles, key=lambda role: (clicked.get(role.pk, len(order)), on_page[role.pk]))
+
     def clean(self):
         cleaned = super().clean()
-        first = cleaned.get("league_choice_1")
-        second = cleaned.get("league_choice_2")
-        if second is not None and second == first:
-            self.add_error("league_choice_2", "Pick a different league for the second choice.")
-
-        # Role wishes only make sense inside a league the volunteer asked for; roles with
-        # no league are general and always allowed.
-        chosen = {league.pk for league in (first, second) if league is not None}
-        stray = sorted(
-            str(role)
-            for role in cleaned.get("role_preferences") or []
-            if role.league_id is not None and role.league_id not in chosen
-        )
-        if stray:
-            self.add_error(
-                "role_preferences",
-                f"Pick the league first: {', '.join(stray)} "
-                "belong(s) to a league that is not one of the two choices above.",
-            )
+        if "role_preferences" in cleaned:
+            cleaned["role_preferences"] = self._ranked(cleaned["role_preferences"])
 
         # Field-level twins of the partial unique constraints, which would otherwise
         # surface as non-field errors.
@@ -248,13 +298,5 @@ class VolunteerForm(_TournamentPinnedForm):
         """Write the proxy fields; called inside the view's transaction."""
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
-        # Deleted wholesale first: swapping two ranks would trip the unique rank index.
-        volunteer.league_preferences.all().delete()
-        picked = [league for league in (data["league_choice_1"], data["league_choice_2"]) if league]
-        # A second choice without a first simply becomes the first.
-        VolunteerLeaguePreference.objects.bulk_create(
-            VolunteerLeaguePreference(volunteer=volunteer, league=league, rank=rank)
-            for rank, league in enumerate(picked, start=1)
-        )
         VolunteerRolePreference.sync(volunteer, (role.pk for role in data["role_preferences"]))
         VolunteerAssignment.sync(volunteer, (role.pk for role in data["assigned_roles"]))

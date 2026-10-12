@@ -38,20 +38,20 @@
         <code>intermediate</code>, <code>fluent</code> or <code>native</code>.</li>
       <li><code>experience</code> — semicolon-separated past events, written
         <code>Name (Year)</code>. They must already exist under Setup.</li>
-      <li><code>league_preferences</code> — semicolon-separated and <strong>ranked by
-        order</strong>: the first entry is the volunteer's first choice.</li>
-      <li><code>role_preferences</code>, <code>assigned_roles</code> — semicolon-separated,
-        unranked: the roles they would like, and the roles they actually got. A re-import
-        never changes assigned roles of people already here.</li>
-      <li>Leagues are the tournament's own leagues, addressed by name or abbrev; an unknown
-        league is an error, because leagues are configured under Leagues.</li>
+      <li><code>role_preferences</code> — semicolon-separated and <strong>ranked by
+        order</strong>: the first entry is the volunteer's first choice, and its league sets
+        the volunteer's league type.</li>
+      <li><code>assigned_roles</code> — semicolon-separated: the roles they actually got. A
+        re-import never changes assigned roles of people already here.</li>
       <li>Roles are written <code>League · Role</code> (also accepted: <code>League - Role</code>,
-        <code>League/Role</code>), or just the role name for a general role.
+        <code>League/Role</code>, and the short label <code>RMZ Judge</code>), or just the role
+        name for a general role. The league is the tournament's own league, by name or abbrev;
+        an unknown league is an error, because leagues are configured under Leagues.
         <strong>Roles that do not exist yet are created by the import</strong>; the preview
         tells you how many.</li>
     </ul>
     <p class="mb-1"><strong>Example row</strong></p>
-    <pre class="mb-0"><code>42,Ada,Lovelace,ada@example.org,female,31,GB,fluent,RoboCup Bordeaux (2023),Rescue;Soccer,Rescue · Maze Judge;Soccer · Referee,Rescue · Maze Judge,Speaks French too</code></pre>
+    <pre class="mb-0"><code>42,Ada,Lovelace,ada@example.org,female,31,GB,fluent,RoboCup Bordeaux (2023),Rescue · Maze Judge;Soccer · Referee,Rescue · Maze Judge,Speaks French too</code></pre>
   </div>
 </div>
 {% endblock %}

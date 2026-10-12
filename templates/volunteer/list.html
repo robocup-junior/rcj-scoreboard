@@ -38,39 +38,38 @@
         class="row g-3 align-items-end" data-auto-submit>
     {% if layout == "grid" %}<input type="hidden" name="view" value="grid">{% endif %}
     <div class="col-md-3">
-      <input type="text" class="form-control" name="q" placeholder="Search" value="{{ filters.q }}">
+      <input type="text" class="form-control" name="q" placeholder="Search name or email"
+             aria-label="Search" value="{{ filters.q }}">
     </div>
     <div class="col-md-2">
-      {# League = the discipline of the volunteer's first sub-league choice. #}
+      {# The effective league type: the host's pick, else the first preferred role's. #}
       <select class="form-select" name="league_type" aria-label="League">
         <option value="">All leagues</option>
         {% for value, label in filter_league_types %}
           <option value="{{ value }}" {% if value == filters.league_type %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
-        <option value="none" {% if filters.league_type == "none" %}selected{% endif %}>No first choice</option>
+        <option value="none" {% if filters.league_type == "none" %}selected{% endif %}>No league yet</option>
       </select>
     </div>
     <div class="col-md-3">
-      <select class="form-select" name="league" aria-label="Sub-league">
-        <option value="">All sub-leagues</option>
-        {% for league in filter_leagues %}
-          <option value="{{ league.pk }}" {% if league.pk == filters.league %}selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-3">
-      <select class="form-select" name="role" aria-label="Role">
-        <option value="">All roles</option>
-        {% for role in filter_roles %}
-          <option value="{{ role.pk }}" {% if role.pk == filters.role %}selected{% endif %}>{{ role }}</option>
-        {% endfor %}
-      </select>
+      <div class="input-group">
+        <select class="form-select" name="role" aria-label="Role">
+          <option value="">All roles</option>
+          {% for role in filter_roles %}
+            <option value="{{ role.pk }}" {% if role.pk == filters.role %}selected{% endif %}>{{ role.label }}</option>
+          {% endfor %}
+        </select>
+        <select class="form-select flex-grow-0 w-auto" name="role_mode" aria-label="Role match">
+          <option value="wished" {% if filters.role_mode == "wished" %}selected{% endif %}>wished</option>
+          <option value="assigned" {% if filters.role_mode == "assigned" %}selected{% endif %}>assigned</option>
+        </select>
+      </div>
     </div>
     <div class="col-md-2">
       <label class="form-check">
         <input class="form-check-input" type="checkbox" name="unassigned" value="1"
                {% if filters.unassigned %}checked{% endif %}>
-        <span class="form-check-label">Unassigned only</span>
+        <span class="form-check-label">No role assigned</span>
       </label>
     </div>
     <div class="col-md-2">
@@ -99,9 +98,8 @@
         <th scope="col">Gender</th>
         <th scope="col">English</th>
         <th scope="col" class="text-end">Exp.</th>
-        <th scope="col">Sub-league choices</th>
         <th scope="col">Preferred roles</th>
-        <th scope="col">Assigned sub-league</th>
+        <th scope="col">League</th>
         <th scope="col">Assigned roles</th>
         <th scope="col" class="text-end">Actions</th>
       </tr>
@@ -129,31 +127,16 @@
         <td data-label="Experience" class="text-end">
           {{ volunteer.experience_count }}
         </td>
-        <td data-label="Sub-league choices">
-          {# .all reads the prefetched, rank-ordered rows; .first would re-query. #}
-          {% for pref in volunteer.league_preferences.all %}
-            <span class="pill mute">{{ pref.rank }}.</span> {{ pref.league.abbrev }}{% if not forloop.last %}<br>{% endif %}
-          {% empty %}
-            <span class="text-muted">—</span>
-          {% endfor %}
-        </td>
         <td data-label="Preferred roles">
+          {# .all reads the prefetched, rank-ordered rows; .first would re-query. #}
           {% for pref in volunteer.role_preferences.all %}
-            {% if pref.role.league %}<span class="pill mute">{{ pref.role.league.abbrev }}</span>{% else %}<span class="pill mute">general</span>{% endif %}
-            {{ pref.role.name }}{% if not forloop.last %}<br>{% endif %}
+            <span class="pill mute">{{ pref.rank }}.</span> {{ pref.role.label }}{% if not forloop.last %}<br>{% endif %}
           {% empty %}
             <span class="text-muted">—</span>
           {% endfor %}
         </td>
-        <td data-label="Assigned sub-league">
-          <select class="form-select form-select-sm" data-row-league
-                  name="row_league_{{ volunteer.pk }}"
-                  aria-label="Assigned sub-league for {{ volunteer.full_name }}">
-            <option value="">—</option>
-            {% for league in filter_leagues %}
-              <option value="{{ league.pk }}" {% if league.pk == volunteer.assigned_league_id %}selected{% endif %}>{{ league.abbrev }}</option>
-            {% endfor %}
-          </select>
+        <td data-label="League">
+          {% include "volunteer/_type_select.html" %}
         </td>
         <td data-label="Assigned roles">
           {# One line however many roles: a select-sized button opening a checklist. #}
@@ -163,19 +146,20 @@
                     data-bs-toggle="dropdown" data-bs-auto-close="outside"
                     data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"
                     aria-label="Assigned roles for {{ volunteer.full_name }}">
-              <span data-role-summary>{% for assignment in volunteer.assignments.all %}{{ assignment.role.name }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</span>
+              <span data-role-summary>{% for assignment in volunteer.assignments.all %}{{ assignment.role.label }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</span>
             </button>
             <div class="dropdown-menu role-picker-menu">
-              {# data-role-league: volunteer.js shows only the assigned league's roles. #}
+              {# data-role-type: volunteer.js shows general roles, the row's league type's roles, and whatever is ticked. #}
               {% for role in filter_roles %}
                 <label class="form-check dropdown-item">
                   <input class="form-check-input" type="checkbox" name="row_roles_{{ volunteer.pk }}"
-                         value="{{ role.pk }}" data-role-league="{{ role.league_id|default_if_none:'' }}"
+                         value="{{ role.pk }}" data-role-type="{% if role.league %}{{ role.league.league_type }}{% endif %}"
                          {% if role.pk in volunteer.assigned_role_ids %}checked{% endif %}>
-                  <span class="form-check-label">{{ role.name }}</span>
+                  <span class="form-check-label">{{ role.label }}</span>
                 </label>
+              {% empty %}
+                <span class="dropdown-item-text text-muted">No roles yet; add them under Setup.</span>
               {% endfor %}
-              <span class="dropdown-item-text text-muted" data-no-roles hidden>No roles in this league yet.</span>
             </div>
           </div>
         </td>
@@ -197,10 +181,10 @@
 {# Autosave handles this with JS on; volunteer.js hides the button. #}
 <div class="d-flex gap-2 mt-2" data-table-save-fallback>
   <button type="submit" class="btn btn-primary">Save table</button>
-  <span class="form-text align-self-center">Saves the sub-league and roles of every row shown.</span>
+  <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
 </div>
 </form>
-{% elif filters.q or filters.role or filters.league or filters.league_type or filters.unassigned %}
+{% elif filters.q or filters.role or filters.league_type or filters.unassigned %}
   <p class="text-muted">No volunteers match this filter.</p>
 {% else %}
   <p class="text-muted">

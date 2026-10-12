@@ -7,7 +7,7 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, OuterRef, Q, Subquery
+from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -26,6 +26,7 @@ from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
     VolunteerForm,
+    VolunteerRoleCreateForm,
     VolunteerRoleForm,
     league_label,
 )
@@ -35,7 +36,6 @@ from core.models import (
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
-    VolunteerLeaguePreference,
     VolunteerRole,
     VolunteerRolePreference,
 )
@@ -58,11 +58,18 @@ def _int_or_none(value):
         return None
 
 
+def auto_label(auto_type: str | None) -> str:
+    """What "Auto" currently means for one volunteer, e.g. ``Auto (Rescue)``."""
+    return f"Auto ({League.Type(auto_type).label})" if auto_type else "Auto"
+
+
 class _VolunteerScopedMixin(HostRequiredMixin):
     @cached_property
     def volunteer(self) -> Volunteer:
         # Scoped to the URL tournament so a foreign volunteer pk 404s.
-        return get_object_or_404(self.tournament.volunteers, pk=self.kwargs["pk"])
+        return get_object_or_404(
+            self.tournament.volunteers.with_league_types(), pk=self.kwargs["pk"]
+        )
 
     def get_object(self, queryset=None):
         return self.volunteer
@@ -78,30 +85,24 @@ class VolunteerListView(HostRequiredMixin, ListView):
         return {
             "q": get.get("q", "").strip(),
             "league_type": get.get("league_type", ""),
-            "league": _int_or_none(get.get("league")),
             "role": _int_or_none(get.get("role")),
+            # The wish is the list you staff *from*; the assignment, who already holds it.
+            "role_mode": "assigned" if get.get("role_mode") == "assigned" else "wished",
             "unassigned": get.get("unassigned") == "1",
         }
 
     def get_queryset(self):
         filters = self.filters
         qs = (
-            self.tournament.volunteers.select_related("assigned_league")
+            self.tournament.volunteers.with_league_types()
             .prefetch_related(
-                "league_preferences__league",
-                "role_preferences__role__league",
-                "assignments__role",
-            )
-            .annotate(
-                experience_count=Count("experience", distinct=True),
-                # The discipline the volunteer actually signed up for: their first
-                # league choice. A subquery, because a join would multiply the rows.
-                first_choice_type=Subquery(
-                    VolunteerLeaguePreference.objects.filter(volunteer=OuterRef("pk"))
-                    .order_by("rank")
-                    .values("league__league_type")[:1]
+                Prefetch(
+                    "role_preferences",
+                    queryset=VolunteerRolePreference.objects.select_related("role__league"),
                 ),
+                "assignments__role__league",
             )
+            .annotate(experience_count=Count("experience", distinct=True))
         )
         if filters["q"]:
             query = filters["q"]
@@ -112,28 +113,20 @@ class VolunteerListView(HostRequiredMixin, ListView):
                 | Q(external_id__iexact=query)
             )
         if filters["league_type"] in League.Type.values:
-            qs = qs.filter(first_choice_type=filters["league_type"])
+            qs = qs.filter(effective_league_type=filters["league_type"])
         elif filters["league_type"] == "none":
-            qs = qs.filter(first_choice_type__isnull=True)
+            qs = qs.filter(effective_league_type__isnull=True)
         if filters["role"] is not None:
-            # The wish, not the assignment: this is the list you staff *from*.
-            qs = qs.filter(role_preferences__role_id=filters["role"])
+            if filters["role_mode"] == "assigned":
+                qs = qs.filter(assignments__role_id=filters["role"])
+            else:
+                qs = qs.filter(role_preferences__role_id=filters["role"])
         if filters["unassigned"]:
-            # Neither placed in a sub-league nor given a role: the people still to do.
-            qs = qs.filter(assigned_league__isnull=True, assignments__isnull=True)
-        if filters["league"] is not None:
-            # Wanting a league, being given it, and holding a role in it all count.
-            league_pk = filters["league"]
-            qs = qs.filter(
-                Q(assigned_league_id=league_pk)
-                | Q(league_preferences__league_id=league_pk)
-                | Q(role_preferences__role__league_id=league_pk)
-                | Q(assignments__role__league_id=league_pk)
-            )
-        # Pre-sorted by discipline so a host works through one league type at a time;
+            qs = qs.filter(assignments__isnull=True)
+        # Pre-sorted by league type so a host works through one family at a time;
         # nulls_last pinned so SQLite and PostgreSQL agree on where the unsorted go.
         return qs.distinct().order_by(
-            F("first_choice_type").asc(nulls_last=True), "last_name", "first_name", "id"
+            F("effective_league_type").asc(nulls_last=True), "last_name", "first_name", "id"
         )
 
     @cached_property
@@ -143,16 +136,21 @@ class VolunteerListView(HostRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["filters"] = self.filters
-        ctx["filter_roles"] = self.tournament.volunteer_roles.select_related("league")
-        ctx["filter_leagues"] = self.tournament.leagues.all()
+        ctx["filter_roles"] = list(self.tournament.volunteer_roles.select_related("league"))
         ctx["filter_league_types"] = League.Type.choices
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         for volunteer in ctx["volunteers"]:
             # Read off the prefetch so the inline role checkboxes can tick themselves.
             volunteer.assigned_role_ids = [a.role_id for a in volunteer.assignments.all()]
+            volunteer.auto_label = auto_label(volunteer.auto_league_type)
         if self.layout == "grid":
-            ctx["grid_groups"] = grid_groups(ctx["filter_leagues"], ctx["filter_roles"])
+            ctx["grid_groups"] = grid_groups(
+                self.tournament.leagues.all(),
+                ctx["filter_roles"],
+                league_type=self.filters["league_type"],
+                volunteers=ctx["volunteers"],
+            )
             for volunteer in ctx["volunteers"]:
                 volunteer.grid_cells = grid_cells(volunteer, ctx["grid_groups"])
         ctx.update(assignment_stats(self.tournament))
@@ -170,71 +168,65 @@ class VolunteerListView(HostRequiredMixin, ListView):
         return queries
 
 
-def grid_groups(leagues, roles) -> list[dict]:
-    """Grid column groups: general roles first, then each sub-league and its roles.
+def grid_groups(leagues, roles, *, league_type="", volunteers=()) -> list[dict]:
+    """Grid column groups: general roles first, then each league that has roles.
 
-    Every sub-league gets a group even without roles, because its first column is the
-    "assigned to this sub-league" checkbox.
+    Filtered to one league type, the other types' leagues drop out, unless a listed
+    volunteer wished for or holds one of their roles: hiding those would hide data.
     """
     roles_by_league: dict[int | None, list] = {}
     for role in roles:
         roles_by_league.setdefault(role.league_id, []).append(role)
+    used = {
+        link.role.league_id
+        for volunteer in volunteers
+        for link in (*volunteer.role_preferences.all(), *volunteer.assignments.all())
+    }
     groups = []
     if None in roles_by_league:
         groups.append({"label": "General", "league": None, "roles": roles_by_league[None]})
     for league in leagues:
+        if league.pk not in roles_by_league:
+            continue
+        other_type = league_type in League.Type.values and league.league_type != league_type
+        if other_type and league.pk not in used:
+            continue
         groups.append(
-            {
-                "label": league_label(league),
-                "league": league,
-                "roles": roles_by_league.get(league.pk, []),
-            }
+            {"label": league_label(league), "league": league, "roles": roles_by_league[league.pk]}
         )
     return groups
 
 
 def grid_cells(volunteer, groups) -> list[dict]:
-    """One cell per grid column, in column order, read off the list view's prefetches."""
-    league_rank = {pref.league_id: pref.rank for pref in volunteer.league_preferences.all()}
-    wanted_roles = {pref.role_id for pref in volunteer.role_preferences.all()}
+    """One cell per role column, in column order, read off the list view's prefetches."""
+    wished_rank = {pref.role_id: pref.rank for pref in volunteer.role_preferences.all()}
     assigned_roles = set(volunteer.assigned_role_ids)
-    cells = []
-    for group in groups:
-        league = group["league"]
-        if league is not None:
-            cells.append(
-                {
-                    "kind": "league",
-                    "pk": league.pk,
-                    "label": league_label(league),
-                    "checked": volunteer.assigned_league_id == league.pk,
-                    "rank": league_rank.get(league.pk),
-                    "group_start": True,
-                }
-            )
-        for index, role in enumerate(group["roles"]):
-            cells.append(
-                {
-                    "kind": "role",
-                    "pk": role.pk,
-                    "label": str(role),
-                    "league_id": role.league_id,
-                    "checked": role.pk in assigned_roles,
-                    "preferred": role.pk in wanted_roles,
-                    "group_start": league is None and index == 0,
-                }
-            )
-    return cells
+    return [
+        {
+            "pk": role.pk,
+            "label": role.label,
+            "checked": role.pk in assigned_roles,
+            "rank": wished_rank.get(role.pk),
+            "group_start": index == 0,
+        }
+        for group in groups
+        for index, role in enumerate(group["roles"])
+    ]
 
 
 def assignment_stats(tournament) -> dict:
-    """How far the staffing has got: one block per sub-league and its roles.
+    """How far the staffing has got: headline counts, then assignments per role.
 
     Always over the whole tournament, never the filtered page: the point is to see what
     is left to do, and a filter would hide exactly that.
     """
+    per_volunteer = list(
+        tournament.volunteers.annotate(role_count=Count("assignments")).values_list(
+            "role_count", flat=True
+        )
+    )
     roles = (
-        tournament.volunteer_roles.annotate(volunteer_count=Count("assignments", distinct=True))
+        tournament.volunteer_roles.annotate(volunteer_count=Count("assignments"))
         .order_by("position", "name")
         .values("league_id", "name", "volunteer_count")
     )
@@ -248,11 +240,19 @@ def assignment_stats(tournament) -> dict:
     ]
     if None in roles_by_league:
         groups.append({"label": "General roles", "roles": roles_by_league[None]})
-    return {"stats_groups": groups}
+    return {
+        "stats_totals": {
+            "volunteers": len(per_volunteer),
+            "assignments": sum(per_volunteer),
+            "without_role": sum(1 for count in per_volunteer if count == 0),
+            "several_roles": sum(1 for count in per_volunteer if count >= 2),
+        },
+        "stats_groups": groups,
+    }
 
 
 class VolunteerInlineAssignView(HostRequiredMixin, View):
-    """Save the per-row league and roles straight from the table or the grid.
+    """Save the per-row league type and roles straight from the table or the grid.
 
     The table autosaves: the browser posts one row at a time and wants JSON back, so a
     slow save never interrupts typing elsewhere. A form POST (no JS) still works and
@@ -267,22 +267,20 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
 
-        # The grid posts its sub-league column as checkboxes; with JS off a host can tick
-        # two, and silently keeping one of them would lose the other without a word.
+        valid_types = {"", *League.Type.values}
         for volunteer in volunteers:
-            if len(request.POST.getlist(f"row_league_{volunteer.pk}")) > 1:
+            if request.POST.get(f"row_type_{volunteer.pk}", "") not in valid_types:
                 return self.respond(
-                    request, f"Pick one sub-league at most for {volunteer.full_name}.", ok=False
+                    request, f"Unknown league type for {volunteer.full_name}.", ok=False
                 )
 
-        league_by_pk = {str(league.pk): league for league in self.tournament.leagues.all()}
         role_pks = set(self.tournament.volunteer_roles.values_list("pk", flat=True))
         with transaction.atomic():
             for volunteer in volunteers:
-                league = league_by_pk.get(request.POST.get(f"row_league_{volunteer.pk}", ""))
-                if volunteer.assigned_league_id != (league.pk if league else None):
-                    volunteer.assigned_league = league
-                    volunteer.save(update_fields=["assigned_league"])
+                league_type = request.POST.get(f"row_type_{volunteer.pk}", "")
+                if volunteer.league_type != league_type:
+                    volunteer.league_type = league_type
+                    volunteer.save(update_fields=["league_type"])
                 # Absent means "no roles": clearing the last one must actually clear it.
                 VolunteerAssignment.sync(
                     volunteer,
@@ -328,8 +326,8 @@ class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         volunteer = self.volunteer
         ctx["volunteer"] = volunteer
+        ctx["auto_label"] = auto_label(volunteer.auto_league_type)
         ctx["experience"] = volunteer.experience.all()
-        ctx["league_preferences"] = volunteer.league_preferences.select_related("league")
         ctx["role_preferences"] = volunteer.role_preferences.select_related("role__league")
         ctx["assignments"] = volunteer.assignments.select_related("role__league")
         return ctx
@@ -532,12 +530,6 @@ class VolunteerImportConfirmView(HostRequiredMixin, View):
 
         if data["experience_pks"]:
             volunteer.experience.set(data["experience_pks"])
-        if data["league_pref_pks"]:
-            volunteer.league_preferences.all().delete()
-            VolunteerLeaguePreference.objects.bulk_create(
-                VolunteerLeaguePreference(volunteer=volunteer, league_id=pk, rank=rank)
-                for rank, pk in enumerate(data["league_pref_pks"], start=1)
-            )
         if data["role_pref_specs"]:
             VolunteerRolePreference.sync(
                 volunteer, (self.role_pk(spec) for spec in data["role_pref_specs"])
@@ -615,11 +607,22 @@ class _SetupDeleteMixin(_SetupObjectMixin):
         return f"Delete {self.noun} {self.object}?"
 
 
-class VolunteerRoleCreateView(_SetupFormMixin, CreateView):
-    form_class = VolunteerRoleForm
-    model = VolunteerRole
-    noun = "volunteer role"
+class VolunteerRoleCreateView(FormPageMixin, _SetupObjectMixin, FormView):
+    """One name ticked across several leagues becomes one role per league."""
+
+    form_class = VolunteerRoleCreateForm
     submit_label = "Create"
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def get_form_title(self):
+        return "New volunteer role"
+
+    def form_valid(self, form):
+        roles = form.save()
+        messages.success(self.request, f"Created {', '.join(role.label for role in roles)}.")
+        return redirect(self.get_success_url())
 
 
 class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):

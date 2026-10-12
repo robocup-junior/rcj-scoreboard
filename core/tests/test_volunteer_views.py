@@ -11,7 +11,6 @@ from core.tests.factories import (
     VolunteerAssignmentFactory,
     VolunteerEventFactory,
     VolunteerFactory,
-    VolunteerLeaguePreferenceFactory,
     VolunteerRoleFactory,
     VolunteerRolePreferenceFactory,
 )
@@ -114,58 +113,123 @@ def test_a_foreign_volunteer_pk_is_not_found(host_client, tour):
         assert host_client.get(_url(name, tour, pk=foreign.pk)).status_code == 404
 
 
+def _listed(host_client, tour, **params):
+    response = host_client.get(_url("volunteer_list", tour), params)
+    assert response.status_code == 200
+    return list(response.context["volunteers"])
+
+
 def test_list_filters_narrow_the_rows(host_client, tour, vocabulary):
     judge = VolunteerFactory(tournament=tour, first_name="Ada", last_name="Judge")
     VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
     wisher = VolunteerFactory(tournament=tour, first_name="Grace", last_name="Wisher")
-    VolunteerLeaguePreferenceFactory(volunteer=wisher, league=vocabulary["soccer"], rank=1)
     VolunteerRolePreferenceFactory(volunteer=wisher, role=vocabulary["referee"])
     bystander = VolunteerFactory(tournament=tour, first_name="Alan", last_name="Bystander")
 
     def listed(**params):
-        response = host_client.get(_url("volunteer_list", tour), params)
-        assert response.status_code == 200
-        return set(response.context["volunteers"])
+        return set(_listed(host_client, tour, **params))
 
     assert listed() == {judge, wisher, bystander}
     assert listed(q="ada") == {judge}
-    # The role filter asks who *wants* the role, not who already holds it.
+    # By default the role filter asks who *wants* the role ...
     assert listed(role=vocabulary["referee"].pk) == {wisher}
     assert listed(role=vocabulary["maze"].pk) == set(), "an assignment is not a wish"
-    # A league matches both the people who asked for it and the people assigned inside it.
-    assert listed(league=vocabulary["rescue"].pk) == {judge}
-    assert listed(league=vocabulary["soccer"].pk) == {wisher}
+    # ... and the toggle switches it to who already holds it.
+    assert listed(role=vocabulary["maze"].pk, role_mode="assigned") == {judge}
+    assert listed(role=vocabulary["referee"].pk, role_mode="assigned") == set()
+    assert listed(unassigned="1") == {wisher, bystander}
 
 
-def test_the_list_shows_which_sub_league_a_preferred_role_belongs_to(host_client, tour, vocabulary):
+def test_the_list_shows_ranked_preferred_roles_with_their_league(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour)
-    VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["maze"])
     desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
     VolunteerRolePreferenceFactory(volunteer=volunteer, role=desk)
+    VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["maze"])
 
     body = host_client.get(_url("volunteer_list", tour)).content.decode()
-    assert ">RES</span>\n            Maze Judge" in body.replace("\r", "")
-    assert ">general</span>" in body
+    assert "1.</span> Desk" in body
+    assert "2.</span> RES Maze Judge" in body
 
 
-def test_the_list_counts_assignments_per_sub_league_and_role(host_client, tour, vocabulary):
-    placed = VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
-    VolunteerAssignmentFactory(volunteer=placed, role=vocabulary["maze"])
-    also_placed = VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
-    VolunteerAssignmentFactory(volunteer=also_placed, role=vocabulary["maze"])
-    VolunteerFactory(tournament=tour)  # neither league nor role
+def test_the_league_type_follows_the_first_league_bound_preferred_role(
+    host_client, tour, vocabulary
+):
     desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+    soccer_person = VolunteerFactory(tournament=tour, last_name="Soccerly")
+    VolunteerRolePreferenceFactory(volunteer=soccer_person, role=vocabulary["referee"])
+    VolunteerRolePreferenceFactory(volunteer=soccer_person, role=vocabulary["maze"])
+    # A general first choice says nothing about the league; the next role decides.
+    rescue_person = VolunteerFactory(tournament=tour, last_name="Rescuely")
+    VolunteerRolePreferenceFactory(volunteer=rescue_person, role=desk)
+    VolunteerRolePreferenceFactory(volunteer=rescue_person, role=vocabulary["maze"])
+    # The host's override beats the preferences.
+    moved = VolunteerFactory(tournament=tour, last_name="Moved", league_type="rescue")
+    VolunteerRolePreferenceFactory(volunteer=moved, role=vocabulary["referee"])
+    desk_only = VolunteerFactory(tournament=tour, last_name="Desky")
+    VolunteerRolePreferenceFactory(volunteer=desk_only, role=desk)
+
+    def listed(**params):
+        return set(_listed(host_client, tour, **params))
+
+    assert listed(league_type="soccer") == {soccer_person}
+    assert listed(league_type="rescue") == {rescue_person, moved}
+    assert listed(league_type="none") == {desk_only}
+    assert listed(league_type="nonsense") == {soccer_person, rescue_person, moved, desk_only}
+
+
+def test_the_list_is_presorted_by_league_type(host_client, tour, vocabulary):
+    def volunteer(last_name, role=None):
+        person = VolunteerFactory(tournament=tour, first_name="X", last_name=last_name)
+        if role is not None:
+            VolunteerRolePreferenceFactory(volunteer=person, role=vocabulary[role])
+        return person
+
+    unsorted = volunteer("Zulu")
+    soccer_first = volunteer("Alpha", "referee")
+    rescue_first = volunteer("Bravo", "maze")
+    # Later wishes must not decide the league type.
+    rescue_then_soccer = volunteer("Charlie", "maze")
+    VolunteerRolePreferenceFactory(volunteer=rescue_then_soccer, role=vocabulary["referee"])
+
+    assert _listed(host_client, tour) == [
+        rescue_first,
+        rescue_then_soccer,
+        soccer_first,
+        unsorted,
+    ], "rescue before soccer, both before the volunteers with no league yet"
+
+
+def test_each_row_offers_auto_with_what_it_currently_means(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour)
+    VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["maze"])
+    VolunteerFactory(tournament=tour, league_type="onstage")
+
+    body = host_client.get(_url("volunteer_list", tour)).content.decode()
+    assert '<option value="">Auto (Rescue)</option>' in body
+    assert '<option value="onstage" selected>OnStage</option>' in body
+
+
+def test_the_statistics_count_assignments_and_volunteers(host_client, tour, vocabulary):
+    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+    busy = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=busy, role=vocabulary["maze"])
+    VolunteerAssignmentFactory(volunteer=busy, role=desk)
+    single = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=single, role=vocabulary["maze"])
+    VolunteerFactory(tournament=tour)  # no role yet
 
     ctx = host_client.get(_url("volunteer_list", tour)).context
-    groups = {group["label"]: group for group in ctx["stats_groups"]}
-    assert list(groups) == ["RES · Rescue", "SOC · Soccer", "General roles"]
-    assert [(r["name"], r["volunteer_count"]) for r in groups["RES · Rescue"]["roles"]] == [
-        ("Maze Judge", 2)
-    ]
-    assert [(r["name"], r["volunteer_count"]) for r in groups["SOC · Soccer"]["roles"]] == [
-        ("Referee", 0)
-    ]
-    assert [r["name"] for r in groups["General roles"]["roles"]] == [desk.name]
+    assert ctx["stats_totals"] == {
+        "volunteers": 3,
+        "assignments": 3,
+        "without_role": 1,
+        "several_roles": 1,
+    }
+    assert _role_counts(ctx["stats_groups"]) == {
+        ("RES · Rescue", "Maze Judge"): 2,
+        ("SOC · Soccer", "Referee"): 0,
+        ("General roles", "Desk"): 1,
+    }
 
 
 def _role_counts(groups) -> dict:
@@ -178,13 +242,14 @@ def _role_counts(groups) -> dict:
 
 def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
     """Filtering to one league must not hide how much of the rest is still unstaffed."""
-    placed = VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
-    VolunteerAssignmentFactory(volunteer=placed, role=vocabulary["maze"])
-    soccer = VolunteerFactory(tournament=tour, assigned_league=vocabulary["soccer"])
+    rescue = VolunteerFactory(tournament=tour, league_type="rescue")
+    VolunteerAssignmentFactory(volunteer=rescue, role=vocabulary["maze"])
+    soccer = VolunteerFactory(tournament=tour, league_type="soccer")
     VolunteerAssignmentFactory(volunteer=soccer, role=vocabulary["referee"])
 
-    ctx = host_client.get(_url("volunteer_list", tour), {"league": vocabulary["rescue"].pk}).context
-    assert len(ctx["volunteers"]) == 1
+    ctx = host_client.get(_url("volunteer_list", tour), {"league_type": "rescue"}).context
+    assert list(ctx["volunteers"]) == [rescue]
+    assert ctx["stats_totals"]["volunteers"] == 2
     assert _role_counts(ctx["stats_groups"]) == {
         ("RES · Rescue", "Maze Judge"): 1,
         ("SOC · Soccer", "Referee"): 1,
@@ -201,8 +266,7 @@ def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
 def test_a_role_only_autosave_hands_back_refreshed_statistics(
     host_client, tour, vocabulary, stored, posted, expected
 ):
-    """Changing just the role, league untouched, must still move the counts."""
-    volunteer = VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
+    volunteer = VolunteerFactory(tournament=tour)
     for name in stored:
         VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary[name])
 
@@ -210,7 +274,6 @@ def test_a_role_only_autosave_hands_back_refreshed_statistics(
         _url("volunteer_inline_assign", tour),
         {
             "row": [volunteer.pk],
-            f"row_league_{volunteer.pk}": vocabulary["rescue"].pk,
             f"row_roles_{volunteer.pk}": [vocabulary[name].pk for name in posted],
         },
         headers={"x-requested-with": "fetch"},
@@ -218,76 +281,23 @@ def test_a_role_only_autosave_hands_back_refreshed_statistics(
     stats = response.json()["stats"]
     maze_row = stats[stats.index("Maze Judge") :].split("</tr>")[0]
     assert f">{expected}<" in maze_row
-    assert "Assigned to this sub-league" not in stats
+    assert f"No role <strong>{1 - expected}</strong>" in stats
 
 
-def test_the_unassigned_filter_wants_neither_a_sub_league_nor_a_role(host_client, tour, vocabulary):
-    todo = VolunteerFactory(tournament=tour, last_name="Todo")
-    placed = VolunteerFactory(
-        tournament=tour, last_name="Placed", assigned_league=vocabulary["rescue"]
-    )
-    with_role = VolunteerFactory(tournament=tour, last_name="Roled")
-    VolunteerAssignmentFactory(volunteer=with_role, role=vocabulary["maze"])
-
-    response = host_client.get(_url("volunteer_list", tour), {"unassigned": "1"})
-    assert set(response.context["volunteers"]) == {todo}
-
-    assert set(
-        host_client.get(_url("volunteer_list", tour), {"unassigned": "0"}).context["volunteers"]
-    ) == {todo, placed, with_role}
-
-
-def test_the_list_is_presorted_by_the_first_choice_league_type(host_client, tour, vocabulary):
-    def volunteer(last_name, league=None, rank=1):
-        person = VolunteerFactory(tournament=tour, first_name="X", last_name=last_name)
-        if league is not None:
-            VolunteerLeaguePreferenceFactory(volunteer=person, league=league, rank=rank)
-        return person
-
-    unsorted = volunteer("Zulu")
-    soccer_first = volunteer("Alpha", vocabulary["soccer"])
-    rescue_first = volunteer("Bravo", vocabulary["rescue"])
-    # Second choices must not decide the league type.
-    rescue_then_soccer = volunteer("Charlie", vocabulary["rescue"])
-    VolunteerLeaguePreferenceFactory(
-        volunteer=rescue_then_soccer, league=vocabulary["soccer"], rank=2
-    )
-
-    rows = list(host_client.get(_url("volunteer_list", tour)).context["volunteers"])
-    assert rows == [rescue_first, rescue_then_soccer, soccer_first, unsorted], (
-        "rescue before soccer, both before the volunteers with no first choice"
-    )
-
-
-def test_the_league_type_filter_targets_the_first_league_choice(host_client, tour, vocabulary):
-    soccer_person = VolunteerFactory(tournament=tour, last_name="Soccerly")
-    VolunteerLeaguePreferenceFactory(volunteer=soccer_person, league=vocabulary["soccer"], rank=1)
-    rescue_person = VolunteerFactory(tournament=tour, last_name="Rescuely")
-    VolunteerLeaguePreferenceFactory(volunteer=rescue_person, league=vocabulary["rescue"], rank=1)
-    VolunteerLeaguePreferenceFactory(volunteer=rescue_person, league=vocabulary["soccer"], rank=2)
-    undecided = VolunteerFactory(tournament=tour, last_name="Undecided")
-
-    def listed(**params):
-        return set(host_client.get(_url("volunteer_list", tour), params).context["volunteers"])
-
-    assert listed(league_type="soccer") == {soccer_person}
-    assert listed(league_type="rescue") == {rescue_person}
-    assert listed(league_type="none") == {undecided}
-    assert listed(league_type="") == {soccer_person, rescue_person, undecided}
-    assert listed(league_type="nonsense") == {soccer_person, rescue_person, undecided}
-
-
-def test_the_grid_lays_out_filtered_rows_against_every_league_and_role(
+def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     host_client, tour, vocabulary
 ):
     general = VolunteerRoleFactory(tournament=tour, league=None, name="Registration")
-    ada = VolunteerFactory(tournament=tour, last_name="Ada", assigned_league=vocabulary["rescue"])
-    VolunteerLeaguePreferenceFactory(volunteer=ada, league=vocabulary["rescue"], rank=1)
-    VolunteerLeaguePreferenceFactory(volunteer=ada, league=vocabulary["soccer"], rank=2)
+    onstage = LeagueFactory(
+        tournament=tour, name="Dance", abbrev="OSD", order=3, league_type="onstage"
+    )
+    VolunteerRoleFactory(tournament=tour, league=onstage, name="Dance Judge")
+    ada = VolunteerFactory(tournament=tour, last_name="Ada")
+    VolunteerRolePreferenceFactory(volunteer=ada, role=vocabulary["maze"])
     VolunteerRolePreferenceFactory(volunteer=ada, role=vocabulary["referee"])
-    VolunteerAssignmentFactory(volunteer=ada, role=vocabulary["maze"])
+    VolunteerAssignmentFactory(volunteer=ada, role=general)
     soccer_fan = VolunteerFactory(tournament=tour, last_name="Fan")
-    VolunteerLeaguePreferenceFactory(volunteer=soccer_fan, league=vocabulary["soccer"], rank=1)
+    VolunteerRolePreferenceFactory(volunteer=soccer_fan, role=vocabulary["referee"])
 
     response = host_client.get(
         _url("volunteer_list", tour), {"view": "grid", "league_type": "rescue"}
@@ -295,21 +305,19 @@ def test_the_grid_lays_out_filtered_rows_against_every_league_and_role(
 
     assert list(response.context["volunteers"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
+    # Soccer stays because Ada wished for a soccer role; OnStage is nobody's business here.
     assert [(g["league"], g["roles"]) for g in groups] == [
         (None, [general]),
         (vocabulary["rescue"], [vocabulary["maze"]]),
         (vocabulary["soccer"], [vocabulary["referee"]]),
     ]
     cells = [
-        (c["kind"], c["pk"], c["checked"], c.get("rank"), c.get("preferred"))
-        for c in response.context["volunteers"][0].grid_cells
+        (c["pk"], c["checked"], c["rank"]) for c in response.context["volunteers"][0].grid_cells
     ]
     assert cells == [
-        ("role", general.pk, False, None, False),
-        ("league", vocabulary["rescue"].pk, True, 1, None),
-        ("role", vocabulary["maze"].pk, True, None, False),
-        ("league", vocabulary["soccer"].pk, False, 2, None),
-        ("role", vocabulary["referee"].pk, False, None, True),
+        (general.pk, True, None),
+        (vocabulary["maze"].pk, False, 1),
+        (vocabulary["referee"].pk, False, 2),
     ]
     assert response.context["layout_queries"] == {
         "table": "league_type=rescue",
@@ -317,72 +325,53 @@ def test_the_grid_lays_out_filtered_rows_against_every_league_and_role(
     }, "switching layout keeps the filters"
 
 
-def test_inline_save_refuses_two_sub_leagues_for_one_row(host_client, tour, vocabulary):
+def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["referee"])
+    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {
+            "row": [volunteer.pk],
+            f"row_type_{volunteer.pk}": "rescue",
+            # A general role goes with any league type.
+            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, desk.pk],
+        },
+    )
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == "rescue"
+    assert {a.role for a in volunteer.assignments.all()} == {vocabulary["maze"], desk}, (
+        "the posted roles are authoritative: an unticked role is removed"
+    )
+
+
+def test_inline_save_back_to_auto_clears_the_override(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["referee"])
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": ""},
+    )
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == ""
+    assert volunteer.assignments.count() == 0
+
+
+def test_inline_save_refuses_an_unknown_league_type(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(
-        tournament=tour,
-        first_name="Ada",
-        last_name="Lovelace",
-        assigned_league=vocabulary["soccer"],
+        tournament=tour, first_name="Ada", last_name="Lovelace", league_type="soccer"
     )
     response = host_client.post(
         _url("volunteer_inline_assign", tour),
-        {
-            "row": [volunteer.pk],
-            f"row_league_{volunteer.pk}": [vocabulary["rescue"].pk, vocabulary["soccer"].pk],
-        },
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "curling"},
         headers={"x-requested-with": "fetch"},
     )
     assert response.status_code == 400
-    assert response.json()["message"] == "Pick one sub-league at most for Ada Lovelace."
+    assert response.json()["message"] == "Unknown league type for Ada Lovelace."
     volunteer.refresh_from_db()
-    assert volunteer.assigned_league == vocabulary["soccer"]
-
-
-def test_the_list_shows_ranked_leagues_and_preferred_roles(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
-    VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["soccer"], rank=1)
-    VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["rescue"], rank=2)
-    VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["maze"])
-
-    body = host_client.get(_url("volunteer_list", tour)).content.decode()
-    assert "Sub-league choices" in body
-    assert "Preferred roles" in body
-    assert "1.</span> SOC" in body
-    assert "2.</span> RES" in body
-    # Role wishes are an unranked set, so no number in front of them.
-    assert "Maze Judge" in body
-
-
-def test_inline_save_writes_the_row_selects(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour)
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["referee"])
-
-    host_client.post(
-        _url("volunteer_inline_assign", tour),
-        {
-            "row": [volunteer.pk],
-            f"row_league_{volunteer.pk}": vocabulary["rescue"].pk,
-            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk],
-        },
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.assigned_league == vocabulary["rescue"]
-    assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]], (
-        "the row select is authoritative: an unselected role is removed"
-    )
-
-
-def test_inline_save_clears_a_row_when_its_selects_are_emptied(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, assigned_league=vocabulary["soccer"])
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["referee"])
-
-    host_client.post(
-        _url("volunteer_inline_assign", tour),
-        {"row": [volunteer.pk], f"row_league_{volunteer.pk}": ""},
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.assigned_league is None
-    assert volunteer.assignments.count() == 0
+    assert volunteer.league_type == "soccer"
 
 
 def test_autosave_posts_one_row_and_answers_json(host_client, tour, vocabulary):
@@ -391,7 +380,7 @@ def test_autosave_posts_one_row_and_answers_json(host_client, tour, vocabulary):
         _url("volunteer_inline_assign", tour),
         {
             "row": [volunteer.pk],
-            f"row_league_{volunteer.pk}": vocabulary["rescue"].pk,
+            f"row_type_{volunteer.pk}": "",
             f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk],
         },
         headers={"x-requested-with": "fetch"},
@@ -399,24 +388,7 @@ def test_autosave_posts_one_row_and_answers_json(host_client, tour, vocabulary):
     assert response.status_code == 200
     payload = response.json()
     assert (payload["ok"], payload["message"]) == (True, "Saved Ada Lovelace.")
-    volunteer.refresh_from_db()
-    assert volunteer.assigned_league == vocabulary["rescue"]
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
-
-
-def test_autosave_can_remove_every_assigned_role(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["maze"])
-
-    response = host_client.post(
-        _url("volunteer_inline_assign", tour),
-        {"row": [volunteer.pk], f"row_league_{volunteer.pk}": vocabulary["rescue"].pk},
-        headers={"x-requested-with": "fetch"},
-    )
-    assert response.json()["ok"] is True
-    volunteer.refresh_from_db()
-    assert volunteer.assignments.count() == 0
-    assert volunteer.assigned_league == vocabulary["rescue"], "only the roles were cleared"
 
 
 def test_autosave_reports_an_unknown_row_as_an_error(host_client, tour):
@@ -453,15 +425,15 @@ def test_the_edit_form_keeps_the_stored_id(host_client, tour):
 
 def test_inline_save_leaves_rows_that_were_not_shown(host_client, tour, vocabulary):
     shown = VolunteerFactory(tournament=tour)
-    hidden = VolunteerFactory(tournament=tour, assigned_league=vocabulary["soccer"])
+    hidden = VolunteerFactory(tournament=tour, league_type="soccer")
     VolunteerAssignmentFactory(volunteer=hidden, role=vocabulary["referee"])
 
     host_client.post(
         _url("volunteer_inline_assign", tour),
-        {"row": [shown.pk], f"row_league_{shown.pk}": vocabulary["rescue"].pk},
+        {"row": [shown.pk], f"row_type_{shown.pk}": "rescue"},
     )
     hidden.refresh_from_db()
-    assert hidden.assigned_league == vocabulary["soccer"]
+    assert hidden.league_type == "soccer"
     assert hidden.assignments.count() == 1
 
 
@@ -484,7 +456,7 @@ def test_inline_save_ignores_foreign_rows_and_roles(host_client, tour, vocabular
 
 def test_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour, email="ada@example.org")
-    back = f"{_url('volunteer_list', tour)}?league={vocabulary['rescue'].pk}"
+    back = f"{_url('volunteer_list', tour)}?league_type=rescue"
     response = host_client.post(
         f"{_url('volunteer_edit', tour, pk=volunteer.pk)}?next={quote(back)}",
         {
@@ -499,24 +471,27 @@ def test_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tour, vo
 
 
 def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
-    VolunteerFactory(tournament=tour, assigned_league=vocabulary["rescue"])
-    url = f"{_url('volunteer_list', tour)}?league={vocabulary['rescue'].pk}"
+    VolunteerFactory(tournament=tour, league_type="rescue")
+    url = f"{_url('volunteer_list', tour)}?league_type=rescue"
     body = host_client.get(url).content.decode()
     assert f"next={quote(url, safe='/')}" in body
 
 
 def test_inline_save_is_host_only(client_for, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour)
-    payload = {"row": [volunteer.pk], f"row_league_{volunteer.pk}": vocabulary["rescue"].pk}
+    payload = {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"}
     for role, expected in (("viewer", 403), ("editor", 403), ("host", 302)):
         response = client_for(role).post(_url("volunteer_inline_assign", tour), payload)
         assert response.status_code == expected, role
 
 
 def test_garbage_filter_values_do_not_break_the_page(host_client, tour):
-    response = host_client.get(_url("volunteer_list", tour), {"role": "abc", "league": ""})
+    response = host_client.get(
+        _url("volunteer_list", tour), {"role": "abc", "role_mode": "x", "league_type": "?"}
+    )
     assert response.status_code == 200
     assert response.context["filters"]["role"] is None
+    assert response.context["filters"]["role_mode"] == "wished"
 
 
 def test_create_writes_profile_preferences_and_assignments(host_client, tour, vocabulary):
@@ -533,25 +508,40 @@ def test_create_writes_profile_preferences_and_assignments(host_client, tour, vo
             "notes": "",
             "experience": [vocabulary["event"].pk],
             "assigned_roles": [vocabulary["maze"].pk],
-            "league_choice_1": vocabulary["rescue"].pk,
-            "league_choice_2": vocabulary["soccer"].pk,
             "role_preferences": [vocabulary["referee"].pk, vocabulary["maze"].pk],
+            "role_order": f"{vocabulary['maze'].pk},{vocabulary['referee'].pk}",
         },
     )
     assert response.status_code == 302
     volunteer = Volunteer.objects.get(email="ada@example.org")
     assert volunteer.gender == "female"
     assert volunteer.age == 31
-    assert [(p.rank, p.league.name) for p in volunteer.league_preferences.all()] == [
-        (1, "Rescue"),
-        (2, "Soccer"),
-    ]
+    assert volunteer.league_type == "", "Auto unless the host picks one"
     assert [a.role.name for a in volunteer.assignments.all()] == ["Maze Judge"]
     assert list(volunteer.experience.all()) == [vocabulary["event"]]
-    assert {p.role for p in volunteer.role_preferences.all()} == {
-        vocabulary["referee"],
-        vocabulary["maze"],
-    }
+    assert [(p.rank, p.role) for p in volunteer.role_preferences.all()] == [
+        (1, vocabulary["maze"]),
+        (2, vocabulary["referee"]),
+    ]
+
+
+def test_creating_a_role_across_leagues_returns_to_setup(host_client, tour, vocabulary):
+    response = host_client.post(
+        _url("volunteer_role_create", tour),
+        {
+            "name": "Judge",
+            "position": 1,
+            "leagues": [vocabulary["rescue"].pk, vocabulary["soccer"].pk],
+        },
+        follow=True,
+    )
+    assert response.redirect_chain[-1][0] == _url("volunteer_setup", tour)
+    assert "Created RES Judge, SOC Judge." in str(next(iter(response.context["messages"])))
+    assert set(
+        VolunteerRole.objects.filter(tournament=tour, name="Judge").values_list(
+            "league__abbrev", flat=True
+        )
+    ) == {"RES", "SOC"}
 
 
 def test_deleting_a_role_drops_its_preferences_and_assignments(host_client, tour, vocabulary):
@@ -586,7 +576,7 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
         age=31,
         country="GB",
     )
-    VolunteerLeaguePreferenceFactory(volunteer=existing, league=vocabulary["rescue"], rank=1)
+    VolunteerRolePreferenceFactory(volunteer=existing, role=vocabulary["maze"])
 
     upload = _csv_upload(
         {
@@ -598,8 +588,7 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
             "country": "US",
             "english_proficiency": "native",
             "experience": "RoboCup Bordeaux (2023)",
-            "league_preferences": "Soccer;Rescue",
-            "role_preferences": "Soccer · Referee",
+            "role_preferences": "Soccer · Referee;RES Maze Judge",
             "assigned_roles": "Rescue · Maze Judge",
         },
         {"first_name": "Ada", "last_name": "L", "email": "ada@example.org", "age": "32"},
@@ -616,9 +605,9 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
     assert "1 created, 1 updated" in str(next(iter(response.context["messages"])))
 
     grace = Volunteer.objects.get(email="grace@example.org")
-    assert [(p.rank, p.league.name) for p in grace.league_preferences.all()] == [
-        (1, "Soccer"),
-        (2, "Rescue"),
+    assert [(p.rank, p.role) for p in grace.role_preferences.all()] == [
+        (1, vocabulary["referee"]),
+        (2, vocabulary["maze"]),
     ]
     assert [a.role.name for a in grace.assignments.all()] == ["Maze Judge"]
     assert list(grace.experience.all()) == [vocabulary["event"]]
@@ -627,7 +616,7 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
     assert existing.age == 32, "a filled cell updates"
     assert existing.last_name == "L"
     assert existing.country.code == "GB", "a blank cell leaves the stored value alone"
-    assert existing.league_preferences.count() == 1, "a blank list cell leaves rows alone"
+    assert existing.role_preferences.count() == 1, "a blank list cell leaves rows alone"
 
 
 def test_a_re_import_never_touches_the_assignments_made_here(host_client, tour, vocabulary):
@@ -636,7 +625,7 @@ def test_a_re_import_never_touches_the_assignments_made_here(host_client, tour, 
         tournament=tour,
         external_id="42",
         email="ada@example.org",
-        assigned_league=vocabulary["soccer"],
+        league_type="soccer",
     )
     VolunteerAssignmentFactory(volunteer=existing, role=vocabulary["referee"])
 
@@ -654,7 +643,7 @@ def test_a_re_import_never_touches_the_assignments_made_here(host_client, tour, 
 
     existing.refresh_from_db()
     assert existing.last_name == "Lovelace", "profile cells still update"
-    assert existing.assigned_league == vocabulary["soccer"]
+    assert existing.league_type == "soccer"
     assert [a.role for a in existing.assignments.all()] == [vocabulary["referee"]]
 
 
@@ -696,7 +685,9 @@ def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, 
 
 
 def test_unknown_league_blocks_the_import(host_client, tour, vocabulary):
-    upload = _csv_upload({"first_name": "A", "last_name": "B", "league_preferences": "Curling"})
+    upload = _csv_upload(
+        {"first_name": "A", "last_name": "B", "role_preferences": "Curling · Sweeper"}
+    )
     preview = host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
     assert preview.context["has_errors"] is True
     assert VolunteerRole.objects.filter(tournament=tour).count() == 2

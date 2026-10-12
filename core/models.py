@@ -605,7 +605,6 @@ from core.models_volunteer import (  # noqa: E402, F401
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
-    VolunteerLeaguePreference,
     VolunteerRole,
     VolunteerRolePreference,
 )

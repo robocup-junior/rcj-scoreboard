@@ -1,7 +1,7 @@
 import pytest
 
-from core.forms.volunteer import VolunteerForm, VolunteerRoleForm
-from core.models import User, Volunteer
+from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
+from core.models import User, Volunteer, VolunteerRole
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -9,7 +9,6 @@ from core.tests.factories import (
     VolunteerAssignmentFactory,
     VolunteerEventFactory,
     VolunteerFactory,
-    VolunteerLeaguePreferenceFactory,
     VolunteerRoleFactory,
     VolunteerRolePreferenceFactory,
 )
@@ -50,162 +49,126 @@ def _save(form, instance=None):
     return volunteer
 
 
-def test_two_league_choices_and_a_tick_list_of_roles(tournament, vocabulary):
+def test_role_preferences_offer_this_tournaments_roles(tournament, vocabulary):
+    VolunteerRoleFactory(league=None, name="Foreign")
     form = VolunteerForm(tournament=tournament)
-    assert list(form.fields["league_choice_1"].queryset) == [
-        vocabulary["rescue"],
-        vocabulary["soccer"],
-    ]
     assert set(form.fields["role_preferences"].queryset) == {
         vocabulary["maze"],
         vocabulary["referee"],
     }
 
 
-def test_league_choices_only_offer_this_tournaments_leagues(tournament, vocabulary):
-    foreign = LeagueFactory()
-    form = VolunteerForm(tournament=tournament)
-    assert foreign not in form.fields["league_choice_1"].queryset
-
-
-def test_stored_preferences_preselect_the_form(tournament, vocabulary):
+def test_stored_preferences_preselect_the_form_in_rank_order(tournament, vocabulary):
     volunteer = VolunteerFactory(tournament=tournament)
-    VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["soccer"], rank=1)
-    VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["rescue"], rank=2)
+    VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["referee"])
     VolunteerRolePreferenceFactory(volunteer=volunteer, role=vocabulary["maze"])
     VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["referee"])
     volunteer.experience.add(vocabulary["event"])
 
     form = VolunteerForm(tournament=tournament, instance=volunteer)
-    assert form.fields["league_choice_1"].initial == vocabulary["soccer"].pk
-    assert form.fields["league_choice_2"].initial == vocabulary["rescue"].pk
-    assert form.fields["role_preferences"].initial == [vocabulary["maze"].pk]
+    assert form.fields["role_preferences"].initial == [
+        vocabulary["referee"].pk,
+        vocabulary["maze"].pk,
+    ]
+    assert (
+        form.fields["role_order"].initial == f"{vocabulary['referee'].pk},{vocabulary['maze'].pk}"
+    )
     assert form.fields["assigned_roles"].initial == [vocabulary["referee"].pk]
     assert form.fields["experience"].initial == [vocabulary["event"].pk]
 
 
-def test_the_same_league_twice_is_rejected(tournament, vocabulary):
-    data = _payload(
-        league_choice_1=vocabulary["rescue"].pk, league_choice_2=vocabulary["rescue"].pk
-    )
-    form = VolunteerForm(data, tournament=tournament)
-    assert not form.is_valid()
-    assert "different league" in form.errors["league_choice_2"][0]
+def _ranked_roles(volunteer):
+    return [(p.rank, p.role) for p in volunteer.role_preferences.all()]
 
 
-def test_several_role_preferences_can_be_ticked(tournament, vocabulary):
-    line = VolunteerRoleFactory(
-        tournament=tournament, league=vocabulary["rescue"], name="Line Judge"
-    )
+def test_the_click_order_is_the_ranking(tournament, vocabulary):
+    line = VolunteerRoleFactory(tournament=tournament, league=vocabulary["rescue"], name="Line")
+    clicked = [vocabulary["referee"], vocabulary["maze"], line]
     data = _payload(
-        league_choice_1=vocabulary["rescue"].pk,
-        league_choice_2=vocabulary["soccer"].pk,
-        role_preferences=[vocabulary["maze"].pk, line.pk, vocabulary["referee"].pk],
+        role_preferences=[role.pk for role in clicked],
+        role_order=",".join(str(role.pk) for role in clicked),
     )
     form = VolunteerForm(data, tournament=tournament)
     assert form.is_valid(), form.errors
-    volunteer = _save(form)
-    assert {p.role for p in volunteer.role_preferences.all()} == {
-        vocabulary["maze"],
-        line,
-        vocabulary["referee"],
-    }
+    assert _ranked_roles(_save(form)) == list(enumerate(clicked, start=1))
 
 
-def test_a_role_outside_the_picked_leagues_is_rejected(tournament, vocabulary):
-    data = _payload(
-        league_choice_1=vocabulary["rescue"].pk,
-        role_preferences=[vocabulary["referee"].pk],  # Soccer, which was not picked
-    )
-    form = VolunteerForm(data, tournament=tournament)
-    assert not form.is_valid()
-    assert "Pick the league first" in form.errors["role_preferences"][0]
-
-
-def test_general_roles_can_be_ticked_without_any_league(tournament, vocabulary):
+def test_roles_missing_from_the_click_order_follow_in_page_order(tournament, vocabulary):
+    """No JS: the order only knows the roles stored earlier; general roles sit last on the page."""
     desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
-    form = VolunteerForm(_payload(role_preferences=[desk.pk]), tournament=tournament)
-    assert form.is_valid(), form.errors
-    volunteer = _save(form)
-    assert [p.role for p in volunteer.role_preferences.all()] == [desk]
-
-
-def test_role_checkboxes_are_grouped_by_league(tournament, vocabulary):
-    desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
-    groups = VolunteerForm(tournament=tournament).role_pref_groups()
-    assert [group["league_pk"] for group in groups] == [
-        vocabulary["rescue"].pk,
-        vocabulary["soccer"].pk,
-        "",
-    ]
-    assert groups[-1]["label"] == "General roles"
-    assert len(groups[-1]["boxes"]) == 1 and desk.name in str(groups[-1]["boxes"][0].data)
-
-
-def test_a_first_choice_alone_is_enough(tournament, vocabulary):
     data = _payload(
-        league_choice_1=vocabulary["rescue"].pk, role_preferences=[vocabulary["maze"].pk]
+        role_preferences=[desk.pk, vocabulary["maze"].pk, vocabulary["referee"].pk],
+        # A stale entry (no longer ticked) and the one known wish.
+        role_order=f"{vocabulary['maze'].pk + 999},{vocabulary['referee'].pk}",
     )
     form = VolunteerForm(data, tournament=tournament)
     assert form.is_valid(), form.errors
-    volunteer = _save(form)
-    assert [(p.rank, p.league) for p in volunteer.league_preferences.all()] == [
-        (1, vocabulary["rescue"])
-    ]
-    assert [p.role for p in volunteer.role_preferences.all()] == [vocabulary["maze"]]
-
-
-def test_a_second_choice_without_a_first_becomes_the_first(tournament, vocabulary):
-    """The host left the top select empty; storing rank 2 with no rank 1 would be odd."""
-    data = _payload(league_choice_2=vocabulary["soccer"].pk)
-    form = VolunteerForm(data, tournament=tournament)
-    assert form.is_valid(), form.errors
-    volunteer = _save(form)
-    assert [(p.rank, p.league) for p in volunteer.league_preferences.all()] == [
-        (1, vocabulary["soccer"])
+    assert _ranked_roles(_save(form)) == [
+        (1, vocabulary["referee"]),
+        (2, vocabulary["maze"]),
+        (3, desk),
     ]
 
 
-def test_sync_related_writes_creates_updates_and_removals(tournament, vocabulary):
+def test_reranking_and_clearing_preferences(tournament, vocabulary):
     data = _payload(
+        role_preferences=[vocabulary["maze"].pk, vocabulary["referee"].pk],
+        role_order=f"{vocabulary['maze'].pk},{vocabulary['referee'].pk}",
         experience=[vocabulary["event"].pk],
         assigned_roles=[vocabulary["maze"].pk],
-        league_choice_1=vocabulary["rescue"].pk,
-        league_choice_2=vocabulary["soccer"].pk,
     )
     form = VolunteerForm(data, tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
-    assert [(p.rank, p.league.name) for p in volunteer.league_preferences.all()] == [
-        (1, "Rescue"),
-        (2, "Soccer"),
-    ]
 
-    # Swapping the two choices must not trip the (volunteer, rank) unique constraint.
+    # Swapping the two ranks must not trip the (volunteer, rank) unique constraint.
     swapped = _payload(
+        role_preferences=[vocabulary["maze"].pk, vocabulary["referee"].pk],
+        role_order=f"{vocabulary['referee'].pk},{vocabulary['maze'].pk}",
         assigned_roles=[vocabulary["referee"].pk],
-        league_choice_1=vocabulary["soccer"].pk,
-        league_choice_2=vocabulary["rescue"].pk,
     )
     form = VolunteerForm(swapped, tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     _save(form)
-    assert [(p.rank, p.league.name) for p in volunteer.league_preferences.all()] == [
-        (1, "Soccer"),
-        (2, "Rescue"),
-    ]
+    assert _ranked_roles(volunteer) == [(1, vocabulary["referee"]), (2, vocabulary["maze"])]
     assert [a.role.name for a in volunteer.assignments.all()] == ["Referee"]
     assert list(volunteer.experience.all()) == []
-
-
-def test_clearing_every_select_removes_the_preferences(tournament, vocabulary):
-    volunteer = VolunteerFactory(tournament=tournament, email="ada@example.org")
-    VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["rescue"], rank=1)
 
     form = VolunteerForm(_payload(), tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     _save(form)
-    assert volunteer.league_preferences.count() == 0
+    assert volunteer.role_preferences.count() == 0
+
+
+def test_general_roles_can_be_preferred(tournament, vocabulary):
+    desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    form = VolunteerForm(_payload(role_preferences=[desk.pk]), tournament=tournament)
+    assert form.is_valid(), form.errors
+    assert _ranked_roles(_save(form)) == [(1, desk)]
+
+
+def test_role_checkboxes_are_grouped_by_league_with_general_roles_last(tournament, vocabulary):
+    desk = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    groups = VolunteerForm(tournament=tournament).role_pref_groups()
+    assert [group["label"] for group in groups] == [
+        "RES · Rescue",
+        "SOC · Soccer",
+        "General roles",
+    ]
+    assert len(groups[-1]["boxes"]) == 1 and desk.name in str(groups[-1]["boxes"][0].data)
+
+
+def test_league_type_defaults_to_auto_and_can_be_overridden(tournament, vocabulary):
+    form = VolunteerForm(tournament=tournament)
+    assert form.fields["league_type"].choices[0] == ("", "Auto (from 1st preferred role)")
+
+    form = VolunteerForm(_payload(league_type="onstage"), tournament=tournament)
+    assert form.is_valid(), form.errors
+    assert _save(form).league_type == "onstage"
+
+    form = VolunteerForm(_payload(league_type="curling"), tournament=tournament)
+    assert not form.is_valid()
+    assert form.errors["league_type"]
 
 
 def test_link_account_without_an_email_is_an_error(tournament):
@@ -290,3 +253,51 @@ def test_role_form_rejects_a_duplicate_name_in_the_same_league(tournament, vocab
         tournament=tournament,
     )
     assert not form.is_valid()
+
+
+def _create_roles(tournament, **data):
+    form = VolunteerRoleCreateForm({"position": 0, **data}, tournament=tournament)
+    return form, (form.save() if form.is_valid() else None)
+
+
+def test_one_name_ticked_across_leagues_creates_a_role_per_league(tournament, vocabulary):
+    form, roles = _create_roles(
+        tournament,
+        name="Judge",
+        leagues=[vocabulary["rescue"].pk, vocabulary["soccer"].pk],
+    )
+    assert roles is not None, form.errors
+    assert sorted(role.label for role in roles) == ["RES Judge", "SOC Judge"]
+    assert {role.league for role in roles} == {vocabulary["rescue"], vocabulary["soccer"]}
+
+
+def test_no_league_ticked_creates_one_general_role(tournament, vocabulary):
+    form, roles = _create_roles(tournament, name="  Desk  ")
+    assert roles is not None, form.errors
+    assert [(role.league, role.name, role.label) for role in roles] == [(None, "Desk", "Desk")]
+
+
+def test_a_clash_in_any_ticked_league_creates_nothing(tournament, vocabulary):
+    before = VolunteerRole.objects.count()
+    form, roles = _create_roles(
+        tournament,
+        name="Maze Judge",
+        leagues=[vocabulary["rescue"].pk, vocabulary["soccer"].pk],
+    )
+    assert roles is None
+    assert "already exists in: RES" in form.errors["leagues"][0]
+    assert VolunteerRole.objects.count() == before
+
+
+def test_a_duplicate_general_role_is_rejected(tournament, vocabulary):
+    VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    form, roles = _create_roles(tournament, name="Desk")
+    assert roles is None
+    assert form.errors["name"]
+
+
+def test_role_create_only_offers_this_tournaments_leagues(tournament, vocabulary):
+    foreign = LeagueFactory()
+    form, roles = _create_roles(tournament, name="Judge", leagues=[foreign.pk])
+    assert roles is None
+    assert form.errors["leagues"]

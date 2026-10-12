@@ -180,37 +180,18 @@ def test_list_order_becomes_rank_order(tournament, vocabulary):
             {
                 "first_name": "Ada",
                 "last_name": "L",
-                "league_preferences": "Soccer;Rescue",
-                "role_preferences": "Rescue · Line Judge;Soccer · Referee",
+                "role_preferences": "Soccer · Referee;Rescue · Line Judge;Desk",
             }
         ),
         tournament,
     )
     data = parsed.rows[0].data
     assert parsed.rows[0].action == "create"
-    assert data["league_pref_pks"] == [vocabulary["soccer"].pk, vocabulary["rescue"].pk]
     assert [spec["pk"] for spec in data["role_pref_specs"]] == [
-        vocabulary["line"].pk,
         vocabulary["referee"].pk,
+        vocabulary["line"].pk,
+        vocabulary["desk"].pk,
     ]
-
-
-def test_leagues_can_be_addressed_by_abbrev(tournament, vocabulary):
-    parsed = parse_volunteers_csv(
-        _csv({"first_name": "A", "last_name": "B", "league_preferences": "SOC;RES"}), tournament
-    )
-    assert parsed.rows[0].data["league_pref_pks"] == [
-        vocabulary["soccer"].pk,
-        vocabulary["rescue"].pk,
-    ]
-
-
-def test_an_unknown_league_is_an_error_because_leagues_are_configuration(tournament, vocabulary):
-    parsed = parse_volunteers_csv(
-        _csv({"first_name": "A", "last_name": "B", "league_preferences": "Curling"}), tournament
-    )
-    assert parsed.rows[0].action == "error"
-    assert "Add the league to the tournament first" in (parsed.rows[0].errors["league_preferences"])
 
 
 @pytest.mark.parametrize(
@@ -220,6 +201,7 @@ def test_an_unknown_league_is_an_error_because_leagues_are_configuration(tournam
         "Rescue - Maze Judge",
         "Rescue/Maze Judge",
         "RES · Maze Judge",
+        "RES Maze Judge",
         "Maze Judge",
     ],
 )
@@ -238,6 +220,15 @@ def test_a_hyphen_inside_a_role_name_is_not_a_league_qualifier(tournament, vocab
     )
     assert parsed.rows[0].errors == {}
     assert [s["pk"] for s in parsed.rows[0].data["assigned_role_specs"]] == [setup.pk]
+
+
+def test_an_exact_general_role_name_wins_over_a_league_label(tournament, vocabulary):
+    general = VolunteerRoleFactory(tournament=tournament, league=None, name="RES Maze Judge")
+    parsed = parse_volunteers_csv(
+        _csv({"first_name": "A", "last_name": "B", "assigned_roles": "RES Maze Judge"}),
+        tournament,
+    )
+    assert [s["pk"] for s in parsed.rows[0].data["assigned_role_specs"]] == [general.pk]
 
 
 def test_an_unknown_role_is_queued_for_creation_not_rejected(tournament, vocabulary):
@@ -294,10 +285,10 @@ def test_bare_role_name_shared_by_two_leagues_is_ambiguous(tournament, vocabular
 
 def test_repeated_entry_in_one_list_is_an_error(tournament, vocabulary):
     parsed = parse_volunteers_csv(
-        _csv({"first_name": "A", "last_name": "B", "league_preferences": "Rescue;Rescue"}),
+        _csv({"first_name": "A", "last_name": "B", "role_preferences": "Desk;desk"}),
         tournament,
     )
-    assert "Repeated league" in parsed.rows[0].errors["league_preferences"]
+    assert "Repeated role" in parsed.rows[0].errors["role_preferences"]
 
 
 def test_event_matches_with_and_without_the_year(tournament, vocabulary):
@@ -371,10 +362,10 @@ def test_the_downloadable_template_parses_against_its_own_tournament(tournament,
     assert parsed.file_errors == []
     assert parsed.rows[0].errors == {}
     assert parsed.rows[0].action == "create"
-    # The example row names this tournament's leagues, so only roles may be new.
-    assert parsed.rows[0].data["league_pref_pks"] == [
-        vocabulary["rescue"].pk,
-        vocabulary["soccer"].pk,
+    # The example row names this tournament's leagues, so its roles resolve as they are.
+    assert [spec["pk"] for spec in parsed.rows[0].data["role_pref_specs"]] == [
+        vocabulary["maze"].pk,
+        vocabulary["referee"].pk,
     ]
 
 
