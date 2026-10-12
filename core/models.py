@@ -598,5 +598,15 @@ for _model in (Tournament, League, Stage, Team, StageEntry, StageRound, StaffGra
     auditlog.register(_model)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+# Volunteer rows hold personal data and are deliberately NOT auditlog-registered,
+# so that data is not copied into the audit trail.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.models_volunteer import (  # noqa: E402, F401
+    Volunteer,
+    VolunteerAssignment,
+    VolunteerEvent,
+    VolunteerLeaguePreference,
+    VolunteerRole,
+    VolunteerRolePreference,
+)
 from core.shorturl import ShortLink  # noqa: E402, F401

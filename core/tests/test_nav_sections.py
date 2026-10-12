@@ -2,6 +2,7 @@ import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
+from core.tests.factories import VolunteerFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -25,12 +26,15 @@ pytestmark = pytest.mark.django_db
         ("tournament:referee_list", "referees"),
         ("tournament:referee_availability_create", "referees"),
         ("tournament:my_matches", "my_matches"),
+        ("tournament:volunteer_list", "volunteers"),
+        ("tournament:volunteer_setup", "volunteers"),
+        ("tournament:volunteer_role_delete", "volunteers"),
         ("tournament:mail_sent_log", "mail"),
         ("tournament:mail_template_edit", "mail"),
         ("rescue:landing", "rescue"),
         ("rescue:rounds", "rescue"),
-        ("tournament:venue_detail", "venues"),
-        ("tournament:availability_create", "venues"),
+        ("tournament:field_detail", "fields"),
+        ("tournament:availability_create", "fields"),
         ("soccer:inspection_dashboard", "inspection"),
         ("soccer:robot_inspection", "inspection"),
         ("soccer:results_entry", "results"),
@@ -83,10 +87,18 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client,
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
-    url = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    url = reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug})
     crumbs = _crumbs(host_client.get(url))
-    assert '<span class="cur">Referees</span>' in crumbs
+    assert '<span class="cur">Volunteers</span>' in crumbs
     assert f'href="{url}"' not in crumbs
+
+
+def test_a_volunteer_edit_page_still_sits_under_volunteers(host_client, tournament):
+    volunteer = VolunteerFactory(tournament=tournament)
+    url = reverse("tournament:volunteer_edit", kwargs={"slug": tournament.slug, "pk": volunteer.pk})
+    crumbs = _crumbs(host_client.get(url))
+    assert "Volunteers" in crumbs
+    assert reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug}) in crumbs
 
 
 def test_a_section_without_a_slug_only_landing_page_is_plain_text(host_client, tournament, league):

@@ -1,0 +1,403 @@
+"""Pure (no writes, no request) parser for the volunteer-import CSV.
+
+Names in the file are resolved to primary keys here, against catalogues loaded once
+per import, so the confirm step only has to write rows.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from typing import IO
+
+from django.core.exceptions import ValidationError
+
+from core.csv_import import (
+    _COUNTRY_CODES,
+    _EXTRA_CELLS_KEY,
+    ParsedImport,
+    ParsedRow,
+    _check_length,
+    _email_validator,
+    read_csv,
+    summarize,
+)
+from core.models import Volunteer
+
+# Documented order for the header row shown on the upload page.
+COLUMN_ORDER = (
+    "id",
+    "first_name",
+    "last_name",
+    "email",
+    "gender",
+    "age",
+    "country",
+    "english_proficiency",
+    "experience",
+    "league_preferences",
+    "role_preferences",
+    "assigned_roles",
+    "notes",
+)
+EXPECTED_COLUMNS = frozenset(COLUMN_ORDER)
+CSV_TEMPLATE_HEADER = ",".join(COLUMN_ORDER)
+
+LIST_SEPARATOR = ";"
+# "Rescue · Maze Judge", "Rescue - Maze Judge" and "Rescue/Maze Judge" all address one
+# role. The hyphen needs its spaces, so a bare role like "Set-up crew" stays whole.
+_ROLE_QUALIFIERS = ("·", "/", " - ")
+
+_AMBIGUOUS = object()
+
+
+def _put(index: dict, key: str, value):
+    """Second entry under one key makes it ambiguous, never a silent overwrite."""
+    key = key.strip().lower()
+    index[key] = _AMBIGUOUS if key in index else value
+
+
+def _name_key(first: str, last: str) -> str:
+    return f"{first}\x00{last}".lower()
+
+
+def _split_role(entry: str) -> tuple[str, str]:
+    """``Rescue · Maze Judge`` -> ``("Rescue", "Maze Judge")``; unqualified -> ``("", entry)``."""
+    for qualifier in _ROLE_QUALIFIERS:
+        if qualifier in entry:
+            head, _, tail = entry.partition(qualifier)
+            return head.strip(), tail.strip()
+    return "", entry.strip()
+
+
+def _role_key(league: str, name: str) -> str:
+    """One lookup key whichever qualifier spelling the file used."""
+    return f"{league} - {name}" if league else name
+
+
+class _Catalog:
+    """Every name a row may reference, loaded once instead of per row."""
+
+    def __init__(self, tournament):
+        self.events: dict[str, object] = {}
+        for event in tournament.volunteer_events.all():
+            _put(self.events, f"{event.name} ({event.year})", event.pk)
+            _put(self.events, event.name, event.pk)
+
+        # Leagues are the tournament's own competition leagues, addressable by either
+        # their name or their abbrev; they are configuration, so an import never
+        # creates them.
+        self.leagues: dict[str, object] = {}
+        league_tokens: dict[int, tuple[str, str]] = {}
+        for league in tournament.leagues.all():
+            league_tokens[league.pk] = (league.name, league.abbrev)
+            _put(self.leagues, league.name, league.pk)
+            _put(self.leagues, league.abbrev, league.pk)
+
+        self.roles: dict[str, object] = {}
+        for role in tournament.volunteer_roles.all():
+            for token in league_tokens.get(role.league_id, ()):
+                _put(self.roles, _role_key(token, role.name), role.pk)
+            _put(self.roles, role.name, role.pk)
+
+        self.by_external_id: dict[str, int] = {}
+        self.by_email: dict[str, int] = {}
+        self.by_name: dict[str, object] = {}
+        for pk, first, last, email, external_id in tournament.volunteers.values_list(
+            "pk", "first_name", "last_name", "email", "external_id"
+        ):
+            if external_id:
+                self.by_external_id[external_id.strip().lower()] = pk
+            if email:
+                self.by_email[email.strip().lower()] = pk
+            _put(self.by_name, _name_key(first, last), pk)
+
+
+def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
+    if not value:
+        return ""
+    wanted = value.lower()
+    for choice in choices:
+        if wanted in (choice.value.lower(), choice.label.lower()):
+            return choice.value
+    errors[field_name] = f"Not one of {' / '.join(choices.values)}: {value!r}"
+    return ""
+
+
+def _split_list(value: str) -> list[str]:
+    return [part.strip() for part in value.split(LIST_SEPARATOR) if part.strip()]
+
+
+def _resolve_list(entries, index, field_name, label, errors, hint) -> list[int]:
+    """Names to pks, preserving order; first failure wins the field's error slot."""
+    pks: list[int] = []
+    for entry in entries:
+        found = index.get(entry.lower())
+        if found is None:
+            errors.setdefault(field_name, f"Unknown {label}: {entry!r}. {hint}")
+        elif found is _AMBIGUOUS:
+            errors.setdefault(
+                field_name,
+                f"Ambiguous {label}: {entry!r} matches more than one entry; "
+                "qualify it or rename one of them.",
+            )
+        elif found in pks:
+            errors.setdefault(field_name, f"Repeated {label}: {entry!r}.")
+        else:
+            pks.append(found)
+    return pks
+
+
+def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
+    """Roles a file may invent: an unknown name becomes a spec the confirm step creates.
+
+    Leagues are not invented — they are tournament configuration — so an unknown league
+    qualifier is still a row error.
+    """
+    specs: list[dict] = []
+    for entry in entries:
+        league_name, role_name = _split_role(entry)
+        if not role_name:
+            errors.setdefault(field_name, f"Missing role name in {entry!r}.")
+            continue
+        league_pk = None
+        if league_name:
+            league_pk = catalog.leagues.get(league_name.lower())
+            if league_pk is None:
+                errors.setdefault(
+                    field_name,
+                    f"Unknown league {league_name!r} in {entry!r}. "
+                    "Add the league to the tournament first.",
+                )
+                continue
+            if league_pk is _AMBIGUOUS:
+                errors.setdefault(field_name, f"Ambiguous league {league_name!r} in {entry!r}.")
+                continue
+
+        existing = catalog.roles.get(_role_key(league_name, role_name).lower())
+        if existing is _AMBIGUOUS:
+            errors.setdefault(
+                field_name,
+                f"Ambiguous role: {entry!r} matches roles in more than one league; "
+                "write it as 'League · Role'.",
+            )
+            continue
+        if any(
+            other["name"].lower() == role_name.lower() and other["league_pk"] == league_pk
+            for other in specs
+        ):
+            errors.setdefault(field_name, f"Repeated role: {entry!r}.")
+            continue
+        specs.append({"pk": existing, "league_pk": league_pk, "name": role_name})
+    return specs
+
+
+def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
+    errors: dict[str, str] = {}
+
+    def cell(key: str) -> str:
+        return (raw.get(key) or "").strip()
+
+    if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
+        errors["__all__"] = "Row has extra cells beyond the header columns."
+
+    external_id = cell("id")
+    _check_length(external_id, "id", 64, errors)
+
+    first_name, last_name = cell("first_name"), cell("last_name")
+    if not first_name:
+        errors["first_name"] = "Required."
+    if not last_name:
+        errors["last_name"] = "Required."
+
+    email = cell("email").lower()
+    if email:
+        try:
+            _email_validator(email)
+        except ValidationError:
+            errors["email"] = f"Not a valid email: {email!r}"
+
+    age = None
+    if cell("age"):
+        try:
+            age = int(cell("age"))
+        except ValueError:
+            errors["age"] = f"Not a whole number: {cell('age')!r}"
+        else:
+            if not 10 <= age <= 120:
+                errors["age"] = "Age must be between 10 and 120."
+                age = None
+
+    country = cell("country").upper()
+    if country and country not in _COUNTRY_CODES:
+        errors["country"] = f"Not a valid ISO-2 country code: {cell('country')!r}"
+        country = ""
+
+    notes = cell("notes")
+    _check_length(notes, "notes", 1000, errors)
+
+    data = {
+        "external_id": external_id,
+        "first_name": first_name,
+        "last_name": last_name,
+        "email": email,
+        "gender": _match_choice(cell("gender"), Volunteer.Gender, "gender", errors),
+        "age": age,
+        "country": country,
+        "english_proficiency": _match_choice(
+            cell("english_proficiency"), Volunteer.English, "english_proficiency", errors
+        ),
+        "notes": notes,
+        "experience_pks": _resolve_list(
+            _split_list(cell("experience")),
+            catalog.events,
+            "experience",
+            "event",
+            errors,
+            hint="Add it under Volunteers → Setup first.",
+        ),
+        "league_pref_pks": _resolve_list(
+            _split_list(cell("league_preferences")),
+            catalog.leagues,
+            "league_preferences",
+            "league",
+            errors,
+            hint="Add the league to the tournament first.",
+        ),
+        "role_pref_specs": _resolve_roles(
+            _split_list(cell("role_preferences")), catalog, "role_preferences", errors
+        ),
+        "assigned_role_specs": _resolve_roles(
+            _split_list(cell("assigned_roles")), catalog, "assigned_roles", errors
+        ),
+    }
+
+    row = ParsedRow(
+        row_number=row_number,
+        action="error" if errors else "create",
+        data=data,
+        errors=errors,
+    )
+    _classify(row, catalog)
+    return row
+
+
+def _classify(row: ParsedRow, catalog: _Catalog) -> None:
+    """The file's own id wins, then the email, then a unique first/last name pair.
+
+    Matching on the id is what makes a corrected export a re-import instead of a
+    second copy of everybody. An unknown id is a new person, even if the email is
+    known — which then clashes, and is reported here rather than at confirm.
+    """
+    data = row.data
+    if data["external_id"]:
+        row.existing_pk = catalog.by_external_id.get(data["external_id"].lower())
+    elif data["email"]:
+        row.existing_pk = catalog.by_email.get(data["email"])
+    elif data["first_name"] and data["last_name"]:
+        found = catalog.by_name.get(_name_key(data["first_name"], data["last_name"]))
+        if found is _AMBIGUOUS:
+            row.action = "error"
+            row.errors.setdefault(
+                "last_name",
+                "Several volunteers already share this name; add an id or email to say which one.",
+            )
+            return
+        row.existing_pk = found
+
+    email_owner = catalog.by_email.get(data["email"]) if data["email"] else None
+    if email_owner is not None and email_owner != row.existing_pk:
+        row.action = "error"
+        row.errors.setdefault(
+            "email", "Another volunteer in this tournament already uses that email address."
+        )
+    if row.existing_pk is not None and row.action == "create":
+        row.action = "update"
+
+
+def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
+    """Two rows for one person would silently overwrite each other on confirm."""
+    groups: dict[str, list[ParsedRow]] = {}
+    for row in rows:
+        if row.action == "error":
+            continue
+        data = row.data
+        key = (
+            data["external_id"].lower()
+            or data["email"]
+            or _name_key(data["first_name"], data["last_name"])
+        )
+        groups.setdefault(key, []).append(row)
+    for dup_rows in groups.values():
+        if len(dup_rows) < 2:
+            continue
+        for row in dup_rows:
+            others = ", ".join(str(r.row_number) for r in dup_rows if r is not row)
+            row.action = "error"
+            row.errors["first_name"] = f"Same person as row(s) {others} in this file."
+
+
+def parse_volunteers_csv(file_like: IO[bytes], tournament) -> ParsedImport:
+    data_rows = read_csv(file_like, EXPECTED_COLUMNS)
+    if isinstance(data_rows, ParsedImport):
+        return data_rows
+
+    catalog = _Catalog(tournament)
+    rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
+    _flag_file_duplicates(rows)
+    summary = summarize(rows)
+    summary["new_roles"] = len(new_role_specs(rows))
+    return ParsedImport(rows=rows, file_errors=[], summary=summary)
+
+
+def new_role_specs(rows) -> list[dict]:
+    """Distinct roles the committable rows mention but the tournament does not have yet.
+
+    ``rows`` accepts both ``ParsedRow`` objects (preview) and the plain dicts stashed in
+    the session (confirm).
+    """
+    seen: dict[tuple, dict] = {}
+    for row in rows:
+        action = row.action if isinstance(row, ParsedRow) else row["action"]
+        data = row.data if isinstance(row, ParsedRow) else row["data"]
+        if action == "error":
+            continue
+        for spec in (*data["role_pref_specs"], *data["assigned_role_specs"]):
+            if spec["pk"] is None:
+                seen.setdefault((spec["league_pk"], spec["name"].lower()), spec)
+    return list(seen.values())
+
+
+def csv_template(tournament) -> str:
+    """Header plus one example row, wired to this tournament's own leagues and events.
+
+    Handed out as a download so a manual import starts from a file that already parses:
+    cells whose vocabulary this tournament does not have yet are left empty rather than
+    filled with a name the parser would reject.
+    """
+    leagues = tournament.leagues.order_by("order", "name")[:2]
+    names = list(dict.fromkeys(league.name for league in leagues))
+    event = tournament.volunteer_events.first()
+    roles = [
+        f"{name} · {role}" for name, role in zip(names, ("Maze Judge", "Referee"), strict=False)
+    ]
+    example = {
+        "id": "42",
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "email": "ada@example.org",
+        "gender": "female",
+        "age": "31",
+        "country": "GB",
+        "english_proficiency": "fluent",
+        "experience": str(event) if event else "",
+        "league_preferences": LIST_SEPARATOR.join(names),
+        "role_preferences": LIST_SEPARATOR.join(roles),
+        "assigned_roles": roles[0] if roles else "Registration Desk",
+        "notes": "Available from Friday",
+    }
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(COLUMN_ORDER)
+    writer.writerow([example[column] for column in COLUMN_ORDER])
+    return buffer.getvalue()

@@ -446,6 +446,18 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
    that hide a node would otherwise still show it. */
 [hidden] { display: none !important; }
 
+/* Volunteer role picker: a select-sized button, so a row stays one line tall however
+   many roles it holds; the checklist opens in a dropdown instead. */
+.role-picker-toggle {
+  min-width: 9rem;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.role-picker-menu { min-width: 12rem; max-height: 18rem; overflow-y: auto; }
+.role-picker-menu .form-check { margin: 0; padding-left: 2.25rem; cursor: pointer; }
+
 /* Transient messages (window.rcjToast), bottom-right above everything else */
 .toast-stack {
   position: fixed;

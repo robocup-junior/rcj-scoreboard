@@ -2,7 +2,7 @@
 
 One table, consulted by ``core.context_processors.nav``, so the topbar crumb and the
 highlighted sidebar item always agree — including on pages nested deep inside a
-section (a referee's availability form, a team import preview, a stage's
+section (a referee's availability form, a volunteer import preview, a stage's
 standings), which used to show neither.
 
 ``landing`` is the section's own page and must be reversible from the tournament slug
@@ -24,12 +24,13 @@ _LEAGUES = Section("leagues", "Leagues", "tournament:league_list")
 _TEAMS = Section("teams", "Teams", "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
+_VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
-# Venues are configured per league, so there is no slug-only landing page for them.
-_VENUES = Section("venues", "Venues", None)
+# Fields are configured per league, so there is no slug-only landing page for them.
+_FIELDS = Section("fields", "Fields", None)
 _INSPECTION = Section("inspection", "Inspection", None)
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
@@ -55,11 +56,12 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:entry_", _LEAGUES),
     ("tournament:team_", _TEAMS),
     ("tournament:referee_", _REFEREES),
+    ("tournament:volunteer_", _VOLUNTEERS),
     ("tournament:mail_", _MAIL),
     ("rescue:", _RESCUE),
-    # Venue time windows, not referee ones (those are ``referee_availability_*``).
-    ("tournament:venue_", _VENUES),
-    ("tournament:availability_", _VENUES),
+    # Field time windows, not referee ones (those are ``referee_availability_*``).
+    ("tournament:field_", _FIELDS),
+    ("tournament:availability_", _FIELDS),
     ("soccer:inspection_", _INSPECTION),
     ("soccer:robot_", _INSPECTION),
     ("soccer:stage_", _LEAGUES),

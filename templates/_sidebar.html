@@ -29,6 +29,9 @@
     <span class="icon">⚑</span><span>Referees</span>
   </a>
   {% if nav_can_edit_tournament %}
+    <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
+      <span class="icon">☺</span><span>Volunteers</span>
+    </a>
     <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
       <span class="icon">&#9993;</span><span>Mail</span>
     </a>

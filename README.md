@@ -30,6 +30,15 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   galleries (served through an authorization-checked view), a
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
+- **Volunteer manager** — volunteer profiles with gender, age, country,
+  English proficiency and ticked past-event experience; host-configurable
+  roles (a role without a league is a general one, e.g. for access only)
+  while leagues are the tournament's own; ranked league choices and a
+  tick list of preferred roles, kept separate from the league and roles
+  actually assigned, which the table autosaves row by row; manual entry
+  or CSV import (downloadable template, preview-then-confirm, roles named
+  in the file are created, and an `id` column re-imports a corrected
+  export as updates, not duplicates).
 - **Auth & audit** — passwordless magic-link login
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per

@@ -1,0 +1,197 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras %}
+
+{% block tournament_actions %}
+  <a class="btn btn-primary btn-sm"
+     href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
+  <a class="btn btn-outline-secondary btn-sm ms-2"
+     href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
+  <a class="btn btn-outline-secondary btn-sm ms-2"
+     href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteers</h2>
+
+{# Always the whole tournament, not the filtered page: this is the "what's left" number. #}
+<div class="card mb-3">
+  <div class="card-body">
+    <h3 class="h6">Assignments</h3>
+    {# volunteer.js swaps this block's contents after every autosave. #}
+    <div data-volunteer-stats>{% include "volunteer/_stats.html" %}</div>
+  </div>
+</div>
+
+{# Filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
+<div class="mb-3">
+  <form method="get" action="{% url 'tournament:volunteer_list' slug=tournament.slug %}"
+        class="row g-3 align-items-end" data-auto-submit>
+    <div class="col-md-3">
+      <input type="text" class="form-control" name="q" placeholder="Search" value="{{ filters.q }}">
+    </div>
+    <div class="col-md-2">
+      {# League = the discipline of the volunteer's first sub-league choice. #}
+      <select class="form-select" name="league_type" aria-label="League">
+        <option value="">All leagues</option>
+        {% for value, label in filter_league_types %}
+          <option value="{{ value }}" {% if value == filters.league_type %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+        <option value="none" {% if filters.league_type == "none" %}selected{% endif %}>No first choice</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" name="league" aria-label="Sub-league">
+        <option value="">All sub-leagues</option>
+        {% for league in filter_leagues %}
+          <option value="{{ league.pk }}" {% if league.pk == filters.league %}selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" name="role" aria-label="Role">
+        <option value="">All roles</option>
+        {% for role in filter_roles %}
+          <option value="{{ role.pk }}" {% if role.pk == filters.role %}selected{% endif %}>{{ role }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-check">
+        <input class="form-check-input" type="checkbox" name="unassigned" value="1"
+               {% if filters.unassigned %}checked{% endif %}>
+        <span class="form-check-label">Unassigned only</span>
+      </label>
+    </div>
+    <div class="col-md-2">
+      {# Choosing a filter submits on its own; the button is the no-JS fallback. #}
+      <button type="submit" class="btn btn-primary btn-sm" data-auto-submit-fallback>Apply</button>
+      <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
+    </div>
+  </form>
+</div>
+
+{% if volunteers %}
+<form method="post" action="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
+{% csrf_token %}
+<input type="hidden" name="query" value="{{ request.META.QUERY_STRING }}">
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack"
+         data-volunteer-table="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Country</th>
+        <th scope="col">Age</th>
+        <th scope="col">Gender</th>
+        <th scope="col">English</th>
+        <th scope="col" class="text-end">Exp.</th>
+        <th scope="col">Sub-league choices</th>
+        <th scope="col">Preferred roles</th>
+        <th scope="col">Assigned sub-league</th>
+        <th scope="col">Assigned roles</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for volunteer in volunteers %}
+      <tr data-volunteer-row="{{ volunteer.pk }}">
+        <td class="stack-title">
+          {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
+          <input type="hidden" name="row" value="{{ volunteer.pk }}">
+          <a href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
+        </td>
+        <td data-label="Country">
+          {{ volunteer.country.name }}
+        </td>
+        <td data-label="Age">
+          {{ volunteer.age|default:"—" }}
+        </td>
+        <td data-label="Gender">
+          {{ volunteer.get_gender_display }}
+        </td>
+        <td data-label="English">
+          {{ volunteer.get_english_proficiency_display }}
+        </td>
+        <td data-label="Experience" class="text-end">
+          {{ volunteer.experience_count }}
+        </td>
+        <td data-label="Sub-league choices">
+          {# .all reads the prefetched, rank-ordered rows; .first would re-query. #}
+          {% for pref in volunteer.league_preferences.all %}
+            <span class="pill mute">{{ pref.rank }}.</span> {{ pref.league.abbrev }}{% if not forloop.last %}<br>{% endif %}
+          {% empty %}
+            <span class="text-muted">—</span>
+          {% endfor %}
+        </td>
+        <td data-label="Preferred roles">
+          {% for pref in volunteer.role_preferences.all %}
+            {% if pref.role.league %}<span class="pill mute">{{ pref.role.league.abbrev }}</span>{% else %}<span class="pill mute">general</span>{% endif %}
+            {{ pref.role.name }}{% if not forloop.last %}<br>{% endif %}
+          {% empty %}
+            <span class="text-muted">—</span>
+          {% endfor %}
+        </td>
+        <td data-label="Assigned sub-league">
+          <select class="form-select form-select-sm" data-row-league
+                  name="row_league_{{ volunteer.pk }}"
+                  aria-label="Assigned sub-league for {{ volunteer.full_name }}">
+            <option value="">—</option>
+            {% for league in filter_leagues %}
+              <option value="{{ league.pk }}" {% if league.pk == volunteer.assigned_league_id %}selected{% endif %}>{{ league.abbrev }}</option>
+            {% endfor %}
+          </select>
+        </td>
+        <td data-label="Assigned roles">
+          {# One line however many roles: a select-sized button opening a checklist. #}
+          {# Popper's fixed strategy lets the menu escape .table-wrap's overflow clipping. #}
+          <div class="dropdown role-picker">
+            <button class="form-select form-select-sm text-start role-picker-toggle" type="button"
+                    data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                    data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"
+                    aria-label="Assigned roles for {{ volunteer.full_name }}">
+              <span data-role-summary>{% for assignment in volunteer.assignments.all %}{{ assignment.role.name }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</span>
+            </button>
+            <div class="dropdown-menu role-picker-menu">
+              {# data-role-league: volunteer.js shows only the assigned league's roles. #}
+              {% for role in filter_roles %}
+                <label class="form-check dropdown-item">
+                  <input class="form-check-input" type="checkbox" name="row_roles_{{ volunteer.pk }}"
+                         value="{{ role.pk }}" data-role-league="{{ role.league_id|default_if_none:'' }}"
+                         {% if role.pk in volunteer.assigned_role_ids %}checked{% endif %}>
+                  <span class="form-check-label">{{ role.name }}</span>
+                </label>
+              {% endfor %}
+              <span class="dropdown-item-text text-muted" data-no-roles hidden>No roles in this league yet.</span>
+            </div>
+          </div>
+        </td>
+        <td class="text-end stack-actions" data-label="">
+          <span class="row-actions">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url_with_return 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+            <a class="btn btn-sm btn-outline-danger"
+               href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
+          </span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{# Autosave handles this with JS on; volunteer.js hides the button. #}
+<div class="d-flex gap-2 mt-2" data-table-save-fallback>
+  <button type="submit" class="btn btn-primary">Save table</button>
+  <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
+</div>
+</form>
+{% elif filters.q or filters.role or filters.league or filters.league_type or filters.unassigned %}
+  <p class="text-muted">No volunteers match this filter.</p>
+{% else %}
+  <p class="text-muted">
+    No volunteers yet.
+    <a href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">Add one.</a>
+  </p>
+{% endif %}
+{% endblock %}
