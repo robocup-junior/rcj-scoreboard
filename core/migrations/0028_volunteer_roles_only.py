@@ -48,8 +48,8 @@ class Migration(migrations.Migration):
                 choices=core.models_volunteer.league_type_choices,
                 default="",
                 help_text=(
-                    "Leave on Auto to follow the league of the first preferred role; pick "
-                    "one to override it."
+                    "Leave on Auto to follow the league of the first preferred role that "
+                    "has one; pick a type to override it."
                 ),
                 max_length=16,
             ),

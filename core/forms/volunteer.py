@@ -8,7 +8,6 @@ transaction.
 
 from django import forms
 from django.contrib.auth import get_user_model
-from django.db import transaction
 
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
@@ -84,10 +83,9 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        name = (cleaned.get("name") or "").strip()
+        name = cleaned.get("name")
         if not name or "leagues" not in cleaned:
             return cleaned
-        cleaned["name"] = name
         # The unique constraints would only catch these one at a time, mid-create.
         same_name = self.tournament.volunteer_roles.filter(name=name)
         leagues = cleaned["leagues"]
@@ -102,16 +100,15 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def save(self) -> list[VolunteerRole]:
         data = self.cleaned_data
-        with transaction.atomic():
-            return VolunteerRole.objects.bulk_create(
-                VolunteerRole(
-                    tournament=self.tournament,
-                    league=league,
-                    name=data["name"],
-                    position=data["position"],
-                )
-                for league in (list(data["leagues"]) or [None])
+        return VolunteerRole.objects.bulk_create(
+            VolunteerRole(
+                tournament=self.tournament,
+                league=league,
+                name=data["name"],
+                position=data["position"],
             )
+            for league in (list(data["leagues"]) or [None])
+        )
 
 
 class VolunteerEventForm(_TournamentPinnedForm):
@@ -134,8 +131,8 @@ class VolunteerForm(_TournamentPinnedForm):
         required=False,
         label="Preferred roles",
         help_text=(
-            "Tick in order of preference: the first role ticked is the first choice, and "
-            "its league sets the volunteer's league type."
+            "Tick in order of preference: the first role ticked is the first choice. The "
+            "first league role sets the volunteer's league type; general roles do not."
         ),
     )
     # The click order as comma-separated role pks; volunteer.js keeps it in step. Without
@@ -239,12 +236,12 @@ class VolunteerForm(_TournamentPinnedForm):
 
     def _ranked(self, roles) -> list:
         """``roles`` in click order; any the order does not mention follow in page order."""
-        order = [
+        order = dict.fromkeys(
             int(pk)
             for pk in (self.cleaned_data.get("role_order") or "").split(",")
             if pk.strip().isdigit()
-        ]
-        clicked = {pk: index for index, pk in reversed(list(enumerate(order)))}
+        )
+        clicked = {pk: index for index, pk in enumerate(order)}
         # As role_pref_groups lays them out: league blocks first, general roles last.
         on_page = {
             role.pk: (role.league_id is None, index) for index, role in enumerate(self.pref_roles)

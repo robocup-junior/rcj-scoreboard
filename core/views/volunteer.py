@@ -267,9 +267,10 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
 
+        types = {v.pk: request.POST.get(f"row_type_{v.pk}", "") for v in volunteers}
         valid_types = {"", *League.Type.values}
         for volunteer in volunteers:
-            if request.POST.get(f"row_type_{volunteer.pk}", "") not in valid_types:
+            if types[volunteer.pk] not in valid_types:
                 return self.respond(
                     request, f"Unknown league type for {volunteer.full_name}.", ok=False
                 )
@@ -277,9 +278,8 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
         role_pks = set(self.tournament.volunteer_roles.values_list("pk", flat=True))
         with transaction.atomic():
             for volunteer in volunteers:
-                league_type = request.POST.get(f"row_type_{volunteer.pk}", "")
-                if volunteer.league_type != league_type:
-                    volunteer.league_type = league_type
+                if volunteer.league_type != types[volunteer.pk]:
+                    volunteer.league_type = types[volunteer.pk]
                     volunteer.save(update_fields=["league_type"])
                 # Absent means "no roles": clearing the last one must actually clear it.
                 VolunteerAssignment.sync(

@@ -219,8 +219,8 @@ class Volunteer(models.Model):
         blank=True,
         default="",
         help_text=(
-            "Leave on Auto to follow the league of the first preferred role; pick one to "
-            "override it."
+            "Leave on Auto to follow the league of the first preferred role that has one; "
+            "pick a type to override it."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -303,16 +303,6 @@ class _VolunteerRoleLink(models.Model):
         if self.role.tournament_id != self.volunteer.tournament_id:
             raise ValidationError({"role": "Role must belong to the volunteer's tournament."})
 
-    @classmethod
-    def sync(cls, volunteer, wanted) -> None:
-        """Make ``volunteer``'s rows of this kind exactly the role pks in ``wanted``."""
-        wanted = set(wanted)
-        stored = set(cls.objects.filter(volunteer=volunteer).values_list("role_id", flat=True))
-        if wanted == stored:
-            return
-        cls.objects.filter(volunteer=volunteer, role_id__in=stored - wanted).delete()
-        cls.objects.bulk_create(cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored)
-
 
 class VolunteerRolePreference(_VolunteerRoleLink):
     """A ranked role wish; 1 = first choice. The first league-bound one sets the league type."""
@@ -370,6 +360,16 @@ class VolunteerAssignment(_VolunteerRoleLink):
 
     def __str__(self):
         return f"{self.volunteer} -> {self.role}"
+
+    @classmethod
+    def sync(cls, volunteer, wanted) -> None:
+        """Make ``volunteer``'s assignments exactly the role pks in ``wanted``."""
+        wanted = set(wanted)
+        stored = set(cls.objects.filter(volunteer=volunteer).values_list("role_id", flat=True))
+        if wanted == stored:
+            return
+        cls.objects.filter(volunteer=volunteer, role_id__in=stored - wanted).delete()
+        cls.objects.bulk_create(cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored)
 
 
 @receiver(m2m_changed, sender=Volunteer.experience.through)
