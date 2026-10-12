@@ -526,7 +526,7 @@ class TestRecording:
         assert robot_url(team, 2) in page
         # The breadcrumb's bare <a href>; the sidebar's dashboard link carries a class.
         dashboard = league_url("soccer:inspection_dashboard", profile.league)
-        assert f'<a href="{dashboard}">Inspection</a>' in page
+        assert f'<a href="{dashboard}">Robots</a>' in page
 
 
 class TestModules:

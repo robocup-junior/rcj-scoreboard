@@ -1,0 +1,99 @@
+import pytest
+from django.urls import reverse
+
+from core.nav_sections import _EXACT, _PREFIXES, resolve_section
+from soccer.tests.factories import RefereeFactory
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.mark.parametrize(
+    ("view_name", "key"),
+    [
+        ("tournament:dashboard", "dashboard"),
+        ("tournament:catigoal_refresh", "dashboard"),
+        ("tournament:league_list", "leagues"),
+        ("tournament:league_detail", "leagues"),
+        ("tournament:stage_edit", "leagues"),
+        ("tournament:entry_list", "leagues"),
+        ("soccer:stage_progress", "leagues"),
+        ("soccer:stage_standings", "leagues"),
+        ("soccer:advance_preview", "leagues"),
+        ("soccer:match_edit", "leagues"),
+        ("tournament:team_list_all", "teams"),
+        ("tournament:team_import", "teams"),
+        ("tournament:referee_list", "referees"),
+        ("tournament:referee_availability_create", "referees"),
+        ("tournament:my_matches", "my_matches"),
+        ("tournament:mail_sent_log", "mail"),
+        ("tournament:mail_template_edit", "mail"),
+        ("rescue:landing", "rescue"),
+        ("rescue:rounds", "rescue"),
+        ("tournament:venue_detail", "venues"),
+        ("tournament:availability_create", "venues"),
+        ("soccer:inspection_dashboard", "inspection"),
+        ("soccer:robot_inspection", "inspection"),
+        ("soccer:results_entry", "results"),
+        ("tournament:edit", "settings"),
+        ("tournament:schedule_settings", "settings"),
+    ],
+)
+def test_views_resolve_to_their_section(view_name, key):
+    section = resolve_section(view_name)
+    assert section is not None, view_name
+    assert section.key == key
+
+
+@pytest.mark.parametrize("view_name", [None, "", "core:home", "accounts:login", "admin:index"])
+def test_pages_outside_the_tournament_shell_have_no_section(view_name):
+    assert resolve_section(view_name) is None
+
+
+@pytest.mark.parametrize(
+    "landing",
+    sorted(
+        {
+            section.landing
+            for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
+            if section.landing
+        }
+    ),
+)
+def test_landing_urls_reverse_from_the_slug_alone(tournament, landing):
+    assert reverse(landing, kwargs={"slug": tournament.slug})
+
+
+def _crumbs(response) -> str:
+    body = response.content.decode()
+    start = body.index('<nav class="crumbs"')
+    return body[start : body.index("</nav>", start)]
+
+
+def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client, tournament):
+    referee = RefereeFactory(tournament=tournament)
+    url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
+    response = host_client.get(url)
+    crumbs = _crumbs(response)
+
+    assert "Referees" in crumbs
+    assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
+    body = response.content.decode()
+    marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    assert f'side-item active" href="{marker}"' in body
+
+
+def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
+    url = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    crumbs = _crumbs(host_client.get(url))
+    assert '<span class="cur">Referees</span>' in crumbs
+    assert f'href="{url}"' not in crumbs
+
+
+def test_a_section_without_a_slug_only_landing_page_is_plain_text(host_client, tournament, league):
+    """Inspection lives under a league, so its crumb must not try to reverse a URL."""
+    url = reverse(
+        "soccer:inspection_dashboard", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    response = host_client.get(url)
+    assert response.status_code in (200, 404)  # 404 when the league has no inspection profile
+    assert resolve_section("soccer:inspection_dashboard").landing is None

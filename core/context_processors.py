@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
+from core.nav_sections import resolve_section
 from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
 
@@ -33,6 +34,11 @@ _EMPTY_NAV = {
     "nav_my_matches_url": None,
     "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
+    # Which sidebar section the current page belongs to (core.nav_sections).
+    "nav_section_key": None,
+    "nav_section_label": None,
+    "nav_section_url": None,
+    "nav_section_is_landing": False,
 }
 
 
@@ -130,6 +136,14 @@ def nav(request):
     user = getattr(request, "user", None)
     slug = scoped_slug(request)
     ctx = {"current_tournament_slug": slug, **_EMPTY_NAV}
+    match = getattr(request, "resolver_match", None)
+    # getattr: a hand-built resolver_match (tests, error views) may carry no view name.
+    section = resolve_section(getattr(match, "view_name", None))
+    if section is not None:
+        ctx["nav_section_key"] = section.key
+        ctx["nav_section_label"] = section.label
+        ctx["nav_section_url"] = section.landing
+        ctx["nav_section_is_landing"] = match.view_name == section.landing
     if user is None or not user.is_authenticated:
         return ctx
     is_region_admin = RegionAdmin.objects.filter(user=user).exists()
