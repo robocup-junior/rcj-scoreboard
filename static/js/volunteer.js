@@ -32,15 +32,16 @@
   apply();
 })();
 
-// Volunteer table: autosave a row as soon as its league or roles change, and keep the
-// role checkboxes in step with the assigned league (general roles when none is set).
-// Without JS the table still posts through its "Save table" fallback button.
+// Volunteer table and grid: autosave a row as soon as its league or roles change, and
+// keep the role checkboxes in step with the assigned league (general roles when none is
+// set). Without JS both post through the "Save table" fallback button.
 (function () {
   "use strict";
 
   var table = document.querySelector("[data-volunteer-table]");
   if (!table) return;
   var url = table.dataset.volunteerTable;
+  var isGrid = table.hasAttribute("data-volunteer-grid");
   var csrf = document.querySelector('meta[name="csrf-token"]');
 
   function note(message, level) {
@@ -51,16 +52,29 @@
     return node.closest("tr");
   }
 
+  // The table picks the league in a select; the grid in a column of checkboxes.
+  function pickedLeague(row) {
+    var select = row.querySelector("select[data-row-league]");
+    if (select) return select.value;
+    var box = row.querySelector("[data-grid-league]:checked");
+    return box ? box.value : "";
+  }
+
   // Only the roles of the assigned league stay usable; with no league, the general ones.
   function syncRoles(row) {
-    var league = row.querySelector("[data-row-league]");
-    var picked = league ? league.value : "";
+    var picked = pickedLeague(row);
     var usableCount = 0;
     row.querySelectorAll("[data-role-league]").forEach(function (box) {
       var belongs = box.dataset.roleLeague;
       var usable = picked ? belongs === picked : belongs === "";
-      var holder = box.closest("label");
-      (holder || box).hidden = !usable;
+      if (isGrid) {
+        // Every column stays visible; a league role stays clickable because ticking it
+        // assigns its league. Only general roles lock while a league is assigned.
+        box.disabled = belongs === "" && picked !== "";
+      } else {
+        var holder = box.closest("label");
+        (holder || box).hidden = !usable;
+      }
       if (usable) usableCount += 1;
       else box.checked = false;
     });
@@ -68,6 +82,13 @@
     var empty = row.querySelector("[data-no-roles]");
     if (empty) empty.hidden = usableCount > 0;
     summarise(row);
+  }
+
+  // Grid: at most one league per row, so ticking one clears the others.
+  function pickGridLeague(row, leagueId) {
+    row.querySelectorAll("[data-grid-league]").forEach(function (box) {
+      box.checked = box.value === leagueId;
+    });
   }
 
   // The picker button shows the ticked roles on one line; CSS truncates the overflow.
@@ -87,8 +108,7 @@
   function save(row) {
     var body = new FormData();
     body.append("row", row.dataset.volunteerRow);
-    var league = row.querySelector("[data-row-league]");
-    if (league) body.append("row_league_" + row.dataset.volunteerRow, league.value);
+    body.append("row_league_" + row.dataset.volunteerRow, pickedLeague(row));
     row.querySelectorAll("[data-role-league]:checked").forEach(function (box) {
       body.append("row_roles_" + row.dataset.volunteerRow, box.value);
     });
@@ -127,8 +147,18 @@
     if (target.matches("[data-row-league]")) {
       syncRoles(row);
       save(row);
+    } else if (target.matches("[data-grid-league]")) {
+      pickGridLeague(row, target.checked ? target.value : "");
+      syncRoles(row);
+      save(row);
     } else if (target.matches("[data-role-league]")) {
-      summarise(row);
+      var belongs = target.dataset.roleLeague;
+      if (isGrid && target.checked && belongs && belongs !== pickedLeague(row)) {
+        pickGridLeague(row, belongs);
+        syncRoles(row);
+      } else {
+        summarise(row);
+      }
       save(row);
     }
   });

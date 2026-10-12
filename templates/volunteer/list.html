@@ -12,7 +12,16 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Volunteers</h2>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <h2 class="h4 mb-0">Volunteers</h2>
+  {# Both layouts read the same filtered rows; switching keeps the filters. #}
+  <div class="btn-group btn-group-sm" role="group" aria-label="Layout">
+    <a class="btn {% if layout == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+       href="?{{ layout_queries.table }}" {% if layout == 'table' %}aria-current="page"{% endif %}>Table</a>
+    <a class="btn {% if layout == 'grid' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+       href="?{{ layout_queries.grid }}" {% if layout == 'grid' %}aria-current="page"{% endif %}>Grid</a>
+  </div>
+</div>
 
 {# Always the whole tournament, not the filtered page: this is the "what's left" number. #}
 <div class="card mb-3">
@@ -27,6 +36,7 @@
 <div class="mb-3">
   <form method="get" action="{% url 'tournament:volunteer_list' slug=tournament.slug %}"
         class="row g-3 align-items-end" data-auto-submit>
+    {% if layout == "grid" %}<input type="hidden" name="view" value="grid">{% endif %}
     <div class="col-md-3">
       <input type="text" class="form-control" name="q" placeholder="Search" value="{{ filters.q }}">
     </div>
@@ -66,7 +76,7 @@
     <div class="col-md-2">
       {# Choosing a filter submits on its own; the button is the no-JS fallback. #}
       <button type="submit" class="btn btn-primary btn-sm" data-auto-submit-fallback>Apply</button>
-      <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
+      <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}{% if layout == 'grid' %}?view=grid{% endif %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
     </div>
   </form>
 </div>
@@ -75,6 +85,9 @@
 <form method="post" action="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
 {% csrf_token %}
 <input type="hidden" name="query" value="{{ request.META.QUERY_STRING }}">
+{% if layout == "grid" %}
+  {% include "volunteer/_grid.html" %}
+{% else %}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack"
          data-volunteer-table="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
@@ -179,11 +192,12 @@
     </tbody>
   </table>
 </div>
+{% endif %}
 
 {# Autosave handles this with JS on; volunteer.js hides the button. #}
 <div class="d-flex gap-2 mt-2" data-table-save-fallback>
   <button type="submit" class="btn btn-primary">Save table</button>
-  <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
+  <span class="form-text align-self-center">Saves the sub-league and roles of every row shown.</span>
 </div>
 </form>
 {% elif filters.q or filters.role or filters.league or filters.league_type or filters.unassigned %}

@@ -277,6 +277,67 @@ def test_the_league_type_filter_targets_the_first_league_choice(host_client, tou
     assert listed(league_type="nonsense") == {soccer_person, rescue_person, undecided}
 
 
+def test_the_grid_lays_out_filtered_rows_against_every_league_and_role(
+    host_client, tour, vocabulary
+):
+    general = VolunteerRoleFactory(tournament=tour, league=None, name="Registration")
+    ada = VolunteerFactory(tournament=tour, last_name="Ada", assigned_league=vocabulary["rescue"])
+    VolunteerLeaguePreferenceFactory(volunteer=ada, league=vocabulary["rescue"], rank=1)
+    VolunteerLeaguePreferenceFactory(volunteer=ada, league=vocabulary["soccer"], rank=2)
+    VolunteerRolePreferenceFactory(volunteer=ada, role=vocabulary["referee"])
+    VolunteerAssignmentFactory(volunteer=ada, role=vocabulary["maze"])
+    soccer_fan = VolunteerFactory(tournament=tour, last_name="Fan")
+    VolunteerLeaguePreferenceFactory(volunteer=soccer_fan, league=vocabulary["soccer"], rank=1)
+
+    response = host_client.get(
+        _url("volunteer_list", tour), {"view": "grid", "league_type": "rescue"}
+    )
+
+    assert list(response.context["volunteers"]) == [ada], "the filters narrow the grid too"
+    groups = response.context["grid_groups"]
+    assert [(g["league"], g["roles"]) for g in groups] == [
+        (None, [general]),
+        (vocabulary["rescue"], [vocabulary["maze"]]),
+        (vocabulary["soccer"], [vocabulary["referee"]]),
+    ]
+    cells = [
+        (c["kind"], c["pk"], c["checked"], c.get("rank"), c.get("preferred"))
+        for c in response.context["volunteers"][0].grid_cells
+    ]
+    assert cells == [
+        ("role", general.pk, False, None, False),
+        ("league", vocabulary["rescue"].pk, True, 1, None),
+        ("role", vocabulary["maze"].pk, True, None, False),
+        ("league", vocabulary["soccer"].pk, False, 2, None),
+        ("role", vocabulary["referee"].pk, False, None, True),
+    ]
+    assert response.context["layout_queries"] == {
+        "table": "league_type=rescue",
+        "grid": "league_type=rescue&view=grid",
+    }, "switching layout keeps the filters"
+
+
+def test_inline_save_refuses_two_sub_leagues_for_one_row(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(
+        tournament=tour,
+        first_name="Ada",
+        last_name="Lovelace",
+        assigned_league=vocabulary["soccer"],
+    )
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {
+            "row": [volunteer.pk],
+            f"row_league_{volunteer.pk}": [vocabulary["rescue"].pk, vocabulary["soccer"].pk],
+        },
+        headers={"x-requested-with": "fetch"},
+    )
+    assert response.status_code == 400
+    assert response.json()["message"] == "Pick one sub-league at most for Ada Lovelace."
+    volunteer.refresh_from_db()
+    assert volunteer.assigned_league == vocabulary["soccer"]
+
+
 def test_the_list_shows_ranked_leagues_and_preferred_roles(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
     VolunteerLeaguePreferenceFactory(volunteer=volunteer, league=vocabulary["soccer"], rank=1)

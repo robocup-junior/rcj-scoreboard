@@ -136,17 +136,95 @@ class VolunteerListView(HostRequiredMixin, ListView):
             F("first_choice_type").asc(nulls_last=True), "last_name", "first_name", "id"
         )
 
+    @cached_property
+    def layout(self) -> str:
+        return "grid" if self.request.GET.get("view") == "grid" else "table"
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["filters"] = self.filters
         ctx["filter_roles"] = self.tournament.volunteer_roles.select_related("league")
         ctx["filter_leagues"] = self.tournament.leagues.all()
         ctx["filter_league_types"] = League.Type.choices
+        ctx["layout"] = self.layout
+        ctx["layout_queries"] = self.layout_queries()
         for volunteer in ctx["volunteers"]:
             # Read off the prefetch so the inline role checkboxes can tick themselves.
             volunteer.assigned_role_ids = [a.role_id for a in volunteer.assignments.all()]
+        if self.layout == "grid":
+            ctx["grid_groups"] = grid_groups(ctx["filter_leagues"], ctx["filter_roles"])
+            for volunteer in ctx["volunteers"]:
+                volunteer.grid_cells = grid_cells(volunteer, ctx["grid_groups"])
         ctx.update(assignment_stats(self.tournament))
         return ctx
+
+    def layout_queries(self) -> dict[str, str]:
+        """The current filters under each layout, so switching keeps what was filtered."""
+        queries = {}
+        for layout in ("table", "grid"):
+            params = self.request.GET.copy()
+            params.pop("view", None)
+            if layout == "grid":
+                params["view"] = "grid"
+            queries[layout] = params.urlencode()
+        return queries
+
+
+def grid_groups(leagues, roles) -> list[dict]:
+    """Grid column groups: general roles first, then each sub-league and its roles.
+
+    Every sub-league gets a group even without roles, because its first column is the
+    "assigned to this sub-league" checkbox.
+    """
+    roles_by_league: dict[int | None, list] = {}
+    for role in roles:
+        roles_by_league.setdefault(role.league_id, []).append(role)
+    groups = []
+    if None in roles_by_league:
+        groups.append({"label": "General", "league": None, "roles": roles_by_league[None]})
+    for league in leagues:
+        groups.append(
+            {
+                "label": league_label(league),
+                "league": league,
+                "roles": roles_by_league.get(league.pk, []),
+            }
+        )
+    return groups
+
+
+def grid_cells(volunteer, groups) -> list[dict]:
+    """One cell per grid column, in column order, read off the list view's prefetches."""
+    league_rank = {pref.league_id: pref.rank for pref in volunteer.league_preferences.all()}
+    wanted_roles = {pref.role_id for pref in volunteer.role_preferences.all()}
+    assigned_roles = set(volunteer.assigned_role_ids)
+    cells = []
+    for group in groups:
+        league = group["league"]
+        if league is not None:
+            cells.append(
+                {
+                    "kind": "league",
+                    "pk": league.pk,
+                    "label": league_label(league),
+                    "checked": volunteer.assigned_league_id == league.pk,
+                    "rank": league_rank.get(league.pk),
+                    "group_start": True,
+                }
+            )
+        for index, role in enumerate(group["roles"]):
+            cells.append(
+                {
+                    "kind": "role",
+                    "pk": role.pk,
+                    "label": str(role),
+                    "league_id": role.league_id,
+                    "checked": role.pk in assigned_roles,
+                    "preferred": role.pk in wanted_roles,
+                    "group_start": league is None and index == 0,
+                }
+            )
+    return cells
 
 
 def assignment_stats(tournament) -> dict:
@@ -174,7 +252,7 @@ def assignment_stats(tournament) -> dict:
 
 
 class VolunteerInlineAssignView(HostRequiredMixin, View):
-    """Save the per-row league and role selects straight from the table.
+    """Save the per-row league and roles straight from the table or the grid.
 
     The table autosaves: the browser posts one row at a time and wants JSON back, so a
     slow save never interrupts typing elsewhere. A form POST (no JS) still works and
@@ -188,6 +266,14 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
         volunteers = list(self.tournament.volunteers.filter(pk__in=row_pks))
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
+
+        # The grid posts its sub-league column as checkboxes; with JS off a host can tick
+        # two, and silently keeping one of them would lose the other without a word.
+        for volunteer in volunteers:
+            if len(request.POST.getlist(f"row_league_{volunteer.pk}")) > 1:
+                return self.respond(
+                    request, f"Pick one sub-league at most for {volunteer.full_name}.", ok=False
+                )
 
         league_by_pk = {str(league.pk): league for league in self.tournament.leagues.all()}
         role_pks = set(self.tournament.volunteer_roles.values_list("pk", flat=True))
