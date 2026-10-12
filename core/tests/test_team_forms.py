@@ -1,7 +1,7 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from core.forms.team import TeamForm, TeamImportUploadForm
+from core.forms.team import CsvUploadForm, TeamForm
 from core.tests.factories import LeagueFactory, TeamFactory
 
 pytestmark = pytest.mark.django_db
@@ -74,7 +74,7 @@ def test_team_form_allows_several_null_start_numbers():
     ],
 )
 def test_upload_form_size_cap_and_required(files, valid):
-    form = TeamImportUploadForm(data={}, files=files)
+    form = CsvUploadForm(data={}, files=files)
     assert form.is_valid() is valid
     if not valid:
         assert "csv_file" in form.errors

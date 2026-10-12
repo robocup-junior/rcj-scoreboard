@@ -12,7 +12,7 @@ from django.views.generic.edit import FormView
 
 from core.crud import FormPageMixin
 from core.csv_import import parse_teams_csv
-from core.forms.team import TeamImportUploadForm
+from core.forms.team import CsvUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
@@ -34,7 +34,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
 
     required_caps = Cap.LEAGUE_CONFIGURE
 
-    form_class = TeamImportUploadForm
+    form_class = CsvUploadForm
     template_name = "team/import_upload.html"
     submit_label = "Upload and preview"
 
@@ -80,13 +80,13 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
         )
 
 
-def _failure_reason(exc) -> str:
+def failure_reason(exc, duplicate_reason: str = DUPLICATE_REASON) -> str:
     """A stable user-facing reason; raw DB constraint text never reaches the flash."""
     if isinstance(exc, IntegrityError):
-        return DUPLICATE_REASON
+        return duplicate_reason
     raw_messages = list(getattr(exc, "messages", None) or [])
     if any("Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages):
-        return DUPLICATE_REASON
+        return duplicate_reason
     return "; ".join(raw_messages[:3]) or "invalid row data"
 
 
@@ -119,7 +119,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             return self.fail(f"Import failed{_where(row)}: team was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
             return self.fail(
-                f"Import failed{_where(row)}: {_failure_reason(exc)}. "
+                f"Import failed{_where(row)}: {failure_reason(exc)}. "
                 "No rows were committed. Please re-upload your CSV."
             )
 
