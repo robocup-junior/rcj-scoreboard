@@ -9,7 +9,15 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
-from core.models import Region, RegionAdmin, Tournament, TournamentMembership
+from core import models as core_models
+from core.models import (
+    JOIN_CODE_ALPHABET,
+    Region,
+    RegionAdmin,
+    Tournament,
+    TournamentMembership,
+    normalize_join_code,
+)
 from core.tests.factories import (
     RegionAdminFactory,
     RegionFactory,
@@ -45,6 +53,8 @@ def test_tournament_defaults():
     assert (tournament.points_win, tournament.points_draw, tournament.points_loss) == (3, 1, 0)
     assert tournament.description == ""
     assert tournament.external_ref == {}
+    assert tournament.join_code is None
+    assert tournament.show_join_link_to_members is True
 
 
 @pytest.mark.parametrize(
@@ -106,7 +116,7 @@ def test_tournament_full_clean_accepts(overrides):
     TournamentFactory(**overrides).full_clean()
 
 
-@pytest.mark.parametrize("role", ["host", "editor", "invalid_role"])
+@pytest.mark.parametrize("role", ["host", "editor", "referee", "invalid_role"])
 def test_membership_role_validation(role):
     membership = TournamentMembershipFactory.build(
         user=UserFactory(), tournament=TournamentFactory(), role=role
@@ -194,3 +204,91 @@ def test_user_and_tournament_deletes_cascade_to_roles():
     membership = TournamentMembershipFactory()
     membership.tournament.delete()
     assert not TournamentMembership.objects.filter(pk=membership.pk).exists()
+
+
+class TestJoinCode:
+    def test_alphabet_has_no_lookalikes(self):
+        assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
+
+    def test_rotate_draws_a_fresh_code_and_disable_clears_it(self):
+        tournament = TournamentFactory()
+        first = tournament.rotate_join_code()
+        assert len(first) == 8
+        assert set(first) <= set(JOIN_CODE_ALPHABET)
+        tournament.refresh_from_db()
+        assert tournament.join_code == first
+        second = tournament.rotate_join_code()
+        assert second != first
+        tournament.disable_join()
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
+
+    def test_rotate_retries_when_the_code_is_taken(self, monkeypatch):
+        TournamentFactory().rotate_join_code()
+        taken = Tournament.objects.get(join_code__isnull=False).join_code
+        draws = iter([taken, "ABCDEFGH"])
+        monkeypatch.setattr(core_models, "generate_join_code", lambda: next(draws))
+        tournament = TournamentFactory()
+        assert tournament.rotate_join_code() == "ABCDEFGH"
+
+    def test_rotate_gives_up_after_repeated_clashes(self, monkeypatch):
+        other = TournamentFactory()
+        other.rotate_join_code()
+        monkeypatch.setattr(core_models, "generate_join_code", lambda: other.join_code)
+        tournament = TournamentFactory()
+        with pytest.raises(IntegrityError, match="unused join code"):
+            tournament.rotate_join_code()
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
+
+    def test_many_tournaments_may_have_joining_off(self):
+        TournamentFactory()
+        TournamentFactory()
+        assert Tournament.objects.filter(join_code__isnull=True).count() >= 2
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("abcd2345", "ABCD2345"),
+            (" abcd-2345 ", "ABCD2345"),
+            ("ABCD 2345", "ABCD2345"),
+            ("ABCD234", None),
+            ("ABCD23456", None),
+            ("ABCD2340", None),  # 0 is not in the alphabet
+            ("", None),
+            (None, None),
+        ],
+    )
+    def test_normalize(self, raw, expected):
+        assert normalize_join_code(raw) == expected
+
+
+class TestEnsureReferee:
+    def test_creates_a_referee_membership(self):
+        user, tournament = UserFactory(), TournamentFactory()
+        membership = TournamentMembership.ensure_referee(user, tournament)
+        assert membership.role == TournamentMembership.Role.REFEREE
+        assert TournamentMembership.ensure_referee(user, tournament) == membership
+        assert TournamentMembership.objects.filter(user=user).count() == 1
+
+    @pytest.mark.parametrize("role", ["host", "editor"])
+    def test_keeps_an_existing_role(self, role):
+        existing = TournamentMembershipFactory(role=role)
+        membership = TournamentMembership.ensure_referee(existing.user, existing.tournament)
+        assert membership.pk == existing.pk
+        assert membership.role == role
+
+
+def test_backfill_gives_linked_referees_a_membership():
+    from soccer.tests.factories import RefereeFactory
+
+    migration = importlib.import_module("core.migrations.0028_referee_join_code")
+    tournament = TournamentFactory()
+    linked = RefereeFactory(tournament=tournament, user=UserFactory())
+    host = TournamentMembershipFactory(tournament=tournament, role="host")
+    RefereeFactory(tournament=tournament, user=host.user)
+    RefereeFactory(tournament=tournament)  # unlinked: nothing to backfill
+    migration.backfill_referee_memberships(apps, None)
+    migration.backfill_referee_memberships(apps, None)
+    roles = dict(tournament.memberships.values_list("user_id", "role"))
+    assert roles == {linked.user_id: "referee", host.user_id: "host"}

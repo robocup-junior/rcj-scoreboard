@@ -1,4 +1,6 @@
 import datetime
+import re
+import secrets
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,7 +11,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
@@ -174,6 +176,23 @@ class RegionAdmin(models.Model):
         return f"{self.user} — {self.region}"
 
 
+# No 0/O, 1/I/L: the code is read off a screen or a printed QR caption and typed in.
+JOIN_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+JOIN_CODE_LENGTH = 8
+_JOIN_CODE_RE = re.compile(rf"[{JOIN_CODE_ALPHABET}]{{{JOIN_CODE_LENGTH}}}")
+_JOIN_CODE_ATTEMPTS = 5
+
+
+def generate_join_code() -> str:
+    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
+
+
+def normalize_join_code(raw) -> str | None:
+    """Uppercase ``raw`` and drop spaces and dashes; None unless it is then a well-formed code."""
+    code = re.sub(r"[\s-]", "", raw or "").upper()
+    return code if _JOIN_CODE_RE.fullmatch(code) else None
+
+
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
@@ -209,6 +228,23 @@ class Tournament(models.Model):
     )
     day_ends_at = models.TimeField(
         null=True, blank=True, help_text="When play ends each day. Set both times or neither."
+    )
+    join_code = models.CharField(
+        max_length=JOIN_CODE_LENGTH,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Referee self-join code for /join/<code>/. Empty means joining is off.",
+    )
+    show_join_link_to_members = models.BooleanField(
+        "Show the referee join link to members",
+        default=True,
+        help_text=(
+            "Hosts, editors and referees of this tournament see the join link and "
+            "QR code on its main page, so they can invite other referees. Hosts "
+            "always see it on the Referees page."
+        ),
     )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -260,11 +296,35 @@ class Tournament(models.Model):
         elif not self.is_archived and self.archived_at:
             self.archived_at = None
 
+    def rotate_join_code(self) -> str:
+        """Turn joining on with a fresh code; any earlier code stops working."""
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            self.join_code = generate_join_code()
+            try:
+                # Savepoint: a clash must not break a caller's surrounding transaction.
+                with transaction.atomic():
+                    self.save(update_fields=["join_code", "updated_at"])
+            except IntegrityError:
+                continue
+            return self.join_code
+        raise IntegrityError("Could not draw an unused join code.")
+
+    def disable_join(self) -> None:
+        self.join_code = None
+        self.save(update_fields=["join_code", "updated_at"])
+
 
 class TournamentMembership(models.Model):
+    """A user's role in one tournament.
+
+    REFEREE is view-only and is kept after the referee is deleted or deactivated:
+    memberships double as the record of who took part.
+    """
+
     class Role(models.TextChoices):
         HOST = "host", "Host"
         EDITOR = "editor", "Editor"
+        REFEREE = "referee", "Referee"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -277,13 +337,21 @@ class TournamentMembership(models.Model):
                 fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=["host", "editor"]),
+                condition=models.Q(role__in=["host", "editor", "referee"]),
                 name="core_tournamentmembership_role_valid",
             ),
         ]
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
+
+    @classmethod
+    def ensure_referee(cls, user, tournament) -> TournamentMembership:
+        """Give ``user`` the REFEREE role unless they already hold any role here."""
+        membership, _ = cls.objects.get_or_create(
+            user=user, tournament=tournament, defaults={"role": cls.Role.REFEREE}
+        )
+        return membership
 
 
 class OrganizerRequest(models.Model):

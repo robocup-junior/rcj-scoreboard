@@ -29,6 +29,7 @@ MATRIX = {
     "foreign_admin": (PUB, (), False, False, False),
     "host": (BOTH, PRIV, True, True, False),
     "editor": (BOTH, PRIV, False, True, False),
+    "referee": (BOTH, (), False, False, False),
     "viewer": (PUB, (), False, False, False),
     "inactive_host": (PUB, (), False, False, False),
     "inactive_superuser": (PUB, (), False, False, False),

@@ -18,6 +18,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import TournamentMembership
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_enter_results
@@ -123,6 +124,9 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+            if self.object.user_id is not None:
+                # Kept if the referee is later unlinked or deleted: it records participation.
+                TournamentMembership.ensure_referee(self.object.user, self.tournament)
         return redirect(self.get_success_url())
 
     def get_success_url(self):

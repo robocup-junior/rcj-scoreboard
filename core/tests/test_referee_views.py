@@ -2,8 +2,10 @@ import datetime
 import zoneinfo
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 
+from core.models import TournamentMembership
 from core.nav import append_next
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
@@ -305,3 +307,59 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     referee.save(update_fields=["user"])
     client.force_login(referee.user)
     assert "09:00" in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+
+
+class TestRefereeMembership:
+    """Linking an account grants the view-only REFEREE role, and it outlives the link."""
+
+    @pytest.fixture
+    def private_tour(self, tournament):
+        return tournament
+
+    def _link(self, client, tour, referee=None, email="ref@example.test", **extra):
+        data = {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": email}
+        data.update(extra)
+        name, kwargs = ("referee_edit", {"pk": referee.pk}) if referee else ("referee_create", {})
+        return client.post(_url(name, tour, **kwargs), data)
+
+    def test_linking_grants_the_referee_role_and_private_access(self, client_for, private_tour):
+        assert self._link(client_for("host"), private_tour).status_code == 302
+        membership = TournamentMembership.objects.get(
+            tournament=private_tour, user__email="ref@example.test"
+        )
+        assert membership.role == TournamentMembership.Role.REFEREE
+        ref_client = Client()
+        ref_client.force_login(membership.user)
+        assert ref_client.get(_url("my_matches", private_tour)).status_code == 200
+        assert ref_client.get(_url("dashboard", private_tour)).status_code == 200
+
+    def test_unlinked_referee_gets_no_membership(self, client_for, private_tour):
+        self._link(client_for("host"), private_tour, email="")
+        assert not TournamentMembership.objects.filter(
+            role=TournamentMembership.Role.REFEREE
+        ).exists()
+
+    def test_linking_keeps_an_existing_role(self, client_for, private_tour, editor):
+        self._link(client_for("host"), private_tour, email=editor.email)
+        membership = TournamentMembership.objects.get(tournament=private_tour, user=editor)
+        assert membership.role == TournamentMembership.Role.EDITOR
+
+    @pytest.mark.parametrize("how", ["unlink", "deactivate", "delete"])
+    def test_membership_survives_unlink_deactivate_and_delete(self, client_for, private_tour, how):
+        host = client_for("host")
+        self._link(host, private_tour)
+        referee = Referee.objects.get(tournament=private_tour)
+        if how == "unlink":
+            self._link(host, private_tour, referee=referee, email="")
+        elif how == "deactivate":
+            self._link(host, private_tour, referee=referee, active="")
+        else:
+            host.post(_url("referee_delete", private_tour, pk=referee.pk))
+        remaining = Referee.objects.filter(pk=referee.pk)
+        expected = {"unlink": [(None, True)], "deactivate": [(referee.user_id, False)]}
+        assert list(remaining.values_list("user_id", "active")) == expected.get(how, [])
+        assert TournamentMembership.objects.filter(
+            tournament=private_tour,
+            user__email="ref@example.test",
+            role=TournamentMembership.Role.REFEREE,
+        ).exists()

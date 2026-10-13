@@ -34,8 +34,8 @@ def make_caller(kind, tournament):
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
         RegionAdminFactory(user=user, region=RegionFactory())
-    elif kind in ("host", "editor", "inactive_host"):
-        role = "editor" if kind == "editor" else "host"
+    elif kind in ("host", "editor", "referee", "inactive_host"):
+        role = "host" if kind == "inactive_host" else kind
         Membership(user=user, tournament=tournament, role=role)
     return user
 
@@ -45,6 +45,7 @@ CALLER_KINDS = (
     "none",
     "viewer",  # authenticated, no membership anywhere
     "editor",
+    "referee",  # view-only REFEREE membership
     "host",
     "inactive_host",
     "region_admin",

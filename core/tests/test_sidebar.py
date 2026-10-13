@@ -84,6 +84,7 @@ def test_account_role_label(is_superuser, is_region_admin, label):
     [
         (False, False, "host", "host"),
         (False, False, "editor", "editor"),
+        (False, True, "referee", "referee"),
         (True, False, "host", "host"),
         (True, False, None, "site admin"),
         (False, True, None, "region admin"),
@@ -161,6 +162,7 @@ def test_every_namespace_mounted_under_t_slug_is_registered():
     [
         ("host", True),
         ("editor", True),
+        ("referee", False),
         ("superuser", True),
         ("region_admin", True),
         ("other_region_admin", False),
@@ -169,7 +171,7 @@ def test_every_namespace_mounted_under_t_slug_is_registered():
 )
 def test_nav_can_enter_results(public_tournament, role, expected):
     user = UserFactory(is_superuser=role == "superuser")
-    if role in ("host", "editor"):
+    if role in ("host", "editor", "referee"):
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=role)
     elif role == "region_admin":
         RegionAdminFactory(user=user, region=public_tournament.region)
@@ -291,7 +293,7 @@ def topbar_html(client, url):
 
 @pytest.mark.parametrize(
     ("role", "shown"),
-    [("host", True), ("editor", True), ("viewer", False), ("anon", False)],
+    [("host", True), ("editor", True), ("referee", False), ("viewer", False), ("anon", False)],
 )
 def test_topbar_enter_results_button(client_for, public_tournament, role, shown):
     slug = {"slug": public_tournament.slug}
