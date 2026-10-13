@@ -594,6 +594,16 @@ class TestTournamentPage:
         assert 'data-copy-target="volunteer-url"' in html
         assert html.count("js/join_link.js") == 1
 
+    def test_it_comes_after_the_leagues(self, client_for, public_tournament):
+        """Signed-out spectators have no sidebar; the leagues panel is their way to standings."""
+        league = LeagueFactory(tournament=public_tournament, abbrev="IR")
+        html = self._html(client_for("anon"), public_tournament)
+        league_url = reverse(
+            "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
+        )
+        assert league.name in html
+        assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
+
     @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
     def test_hidden_while_requests_are_closed(self, client_for, public_tournament, state):
         if state == "private":
