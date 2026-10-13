@@ -1,0 +1,13 @@
+{% load reservation_tags tz %}
+{% for card in team|targeted_reservations %}
+  <a class="rescue-common-card" href="{{ card.url }}">
+    <div class="rescue-common-card-icon">&#128197;</div>
+    <div class="rescue-common-card-title">
+      {{ card.reservation.name }}
+      {% if card.state == "booked" %}<span class="pill ok">Booked &middot; {% timezone tournament.timezone %}{{ card.booked_slot.start|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}</span>
+      {% elif card.state == "closed" %}<span class="pill mute">Closed</span>
+      {% else %}<span class="pill accent">Open</span>{% endif %}
+    </div>
+    <div class="rescue-common-card-desc">Deadline {% timezone tournament.timezone %}{{ card.reservation.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>
+  </a>
+{% endfor %}

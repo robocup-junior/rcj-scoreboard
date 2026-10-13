@@ -1,0 +1,122 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ team.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}Review &middot; {{ team.name }}{% endblock %}
+
+{% block tournament_content %}
+{% if review.submitted_at %}
+  <div class="alert alert-info">
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Re-submitting will
+    overwrite your prior scores.
+  </div>
+{% endif %}
+
+{% if form_errors %}
+  <div class="alert alert-danger">
+    {% for error in form_errors %}{{ error }}<br>{% endfor %}
+  </div>
+{% endif %}
+
+{% if answer_blocks is not None %}
+{# The team's submission, read-only -- mirrors document_portal.html's #}
+{# read-only branch; files link to the authorized review download view. #}
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Submission</div>
+  </div>
+  <div class="panel-body">
+    {% for block in answer_blocks %}
+      <div class="mb-3">
+        <div class="fw-bold mb-2">{{ block.title }}</div>
+        {% for question in block.questions %}
+          {% if question.type != "explanationOnly" %}
+            <div class="mb-2">
+              <div class="muted">{{ question.title }}</div>
+              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" %}
+                {% if question.file %}
+                  <a href="{% url 'rescue:document_review_file' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk file_pk=question.file.pk %}">{{ question.file.original_name }}</a>
+                {% else %}
+                  <span class="muted">No file uploaded.</span>
+                {% endif %}
+              {% elif question.type == "select" %}
+                <div>
+                  {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
+                  {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
+                </div>
+              {% elif question.type == "input" %}
+                <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
+              {% else %}
+                <div>{{ question.answer|default:"—" }}</div>
+              {% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% empty %}
+      <div class="panel-empty">The submission form has no questions.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-body">
+    <form method="post">
+      {% csrf_token %}
+      {% if not questions %}
+        <div class="panel-empty">
+          {% if unassigned %}
+            You have not been assigned any review blocks yet in this league.
+          {% else %}
+            This league has no review blocks configured yet.
+          {% endif %}
+        </div>
+      {% endif %}
+      {% regroup questions by block as block_groups %}
+      {% for block in block_groups %}
+        <div class="mb-3">
+          <div class="fw-bold mb-2">{{ block.grouper.title }}</div>
+          {% for row in block.list %}
+            <div class="row g-2 align-items-start mb-2">
+              <div class="col-md-8">
+                {{ row.question.title }}{% if row.question.required %} <span class="text-danger">*</span>{% endif %}
+                {% if row.question.description %}
+                  <div class="muted" style="font-size: .85em;">{{ row.question.description|safe }}</div>
+                {% endif %}
+              </div>
+              <div class="col-md-2">
+                <input
+                  type="number"
+                  name="{{ row.question.id }}"
+                  class="form-control{% if row.errors %} is-invalid{% endif %}"
+                  value="{{ row.value }}"
+                  min="{{ row.question.scale_least }}" max="{{ row.question.scale_most }}"
+                >
+                {% if row.errors %}
+                  <div class="text-danger">{{ row.errors|join:", " }}</div>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+      <div class="d-flex gap-2">
+        <button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save draft</button>
+        <button type="submit" name="action" value="submit" class="btn btn-primary">Submit review</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,7 +1,10 @@
 # Portainer production stack; see docs/deploy.md and .env.portainer.example.
 #
-# The reverse proxy MUST cap request bodies (e.g. `client_max_body_size 12m`):
-# Django only enforces the 10 MB photo limit after spooling the upload.
+# The reverse proxy MUST cap request bodies: Django only enforces the per-file
+# form limits after spooling the upload. Default `client_max_body_size 12m`
+# (10 MB robot photos), raised per route for Rescue uploads: survey portal 25m
+# (20 MB file), host Cabinet folders 105m (100 MB), team document portal 520m
+# (500 MB movie). nginx `location` example and route patterns: docs/deploy.md.
 
 services:
   db:
@@ -36,6 +39,8 @@ services:
       EMAIL_HOST_PASSWORD: "${EMAIL_HOST_PASSWORD}"
       EMAIL_USE_TLS: "${EMAIL_USE_TLS:-}"
       EMAIL_USE_SSL: "${EMAIL_USE_SSL:-}"
+      EMAIL_TIMEOUT: "${EMAIL_TIMEOUT:-10}"
+      MAIL_BATCH_SECONDS: "${MAIL_BATCH_SECONDS:-90}"
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL}"
       DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"

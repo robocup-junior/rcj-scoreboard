@@ -1,0 +1,39 @@
+{% extends "crud/form.html" %}
+{% load static %}
+
+{% block form_fields %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.abbrev %}
+  {% include "tournament/_form_field.html" with field=form.league_type %}
+
+  <div class="panel" data-league-type-soccer-config>
+    <div class="panel-head">
+      <div class="panel-title">Soccer scoring</div>
+    </div>
+    <p class="muted">Only Soccer leagues use win/draw/loss points. Rescue and OnStage ignore this section.</p>
+    {% include "tournament/_form_field.html" with field=form.points_win %}
+    {% include "tournament/_form_field.html" with field=form.points_draw %}
+    {% include "tournament/_form_field.html" with field=form.points_loss %}
+    {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
+  </div>
+
+  <div class="panel" data-league-type-rescue-config>
+    <div class="panel-head">
+      <div class="panel-title">Rescue league</div>
+    </div>
+    {% if form.rescue_subleague %}
+      <p class="muted">
+        A Rescue league competes in exactly one of the five source leagues.
+        Choosing one creates a "Main competition" stage (matching type) and
+        a "Technical Challenge" stage automatically. It cannot be changed later.
+      </p>
+      {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
+    {% elif object.rescue_config %}
+      <p class="muted">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong> (fixed at creation).</p>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block form_after %}
+<script src="{% static 'js/league_type_toggle.js' %}" defer></script>
+{% endblock %}

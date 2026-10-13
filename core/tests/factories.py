@@ -54,6 +54,10 @@ class LeagueFactory(factory.django.DjangoModelFactory):
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"League {n}")
     abbrev = factory.Sequence(lambda n: f"L{n:03d}")
+    league_type = "soccer"
+    points_win = 3
+    points_draw = 1
+    points_loss = 0
     order = factory.Sequence(lambda n: n)
 
 
@@ -100,3 +104,38 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
 
     stage = factory.SubFactory(StageFactory)
     index = factory.Sequence(lambda n: n + 1)
+
+
+class MailTemplateFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.MailTemplate"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"Template {n}")
+    subject = "Hello ${team_name}"
+    html_body = '<p>Hi ${team_name}, visit <a href="${portal_url}">your portal</a></p>'
+    is_system = False
+
+
+class OutboundEmailFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.OutboundEmail"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    team = factory.SubFactory(TeamFactory)
+    tracking_token = factory.Sequence(lambda n: f"test-token-{n}")
+    to_email = factory.Sequence(lambda n: f"mentor{n}@example.test")
+    subject = "Test subject"
+    html_body = "<p>Test body</p>"
+    plain_body = "Test body"
+    status = "queued"
+
+
+class ShortLinkFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.ShortLink"
+
+    name = factory.Sequence(lambda n: f"Short link {n}")
+    code = factory.Sequence(lambda n: f"code-{n}")
+    target_url = "https://example.test/target"
+    created_by = factory.SubFactory(UserFactory)

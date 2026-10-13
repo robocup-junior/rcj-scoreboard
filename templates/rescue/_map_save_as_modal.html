@@ -1,0 +1,67 @@
+{% comment %}
+"Save As" modal: deep-copies the current map into a new name / target
+stage. Follows the existing map-editor-modal-* CSS convention (see
+rcj-theme.css) and the same create-on-open / .remove()-on-close pattern
+the tile-properties modals in rescue_map_editor.js already use, but the
+markup itself is server-rendered (it needs the caller's real
+tournament/league/stage options) rather than built from scratch in JS.
+Included by map_editor.html / maze_map_editor.html when can_save_as.
+{% endcomment %}
+<template id="mapSaveAsTemplate">
+  <div class="map-editor-modal-backdrop">
+    <div class="map-editor-modal" role="dialog" aria-modal="true">
+      <form method="post" action="{% url 'rescue:stage_map_save_as' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">
+        {% csrf_token %}
+        <div class="map-editor-modal-head">
+          <strong>Save As</strong>
+          <button type="button" data-close>&times;</button>
+        </div>
+        <div class="map-editor-modal-body" style="grid-template-columns: 1fr;">
+          <label style="flex-direction: column; align-items: flex-start;">
+            New name
+            <input type="text" name="name" value="{{ map.name }} copy" required class="form-control form-control-sm" style="width:100%;">
+          </label>
+          {% if save_as_stages %}
+            <label style="flex-direction: column; align-items: flex-start;">
+              Target tournament / league / stage
+              <select name="target_stage" required class="form-control form-control-sm" style="width:100%;">
+                {% regroup save_as_stages by league.tournament as save_as_tournament_groups %}
+                {% for tgroup in save_as_tournament_groups %}
+                  <optgroup label="{{ tgroup.grouper.name }}">
+                    {% for target in tgroup.list %}
+                      <option value="{{ target.pk }}"{% if target.pk == stage.pk %} selected{% endif %}>{{ target.league.abbrev }} / {{ target.name }}</option>
+                    {% endfor %}
+                  </optgroup>
+                {% endfor %}
+              </select>
+            </label>
+          {% else %}
+            <p class="map-editor-hint">
+              No eligible target stage: you need edit rights on a tournament with a
+              same-type Rescue stage that has no runs yet.
+            </p>
+          {% endif %}
+        </div>
+        <div class="map-editor-modal-foot">
+          <button type="button" class="btn" data-cancel>Cancel</button>
+          <button type="submit" class="btn btn-primary"{% if not save_as_stages %} disabled{% endif %}>Save As</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
+<script>
+(function () {
+  var tpl = document.getElementById("mapSaveAsTemplate");
+  var openBtn = document.querySelector("[data-open-save-as]");
+  if (!tpl || !openBtn) return;
+  openBtn.addEventListener("click", function () {
+    var node = tpl.content.firstElementChild.cloneNode(true);
+    document.body.appendChild(node);
+    function close() { node.remove(); }
+    node.querySelector("[data-close]").addEventListener("click", close);
+    node.querySelector("[data-cancel]").addEventListener("click", close);
+    node.addEventListener("click", function (event) { if (event.target === node) close(); });
+  });
+})();
+</script>

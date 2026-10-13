@@ -46,6 +46,29 @@ def test_stage_of_another_league_404s(host_client, league, name):
     assert host_client.get(_url(name, league, foreign)).status_code == 404
 
 
+def test_create_404s_for_a_rescue_league(host_client, tournament):
+    rescue = LeagueFactory(
+        tournament=tournament,
+        abbrev="RSC",
+        league_type="rescue",
+        points_win=None,
+        points_draw=None,
+        points_loss=None,
+    )
+    response = host_client.post(
+        _url("stage_create", rescue),
+        {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1},
+    )
+    assert response.status_code == 404
+    assert not rescue.stages.exists()
+
+
+@pytest.mark.parametrize("name", ["stage_edit", "stage_delete", "stage_create_next"])
+def test_rescue_stage_is_not_reachable_through_soccer_stage_views(host_client, league, name):
+    rescue_stage = StageFactory(league=league, league_app="rescue", stage_type="line")
+    assert host_client.get(_url(name, league, rescue_stage)).status_code == 404
+
+
 def test_create_writes_stage_and_soccer_config(host_client, league):
     response = host_client.post(
         _url("stage_create", league),
@@ -228,7 +251,7 @@ def test_next_stage_double_submit_creates_one_stage(host_client, played):
 
 
 def test_next_stage_404s_when_the_source_vanished_before_the_locked_re_fetch(host_client, played):
-    gone = Stage(pk=played.pk + 1000, league=played.league)
+    gone = Stage(pk=played.pk + 1000, league=played.league, league_app="soccer")
     with mock.patch.object(StageScopedMixin, "stage", new=gone):
         response = host_client.post(_next_url(played), SINGLE_ELIM)
     assert response.status_code == 404

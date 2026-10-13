@@ -15,6 +15,9 @@ dependencies = [
     "pillow>=12.2.0",
     "gunicorn>=26.0.0",
     "python-json-logger>=4.1.0",
+    "pymongo>=4.17.0",
+    "bleach>=6.4.0",
+    "tinycss2>=1.5.1",
 ]
 
 [dependency-groups]
@@ -27,6 +30,7 @@ dev = [
     "pytest-cov",
     "pytest-env",
     "pytest-xdist",
+    "mongomock>=4.3.0",
 ]
 
 [tool.uv]
@@ -37,7 +41,7 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # No --cov here: CI adds it, and in addopts it slows local runs and breaks --pdb.
 addopts = "--reuse-db"
 python_files = ["test_*.py"]
-testpaths = ["tests", "core/tests", "soccer/tests"]
+testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests"]
 filterwarnings = [
     "error",
     # STATIC_ROOT only exists after collectstatic.
@@ -55,7 +59,7 @@ USE_MANIFEST_STATIC = "0"
 ALLOW_PER_PROCESS_CACHE = "1"
 
 [tool.coverage.run]
-source = ["core", "soccer", "rcj_scoreboard"]
+source = ["core", "soccer", "rescue", "rcj_scoreboard"]
 omit = [
     "*/migrations/*",
     "*/admin.py",

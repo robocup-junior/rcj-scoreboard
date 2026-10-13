@@ -13,7 +13,7 @@ from django.views.generic import FormView
 
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
-from core.models import Region
+from core.models import League, Region
 from core.scopes import can_create_tournament_in_region
 from soccer.catigoal.client import CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
@@ -185,15 +185,21 @@ class CatigoalRefreshView(HostRequiredMixin, View):
             messages.error(request, "This tournament was not imported from CatiGoal.")
             return dashboard
 
+        soccer_league = (
+            tournament.leagues.filter(league_type=League.Type.SOCCER)
+            .order_by("order", "name")
+            .first()
+        )
+        scoring = soccer_league.scoring() if soccer_league is not None else tournament
         params = ImportParams(
             region_slug=tournament.region.slug,
             slug=slug,
             # Pinned so a feed without a timezone does not re-trigger the missing-timezone gate.
             timezone=tournament.timezone,
             default_country=cat.get("default_country", ""),
-            points_win=tournament.points_win,
-            points_draw=tournament.points_draw,
-            points_loss=tournament.points_loss,
+            points_win=scoring.points_win,
+            points_draw=scoring.points_draw,
+            points_loss=scoring.points_loss,
             is_public=tournament.is_public,
             import_scores=cat.get("import_scores", False),
             # Refresh only touches CatiGoal-keyed rows, so hand-added matches are safe.

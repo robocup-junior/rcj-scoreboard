@@ -1,6 +1,9 @@
 """Stage create / edit / delete / reorder views (host-only)."""
 
+from functools import cached_property
+
 from django.contrib import messages
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
@@ -9,7 +12,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
-from core.models import Stage
+from core.models import League, Stage
 from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
@@ -28,6 +31,26 @@ def _league_url(view) -> str:
     return reverse("tournament:league_detail", kwargs=kwargs)
 
 
+class _SoccerLeagueMixin:
+    """Stage CRUD here is soccer-only; Rescue stages are provisioned and edited by ``rescue``."""
+
+    @cached_property
+    def league(self):
+        league = super().league
+        if league.league_type != League.Type.SOCCER:
+            raise Http404
+        return league
+
+
+class _SoccerStageMixin:
+    @cached_property
+    def stage(self):
+        stage = super().stage
+        if stage.league_app != "soccer":
+            raise Http404
+        return stage
+
+
 class _StageFormMixin(FormPageMixin):
     form_class = StageForm
     template_name = "stage/form.html"
@@ -38,6 +61,7 @@ class _StageFormMixin(FormPageMixin):
 
 class StageCreateView(
     HostRequiredMixin,
+    _SoccerLeagueMixin,
     LeagueScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
@@ -93,6 +117,7 @@ class _NextStageMixin:
 
 class StageCreateNextView(
     HostRequiredMixin,
+    _SoccerStageMixin,
     StageScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
@@ -132,7 +157,9 @@ class StageCreateNextView(
         return super().form_valid(form)
 
 
-class StageUpdateView(HostRequiredMixin, StageScopedMixin, _StageFormMixin, UpdateView):
+class StageUpdateView(
+    HostRequiredMixin, _SoccerStageMixin, StageScopedMixin, _StageFormMixin, UpdateView
+):
     def get_object(self, queryset=None):
         return self.stage
 
@@ -140,7 +167,7 @@ class StageUpdateView(HostRequiredMixin, StageScopedMixin, _StageFormMixin, Upda
         return f"Edit stage: {self.object.name}"
 
 
-class StageDeleteView(HostRequiredMixin, StageScopedMixin, ConfirmDeleteView):
+class StageDeleteView(HostRequiredMixin, _SoccerStageMixin, StageScopedMixin, ConfirmDeleteView):
     submit_label = "Delete stage"
     protected_message = (
         "This stage cannot be deleted because another stage's seed source points at it. "

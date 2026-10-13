@@ -8,6 +8,7 @@ from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
+from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
     ensure_robots,
@@ -285,6 +286,23 @@ class TestForms:
     def test_profile_form_robots_per_team(self, robots, valid):
         form = LeagueInspectionProfileForm(data={"category": "vision", "robots_per_team": robots})
         assert form.is_valid() is valid
+
+    def test_soccer_profile_form_requires_category_from_soccer_choices(self):
+        form = LeagueInspectionProfileForm(
+            data={"robots_per_team": 2}, league=LeagueFactory(league_type=League.Type.SOCCER)
+        )
+        assert "category" in form.errors
+        assert {value for value, _ in form.fields["category"].choices if value} == {
+            "vision",
+            "infrared",
+        }
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_profile_form_uses_fixed_profile(self, league_type):
+        form = LeagueInspectionProfileForm(data={}, league=LeagueFactory(league_type=league_type))
+        assert form.is_valid(), form.errors
+        profile = form.save(commit=False)
+        assert (profile.category, profile.robots_per_team) == (league_type, 1)
 
     def test_photo_form_requires_image(self):
         assert "image" in RobotPhotoForm(data={"caption": "front"}, files={}).errors

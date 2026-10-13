@@ -11,6 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
+from core.models import League
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.inspection import tournament_today
 from soccer.models import (
@@ -87,6 +88,38 @@ class TestProfile:
         )
         assert resp.status_code == 302
         assert LeagueInspectionProfile.objects.get(league=league).category == "vision"
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_profile_is_derived_from_league_type(
+        self, host_client, tournament, league_type
+    ):
+        league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
+        url = league_url("soccer:inspection_profile", league)
+        tampered = host_client.post(url, {"category": "vision", "robots_per_team": 4})
+        assert tampered.status_code == 200
+        assert "category" in tampered.context["form"].errors
+        assert host_client.post(url, {}).status_code == 302
+        profile = LeagueInspectionProfile.objects.get(league=league)
+        assert (profile.category, profile.robots_per_team) == (league_type, 1)
+
+    def test_soccer_profile_requires_category(self, host_client, league):
+        resp = host_client.post(
+            league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
+        )
+        assert resp.status_code == 200
+        assert "category" in resp.context["form"].errors
+        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+
+    def test_derived_category_change_blocked_once_inspected(self, host_client, league):
+        profile = LeagueInspectionProfileFactory(league=league, category="infrared")
+        InspectionFactory(robot=RobotFactory(team=TeamFactory(league=league)))
+        league.league_type = League.Type.RESCUE
+        league.save(update_fields=["league_type"])
+        resp = host_client.post(league_url("soccer:inspection_profile", league), {})
+        assert resp.status_code == 200
+        assert "category" in resp.context["form"].errors
+        profile.refresh_from_db()
+        assert profile.category == "infrared"
 
     @pytest.mark.parametrize(
         "inspected, data, saved",

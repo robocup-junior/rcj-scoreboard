@@ -17,11 +17,27 @@ logger = logging.getLogger(__name__)
 
 
 class LeagueInspectionProfile(models.Model):
-    """Marks a league inspectable: picks the criteria template and robots per team."""
+    """Per-league inspection config; the category set is derived from ``league_type``.
+
+    Soccer keeps its Vision/Infrared split, Rescue and OnStage get one fixed
+    single-robot profile each. League types without a category are not inspectable.
+    """
 
     class Category(models.TextChoices):
         VISION = "vision", "Soccer Vision"
         INFRARED = "infrared", "Soccer Infrared"
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+
+    CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
+        League.Type.SOCCER: (Category.VISION, Category.INFRARED),
+        League.Type.RESCUE: (Category.RESCUE,),
+        League.Type.ONSTAGE: (Category.ONSTAGE,),
+    }
+    ROBOTS_PER_TEAM_BY_LEAGUE_TYPE = {
+        League.Type.RESCUE: 1,
+        League.Type.ONSTAGE: 1,
+    }
 
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
@@ -40,7 +56,7 @@ class LeagueInspectionProfile(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(category__in=["vision", "infrared"]),
+                condition=models.Q(category__in=["vision", "infrared", "rescue", "onstage"]),
                 name="soccer_inspectionprofile_category_valid",
             ),
             models.CheckConstraint(
@@ -51,6 +67,21 @@ class LeagueInspectionProfile(models.Model):
 
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
+
+    @classmethod
+    def category_choices_for_league_type(cls, league_type):
+        categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
+        return [(category.value, category.label) for category in categories]
+
+    @classmethod
+    def default_category_for_league_type(cls, league_type):
+        """The only category for single-choice league types, else ``None``."""
+        categories = cls.CATEGORY_CHOICES_BY_LEAGUE_TYPE.get(league_type, ())
+        return categories[0].value if len(categories) == 1 else None
+
+    @classmethod
+    def default_robots_per_team_for_league_type(cls, league_type):
+        return cls.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE.get(league_type)
 
 
 class Robot(models.Model):

@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
+from django.db import transaction
 from django.db.models import Exists, F, OuterRef
 from django.urls import reverse
 from django.views import View
@@ -13,9 +14,10 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import StageEntry, StageRound
+from core.models import League, StageEntry, StageRound
 from core.scopes import can_edit_tournament
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -139,6 +141,7 @@ class LeagueListView(PublicOrMemberMixin, ListView):
 
 class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     form_class = LeagueForm
+    template_name = "league/form.html"
     integrity_error_field = "abbrev"
     integrity_error_message = (
         "A league with this name or abbrev already exists. Try a different value."
@@ -161,7 +164,12 @@ class LeagueCreateView(
 
     def form_valid(self, form):
         form.instance.tournament = self.tournament
-        return super().form_valid(form)
+        with transaction.atomic():
+            response = super().form_valid(form)
+            if self.object is not None and self.object.league_type == League.Type.RESCUE:
+                # A Rescue league's subleague fully determines the stages it needs.
+                provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
+        return response
 
 
 class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -188,11 +196,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # The Advance CTA is host-only; skip its standings compute for everyone else.
         if can_edit:
             for stage, nxt in pairwise(stages):
+                if stage.league_app != "soccer" or nxt.league_app != "soccer":
+                    continue
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
             # Only the last stage can spawn a next one; earlier ones have the Advance CTA.
-            if stages:
+            if stages and stages[-1].league_app == "soccer":
                 stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
         ctx["stages"] = stages
         ctx["can_edit"] = can_edit

@@ -329,6 +329,18 @@ class TestTournamentIdentity:
         assert list(seats.values_list("user", "role")) == expected
 
 
+def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
+    _import(actor, "RCJE26")
+    League.objects.filter(abbrev="1V1ST").update(
+        league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
+    )
+    with pytest.raises(ImportConflict):
+        _import(actor, "RCJE26")
+    league = League.objects.get(abbrev="1V1ST")
+    assert league.league_type == League.Type.RESCUE
+    assert league.points_win is None
+
+
 def test_snapshot_reads_only_catigoal_keyed_rows():
     assert load_snapshot("nope").tournament is None
     t = TournamentFactory(slug="rcji25", external_ref={"catigoal": {"slug": "RCJI25"}})

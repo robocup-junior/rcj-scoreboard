@@ -68,6 +68,9 @@ class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPage
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
+        if not LeagueInspectionProfile.category_choices_for_league_type(self.league.league_type):
+            raise Http404("League is not inspectable.")
+        kwargs["league"] = self.league
         kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 

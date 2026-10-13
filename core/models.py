@@ -141,6 +141,11 @@ class Tournament(models.Model):
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
+    # Legacy: League.scoring() no longer falls back to these. Only the CatiGoal
+    # import still uses them -- it writes them when it creates a tournament and
+    # the refresh reads them back as the default when the tournament has no
+    # Soccer league yet. Do not add new readers; a follow-up will move that
+    # default onto the import settings and drop the columns.
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
@@ -226,6 +231,11 @@ class LeagueScoring:
     bye_home_goals: int
 
 
+SOCCER_POINTS_WIN_DEFAULT = 3
+SOCCER_POINTS_DRAW_DEFAULT = 1
+SOCCER_POINTS_LOSS_DEFAULT = 0
+
+
 class League(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="leagues")
     name = models.CharField(max_length=100)
@@ -235,7 +245,20 @@ class League(models.Model):
         help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
     )
     order = models.PositiveIntegerField()
-    # NULL points fields inherit the tournament's scheme.
+
+    class Type(models.TextChoices):
+        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+
+    league_type = models.CharField(
+        max_length=16,
+        choices=Type.choices,
+        default=Type.SOCCER,
+        help_text="Competition family this league belongs to.",
+    )
+
+    # Soccer-only scoring; Rescue/OnStage leagues keep these NULL.
     points_win = models.PositiveSmallIntegerField(null=True, blank=True)
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -256,6 +279,10 @@ class League(models.Model):
             models.UniqueConstraint(
                 fields=["tournament", "order"], name="core_league_tournament_order_uniq"
             ),
+            models.CheckConstraint(
+                condition=models.Q(league_type__in=["soccer", "rescue", "onstage"]),
+                name="core_league_type_valid",
+            ),
         ]
 
     def __str__(self):
@@ -267,11 +294,21 @@ class League(models.Model):
         super().save(*args, **kwargs)
 
     def scoring(self) -> LeagueScoring:
-        t = self.tournament
+        """Soccer scoring; the defaults only cover direct-ORM rows that bypassed the forms."""
+        if self.league_type != self.Type.SOCCER:
+            raise ValueError(
+                f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable."
+            )
         return LeagueScoring(
-            points_win=self.points_win if self.points_win is not None else t.points_win,
-            points_draw=self.points_draw if self.points_draw is not None else t.points_draw,
-            points_loss=self.points_loss if self.points_loss is not None else t.points_loss,
+            points_win=(
+                self.points_win if self.points_win is not None else SOCCER_POINTS_WIN_DEFAULT
+            ),
+            points_draw=(
+                self.points_draw if self.points_draw is not None else SOCCER_POINTS_DRAW_DEFAULT
+            ),
+            points_loss=(
+                self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
+            ),
             bye_home_goals=self.bye_home_goals,
         )
 
@@ -523,3 +560,7 @@ class PendingToast(models.Model):
 
 for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
     auditlog.register(_model)
+
+# Bare imports so migration autodetection sees models living in feature modules.
+from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.shorturl import ShortLink  # noqa: E402, F401

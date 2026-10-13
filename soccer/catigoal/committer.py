@@ -247,11 +247,33 @@ def commit_plan(plan, params, *, actor):
     # League.save() uppercases abbrev, so query in upper case on re-import.
     league_by_abbrev = {}
     for pl in plan.leagues:
-        league_by_abbrev[pl.abbrev], _ = League.objects.get_or_create(
+        abbrev_upper = pl.abbrev.upper()
+        lg, created = League.objects.get_or_create(
             tournament=tournament,
-            abbrev=pl.abbrev.upper(),
-            defaults=dict(name=pl.name, order=pl.order),
+            abbrev=abbrev_upper,
+            defaults=dict(
+                name=pl.name,
+                order=pl.order,
+                league_type=League.Type.SOCCER,
+                points_win=params.points_win,
+                points_draw=params.points_draw,
+                points_loss=params.points_loss,
+            ),
         )
+        if not created and lg.league_type != League.Type.SOCCER:
+            # league_type is fixed at creation: converting would orphan the other app's stages.
+            raise ImportConflict(
+                f"League {abbrev_upper!r} already exists as a {lg.get_league_type_display()} "
+                f"league; refusing to import CatiGoal soccer data into it."
+            )
+        if not created and (
+            lg.points_win is None or lg.points_draw is None or lg.points_loss is None
+        ):
+            lg.points_win = params.points_win
+            lg.points_draw = params.points_draw
+            lg.points_loss = params.points_loss
+            lg.save(update_fields=["points_win", "points_draw", "points_loss"])
+        league_by_abbrev[pl.abbrev] = lg
     stage_by_key, round_by_stage_idx = _sync_stages(plan, league_by_abbrev)
 
     team_by_cid = {}

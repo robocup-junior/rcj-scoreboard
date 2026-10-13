@@ -2,6 +2,7 @@
 
 from django.urls import include, path
 
+from core import mail_views
 from core.views import (
     catigoal_import,
     league,
@@ -149,4 +150,39 @@ urlpatterns = [
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("referees/", include(referee_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path(
+        "mail/",
+        mail_views.MailComposeView.as_view(),
+        name="mail_compose",
+    ),
+    path(
+        "mail/sent/",
+        mail_views.MailSentLogView.as_view(),
+        name="mail_sent_log",
+    ),
+    path(
+        "mail/sent/<int:pk>/",
+        mail_views.MailDetailView.as_view(),
+        name="mail_detail",
+    ),
+    path(
+        "mail/templates/",
+        mail_views.MailTemplateListView.as_view(),
+        name="mail_template_list",
+    ),
+    path(
+        "mail/templates/new/",
+        mail_views.MailTemplateCreateView.as_view(),
+        name="mail_template_create",
+    ),
+    path(
+        "mail/templates/<int:pk>/edit/",
+        mail_views.MailTemplateEditView.as_view(),
+        name="mail_template_edit",
+    ),
+    path(
+        "mail/templates/<int:pk>/delete/",
+        mail_views.MailTemplateDeleteView.as_view(),
+        name="mail_template_delete",
+    ),
 ]
