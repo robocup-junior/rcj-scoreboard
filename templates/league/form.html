@@ -17,6 +17,14 @@
     {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
   </div>
 
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Daily hours</div>
+    </div>
+    {% include "tournament/_form_field.html" with field=form.day_starts_at %}
+    {% include "tournament/_form_field.html" with field=form.day_ends_at %}
+  </div>
+
   <div class="panel" data-league-type-rescue-config>
     <div class="panel-head">
       <div class="panel-title">Rescue league</div>

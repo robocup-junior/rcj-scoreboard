@@ -1,3 +1,4 @@
+import datetime
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -21,6 +22,51 @@ def validate_timezone(value):
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+
+
+@dataclass(frozen=True)
+class TimeWindow:
+    """Daily playing hours, naive times in the tournament's timezone."""
+
+    starts_at: datetime.time
+    ends_at: datetime.time
+
+    def __str__(self):
+        return f"{self.starts_at:%H:%M}-{self.ends_at:%H:%M}"
+
+
+def _day_window_constraint(prefix):
+    """Both day bounds or neither, and the day ends after it starts."""
+    return models.CheckConstraint(
+        condition=(
+            models.Q(day_starts_at__isnull=True, day_ends_at__isnull=True)
+            | models.Q(
+                day_starts_at__isnull=False,
+                day_ends_at__isnull=False,
+                day_ends_at__gt=models.F("day_starts_at"),
+            )
+        ),
+        name=f"{prefix}_day_window_valid",
+    )
+
+
+def _day_window_errors(starts_at, ends_at) -> dict[str, str]:
+    """Friendly ``clean()`` errors for the rule ``_day_window_constraint`` enforces."""
+    if starts_at is None and ends_at is None:
+        return {}
+    if starts_at is None:
+        return {"day_starts_at": "Set when the day starts too, or clear both."}
+    if ends_at is None:
+        return {"day_ends_at": "Set when the day ends too, or clear both."}
+    if ends_at <= starts_at:
+        return {"day_ends_at": "The day must end after it starts."}
+    return {}
+
+
+def _time_window(obj) -> TimeWindow | None:
+    if obj.day_starts_at is None or obj.day_ends_at is None:
+        return None
+    return TimeWindow(obj.day_starts_at, obj.day_ends_at)
 
 
 class UserManager(BaseUserManager):
@@ -155,6 +201,15 @@ class Tournament(models.Model):
     setup_checklist_hidden = models.BooleanField(
         default=False, help_text="A host dismissed the dashboard's setup checklist."
     )
+    # Naive times in ``timezone``, the same on every tournament day.
+    day_starts_at = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="When play starts each day, in the tournament's timezone. Optional.",
+    )
+    day_ends_at = models.TimeField(
+        null=True, blank=True, help_text="When play ends each day. Set both times or neither."
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -166,6 +221,7 @@ class Tournament(models.Model):
                 condition=models.Q(end_date__gte=models.F("start_date")),
                 name="core_tournament_end_date_gte_start_date",
             ),
+            _day_window_constraint("core_tournament"),
             models.CheckConstraint(
                 condition=(
                     models.Q(is_archived=True, archived_at__isnull=False)
@@ -188,9 +244,15 @@ class Tournament(models.Model):
 
     def clean(self):
         super().clean()
+        errors = _day_window_errors(self.day_starts_at, self.day_ends_at)
         if self.start_date and self.end_date and self.end_date < self.start_date:
-            raise ValidationError({"end_date": "End date cannot be before start date."})
+            errors["end_date"] = "End date cannot be before start date."
+        if errors:
+            raise ValidationError(errors)
         self._sync_archived_at()
+
+    def time_window(self) -> TimeWindow | None:
+        return _time_window(self)
 
     def _sync_archived_at(self):
         if self.is_archived and not self.archived_at:
@@ -335,11 +397,19 @@ class League(models.Model):
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
     )
+    # NULL day bounds inherit the tournament's daily window.
+    day_starts_at = models.TimeField(
+        null=True, blank=True, help_text="When play starts each day. Blank uses the tournament's."
+    )
+    day_ends_at = models.TimeField(
+        null=True, blank=True, help_text="When play ends each day. Blank uses the tournament's."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["tournament", "order", "name"]
         constraints = [
+            _day_window_constraint("core_league"),
             models.UniqueConstraint(
                 "tournament", Upper("abbrev"), name="core_league_tournament_abbrev_ci_uniq"
             ),
@@ -362,6 +432,16 @@ class League(models.Model):
         if self.abbrev:
             self.abbrev = self.abbrev.upper()
         super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        errors = _day_window_errors(self.day_starts_at, self.day_ends_at)
+        if errors:
+            raise ValidationError(errors)
+
+    def time_window(self) -> TimeWindow | None:
+        """The league's own daily window, else the tournament's, else ``None``."""
+        return _time_window(self) or self.tournament.time_window()
 
     def scoring(self) -> LeagueScoring:
         """Soccer scoring; the defaults only cover direct-ORM rows that bypassed the forms."""

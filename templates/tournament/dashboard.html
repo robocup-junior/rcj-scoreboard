@@ -81,6 +81,9 @@
       {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
     </dd>
 
+    <dt>Daily hours</dt>
+    <dd class="mono">{{ tournament.time_window|default:"not set" }}</dd>
+
     <dt>Timezone</dt>
     <dd class="mono">{{ tournament.timezone }}</dd>
 

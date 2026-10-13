@@ -32,6 +32,8 @@ def test_league_type_precedes_the_optional_scoring_fields():
         "abbrev",
         "league_type",
         *SCORING,
+        "day_starts_at",
+        "day_ends_at",
         "rescue_subleague",
     ]
     assert not form.fields["points_win"].required

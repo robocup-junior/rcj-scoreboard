@@ -30,16 +30,34 @@ from soccer.models import (
     max_rounds_for,
 )
 
+_DAY_WINDOW_WIDGETS = {
+    "day_starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+}
+_DAY_WINDOW_LABELS = {"day_starts_at": "Day starts at", "day_ends_at": "Day ends at"}
+
 
 class TournamentCreateForm(forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
 
     class Meta:
         model = Tournament
-        fields = ["name", "slug", "region", "start_date", "end_date", "timezone", "description"]
+        fields = [
+            "name",
+            "slug",
+            "region",
+            "start_date",
+            "end_date",
+            "day_starts_at",
+            "day_ends_at",
+            "timezone",
+            "description",
+        ]
+        labels = _DAY_WINDOW_LABELS
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -112,14 +130,18 @@ class TournamentUpdateForm(forms.ModelForm):
             "slug",
             "start_date",
             "end_date",
+            "day_starts_at",
+            "day_ends_at",
             "timezone",
             "has_third_place_match",
             "is_public",
             "description",
         ]
+        labels = _DAY_WINDOW_LABELS
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
         help_texts = {
@@ -246,7 +268,11 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "day_starts_at",
+            "day_ends_at",
         ]
+        labels = _DAY_WINDOW_LABELS
+        widgets = _DAY_WINDOW_WIDGETS
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
