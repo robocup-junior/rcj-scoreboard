@@ -96,6 +96,14 @@ class TestJoinPage:
             assert response.status_code == 302
             assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
 
+    def test_the_login_page_says_why_a_qr_scanner_is_signing_in(self, client, code):
+        hint = b"Sign in to join a tournament as a referee."
+        # The same words for a valid and an unknown code: the hint reveals nothing.
+        for url in (_join_url(code), _join_url("ZZZZZZZZ")):
+            assert hint in client.get(url, follow=True).content
+        assert hint not in client.get(reverse("accounts:login"), {"next": "/t/x/"}).content
+        assert hint not in client.get(reverse("accounts:login")).content
+
     def test_lowercase_code_redirects_to_the_canonical_url(self, client, joiner, code):
         response = client.get(_join_url(code.lower()))
         assert response["Location"] == _join_url(code)

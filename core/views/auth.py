@@ -11,6 +11,7 @@ authenticate ``?token=`` before this challenge check runs.
 import logging
 import secrets
 import smtplib
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
@@ -96,7 +97,13 @@ def _send_login_link(request, user, email) -> bool:
 @ratelimit(key=_rate_limit_email_key, rate="5/h", method="POST", block=False)
 def login_view(request):
     if request.method == "GET":
-        return render(request, "accounts/login.html", {"next_url": safe_next_url(request)})
+        next_url = safe_next_url(request)
+        # Someone who scanned a referee join QR code should know why they are here.
+        # Only the path is checked, so the page says nothing about whether the code works.
+        joining = bool(next_url) and urlsplit(next_url).path.startswith(reverse("core:join"))
+        return render(
+            request, "accounts/login.html", {"next_url": next_url, "joining_as_referee": joining}
+        )
     if getattr(request, "limited", False):
         return HttpResponse(
             "Too many login requests. Please try again later.",
