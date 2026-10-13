@@ -146,6 +146,18 @@ def test_a_league_locked_when_the_page_loaded_survives_once_it_is_free(host_clie
     assert _messages(response) == ["Added LW."]
 
 
+def test_unticking_a_league_that_got_a_team_since_the_page_loaded_says_why_it_stays(
+    host_client, tournament
+):
+    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    page = host_client.get(_url(tournament))
+    assert not _rows(page)["OPEN"].disabled
+    TeamFactory(league=league)
+    response = _save(host_client, tournament, page=page)
+    assert _abbrevs(tournament) == ["OPEN"]
+    assert _messages(response) == ["Kept OPEN: in use since the page loaded."]
+
+
 def test_a_league_added_since_the_page_loaded_is_kept(host_client, tournament):
     page = host_client.get(_url(tournament))
     assert not _rows(page)["OPEN"].checked

@@ -436,7 +436,10 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
                 unseen.append(row.league.abbrev)
                 continue
             # A box locked when the page loaded could not be unticked.
-            if pk not in removable or row.blocked:
+            if pk not in removable:
+                continue
+            if row.blocked:
+                kept.append(row.league.abbrev)
                 continue
             # Lock the row, then recount: as in LeagueDeleteView, a team added
             # since the counts were read must stop the delete.
