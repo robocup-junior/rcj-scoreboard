@@ -1,0 +1,211 @@
+"""Referee self-join: ``/join/`` takes a code, ``/join/<code>/`` signs the caller up.
+
+A valid code is a credential, so only failed lookups count against the caller's IP:
+a crowd of referees on the event's shared network never throttles itself, but guessing does.
+"""
+
+from functools import cached_property
+
+import segno
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
+from django.db import IntegrityError, transaction
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.safestring import mark_safe
+from django.views.generic import TemplateView, View
+from django.views.generic.edit import FormView
+from django_ratelimit.core import is_ratelimited
+
+from core.mixins import HostRequiredMixin
+from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
+from core.ratelimit import client_ip
+from soccer.models import Referee, RefereeLeagueEligibility
+
+MISS_RATE = "20/h"
+_RATELIMIT_GROUP = "core.join.miss"
+
+
+def join_link(request, tournament) -> dict | None:
+    """Template context for the join URL, its QR code and the code; None while joining is off."""
+    if not tournament.join_code:
+        return None
+    url = request.build_absolute_uri(reverse("core:join_code", args=[tournament.join_code]))
+    qr = segno.make(url, error="m")
+    # Safe: segno emits only path data for the modules plus our fixed title.
+    svg = qr.svg_inline(scale=4, border=2, omitsize=True, svgclass="join-qr-svg", title="QR code")
+    return {
+        "url": url,
+        "entry_url": request.build_absolute_uri(reverse("core:join")),
+        "code": tournament.join_code,
+        "qr_svg": mark_safe(svg),
+    }
+
+
+class JoinCodeForm(forms.Form):
+    code = forms.CharField(
+        label="Join code",
+        max_length=20,
+        help_text="The 8-character code your organizer shared, e.g. 7KQ2M9XA.",
+        widget=forms.TextInput(
+            attrs={"autocomplete": "off", "autocapitalize": "characters", "spellcheck": "false"}
+        ),
+    )
+
+    def clean_code(self):
+        code = normalize_join_code(self.cleaned_data["code"])
+        if code is None:
+            raise forms.ValidationError("A join code is 8 letters and digits.")
+        return code
+
+
+class JoinCodeEntryView(TemplateView):
+    """``/join/?code=…`` hops to ``/join/<code>/``; without a code it shows the entry form."""
+
+    template_name = "join/enter_code.html"
+
+    def get(self, request, *args, **kwargs):
+        form = JoinCodeForm(request.GET) if "code" in request.GET else JoinCodeForm()
+        if form.is_bound and form.is_valid():
+            return redirect("core:join_code", code=form.cleaned_data["code"])
+        return self.render_to_response(self.get_context_data(form=form))
+
+
+class JoinForm(forms.Form):
+    first_name = forms.CharField(max_length=100)
+    last_name = forms.CharField(max_length=100)
+    leagues = forms.ModelMultipleChoiceField(
+        queryset=None,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="The leagues you can referee.",
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        leagues = tournament.leagues.order_by("order", "abbrev")
+        if leagues.exists():
+            self.fields["leagues"].queryset = leagues
+        else:
+            del self.fields["leagues"]
+
+
+class JoinView(FormView):
+    """Sign the logged-in caller up as an active referee of the code's tournament."""
+
+    template_name = "join/form.html"
+    form_class = JoinForm
+
+    def dispatch(self, request, *args, **kwargs):
+        # Before any lookup, so a signed-out caller learns nothing about the code.
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        code = normalize_join_code(kwargs["code"])
+        if code is not None and code != kwargs["code"]:
+            return redirect("core:join_code", code=code)
+        if self._is_limited(increment=False):
+            return self._limited()
+        if self.tournament is None:
+            if self._is_limited(increment=True):  # this miss went over the limit
+                return self._limited()
+            return render(request, "join/invalid.html", status=404)
+        if self.existing_referee is not None:
+            # Heals a link made outside the referee form (e.g. the Django admin).
+            TournamentMembership.ensure_referee(request.user, self.tournament)
+            messages.info(request, f"You are already a referee in {self.tournament.name}.")
+            return self._my_matches()
+        return super().dispatch(request, *args, **kwargs)
+
+    def _is_limited(self, *, increment):
+        return is_ratelimited(
+            self.request,
+            group=_RATELIMIT_GROUP,
+            key=client_ip,
+            rate=MISS_RATE,
+            increment=increment,
+        )
+
+    def _limited(self):
+        return render(self.request, "join/invalid.html", {"rate_limited": True}, status=429)
+
+    @cached_property
+    def tournament(self) -> Tournament | None:
+        code = normalize_join_code(self.kwargs["code"])
+        if code is None:
+            return None
+        return Tournament.objects.filter(join_code=code, is_archived=False).first()
+
+    @cached_property
+    def existing_referee(self) -> Referee | None:
+        return self.tournament.referees.filter(user=self.request.user).first()
+
+    def _my_matches(self):
+        return redirect("tournament:my_matches", slug=self.tournament.slug)
+
+    def get_initial(self):
+        user = self.request.user
+        return {"first_name": user.first_name, "last_name": user.last_name}
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(tournament=self.tournament, **kwargs)
+
+    def form_valid(self, form):
+        user, tournament = self.request.user, self.tournament
+        data = form.cleaned_data
+        try:
+            with transaction.atomic():
+                referee = Referee.objects.create(
+                    tournament=tournament,
+                    user=user,
+                    first_name=data["first_name"],
+                    last_name=data["last_name"],
+                    active=True,
+                )
+                RefereeLeagueEligibility.objects.bulk_create(
+                    RefereeLeagueEligibility(referee=referee, league=league)
+                    for league in data.get("leagues", [])
+                )
+                TournamentMembership.ensure_referee(user, tournament)
+                _notify_hosts(tournament, referee, joined_by=user)
+        except IntegrityError:
+            # A double submit: the first POST already linked this account.
+            return self._my_matches()
+        messages.success(self.request, f"You joined {tournament.name} as a referee.")
+        return self._my_matches()
+
+
+def _notify_hosts(tournament, referee, *, joined_by):
+    hosts = tournament.memberships.filter(
+        role=TournamentMembership.Role.HOST, user__is_active=True
+    ).exclude(user=joined_by)
+    text = f"{referee.first_name} {referee.last_name} joined {tournament.name} as a referee."
+    PendingToast.objects.bulk_create(
+        PendingToast(recipient_id=user_id, level=PendingToast.Level.INFO, text=text)
+        for user_id in hosts.values_list("user_id", flat=True)
+    )
+
+
+class JoinCodeActionView(HostRequiredMixin, View):
+    """POST ``action=enable|rotate|disable`` for the tournament's join code."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        action = request.POST.get("action")
+        if action == "rotate" or (action == "enable" and not tournament.join_code):
+            was_enabled = bool(tournament.join_code)
+            tournament.rotate_join_code()
+            messages.success(
+                request,
+                "New join link created. The old link and QR code no longer work."
+                if was_enabled
+                else "Join link enabled.",
+            )
+        elif action == "disable" and tournament.join_code:
+            tournament.disable_join()
+            messages.success(request, "Join link disabled. The link and QR code no longer work.")
+        return redirect("tournament:referee_list", slug=tournament.slug)

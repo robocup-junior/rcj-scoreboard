@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Join {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join {{ tournament.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">join as referee</div>
+    <h1>{{ tournament.name }}</h1>
+    <div class="sub">
+      {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
+      · {{ tournament.region.name }}
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <p>
+    You are joining as <strong>{{ request.user.email }}</strong>. The hosts
+    will see you in their referee list and can assign you to matches.
+  </p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Join as referee</button>
+      <a href="/" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

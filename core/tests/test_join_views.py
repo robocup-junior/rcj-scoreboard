@@ -1,0 +1,271 @@
+"""Referee self-join: /join/, /join/<code>/ and the host's join code actions."""
+
+import time
+import types
+from urllib.parse import quote
+
+import django_ratelimit.core
+import pytest
+from django.core.cache import cache
+from django.urls import reverse
+
+from core.models import PendingToast, TournamentMembership
+from core.tests.factories import LeagueFactory, TournamentMembershipFactory, UserFactory
+from core.views.join import JoinView
+from soccer.models import Referee
+from soccer.tests.factories import RefereeFactory
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+ENTRY_URL = reverse("core:join")
+
+
+def _join_url(code):
+    return reverse("core:join_code", args=[code])
+
+
+@pytest.fixture(autouse=True)
+def _clear_ratelimit_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def _freeze_ratelimit_window(monkeypatch):
+    """Keep every request in one epoch-aligned rate-limit window (see test_auth_views)."""
+    frozen = time.time()
+    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
+
+
+@pytest.fixture
+def code(tournament):
+    """Joining on for the (private) ``tournament``."""
+    return tournament.rotate_join_code()
+
+
+@pytest.fixture
+def joiner(client):
+    user = UserFactory(first_name="Grace", last_name="Hopper")
+    client.force_login(user)
+    return user
+
+
+def _my_matches(tournament):
+    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+
+
+class TestEntryPage:
+    def test_anyone_gets_the_form(self, client):
+        response = client.get(ENTRY_URL)
+        assert response.status_code == 200
+        assert b'name="code"' in response.content
+
+    def test_a_typed_code_is_normalised_and_followed(self, client):
+        response = client.get(ENTRY_URL, {"code": " abcd-2345 "})
+        assert response.status_code == 302
+        assert response["Location"] == _join_url("ABCD2345")
+
+    def test_a_malformed_code_re_renders_with_an_error(self, client):
+        response = client.get(ENTRY_URL, {"code": "nope"})
+        assert response.status_code == 200
+        assert b"8 letters and digits" in response.content
+
+    def test_topbar_login_link_carries_no_next(self, client):
+        """Like /r/<token>/, join paths carry a secret, so they never ride in ``next``."""
+        html = client.get(ENTRY_URL, {"code": "bad"}).content.decode()
+        topbar = html[html.index('<header class="topbar"') : html.index("</header>")]
+        assert f'href="{reverse("accounts:login")}"' in topbar
+        assert "next=" not in topbar
+
+    def test_home_page_has_a_join_code_box(self, client):
+        html = client.get("/").content.decode()
+        assert f'action="{ENTRY_URL}"' in html
+        assert 'name="code"' in html
+
+
+class TestJoinPage:
+    def test_anonymous_callers_log_in_first_with_next(self, client, code):
+        for url in (_join_url(code), _join_url("ZZZZZZZZ")):
+            response = client.get(url)
+            assert response.status_code == 302
+            assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
+
+    def test_lowercase_code_redirects_to_the_canonical_url(self, client, joiner, code):
+        response = client.get(_join_url(code.lower()))
+        assert response["Location"] == _join_url(code)
+
+    @pytest.mark.parametrize("state", ["unknown", "disabled", "archived", "malformed"])
+    def test_invalid_codes_are_refused(self, client, joiner, tournament, code, state):
+        url = _join_url(code)
+        if state == "unknown":
+            url = _join_url("ZZZZZZZZ")
+        elif state == "disabled":
+            tournament.disable_join()
+        elif state == "archived":
+            tournament.is_archived = True
+            tournament.save(update_fields=["is_archived"])
+        else:
+            url = _join_url("0000")
+        response = client.get(url)
+        assert response.status_code == 404
+        assert b"join link isn" in response.content
+        assert tournament.name.encode() not in response.content
+
+    def test_shows_the_tournament_and_prefills_names(self, client, joiner, tournament, code):
+        LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
+        html = client.get(_join_url(code)).content.decode()
+        assert tournament.name in html
+        assert 'value="Grace"' in html and 'value="Hopper"' in html
+        assert "Infrared" in html
+
+    def test_join_creates_referee_eligibility_membership_and_toasts(
+        self, client, joiner, tournament, code
+    ):
+        ir = LeagueFactory(tournament=tournament, abbrev="IR")
+        LeagueFactory(tournament=tournament, abbrev="VIS")
+        host = TournamentMembershipFactory(tournament=tournament, role="host").user
+        TournamentMembershipFactory(
+            tournament=tournament, role="host", user=UserFactory(is_active=False)
+        )
+        TournamentMembershipFactory(tournament=tournament, role="editor")
+        response = client.post(
+            _join_url(code), {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]}
+        )
+        assert response.status_code == 302
+        assert response["Location"] == _my_matches(tournament)
+        referee = Referee.objects.get(tournament=tournament, user=joiner)
+        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
+        assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
+        membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
+        assert membership.role == TournamentMembership.Role.REFEREE
+        toasts = PendingToast.objects.all()
+        assert [t.recipient for t in toasts] == [host]
+        assert toasts[0].text == f"Grace Hopper joined {tournament.name} as a referee."
+        # The private tournament is now visible to the new referee.
+        assert client.get(_my_matches(tournament)).status_code == 200
+
+    def test_an_existing_role_is_kept_and_a_joining_host_gets_no_toast(
+        self, client, joiner, tournament, code
+    ):
+        TournamentMembershipFactory(tournament=tournament, user=joiner, role="host")
+        client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert Referee.objects.filter(tournament=tournament, user=joiner).exists()
+        membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
+        assert membership.role == TournamentMembership.Role.HOST
+        assert not PendingToast.objects.exists()
+
+    def test_leagues_are_required_when_the_tournament_has_any(
+        self, client, joiner, tournament, code
+    ):
+        LeagueFactory(tournament=tournament)
+        response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert response.status_code == 200
+        assert "leagues" in response.context["form"].errors
+        assert not Referee.objects.exists()
+
+    def test_no_league_field_without_leagues(self, client, joiner, tournament, code):
+        response = client.get(_join_url(code))
+        assert "leagues" not in response.context["form"].fields
+        client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert Referee.objects.get(user=joiner).league_eligibilities.count() == 0
+
+    def test_a_foreign_league_is_rejected(self, client, joiner, tournament, code):
+        LeagueFactory(tournament=tournament)
+        foreign = LeagueFactory()
+        response = client.post(
+            _join_url(code),
+            {"first_name": "Grace", "last_name": "Hopper", "leagues": [foreign.pk]},
+        )
+        assert "leagues" in response.context["form"].errors
+        assert not Referee.objects.exists()
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_an_already_linked_user_goes_to_my_matches(
+        self, client, joiner, tournament, code, method
+    ):
+        RefereeFactory(tournament=tournament, user=joiner)
+        response = getattr(client, method)(
+            _join_url(code), {"first_name": "Again", "last_name": "Again"}
+        )
+        assert response["Location"] == _my_matches(tournament)
+        assert Referee.objects.filter(user=joiner).count() == 1
+        # A link made elsewhere (e.g. the Django admin) gets its membership here.
+        assert TournamentMembership.objects.filter(
+            tournament=tournament, user=joiner, role="referee"
+        ).exists()
+
+    def test_a_double_submit_lands_on_my_matches(
+        self, client, joiner, tournament, code, monkeypatch
+    ):
+        """The second POST of a double click passes dispatch before the first commits."""
+        RefereeFactory(tournament=tournament, user=joiner)
+        monkeypatch.setattr(JoinView, "existing_referee", None)
+        response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert response["Location"] == _my_matches(tournament)
+        assert Referee.objects.filter(user=joiner).count() == 1
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+class TestRateLimit:
+    def test_only_failed_lookups_count(self, client, joiner, code):
+        for _ in range(25):
+            assert client.get(_join_url(code)).status_code == 200
+        for _ in range(20):
+            assert client.get(_join_url("ZZZZZZZZ")).status_code == 404
+        response = client.get(_join_url("ZZZZZZZZ"))
+        assert response.status_code == 429
+        assert b"Too many attempts" in response.content
+        # Once limited, even a valid code waits: guessing must not be able to confirm a hit.
+        assert client.get(_join_url(code)).status_code == 429
+
+    def test_the_limit_is_per_ip(self, client, joiner, code):
+        for _ in range(21):
+            client.get(_join_url("ZZZZZZZZ"), REMOTE_ADDR="198.51.100.1")
+        assert client.get(_join_url(code), REMOTE_ADDR="198.51.100.2").status_code == 200
+
+
+class TestJoinCodeActions:
+    def _url(self, tournament):
+        return reverse("tournament:referee_join_code", kwargs={"slug": tournament.slug})
+
+    def test_host_only_and_post_only(self, client_for, tournament):
+        url = self._url(tournament)
+        assert_access(
+            client_for,
+            url,
+            method="post",
+            data={"action": "enable"},
+            anon=404,
+            viewer=404,
+            referee=403,
+            editor=403,
+            host=302,
+            region_admin=302,
+        )
+        assert client_for("host").get(url).status_code == 405
+
+    def test_enable_rotate_disable(self, client_for, tournament):
+        client, url = client_for("host"), self._url(tournament)
+        response = client.post(url, {"action": "enable"})
+        assert response["Location"] == reverse(
+            "tournament:referee_list", kwargs={"slug": tournament.slug}
+        )
+        tournament.refresh_from_db()
+        first = tournament.join_code
+        assert first
+        client.post(url, {"action": "enable"})  # already on: keeps the code
+        tournament.refresh_from_db()
+        assert tournament.join_code == first
+        client.post(url, {"action": "rotate"})
+        tournament.refresh_from_db()
+        assert tournament.join_code not in (None, first)
+        client.post(url, {"action": "disable"})
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
+
+    def test_unknown_action_changes_nothing(self, client_for, tournament, code):
+        client_for("host").post(self._url(tournament), {"action": "explode"})
+        tournament.refresh_from_db()
+        assert tournament.join_code == code

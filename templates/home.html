@@ -43,8 +43,15 @@
     <div class="panel-body">
       <p>
         Volunteering as a referee? Open the join link or scan the QR code
-        your organizer shared with you.
+        your organizer shared with you, or enter its code here.
       </p>
+      <form method="get" action="{% url 'core:join' %}" class="join-code-box">
+        <label class="visually-hidden" for="home-join-code">Join code</label>
+        <input id="home-join-code" name="code" class="form-control mono" type="text"
+               placeholder="Join code" maxlength="20" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" required>
+        <button type="submit" class="btn">Join</button>
+      </form>
       {% if visible_tournaments %}
         <a class="btn" href="#tournaments">Browse tournaments ↓</a>
       {% endif %}

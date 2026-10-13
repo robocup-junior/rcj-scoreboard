@@ -721,6 +721,10 @@ textarea.form-control { line-height: 1.5; }
 .setup-step-hint { color: var(--mute); margin-top: 2px; }
 .setup-step-count { color: var(--mute); font-size: 12px; }
 
+/* Join code box (landing page) */
+.join-code-box { display: flex; gap: 8px; }
+.join-code-box .form-control { flex: 1; min-width: 0; text-transform: uppercase; }
+
 /* Start grid: a row of action panels (landing page) */
 .start-grid {
   display: grid;
