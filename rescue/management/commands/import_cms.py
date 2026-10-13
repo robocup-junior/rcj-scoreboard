@@ -7,7 +7,9 @@ Source of truth for every field mapping below is ``rcj-rescue-cms-1``
 
 - ``models/competition.js`` -- ``competitionSchema`` (``leagues[]``),
   ``roundSchema``, ``teamSchema``, ``fieldSchema``.
-- ``models/lineMap.js`` / ``models/mazeMap.js`` -- map geometry.
+- ``models/lineMap.js`` / ``models/mazeMap.js`` -- map geometry; Line
+  tiles' ``tileType`` references are resolved from the ``tiletypes``
+  collection (``tileTypeSchema``).
 - ``models/lineRun.js`` / ``models/mazeRun.js`` -- run scoring.
 - ``leagues.json`` -- the CMS league-id -> {type, display name} table.
 
@@ -543,14 +545,16 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 def _import_line_maps(db, competition_id, stages_by_code, stats, *, strict):
     """CMS ``LineMap`` (models/lineMap.js) -> RescueMap.
 
-    Tile geometry needs the separate ``TileSet``/``TileType`` collections
-    (referenced only by ObjectId from each tile) to render faithfully;
-    those collections have no scoreboard-side model, so tile *type* is
-    imported best-effort via the same ``normalize_line_map_definition``
-    the map editor itself uses (unresolvable tile types fall back to
-    "straight", never crash) -- geometry, dimensions and victim counts
-    are always exact.
+    Each tile references its ``TileType`` (models/lineMap.js
+    ``tileTypeSchema``) by ObjectId. The whole ``tiletypes`` collection is
+    loaded once and every reference is replaced by the type document
+    (image, gaps, intersections, seesaw, paths) before
+    ``normalize_line_map_definition`` runs, so judging keeps the tile's
+    gap/intersection/seesaw points. A reference with no matching
+    ``TileType`` is reported as a row error (the map is still imported,
+    with that tile normalized to a straight tile); ``--strict`` aborts.
     """
+    tile_types = {str(t["_id"]): _jsonable(t) for t in db.tiletypes.find()}
     maps_by_id = {}
     for raw_doc in db.linemaps.find({"competition": competition_id}):
         doc = _jsonable(raw_doc)
@@ -565,11 +569,25 @@ def _import_line_maps(db, competition_id, stages_by_code, stats, *, strict):
             )
             continue
         name = doc.get("name") or f"Map {doc['_id'][-6:]}"
-        tiles = {
-            f"{t.get('x')},{t.get('y')},{t.get('z')}": t
-            for t in (doc.get("tiles") or [])
-            if isinstance(t, dict)
-        }
+        tiles = {}
+        unresolved = set()
+        for t in doc.get("tiles") or []:
+            if not isinstance(t, dict):
+                continue
+            type_ref = t.get("tileType")
+            if isinstance(type_ref, str) and type_ref in tile_types:
+                t = {**t, "tileType": tile_types[type_ref]}
+            elif not isinstance(type_ref, dict):
+                unresolved.add(str(type_ref))
+            tiles[f"{t.get('x')},{t.get('y')},{t.get('z')}"] = t
+        if unresolved:
+            _handle_row_error(
+                stats,
+                strict,
+                "line_map",
+                f"map {name!r}: unresolved TileType reference(s) "
+                f"{', '.join(sorted(unresolved))}; those tiles were imported as straight tiles.",
+            )
         definition = normalize_line_map_definition({**doc, "tiles": tiles})
         victims = doc.get("victims") or {}
         defaults = {

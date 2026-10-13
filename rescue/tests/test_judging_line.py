@@ -9,6 +9,7 @@ server-side rebuild of the scorable path from the stored map.
 import json
 
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -389,6 +390,32 @@ def test_judge_line_post_rejected_when_locked(client, locked_status):
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert run.score == 42  # untouched
+
+
+def test_judge_line_post_refused_when_run_was_signed_after_page_load(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    url = _judge_url(tournament, stage.league, stage, run)
+    assert client.get(url).context["locked"] is False
+
+    signed = RescueRun.objects.get(pk=run.pk)
+    signed.status = RescueRun.Status.SIGNED
+    signed.score = signed.raw_score = 42
+    signed.save()
+
+    resp = client.post(
+        url,
+        {"judge_log_json": json.dumps({"tiles": {"1": ["checkpoint"]}, "showedUp": True})},
+    )
+
+    assert resp.status_code in (302, 303)
+    errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
+    assert errors == ["This run is locked and can no longer be judged."]
+    run.refresh_from_db()
+    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.SIGNED, 42, {})
 
 
 def test_judge_line_get_locked_run_shows_readonly_notice(client):

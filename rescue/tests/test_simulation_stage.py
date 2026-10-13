@@ -21,6 +21,7 @@ from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
+from rescue.run_writes import run_version
 from rescue.schedule_generator import generate_schedule, validate_schedule_inputs
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from rescue.tests.test_views import _member, _rescue_league, _run_stage
@@ -354,6 +355,7 @@ def test_run_edit_updates_simulation_run_without_map(client):
             "time_seconds": 60,
             "status": RescueRun.Status.SCORED,
             "adjustment": 0,
+            "version": run_version(run),
         },
     )
     assert resp.status_code in (302, 303), resp.content
@@ -390,6 +392,7 @@ def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
             "time_seconds": 60,
             "status": RescueRun.Status.PENDING,
             "adjustment": 0,
+            "version": run_version(run),
         },
     )
 
@@ -419,6 +422,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
             "time_seconds": 0,
             "status": RescueRun.Status.PENDING,
             "adjustment": 0,
+            "version": run_version(run),
         },
     )
 

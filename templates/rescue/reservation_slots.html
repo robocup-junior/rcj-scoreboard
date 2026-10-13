@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -35,7 +36,7 @@
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Slots">
         <thead>
-          <tr><th>Start</th><th>Duration</th><th>Capacity</th><th>Booked</th><th style="text-align:right">Actions</th></tr>
+          <tr><th>Start ({{ tournament.timezone }})</th><th>Duration</th><th>Capacity</th><th>Booked</th><th style="text-align:right">Actions</th></tr>
         </thead>
         <tbody>
           {% for slot in slots %}
@@ -55,7 +56,7 @@
               </tr>
             {% else %}
               <tr>
-                <td class="stack-title">{{ slot.start|date:"Y-m-d H:i" }}</td>
+                <td class="stack-title">{% timezone tournament.timezone %}{{ slot.start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
                 <td>{{ slot.duration_minutes }} min</td>
                 <td>{{ slot.capacity }}</td>
                 <td>{{ slot.booked_count }}</td>

@@ -9,7 +9,7 @@ instead of league-scoped and with an extra resubmission-lock dimension.
 import copy
 import json
 import pathlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 
 import pytest
@@ -1257,3 +1257,98 @@ def test_deleting_answer_deletes_file_from_storage(
         answer.delete()
 
     assert not pathlib.Path(file_path).exists()
+
+
+# ---------------------------------------------------------------------------
+# Rejected submission keeps the posted answers (RAV-RUN3-R1-F012)
+# ---------------------------------------------------------------------------
+
+
+def test_rejected_post_rerenders_posted_answers_not_saved_ones(client):
+    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
+    survey.questions = [
+        copy.deepcopy(INPUT_QUESTION),
+        copy.deepcopy(SELECT_QUESTION),
+        copy.deepcopy(SCALE_QUESTION),
+    ]
+    survey.save()
+    SurveyAnswerFactory(survey=survey, team=team, answers={"q_text": "old saved text"})
+
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        # q_select blank -> 400; q_scale out of range is also rejected.
+        {"q_text": "A long <b>answer</b>", "q_scale": "99"},
+    )
+
+    assert resp.status_code == 400
+    body = resp.content.decode()
+    assert "A long &lt;b&gt;answer&lt;/b&gt;" in body  # autoescaped, not raw HTML
+    assert "old saved text" not in body
+    assert 'value="99"' in body
+    answer = SurveyAnswer.objects.get(survey=survey, team=team)
+    assert answer.answers == {"q_text": "old saved text"}
+    assert answer.submitted_at is None
+
+
+def test_rejected_post_drops_invalid_team_vote_but_keeps_text(client):
+    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
+    survey.questions = [copy.deepcopy(INPUT_QUESTION), copy.deepcopy(TEAMVOTE_QUESTION)]
+    survey.save()
+
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_text": "kept text", "q_vote": str(team.pk)},  # own team is not a candidate
+    )
+
+    assert resp.status_code == 400
+    assert b"Select a valid team" in resp.content
+    assert b"kept text" in resp.content
+
+
+# ---------------------------------------------------------------------------
+# Survey windows are entered and shown in the tournament timezone
+# (RAV-RUN3-R1-F009)
+# ---------------------------------------------------------------------------
+
+
+def test_builder_window_round_trips_in_tournament_timezone(client):
+    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
+    survey = SurveyFactory(tournament=tournament, questions=[])
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _edit_url(tournament, survey),
+        {
+            "name": survey.name,
+            "enabled": "on",
+            "opens_at": "2026-07-01T09:00",
+            "deadline": "2026-07-01T23:59",
+            "questions_json": "[]",
+        },
+    )
+    assert resp.status_code in (302, 303)
+    survey.refresh_from_db()
+    assert survey.opens_at == datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
+    assert survey.deadline == datetime(2026, 7, 1, 14, 59, tzinfo=UTC)
+
+    body = client.get(_edit_url(tournament, survey)).content.decode()
+    assert 'value="2026-07-01T09:00"' in body
+    assert 'value="2026-07-01T23:59"' in body
+    assert "Time zone: Asia/Tokyo." in body
+
+    body = client.get(_list_url(tournament)).content.decode()
+    assert "Deadline (Asia/Tokyo)" in body
+    assert "2026-07-01 23:59" in body
+
+
+def test_portal_shows_survey_times_in_tournament_timezone_with_label(client):
+    tournament, _league, team, survey, profile = _setup(
+        INPUT_QUESTION, survey_kwargs={"deadline": datetime(2099, 7, 1, 14, 59, tzinfo=UTC)}
+    )
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+
+    home = client.get(_portal_home_url(tournament, team, profile.access_token))
+    assert b"Deadline 2099-07-01 23:59 (Asia/Tokyo)." in home.content
+    page = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
+    assert b"Deadline: 2099-07-01 23:59 (Asia/Tokyo)" in page.content

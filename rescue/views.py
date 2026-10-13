@@ -60,6 +60,7 @@ from rescue.models import (
     RescueRun,
 )
 from rescue.ranking import compute_ranking
+from rescue.run_writes import lock_run, run_version
 from rescue.schedule_generator import generate_schedule
 
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
@@ -338,6 +339,11 @@ LOCKED_MAP_RUN_STATUSES = (
     RescueRun.Status.SCORED,
     RescueRun.Status.SIGNED,
 )
+
+#: A run in one of these statuses has been played and carries a result
+#: (the same set the ranking counts), so the run overview's bulk delete
+#: skips it.
+PLAYED_RUN_STATUSES = LOCKED_MAP_RUN_STATUSES
 
 
 def _map_has_locked_runs(map_):
@@ -1010,6 +1016,8 @@ class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView)
                 "page": page,
                 "runs": page.object_list,
                 "can_edit": can_enter_results(self.request.user, self.tournament),
+                "can_edit_signed": can_edit_tournament(self.request.user, self.tournament),
+                "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": list(
                     RescueRound.objects.filter(tournament=stage.league.tournament_id).values_list(
@@ -1030,45 +1038,92 @@ class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView)
         return ctx
 
     def post(self, request, *args, **kwargs):
-        """Bulk-delete selected runs."""
+        """Bulk-delete selected runs that have not been played. Played runs
+        (``PLAYED_RUN_STATUSES``) carry a result, so they are skipped and
+        counted in the message instead of being deleted."""
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if not can_enter_results(request.user, self.tournament):
             raise PermissionDenied
         ids = request.POST.getlist("run_id")
-        deleted, _ = RescueRun.objects.filter(stage=stage, pk__in=ids).delete()
+        with transaction.atomic():
+            selected = RescueRun.objects.filter(stage=stage, pk__in=ids)
+            selected_count = selected.count()
+            _total, per_model = selected.exclude(status__in=PLAYED_RUN_STATUSES).delete()
+        deleted = per_model.get(RescueRun._meta.label, 0)
+        skipped = selected_count - deleted
         messages.success(request, f"Deleted {deleted} run(s).")
+        if skipped:
+            messages.warning(
+                request,
+                f"Skipped {skipped} played run(s) (running, scored or signed); "
+                "played runs are not deleted.",
+            )
         return redirect(
             "rescue:stage_runs", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )
 
 
 class RescueRunEditView(EditorRequiredMixin, StageScopedMixin, View):
-    """Edit one run's schedule/status/score fields from the run overview."""
+    """Edit one run's schedule/status/score fields from the run overview.
+
+    A SIGNED run (the team has signed off on the result) can only be
+    changed by a host; editors are turned away. POST re-reads the run under
+    a row lock and refuses a form opened before the run's last save (the
+    hidden ``version``, see :func:`rescue.run_writes.run_version`), so a
+    stale form never overwrites e.g. a judge's score or a sign-off."""
 
     template_name = "rescue/run_edit.html"
 
     def _get_run(self, stage):
         return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
 
+    def _refuse_signed(self, request, stage, run):
+        """Redirect with an error when an editor (not a host) opens a SIGNED run."""
+        if run.status != RescueRun.Status.SIGNED or can_edit_tournament(
+            request.user, self.tournament
+        ):
+            return None
+        messages.error(request, "This run is signed. Only a host can change it.")
+        return self._runs_redirect(stage)
+
+    def _runs_redirect(self, stage):
+        return redirect(
+            "rescue:stage_runs",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+        )
+
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         run = self._get_run(stage)
+        if refused := self._refuse_signed(request, stage, run):
+            return refused
         form = RescueRunForm(instance=run, stage=stage)
         return render(request, self.template_name, self._context(stage, run, form))
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        run = self._get_run(stage)
-        form = RescueRunForm(request.POST, instance=run, stage=stage)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Run updated.")
-            return redirect(
-                "rescue:stage_runs",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-            )
+        with transaction.atomic():
+            run = lock_run(stage, self.kwargs["run_pk"])
+            if refused := self._refuse_signed(request, stage, run):
+                return refused
+            if request.POST.get("version") != run_version(run):
+                messages.error(
+                    request,
+                    f"This run was changed after you opened the form (now "
+                    f"{run.get_status_display()}, score {run.score}). Your changes were not "
+                    "saved; check the current values and save again.",
+                )
+                form = RescueRunForm(instance=run, stage=stage)
+                return render(
+                    request, self.template_name, self._context(stage, run, form), status=409
+                )
+            form = RescueRunForm(request.POST, instance=run, stage=stage)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Run updated.")
+                return self._runs_redirect(stage)
         return render(request, self.template_name, self._context(stage, run, form))
 
     def _context(self, stage, run, form):
@@ -1078,6 +1133,7 @@ class RescueRunEditView(EditorRequiredMixin, StageScopedMixin, View):
             "stage": stage,
             "run": run,
             "form": form,
+            "run_version": run_version(run),
         }
 
 

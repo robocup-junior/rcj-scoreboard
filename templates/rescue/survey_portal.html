@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {% block title %}{{ team.name }} · {{ survey.name }}{% endblock %}
 
@@ -11,10 +12,10 @@
   <div class="panel-body">
     {% if survey.top_description %}<p>{{ survey.top_description }}</p>{% endif %}
     {% if not_yet_open %}
-      <p class="muted">This survey opens on {{ survey.opens_at|date:"Y-m-d H:i" }}. Come back after that to answer it.</p>
+      <p class="muted">This survey opens on {% timezone tournament.timezone %}{{ survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Come back after that to answer it.</p>
     {% else %}
       {% if not editable %}<p class="muted">This form is currently read-only.</p>{% endif %}
-      <p class="muted">Deadline: {{ survey.deadline|date:"Y-m-d H:i" }}</p>
+      <p class="muted">Deadline: {% timezone tournament.timezone %}{{ survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
     {% endif %}
   </div>
 </div>

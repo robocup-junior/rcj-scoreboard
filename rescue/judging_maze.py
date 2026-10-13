@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
@@ -31,10 +32,13 @@ from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import normalize_maze_map_definition
 from rescue.judging import calculate_maze_score
 from rescue.models import RescueRun
+from rescue.run_writes import (
+    LOCKED_JUDGE_RUN_STATUSES,
+    InvalidJudgeLog,
+    JudgeRunLocked,
+    lock_run_for_judging,
+)
 from rescue.views import _require_rescue_stage, _require_run_stage
-
-#: Same rationale/statuses as rescue.judging_line.LOCKED_JUDGE_RUN_STATUSES.
-LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
 
 
 def _require_maze_stage(stage):
@@ -61,10 +65,6 @@ def _ordered_scoring_tiles(definition):
     ]
     entries.sort(key=lambda entry: entry[0])
     return entries
-
-
-class InvalidJudgeLog(ValueError):
-    """The browser-submitted judge log is structurally malformed."""
 
 
 def _count(value):
@@ -156,12 +156,18 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self._get_stage()
-        run = self._get_run(stage)
-
-        if run.status in LOCKED_JUDGE_RUN_STATUSES:
+        try:
+            with transaction.atomic():
+                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                return self._score(request, stage, run)
+        except JudgeRunLocked as locked:
             messages.error(request, "This run is locked and can no longer be judged.")
-            return redirect("rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, run))
+            return redirect(
+                "rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, locked.run)
+            )
 
+    def _score(self, request, stage, run):
+        """Score ``run`` (row-locked by the caller) from the posted judge log."""
         try:
             payload = json.loads(request.POST.get("judge_log_json") or "{}")
         except TypeError, ValueError:

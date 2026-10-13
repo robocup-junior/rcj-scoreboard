@@ -6,6 +6,8 @@ in each test's docstring/comment); shared module, please append new
 sections rather than editing another league's.
 """
 
+import pytest
+
 from rescue.judging import calculate_line_score, calculate_maze_score, calculate_simulation_score
 
 # ---------------------------------------------------------------------------
@@ -232,6 +234,37 @@ def test_line_intersection_obstacle_seesaw_use_count_multiplier():
         showed_up=False,
     )
     assert result == {"raw_score": 165, "score": 165, "multiplier": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("checkpoint_index", "raw_score", "score"),
+    [
+        # 30 * 1.35 = 40.5: JS Math.round gives 41; Python round() gave 40.
+        (5, 30, 41),
+        # 20 * 1.35 = 27 (an exact integer product) stays 27.
+        (3, 20, 27),
+    ],
+)
+def test_line_final_score_rounds_halves_up_like_js_math_round(checkpoint_index, raw_score, score):
+    """2026.js:85 uses ``Math.round(score * multiplier)``, which rounds .5 up.
+
+    One checkpoint at ``checkpoint_index`` with no LoPs scores
+    ``checkpoint_index * 5``, plus the +5 baseline = ``raw_score``. One LIVE
+    victim in GREEN with 1 LoP at the evacuation area: multiplier =
+    max(1400 - 50*1, 1250) / 1000 = 1.35.
+    """
+    tiles = [{} for _ in range(checkpoint_index)]
+    tiles.append({"scoredItems": [{"item": "checkpoint", "scored": 1}]})
+    result = calculate_line_score(
+        lops=[0, 1],
+        tiles=tiles,
+        rescue_order=[{"victimType": "LIVE", "zoneType": "GREEN"}],
+        evacuation_area_lop_index=1,
+        live_victim_count=1,
+        exit_bonus=False,
+        showed_up=False,
+    )
+    assert result == {"raw_score": raw_score, "score": score, "multiplier": 1.35}
 
 
 # ---------------------------------------------------------------------------

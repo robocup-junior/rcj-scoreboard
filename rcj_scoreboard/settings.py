@@ -145,7 +145,7 @@ LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "filters": {"redact_referee_token": {"()": "core.logging_filters.RedactRefereeToken"}},
+    "filters": {"redact_path_tokens": {"()": "core.logging_filters.RedactPathTokens"}},
     "formatters": {
         "json": {
             "()": "pythonjsonlogger.json.JsonFormatter",
@@ -158,7 +158,7 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "json" if LOG_JSON else "plain",
-            "filters": ["redact_referee_token"],
+            "filters": ["redact_path_tokens"],
         },
     },
     "root": {"handlers": ["stdout"], "level": LOG_LEVEL},

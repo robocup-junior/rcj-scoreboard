@@ -71,8 +71,9 @@ Two allowlist tiers, matching the two current call sites' trust levels:
 import re
 from urllib.parse import urlsplit
 
-import bleach
 from bleach.css_sanitizer import CSSSanitizer
+from bleach.html5lib_shim import Filter
+from bleach.sanitizer import Cleaner
 from django.urls import Resolver404, get_script_prefix, resolve
 
 _COMMON_TAGS = [
@@ -120,19 +121,20 @@ _ALLOWED_DATA_LIST = {"ordered", "bullet", "checked", "unchecked"}
 # inline `style` rather than a class. bleach zeroes out any `style`
 # value unless a real CSS parser validates it (silently -- allowing the
 # attribute *name* alone is not enough), hence the ``tinycss2`` /
-# ``CSSSanitizer`` dependency below rather than a hand-rolled regex --
-# a real parser correctly rejects multi-declaration/`background:url(...)`
-# shorthand smuggling that a regex would need to reinvent. CSSSanitizer
-# only allowlists the *property name* though, not its value shape --
-# `color: expression(alert(1))` (the old IE `expression()` vector; dead
-# in every modern engine, but cheap to close) sails through property-
-# name filtering alone, so _strip_unsafe_style_values below is a second,
-# value-level pass restricting the two allowed properties to a plain
-# rgb()/hex color, run *after* bleach.clean.
+# ``CSSSanitizer`` dependency below. CSSSanitizer only allowlists the
+# *property name* though, not its value shape -- `color:
+# expression(alert(1))` (the old IE `expression()` vector; dead in every
+# modern engine, but cheap to close) sails through property-name
+# filtering alone -- so the span attribute callable (_span_attr_ok)
+# additionally requires every `;`-separated declaration to be one of the
+# two properties with a plain hex/rgb() color, dropping the whole
+# attribute otherwise. Both checks run *inside* bleach, on the parsed
+# attribute value: never post-process bleach's serialized output with
+# regexes, which can break its attribute quoting and re-open injection.
 _CSS_SANITIZER = CSSSanitizer(allowed_css_properties=["color", "background-color"])
-_SAFE_STYLE_VALUE_RE = re.compile(
-    r"^(color|background-color):\s*"
-    r"(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))\s*;?\s*$"
+_SAFE_STYLE_DECLARATION_RE = re.compile(
+    r"^\s*(color|background-color)\s*:\s*"
+    r"(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))\s*$"
 )
 
 
@@ -144,20 +146,22 @@ def _data_list_ok(tag, name, value):
     return name == "data-list" and value in _ALLOWED_DATA_LIST
 
 
-def _strip_unsafe_style_values(html: str) -> str:
-    def _clean_style(match):
-        decls = [d.strip() for d in match.group(1).split(";") if d.strip()]
-        safe = [d for d in decls if _SAFE_STYLE_VALUE_RE.match(d + ";")]
-        return f'style="{"; ".join(safe)}"' if safe else ""
+def _style_ok(value: str) -> bool:
+    declarations = [d for d in value.split(";") if d.strip()]
+    return bool(declarations) and all(_SAFE_STYLE_DECLARATION_RE.match(d) for d in declarations)
 
-    return re.sub(r'style="([^"]*)"', _clean_style, html)
+
+def _span_attr_ok(tag, name, value):
+    if name == "style":
+        return _style_ok(value)
+    return _classes_ok(tag, name, value)
 
 
 _HOST_ALLOWED_ATTRS = {
     "p": _classes_ok,
     "div": _classes_ok,
     "li": _data_list_ok,
-    "span": lambda tag, name, value: _classes_ok(tag, name, value) or name == "style",
+    "span": _span_attr_ok,
     "a": ["href", "title"],
 }
 
@@ -196,49 +200,48 @@ _ANSWER_ALLOWED_ATTRS = {
 }
 
 _SAFE_PROTOCOLS = ["http", "https", "mailto"]
+_LINK_TARGET = "_blank"
+_LINK_REL = "noopener noreferrer nofollow"
 
 
-def _force_link_safety(html: str) -> str:
+class _LinkSafetyFilter(Filter):
     """Force every surviving ``<a>`` to open safely in a new tab --
     bleach's tag/attribute allowlist alone does not add attributes, only
-    strips disallowed ones."""
+    strips disallowed ones. Runs on the token stream after bleach's
+    sanitizer, so it sets attributes on parsed tokens and the serializer
+    does all quoting."""
 
-    def _add_rel_target(match):
-        tag = match.group(0)
-        if "target=" not in tag:
-            tag = tag[:-1] + ' target="_blank"' + tag[-1:]
-        if "rel=" not in tag:
-            tag = tag[:-1] + ' rel="noopener noreferrer nofollow"' + tag[-1:]
-        return tag
+    def __iter__(self):
+        for token in super().__iter__():
+            if token["type"] in ("StartTag", "EmptyTag") and token["name"] == "a":
+                attrs = dict(token["data"])
+                attrs[(None, "target")] = _LINK_TARGET
+                attrs[(None, "rel")] = _LINK_REL
+                token = {**token, "data": attrs}
+            yield token
 
-    return re.sub(r"<a\b[^>]*>", _add_rel_target, html)
+
+def _clean(raw: str, tags, attributes) -> str:
+    # A new Cleaner per call: bleach's Cleaner shares its parser and
+    # serializer and is not thread-safe.
+    cleaner = Cleaner(
+        tags=tags,
+        attributes=attributes,
+        protocols=_SAFE_PROTOCOLS,
+        css_sanitizer=_CSS_SANITIZER,
+        strip=True,
+        filters=[_LinkSafetyFilter],
+    )
+    return cleaner.clean(raw or "")
 
 
 def sanitize_host_html(raw: str) -> str:
     """Sanitize a host-authored rich-text field (Mail compose/template
     body). See module docstring for the trust-level rationale."""
-    cleaned = bleach.clean(
-        raw or "",
-        tags=_HOST_ALLOWED_TAGS,
-        attributes=_HOST_ALLOWED_ATTRS,
-        protocols=_SAFE_PROTOCOLS,
-        css_sanitizer=_CSS_SANITIZER,
-        strip=True,
-    )
-    cleaned = _strip_unsafe_style_values(cleaned)
-    return _force_link_safety(cleaned)
+    return _clean(raw, _HOST_ALLOWED_TAGS, _HOST_ALLOWED_ATTRS)
 
 
 def sanitize_answer_html(raw: str) -> str:
     """Sanitize a team-authored rich-text document-submission answer.
     See module docstring for the stored-XSS rationale."""
-    cleaned = bleach.clean(
-        raw or "",
-        tags=_ANSWER_ALLOWED_TAGS,
-        attributes=_ANSWER_ALLOWED_ATTRS,
-        protocols=_SAFE_PROTOCOLS,
-        css_sanitizer=_CSS_SANITIZER,
-        strip=True,
-    )
-    cleaned = _strip_unsafe_style_values(cleaned)
-    return _force_link_safety(cleaned)
+    return _clean(raw, _ANSWER_ALLOWED_TAGS, _ANSWER_ALLOWED_ATTRS)

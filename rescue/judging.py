@@ -18,6 +18,8 @@ function in this shared file -- see ``rescue/judging_line.py`` /
 
 from __future__ import annotations
 
+import math
+
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES
 from rescue.forms import cognitive_ring_status
 
@@ -68,7 +70,8 @@ def calculate_line_score(
     Returns:
         ``{"raw_score": int, "score": int, "multiplier": float}``
         matching the source's ``{raw_score, score, multiplier}``
-        (2026.js:87-90). ``score`` is ``round(raw_score * multiplier)``.
+        (2026.js:87-90). ``score`` is ``Math.round(raw_score * multiplier)``,
+        i.e. halves round up (``floor(x + 0.5)``), not Python's half-to-even.
     """
     score = 0
     multiplier = 1.0
@@ -124,7 +127,8 @@ def calculate_line_score(
     if showed_up or score > 0:
         score += 5
 
-    final_score = round(score * multiplier)
+    # JavaScript Math.round (2026.js:85): halves round up, so 40.5 -> 41.
+    final_score = math.floor(score * multiplier + 0.5)
 
     return {"raw_score": score, "score": final_score, "multiplier": multiplier}
 

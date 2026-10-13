@@ -7,6 +7,8 @@ vector that must not -- never a bare "it ran without raising" check.
 Pure functions, no DB: plain pytest functions, no ``pytestmark``.
 """
 
+from html.parser import HTMLParser
+
 import pytest
 from django.urls import reverse
 
@@ -130,8 +132,8 @@ def test_data_list_attribute_injection_attempt_is_dropped():
 
 # ---------------------------------------------------------------------------
 # 4. Inline style value restriction (color / background-color only, and
-#    only a plain hex/rgb() value -- run through a real CSS parser plus a
-#    second value-level regex pass).
+#    only a plain hex/rgb() value per declaration -- checked inside bleach
+#    by the span attribute callable, then run through a real CSS parser).
 # ---------------------------------------------------------------------------
 
 
@@ -152,6 +154,20 @@ def test_unsafe_style_values_are_stripped():
         assert "expression(" not in out
         assert "url(" not in out
         assert "javascript:" not in out
+
+
+def test_quill_color_and_background_declarations_survive_together():
+    style = "color: rgb(230, 0, 0); background-color: rgb(0, 102, 204);"
+    for out in (
+        sanitize_answer_html(f'<span style="{style}">x</span>'),
+        sanitize_host_html(f'<span style="{style}">x</span>'),
+    ):
+        assert f'style="{style}"' in out
+
+
+def test_style_with_one_unsafe_declaration_is_dropped_entirely():
+    out = sanitize_answer_html('<span style="color:#f00; background:url(x)">x</span>')
+    assert out == "<span>x</span>"
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +208,50 @@ def test_iframe_is_fully_stripped():
         assert "evil.com" not in out
 
 
+class _AttrCollector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.attrs = []
+
+    def handle_starttag(self, tag, attrs):
+        self.attrs += [(tag, name) for name, _ in attrs]
+
+    handle_startendtag = handle_starttag
+
+
+def _dangerous_attrs(html):
+    parser = _AttrCollector()
+    parser.feed(html)
+    parser.close()
+    return [
+        (tag, name)
+        for tag, name in parser.attrs
+        if name.startswith("on") or name in ("autofocus", "tabindex")
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # The reviewer's payload, and variants of it: a `style=` at the end
+        # of an attribute value used to be rewritten by a regex over
+        # bleach's output, breaking its quoting.
+        '<a href="http://e/style=">q"" autofocus tabindex=0 onfocus=alert(document.domain) x="</a>',
+        '<a href="https://e/" title="style=">q"" autofocus onfocus=alert(1) x="</a>',
+        '<a href="mailto:a@b.c?style=">q"" tabindex=1 onclick=alert(1) x="</a>',
+        '<p><a href="https://e/style=">q</a>"" onmouseover=alert(1) x="</p>',
+        '<span style="color:#fff" class="ql-ui">style="</span>" onmouseover=alert(1) x="',
+        '<a title=">" href="https://e/">q" onfocus=alert(1) autofocus x="</a>',
+    ],
+)
+def test_sanitized_output_never_parses_to_event_handler_attributes(payload):
+    for sanitize in (sanitize_answer_html, sanitize_host_html):
+        out = sanitize(payload)
+        assert _dangerous_attrs(out) == [], (sanitize.__name__, out)
+        # Re-sanitizing the stored value (the next save) must stay safe too.
+        assert _dangerous_attrs(sanitize(out)) == [], (sanitize.__name__, out)
+
+
 # ---------------------------------------------------------------------------
 # 6. Link safety forcing -- every surviving <a> gets rel/target added.
 # ---------------------------------------------------------------------------
@@ -202,6 +262,20 @@ def test_surviving_links_get_rel_and_target_forced():
     for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
         assert 'rel="noopener noreferrer nofollow"' in out
         assert 'target="_blank"' in out
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '<a href="https://e.com/?target=x&amp;rel=y">text</a>',
+        '<a href="https://e.com" target="_self" rel="opener">text</a>',
+    ],
+)
+def test_rel_and_target_are_forced_whatever_the_link_carries(payload):
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert out.count('target="_blank"') == 1
+        assert out.count('rel="noopener noreferrer nofollow"') == 1
+        assert "_self" not in out and '"opener"' not in out
 
 
 # ---------------------------------------------------------------------------

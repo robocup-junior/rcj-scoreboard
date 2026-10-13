@@ -539,19 +539,22 @@ def _teamvote_candidates(survey, question, team):
     return qs.exclude(pk=team.pk)
 
 
-def _render_questions(survey, answer, team, errors=None):
+def _render_questions(survey, answer, team, errors=None, answers=None):
     """Flatten ``survey.questions`` + the team's current answers/files/
     errors into template-friendly dicts, mirroring
     ``rescue.documents._render_blocks`` (Django templates cannot index a
-    dict by a variable key)."""
+    dict by a variable key). ``answers`` overrides ``answer.answers`` (the
+    rejected POST's answers, so a 400 re-render keeps what the team typed)."""
     errors = errors or {}
+    if answers is None:
+        answers = answer.answers
     files_by_qid = {f.question_id: f for f in answer.files.all()}
     rendered = []
     for question in survey.questions:
         qid = question["question_id"]
         entry = {
             **question,
-            "answer": answer.answers.get(qid, ""),
+            "answer": answers.get(qid, ""),
             "file": files_by_qid.get(qid),
             "errors": errors.get(qid) or [],
         }
@@ -570,7 +573,9 @@ def _validate_answers(survey, answer, team, request):
     question toggle exists in the source schema, see module docstring).
     Returns ``(answers, errors)``: ``answers`` is the new
     ``SurveyAnswer.answers`` dict, ``errors`` maps
-    ``question_id -> [message, ...]``."""
+    ``question_id -> [message, ...]``. When there are errors, ``answers``
+    holds what was posted (including rejected text/scale/select values, but
+    never an invalid team vote) for re-rendering; it must not be saved."""
     existing_file_qids = set(answer.files.values_list("question_id", flat=True))
     answers = dict(answer.answers)
     errors = {}
@@ -589,8 +594,26 @@ def _validate_answers(survey, answer, team, request):
 
         raw = (request.POST.get(qid) or "").strip()
         if not raw:
+            answers.pop(qid, None)
             errors[qid] = ["This field is required."]
             continue
+
+        if qtype == "teamVote":
+            # Only a valid candidate is kept: _render_questions looks the
+            # voted team up by this value.
+            if not _teamvote_candidates(survey, question, team).filter(pk=raw).exists():
+                answers.pop(qid, None)
+                errors[qid] = ["Select a valid team."]
+                continue
+            answers[qid] = raw
+            continue
+
+        # Keep the posted value even if a check below rejects it, so the
+        # 400 re-render does not lose the team's text. "input" is plain
+        # text/textarea (autoescaped on render) -- the source's rich-text
+        # Quill editor is a deliberate simplification, matching
+        # rescue.documents's same call for its "input" question type.
+        answers[qid] = raw
 
         if qtype == "scale":
             scale = question.get("scale") or {}
@@ -609,17 +632,6 @@ def _validate_answers(survey, answer, team, request):
             if raw not in valid_keys:
                 errors[qid] = ["Select a valid option."]
                 continue
-            answers[qid] = raw
-        elif qtype == "teamVote":
-            if not _teamvote_candidates(survey, question, team).filter(pk=raw).exists():
-                errors[qid] = ["Select a valid team."]
-                continue
-            answers[qid] = raw
-        else:
-            # "input": plain text/textarea -- the source's rich-text Quill
-            # editor is a deliberate simplification, matching
-            # rescue.documents's same call for its "input" question type.
-            answers[qid] = raw
 
     return answers, errors
 
@@ -689,7 +701,9 @@ class RescueSurveyFormView(TeamPortalMixin, View):
 
         answers, errors = _validate_answers(survey, answer, self.team, request)
         if errors:
-            return self._render(request, survey, answer, editable=True, errors=errors, status=400)
+            return self._render(
+                request, survey, answer, editable=True, errors=errors, answers=answers, status=400
+            )
 
         with transaction.atomic():
             answer.answers = answers
@@ -751,7 +765,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             },
         )
 
-    def _render(self, request, survey, answer, *, editable, errors=None, status=200):
+    def _render(self, request, survey, answer, *, editable, errors=None, answers=None, status=200):
         return render(
             request,
             self.template_name,
@@ -763,7 +777,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 "answer": answer,
                 "editable": editable,
                 "not_yet_open": False,
-                "questions": _render_questions(survey, answer, self.team, errors),
+                "questions": _render_questions(survey, answer, self.team, errors, answers),
             },
             status=status,
         )

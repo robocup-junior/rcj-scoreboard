@@ -8,7 +8,7 @@ list-then-settings-editor CRUD, a TeamPortalMixin-based team-facing view
 tree, so that's where most of the coverage lives.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.urls import reverse
@@ -77,6 +77,13 @@ def _team_reservation_url(tournament, team, token, reservation):
             "token": token,
             "reservation_pk": reservation.pk,
         },
+    )
+
+
+def _portal_home_url(tournament, team, token):
+    return reverse(
+        "rescue:team_portal_home",
+        kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
 
 
@@ -542,3 +549,80 @@ def test_targeted_reservations_filter_excludes_disabled_reservation():
     )
 
     assert targeted_reservations(team) == []
+
+
+# ---------------------------------------------------------------------------
+# Deadlines and slot starts are entered and shown in the tournament timezone
+# (RAV-RUN3-R1-F009)
+# ---------------------------------------------------------------------------
+
+
+def _tokyo_setup():
+    tournament, league, team, reservation, profile = _setup()
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+    return tournament, league, team, reservation, profile
+
+
+def test_reservation_deadline_round_trips_in_tournament_timezone(client):
+    tournament, league, _team, reservation, _profile = _tokyo_setup()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _edit_url(tournament, reservation),
+        {
+            "name": reservation.name,
+            "enabled": "on",
+            "deadline": "2030-01-01T23:59",
+            "leagues": [league.pk],
+        },
+    )
+    assert resp.status_code in (302, 303)
+    reservation.refresh_from_db()
+    assert reservation.deadline == datetime(2030, 1, 1, 14, 59, tzinfo=UTC)
+
+    body = client.get(_edit_url(tournament, reservation)).content.decode()
+    assert 'value="2030-01-01T23:59"' in body
+    assert "Time zone: Asia/Tokyo." in body
+    body = client.get(_list_url(tournament)).content.decode()
+    assert "Deadline (Asia/Tokyo)" in body
+    assert "2030-01-01 23:59" in body
+
+
+def test_slot_start_round_trips_in_tournament_timezone(client):
+    tournament, _league, _team, reservation, _profile = _tokyo_setup()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _slots_url(tournament, reservation),
+        {"start": "2030-01-01T09:00", "duration_minutes": 15, "capacity": 1},
+    )
+    assert resp.status_code in (302, 303)
+    slot = reservation.slots.get()
+    assert slot.start == datetime(2030, 1, 1, 0, 0, tzinfo=UTC)
+
+    body = client.get(f"{_slots_url(tournament, reservation)}?edit_slot={slot.pk}").content.decode()
+    assert 'value="2030-01-01T09:00"' in body
+    assert "Time zone: Asia/Tokyo." in body
+
+
+def test_portal_shows_reservation_times_in_tournament_timezone_with_label(client):
+    tournament, _league, team, reservation, profile = _tokyo_setup()
+    reservation.deadline = datetime(2099, 1, 1, 14, 59, tzinfo=UTC)
+    reservation.save(update_fields=["deadline"])
+    slot = RescueReservationSlotFactory(
+        reservation=reservation, start=datetime(2099, 1, 2, 0, 0, tzinfo=UTC)
+    )
+
+    home = client.get(_portal_home_url(tournament, team, profile.access_token)).content
+    assert b"Deadline 2099-01-01 23:59 (Asia/Tokyo)." in home
+    page = client.get(
+        _team_reservation_url(tournament, team, profile.access_token, reservation)
+    ).content
+    assert b"Deadline: 2099-01-01 23:59 (Asia/Tokyo)" in page
+    assert b"Start (Asia/Tokyo)" in page
+    assert b"2099-01-02 09:00" in page
+
+    RescueReservationBookingFactory(slot=slot, team=team)
+    home = client.get(_portal_home_url(tournament, team, profile.access_token)).content
+    assert b"Booked &middot; 2099-01-02 09:00 Asia/Tokyo" in home

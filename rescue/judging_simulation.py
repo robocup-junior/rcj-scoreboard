@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
@@ -46,17 +47,7 @@ from core.mixins import EditorRequiredMixin, StageScopedMixin
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.models import RescueRun
-
-#: Run statuses past which the judge UI (unlike the always-open manual
-#: RescueRunForm edit page) refuses further scoring -- SIGNED means the
-#: team has already signed off on the result, CANCELLED means the run
-#: never happened. Mirrors the same soft "judge UI" guard agreed with
-#: LineJudgeImpl/MazeJudgeImpl for judging_line.py/judging_maze.py
-#: (RescueRunEditView itself has no such guard -- confirmed by reading
-#: it; this is new judge-UI-only behaviour, not a port of an existing
-#: check). RUNNING/SCORED/PENDING/READY stay editable: re-judging a run
-#: that hasn't been signed off yet is legitimate.
-LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
+from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
 
 
 def _require_simulation_stage(stage):
@@ -95,12 +86,13 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
 
     Same permission as the manual ``RescueRunEditView``
     (``EditorRequiredMixin`` -> ``core.scopes.can_enter_results``) plus a
-    judge-UI-only locked-status guard (see ``LOCKED_JUDGE_RUN_STATUSES``).
-    The plain manual score-entry form (``RescueRunForm``, once/if
-    extended to Simulation) remains available for corrections regardless
-    of that guard -- matching how the source CMS also keeps quick admin
-    score edits alongside its judge UI (this view is the *alternative*
-    richer entry point, not a replacement).
+    judge-UI-only locked-status guard (``LOCKED_JUDGE_RUN_STATUSES`` in
+    :mod:`rescue.run_writes`, checked under a row lock on POST).
+    The plain manual edit form (``RescueRunEditView``) stays available for
+    corrections past that guard (a SIGNED run only for hosts) -- matching
+    how the source CMS also keeps quick admin score edits alongside its
+    judge UI (this view is the *alternative* richer entry point, not a
+    replacement).
     """
 
     template_name = "rescue/judge_simulation.html"
@@ -117,13 +109,15 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = _require_simulation_stage(self.stage)
-        run = self._get_run(stage)
-
-        if run.status in LOCKED_JUDGE_RUN_STATUSES:
+        try:
+            with transaction.atomic():
+                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                return self._score(request, stage, run)
+        except JudgeRunLocked as locked:
             messages.error(
                 request,
-                f"This run is {run.get_status_display()} and can no longer be judged here. "
-                "Use the manual edit form for corrections.",
+                f"This run is {locked.run.get_status_display()} and can no longer be judged "
+                "here. Use the manual edit form for corrections.",
             )
             return redirect(
                 "rescue:stage_runs",
@@ -132,6 +126,8 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
                 pk=stage.pk,
             )
 
+    def _score(self, request, stage, run):
+        """Score ``run`` (row-locked by the caller) from the posted form."""
         form = SimulationJudgeForm(request.POST)
         if form.is_valid():
             result = calculate_simulation_score(

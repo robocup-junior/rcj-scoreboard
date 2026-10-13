@@ -9,7 +9,7 @@ import copy
 import io
 import json
 import pathlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
@@ -1246,3 +1246,105 @@ def test_reviewer_roster_revoke_action_removes_reviewer(client):
     )
     assert resp.status_code in (302, 303)
     assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# Rejected submission keeps the posted answers (RAV-RUN3-R1-F012)
+# ---------------------------------------------------------------------------
+
+
+def test_rejected_post_rerenders_posted_sanitized_text_not_saved_answer(client):
+    tournament, team, profile = _setup_mixed_types(
+        document_kwargs={"answers": {"q_text": "<p>old</p>"}}
+    )
+
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token),
+        # q_select left blank -> 400; q_text is valid and must survive.
+        {"q_text": "<p>New text</p><script>alert(1)</script>", "q_scale": "3"},
+    )
+
+    assert resp.status_code == 400
+    body = resp.content.decode()
+    assert "This field is required" in body
+    assert "&lt;p&gt;New text" in body  # escaped into the editor textarea
+    assert "&lt;p&gt;old" not in body
+    assert "&lt;script" not in body  # the sanitized value, not raw POST
+    assert 'value="3"' in body
+    document = RescueTeamDocument.objects.get(profile=profile)
+    assert document.answers == {"q_text": "<p>old</p>"}
+
+
+def test_rejected_post_keeps_the_answer_that_failed_its_own_check(client):
+    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)  # max_length 10
+
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token),
+        {"q_text": "<p>this text is way past the limit</p>"},
+    )
+
+    assert resp.status_code == 400
+    assert b"Maximum length" in resp.content
+    assert b"this text is way past the limit" in resp.content
+    assert "q_text" not in RescueTeamDocument.objects.get(profile=profile).answers
+
+
+# ---------------------------------------------------------------------------
+# Deadlines are entered and shown in the tournament timezone (RAV-RUN3-R1-F009)
+# ---------------------------------------------------------------------------
+
+
+def test_team_document_deadline_round_trips_in_tournament_timezone(client):
+    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _teams_url(tournament),
+        {
+            "team_pk": team.pk,
+            "enabled": "on",
+            "deadline": "2026-07-01T23:59",
+            "penalty_percent": "0",
+        },
+    )
+    assert resp.status_code in (302, 303)
+    document = RescueTeamDocument.objects.get(profile__team=team)
+    assert document.deadline == datetime(2026, 7, 1, 14, 59, tzinfo=UTC)
+
+    body = client.get(_teams_url(tournament)).content.decode()
+    assert 'value="2026-07-01T23:59"' in body
+    assert "Deadline (Asia/Tokyo)" in body
+
+
+def test_config_default_deadline_round_trips_in_tournament_timezone(client):
+    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {"enabled": "on", "default_deadline": "2026-07-01T23:59", "blocks_json": "[]"},
+    )
+    assert resp.status_code in (302, 303)
+    config = RescueDocumentConfig.objects.get(league=league)
+    assert config.default_deadline == datetime(2026, 7, 1, 14, 59, tzinfo=UTC)
+
+    body = client.get(_config_url(tournament, league)).content.decode()
+    assert 'value="2026-07-01T23:59"' in body
+    assert "Time zone: Asia/Tokyo." in body
+
+
+def test_portal_shows_deadline_in_tournament_timezone_with_label(client):
+    tournament, team, profile = _setup(
+        REQUIRED_TEXT_QUESTION,
+        document_kwargs={"deadline": datetime(2099, 7, 1, 14, 59, tzinfo=UTC)},
+    )
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+
+    resp = client.get(_team_document_url(tournament, team, profile.access_token))
+
+    assert resp.status_code == 200
+    assert b"Deadline: 2099-07-01 23:59 (Asia/Tokyo)" in resp.content

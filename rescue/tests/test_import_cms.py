@@ -7,6 +7,7 @@ environment, so `mongomock` stands in via a monkeypatch of
 `get_mongo_client`, exactly as the command's docstring anticipates.
 """
 
+from io import StringIO
 from unittest.mock import patch
 
 import mongomock
@@ -30,6 +31,7 @@ from rescue.models import (
 pytestmark = pytest.mark.django_db
 
 MONGO_URI = "mongodb://localhost/rcj_rescue_test"
+GAP_TILE_TYPE_ID = ObjectId()
 
 
 def _seed_client():
@@ -87,6 +89,19 @@ def _seed_client():
             },
         ]
     )
+    db.tiletypes.insert_many(
+        [
+            {
+                "_id": GAP_TILE_TYPE_ID,
+                "image": "tile-gap.png",
+                "gaps": 1,
+                "intersections": 2,
+                "seesaw": 1,
+                "paths": {"top": "bottom", "bottom": "top"},
+            },
+            {"_id": ObjectId(), "image": "tile-0.png", "gaps": 0, "intersections": 0, "seesaw": 0},
+        ]
+    )
     db.linemaps.insert_one(
         {
             "_id": line_map_id,
@@ -99,7 +114,9 @@ def _seed_client():
             "duration": 300,
             "finished": True,
             "victims": {"live": 2, "dead": 1},
-            "tiles": [],
+            "tiles": [
+                {"x": 1, "y": 2, "z": 0, "tileType": GAP_TILE_TYPE_ID, "rot": 90},
+            ],
         }
     )
     db.mazemaps.insert_one(
@@ -517,3 +534,40 @@ def test_reimport_merges_team_external_ref(mongo_db):
     assert alpha.external_ref["other_sync_id"] == "X1"
     assert alpha.external_ref["cms_competition_id"] == str(competition_id)
     assert "cms_team_code" not in alpha.external_ref
+
+
+def test_line_tile_type_resolved_from_cms_tiletypes(mongo_fixture):
+    tournament = TournamentFactory()
+    _run_import(mongo_fixture, tournament.slug)
+
+    line_map = RescueMap.objects.get(stage__league__tournament=tournament, name="Line Map 1")
+    tile_type = line_map.definition["tiles"]["1,2,0"]["tileType"]
+    assert tile_type["_id"] == str(GAP_TILE_TYPE_ID)
+    assert tile_type["image"] == "tile-gap.png"
+    assert (tile_type["gaps"], tile_type["intersections"], tile_type["seesaw"]) == (1, 2, 1)
+    assert tile_type["paths"] == {"top": "bottom", "bottom": "top"}
+
+
+def test_unresolvable_tile_type_is_reported(mongo_db):
+    db, competition_id = mongo_db
+    missing = ObjectId()
+    db.linemaps.update_one(
+        {"competition": competition_id},
+        {"$push": {"tiles": {"x": 0, "y": 0, "z": 0, "tileType": missing, "rot": 0}}},
+    )
+    tournament = TournamentFactory()
+    out = StringIO()
+    call_command(
+        "import_cms",
+        mongo_uri=MONGO_URI,
+        competition_id=str(competition_id),
+        tournament_slug=tournament.slug,
+        stdout=out,
+    )
+    assert str(missing) in out.getvalue()
+    # The map itself is still imported; the resolvable tile keeps its type.
+    line_map = RescueMap.objects.get(stage__league__tournament=tournament, name="Line Map 1")
+    assert line_map.definition["tiles"]["1,2,0"]["tileType"]["gaps"] == 1
+
+    with pytest.raises(CommandError, match=str(missing)):
+        _run_import(competition_id, TournamentFactory().slug, strict=True)

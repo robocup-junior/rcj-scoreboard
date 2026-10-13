@@ -1,6 +1,7 @@
 """Forms for Rescue-specific tournament workflows."""
 
 import json
+import zoneinfo
 from datetime import timedelta
 
 from django import forms
@@ -39,6 +40,55 @@ from rescue.models import (
 )
 from rescue.review import RescueReviewBlock
 from rescue.surveys import Survey, validate_questions_shape
+
+#: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
+#: accepted for hand-written/CSV-style input.
+DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
+
+
+def tournament_tz(tournament):
+    """The tournament's configured timezone, falling back to UTC for a
+    corrupted/invalid value -- same as ``rescue.views._tournament_tz``."""
+    try:
+        return zoneinfo.ZoneInfo(tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError:
+        return zoneinfo.ZoneInfo("UTC")
+
+
+class TournamentDateTimeField(forms.DateTimeField):
+    """A ``datetime-local`` field read and shown in ``self.tz`` instead of
+    the process-wide ``TIME_ZONE`` (UTC). Scoped to this field so no global
+    timezone activation is needed (that would also shift soccer pages)."""
+
+    def __init__(self, *, tz, **kwargs):
+        self.tz = tz
+        super().__init__(**kwargs)
+
+    def to_python(self, value):
+        with timezone.override(self.tz):
+            return super().to_python(value)
+
+    def prepare_value(self, value):
+        with timezone.override(self.tz):
+            return super().prepare_value(value)
+
+
+def localize_datetime_fields(form, tournament, *names):
+    """Swap each named ``DateTimeField`` of ``form`` for a
+    ``TournamentDateTimeField`` in the tournament's timezone (parsing posted
+    values and showing initial values there) and label it with the zone."""
+    tz = tournament_tz(tournament)
+    for name in names:
+        old = form.fields[name]
+        form.fields[name] = TournamentDateTimeField(
+            tz=tz,
+            required=old.required,
+            label=old.label,
+            initial=old.initial,
+            widget=old.widget,
+            input_formats=DATETIME_LOCAL_INPUT_FORMATS,
+            help_text=f"Time zone: {tz.key}.",
+        )
 
 
 class RescueStageForm(forms.ModelForm):
@@ -656,9 +706,9 @@ class RescueRunForm(forms.ModelForm):
     schedule generator (``RescueScheduleGeneratorForm``); this form remains
     for one-off stragglers and edits from the run overview page."""
 
+    #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(
         required=False,
-        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"],
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
     )
 
@@ -687,6 +737,7 @@ class RescueRunForm(forms.ModelForm):
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
+        localize_datetime_fields(self, tournament, "start_time")
         self.fields["round"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
         )
@@ -945,14 +996,10 @@ class RescueDocumentConfigForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["default_deadline"].required = False
-        self.fields["default_deadline"].input_formats = [
-            "%Y-%m-%dT%H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-        ]
+        localize_datetime_fields(self, tournament, "default_deadline")
         if self.instance.pk and not self.is_bound:
             self.fields["blocks_json"].initial = json.dumps(self.instance.blocks, indent=2)
 
@@ -985,14 +1032,10 @@ class RescueTeamDocumentForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["deadline"].required = False
-        self.fields["deadline"].input_formats = [
-            "%Y-%m-%dT%H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-        ]
+        localize_datetime_fields(self, tournament, "deadline")
 
 
 class RescueDocumentFileUploadForm(forms.Form):
@@ -1158,12 +1201,7 @@ class RescueSurveyBuilderForm(forms.ModelForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
-        for field_name in ("opens_at", "deadline"):
-            self.fields[field_name].input_formats = [
-                "%Y-%m-%dT%H:%M",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y-%m-%d %H:%M",
-            ]
+        localize_datetime_fields(self, tournament, "opens_at", "deadline")
         # Widget must be swapped in BEFORE the queryset assignment below:
         # ModelMultipleChoiceField's `queryset` setter propagates choices
         # onto `self.widget` as it runs, so assigning a new widget

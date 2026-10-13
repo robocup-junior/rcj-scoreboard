@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -34,7 +35,7 @@
           <tr>
             <th>Team</th>
             {% for question in questions %}<th>{{ question.title }}</th>{% endfor %}
-            <th>Submitted</th>
+            <th>Submitted ({{ tournament.timezone }})</th>
             <th style="text-align:right">Actions</th>
           </tr>
         </thead>
@@ -53,7 +54,7 @@
                   {% endif %}
                 </td>
               {% endfor %}
-              <td>{% if row.answer.submitted_at %}{{ row.answer.submitted_at|date:"Y-m-d H:i" }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+              <td>{% if row.answer.submitted_at %}{% timezone tournament.timezone %}{{ row.answer.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
               <td style="text-align:right">
                 {% if row.answer %}
                   <button type="submit" form="survey-row-{{ row.team.pk }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete this team&#39;s answer?');">Delete</button>

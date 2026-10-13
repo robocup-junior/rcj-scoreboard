@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static tz %}
 
 {% block title %}{{ team.name }} · Document Submission{% endblock %}
 
@@ -15,7 +15,7 @@
     {% endif %}
     {% with deadline=document.deadline|default:config.default_deadline %}
       {% if deadline %}
-        <p class="muted">Deadline: {{ deadline|date:"Y-m-d H:i" }}</p>
+        <p class="muted">Deadline: {% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
       {% endif %}
     {% endwith %}
   </div>

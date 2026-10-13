@@ -141,9 +141,11 @@ class Tournament(models.Model):
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
-    # Deprecated: nothing reads these since scoring moved onto League
-    # (League.scoring() falls back to the SOCCER_POINTS_* defaults). Kept only
-    # until a follow-up migration drops them; do not add new readers.
+    # Legacy: League.scoring() no longer falls back to these. Only the CatiGoal
+    # import still uses them -- it writes them when it creates a tournament and
+    # the refresh reads them back as the default when the tournament has no
+    # Soccer league yet. Do not add new readers; a follow-up will move that
+    # default onto the import settings and drop the columns.
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)

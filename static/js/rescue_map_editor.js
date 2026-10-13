@@ -1029,33 +1029,171 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  // Line path traversal: a port of rcj-rescue-cms-1 helper/pathFinder.js
+  // (findPath), which the CMS runs on every LineMap save, so its output is
+  // what CMS maps store. The judge trusts tile.index, so keep this faithful,
+  // including the CMS quirks for tiles without a usable path (undefined
+  // directions instead of errors).
+  const FINISH_TILE_ID = "58cfd6549792e9313b1610e0";
+
   function rotateDir(dir, rot) {
-    const idx = DIRS.indexOf(dir);
-    if (idx < 0) return dir;
-    return DIRS[(idx + ((rot / 90) % 4) + 4) % 4];
+    switch (rot) {
+      case 0:
+        return dir;
+      case -270:
+      case 90:
+        if (dir === "top") return "right";
+        if (dir === "right") return "bottom";
+        if (dir === "bottom") return "left";
+        if (dir === "left") return "top";
+        return flipDir(dir); // CMS falls through to the 180 case.
+      case -180:
+      case 180:
+        return flipDir(dir);
+      case -90:
+      case 270:
+        if (dir === "top") return "left";
+        if (dir === "right") return "top";
+        if (dir === "bottom") return "right";
+        if (dir === "left") return "bottom";
+        return undefined;
+      default:
+        return undefined;
+    }
   }
 
   function flipDir(dir) {
-    return rotateDir(dir, 180);
+    if (dir === "top") return "bottom";
+    if (dir === "right") return "left";
+    if (dir === "bottom") return "top";
+    if (dir === "left") return "right";
+    return undefined;
   }
 
-  function nextCoord(tile, entryDir) {
-    const dir = exitDir(tile, entryDir);
-    if (dir === "top") return key(tile.x, tile.y - 1, tile.z);
-    if (dir === "right") return key(tile.x + 1, tile.y, tile.z);
-    if (dir === "bottom") return key(tile.x, tile.y + 1, tile.z);
-    if (dir === "left") return key(tile.x - 1, tile.y, tile.z);
-    return key(tile.x, tile.y, tile.z);
+  function dir2num(dir) {
+    if (dir === "top") return 0;
+    if (dir === "right") return 90;
+    if (dir === "bottom") return 180;
+    if (dir === "left") return 270;
+    return undefined;
   }
 
   function exitDir(tile, entryDir) {
-    const localEntry = rotateDir(entryDir, -tile.rot);
-    return rotateDir(tile.tileType.paths[localEntry], tile.rot);
+    return rotateDir(tile.tileType.paths[rotateDir(entryDir, -tile.rot)], tile.rot);
+  }
+
+  function sideCoord(tile, dir) {
+    if (dir === "top") return tile.x + "," + (tile.y - 1);
+    if (dir === "right") return (tile.x + 1) + "," + tile.y;
+    if (dir === "bottom") return tile.x + "," + (tile.y + 1);
+    if (dir === "left") return (tile.x - 1) + "," + tile.y;
+    return undefined;
+  }
+
+  function nextCoord(tile, entryDir) {
+    const exit = exitDir(tile, entryDir);
+    const coord = sideCoord(tile, exit);
+    if (tile.levelUp !== undefined && exit === tile.levelUp) return coord + "," + (tile.z + 1);
+    if (tile.levelDown !== undefined && exit === tile.levelDown) return coord + "," + (tile.z - 1);
+    return coord + "," + tile.z;
+  }
+
+  function fromCoord(tile, fromDir) {
+    return sideCoord(tile, fromDir) + "," + tile.z;
   }
 
   function isEvacTile(tile) {
     const id = tile && tile.tileType && tile.tileType._id;
     return id === "58cfd6549792e9313b1610e1" || id === "58cfd6549792e9313b1610e2" || id === "58cfd6549792e9313b1610e3";
+  }
+
+  function tileAt(tiles, coord) {
+    return Object.prototype.hasOwnProperty.call(tiles, coord) ? tiles[coord] : undefined;
+  }
+
+  // Recomputes index/next/next_dir/evacEntrance/evacExit of every tile and
+  // indexCount/EvacuationAreaLoPIndex of the map. Unlike the CMS this
+  // resets evacEntrance/evacExit, indexCount and EvacuationAreaLoPIndex first
+  // (the CMS keeps stale values when the start tile is missing or the walk
+  // does not reach them) and stops a looping course instead of overflowing
+  // the stack.
+  function findLinePath(definition) {
+    const tiles = definition.tiles;
+    Object.keys(tiles).forEach((tileKey) => {
+      const [x, y, z] = parseKey(tileKey);
+      const tile = tiles[tileKey];
+      tile.x = x;
+      tile.y = y;
+      tile.z = z;
+      tile.index = [];
+      tile.next = [];
+      tile.next_dir = [];
+      tile.evacEntrance = -1;
+      tile.evacExit = -1;
+    });
+    definition.indexCount = 0;
+    definition.EvacuationAreaLoPIndex = 0;
+    const startTile = definition.startTile || {};
+    const startTile2 = definition.startTile2 || {};
+    const start = tileAt(tiles, key(startTile.x, startTile.y, startTile.z));
+    if (!start) return definition;
+
+    // The entry side of the start tile is the (last) path entry whose exit
+    // leads to a tile.
+    let entryDir = "";
+    Object.keys(start.tileType.paths || {}).forEach((dir) => {
+      if (tileAt(tiles, nextCoord(start, rotateDir(dir, start.rot))) !== undefined) entryDir = rotateDir(dir, start.rot);
+    });
+
+    let current = start;
+    let index = 0;
+    let chpCount = 0;
+    let restarted = false;
+    const visited = new Set();
+    for (;;) {
+      const state = key(current.x, current.y, current.z) + ":" + entryDir + ":" + restarted;
+      if (visited.has(state)) break; // The course loops; the CMS would recurse forever.
+      visited.add(state);
+      if (current.checkPoint) chpCount += 1;
+      const nextKey = nextCoord(current, entryDir);
+      current.index.push(index);
+      definition.indexCount = index + 1;
+      const next = tileAt(tiles, nextKey);
+      if (current.tileType._id === FINISH_TILE_ID) break;
+
+      current.next_dir.push(exitDir(current, entryDir));
+      if (next === undefined || isEvacTile(next)) {
+        if (next) next.evacEntrance = dir2num(flipDir(exitDir(current, entryDir)));
+        const restart = tileAt(tiles, key(startTile2.x, startTile2.y, startTile2.z));
+        definition.EvacuationAreaLoPIndex = chpCount;
+        if (!restart || restarted) break;
+        current.next.push(key(startTile2.x, startTile2.y, startTile2.z));
+
+        // Continue behind the evacuation area: enter startTile2 from the side
+        // that touches an evacuation tile.
+        let restartDir = "";
+        for (const [dir, target] of Object.entries(restart.tileType.paths || {})) {
+          if (dir === "$init" || !target) continue;
+          const entry = rotateDir(dir, restart.rot);
+          const fromTile = tileAt(tiles, fromCoord(restart, entry));
+          if (fromTile !== undefined && isEvacTile(fromTile)) {
+            fromTile.evacExit = dir2num(flipDir(entry));
+            restartDir = entry;
+            break;
+          }
+        }
+        restarted = true;
+        current = restart;
+        entryDir = restartDir;
+      } else {
+        current.next.push(nextKey);
+        const exit = exitDir(current, entryDir);
+        current = next;
+        entryDir = flipDir(exit);
+      }
+      index += 1;
+    }
+    return definition;
   }
 
   function tileFromType(tileType, x, y, z, rot) {
@@ -1243,58 +1381,9 @@
       if (changed) saveHistory();
     }
 
-    function firstStartDir(startTile) {
-      const paths = startTile.tileType.paths || {};
-      const pathDirs = Object.keys(paths);
-      for (const dir of pathDirs) {
-        const neighborKey = adjacentKey(startTile, rotateDir(dir, startTile.rot));
-        if (tiles[neighborKey]) return rotateDir(dir, startTile.rot);
-      }
-      return pathDirs.length ? rotateDir(pathDirs[0], startTile.rot) : "right";
-    }
-
-    function adjacentKey(tile, dir) {
-      if (dir === "top") return key(tile.x, tile.y - 1, tile.z);
-      if (dir === "right") return key(tile.x + 1, tile.y, tile.z);
-      if (dir === "bottom") return key(tile.x, tile.y + 1, tile.z);
-      if (dir === "left") return key(tile.x - 1, tile.y, tile.z);
-      return key(tile.x, tile.y, tile.z);
-    }
-
     function updateTileIndex() {
-      Object.keys(tiles).forEach((tileKey) => {
-        const [x, y, z] = parseKey(tileKey);
-        const tile = tiles[tileKey];
-        tile.x = x;
-        tile.y = y;
-        tile.z = z;
-        tile.index = [];
-        tile.next = [];
-        tile.next_dir = [];
-        tile.evacEntrance = -1;
-        tile.evacExit = -1;
-      });
-      definition.indexCount = 0;
-      definition.EvacuationAreaLoPIndex = 0;
-      const start = tiles[key(definition.startTile.x, definition.startTile.y, definition.startTile.z)];
-      if (!start) return;
-      const seen = new Set();
-      let current = start;
-      let entryDir = firstStartDir(start);
-      let index = 0;
-      while (current && index < Object.keys(tiles).length + 100 && !seen.has(key(current.x, current.y, current.z) + ":" + entryDir)) {
-        seen.add(key(current.x, current.y, current.z) + ":" + entryDir);
-        current.index.push(index);
-        definition.indexCount = Math.max(definition.indexCount, index + 1);
-        if (current.tileType._id === "58cfd6549792e9313b1610e0") break;
-        const nextKey = nextCoord(current, entryDir);
-        current.next.push(nextKey);
-        const next = tiles[nextKey];
-        if (!next || isEvacTile(next)) break;
-        current = next;
-        entryDir = flipDir(exitDir(tiles[Array.from(seen).at(-1).split(":")[0]], entryDir));
-        index += 1;
-      }
+      definition.tiles = tiles;
+      findLinePath(definition);
     }
 
     function tileCount(tileTypeId) {

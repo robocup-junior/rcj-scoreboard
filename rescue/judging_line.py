@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
@@ -32,29 +33,19 @@ from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.forms import normalize_line_map_definition
 from rescue.judging import calculate_line_score
 from rescue.models import RescueLeagueConfig, RescueRun
+from rescue.run_writes import (
+    LOCKED_JUDGE_RUN_STATUSES,
+    InvalidJudgeLog,
+    JudgeRunLocked,
+    lock_run_for_judging,
+)
 from rescue.views import _require_rescue_stage, _require_run_stage
-
-#: Run statuses past which the judge UI stops accepting new scoring events.
-#: New (judge-UI-specific) guard -- the plain manual edit view
-#: (``RescueRunEditView``) applies no such check at all, since a host may
-#: always need to correct a score by hand. The live tile-by-tile judge flow
-#: is different: once a run is SIGNED off or CANCELLED there is nothing
-#: left to (re)judge tile-by-tile. RUNNING/READY/PENDING/SCORED stay open
-#: since re-judging (e.g. to fix a mis-tap) is legitimate right up to sign-off.
-#: Mirrors the soft-reject style of ``rescue.views._map_has_locked_runs``
-#: (``messages.error`` + redirect, not a 403) rather than the permission
-#: gate, which stays on ``EditorRequiredMixin`` alone.
-LOCKED_JUDGE_RUN_STATUSES = (RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED)
 
 
 def _require_line_stage(stage):
     if stage.stage_type != RESCUE_STAGE_TYPE_LINE:
         raise Http404
     return stage
-
-
-class InvalidJudgeLog(ValueError):
-    """The browser-submitted judge log does not match the run's map."""
 
 
 def _tile_path_indices(tile):
@@ -220,8 +211,8 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
     (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
-    scoped to the resolved stage) plus the extra ``LOCKED_JUDGE_RUN_STATUSES``
-    guard documented above.
+    scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
+    guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
     """
 
     template_name = "rescue/judge_line.html"
@@ -247,12 +238,18 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
 
     def post(self, request, *args, **kwargs):
         stage = self._get_stage()
-        run = self._get_run(stage)
-
-        if run.status in LOCKED_JUDGE_RUN_STATUSES:
+        try:
+            with transaction.atomic():
+                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
+                return self._score(request, stage, run)
+        except JudgeRunLocked as locked:
             messages.error(request, "This run is locked and can no longer be judged.")
-            return redirect("rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, run))
+            return redirect(
+                "rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, locked.run)
+            )
 
+    def _score(self, request, stage, run):
+        """Score ``run`` (row-locked by the caller) from the posted judge log."""
         try:
             payload = json.loads(request.POST.get("judge_log_json") or "{}")
         except TypeError, ValueError:

@@ -270,13 +270,13 @@ class RescueReservationBuilderForm(forms.ModelForm):
         }
 
     def __init__(self, *args, tournament, **kwargs):
+        # Imported lazily: rescue.models imports this module, and
+        # rescue.forms imports rescue.models.
+        from rescue.forms import localize_datetime_fields
+
         super().__init__(*args, **kwargs)
         self.tournament = tournament
-        self.fields["deadline"].input_formats = [
-            "%Y-%m-%dT%H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-        ]
+        localize_datetime_fields(self, tournament, "deadline")
         # Widget must be swapped in BEFORE the queryset assignment below:
         # ModelMultipleChoiceField's `queryset` setter propagates choices
         # onto `self.widget` as it runs, so assigning a new widget
@@ -310,13 +310,11 @@ class RescueReservationSlotForm(forms.ModelForm):
             "start": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament, **kwargs):
+        from rescue.forms import localize_datetime_fields
+
         super().__init__(*args, **kwargs)
-        self.fields["start"].input_formats = [
-            "%Y-%m-%dT%H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-        ]
+        localize_datetime_fields(self, tournament, "start")
 
 
 # ---------------------------------------------------------------------------
@@ -430,8 +428,13 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                 "slots": slots,
                 "editing_slot": editing_slot,
                 "edit_form": kwargs.get("edit_form")
-                or (RescueReservationSlotForm(instance=editing_slot) if editing_slot else None),
-                "create_form": kwargs.get("create_form") or RescueReservationSlotForm(),
+                or (
+                    RescueReservationSlotForm(instance=editing_slot, tournament=self.tournament)
+                    if editing_slot
+                    else None
+                ),
+                "create_form": kwargs.get("create_form")
+                or RescueReservationSlotForm(tournament=self.tournament),
             }
         )
         return ctx
@@ -442,7 +445,9 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
         slot_pk = request.POST.get("slot_pk")
         if slot_pk:
             slot = get_object_or_404(RescueReservationSlot, pk=slot_pk, reservation=reservation)
-            form = RescueReservationSlotForm(request.POST, instance=slot)
+            form = RescueReservationSlotForm(
+                request.POST, instance=slot, tournament=self.tournament
+            )
             if form.is_valid():
                 form.save()
                 messages.success(request, "Slot saved.")
@@ -453,7 +458,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                 self.get_context_data(edit_form=form, editing_pk=slot_pk)
             )
 
-        form = RescueReservationSlotForm(request.POST)
+        form = RescueReservationSlotForm(request.POST, tournament=self.tournament)
         form.instance.reservation = reservation
         if form.is_valid():
             form.save()

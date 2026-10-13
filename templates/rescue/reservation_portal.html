@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {% block title %}{{ team.name }} · {{ reservation.name }}{% endblock %}
 
@@ -10,7 +11,7 @@
   </div>
   <div class="panel-body">
     {% if reservation.description %}<p>{{ reservation.description }}</p>{% endif %}
-    <p class="muted">Deadline: {{ reservation.deadline|date:"Y-m-d H:i" }}</p>
+    <p class="muted">Deadline: {% timezone tournament.timezone %}{{ reservation.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
     {% if deadline_passed %}<p class="muted">The booking deadline for this reservation has passed.</p>{% endif %}
   </div>
 </div>
@@ -21,7 +22,7 @@
       <div class="panel-title">Your booking</div>
     </div>
     <div class="panel-body">
-      <p>You're booked for <strong>{{ my_booking.slot.start|date:"Y-m-d H:i" }}</strong>.</p>
+      <p>You're booked for <strong>{% timezone tournament.timezone %}{{ my_booking.slot.start|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</strong>.</p>
       {% if not deadline_passed %}
         <form method="post" novalidate>
           {% csrf_token %}
@@ -39,11 +40,11 @@
     {% if slots %}
       <div class="table-wrap">
         <table class="table table-sm table-borderless stack" aria-label="Available slots">
-          <thead><tr><th>Start</th><th>Duration</th><th>Available</th><th style="text-align:right">Book</th></tr></thead>
+          <thead><tr><th>Start ({{ tournament.timezone }})</th><th>Duration</th><th>Available</th><th style="text-align:right">Book</th></tr></thead>
           <tbody>
             {% for slot in slots %}
               <tr>
-                <td class="stack-title">{{ slot.start|date:"Y-m-d H:i" }}</td>
+                <td class="stack-title">{% timezone tournament.timezone %}{{ slot.start|date:"Y-m-d H:i" }}{% endtimezone %}</td>
                 <td>{{ slot.duration_minutes }} min</td>
                 <td>{{ slot.available }} / {{ slot.capacity }}</td>
                 <td class="stack-actions" style="text-align:right">

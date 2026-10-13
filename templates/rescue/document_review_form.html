@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -17,7 +17,7 @@
 {% block tournament_content %}
 {% if review.submitted_at %}
   <div class="alert alert-info">
-    You submitted this review on {{ review.submitted_at|date:"Y-m-d H:i" }}. Re-submitting will
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Re-submitting will
     overwrite your prior scores.
   </div>
 {% endif %}

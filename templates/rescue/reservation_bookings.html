@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -18,18 +19,18 @@
   {% for slot in slots %}
     <div class="panel">
       <div class="panel-head">
-        <div class="panel-title">{{ slot.start|date:"Y-m-d H:i" }} <span class="muted">&middot; {{ slot.booked_count }}/{{ slot.capacity }} booked</span></div>
+        <div class="panel-title">{% timezone tournament.timezone %}{{ slot.start|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }} <span class="muted">&middot; {{ slot.booked_count }}/{{ slot.capacity }} booked</span></div>
       </div>
       {% if slot.bookings.all %}
         <div class="table-wrap">
-          <table class="table table-sm table-borderless stack" aria-label="Bookings for {{ slot.start|date:'Y-m-d H:i' }}">
-            <thead><tr><th>Team</th><th>League</th><th>Booked at</th></tr></thead>
+          <table class="table table-sm table-borderless stack" aria-label="Bookings for {% timezone tournament.timezone %}{{ slot.start|date:'Y-m-d H:i' }}{% endtimezone %} {{ tournament.timezone }}">
+            <thead><tr><th>Team</th><th>League</th><th>Booked at ({{ tournament.timezone }})</th></tr></thead>
             <tbody>
               {% for booking in slot.bookings.all %}
                 <tr>
                   <td class="stack-title">{{ booking.team.name }}</td>
                   <td>{{ booking.team.league.abbrev }}</td>
-                  <td>{{ booking.created_at|date:"Y-m-d H:i" }}</td>
+                  <td>{% timezone tournament.timezone %}{{ booking.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
                 </tr>
               {% endfor %}
             </tbody>

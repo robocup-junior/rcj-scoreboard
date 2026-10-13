@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -31,15 +32,15 @@
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Surveys">
         <thead>
-          <tr><th>Name</th><th>Status</th><th>Opens</th><th>Deadline</th><th style="text-align:right">Actions</th></tr>
+          <tr><th>Name</th><th>Status</th><th>Opens ({{ tournament.timezone }})</th><th>Deadline ({{ tournament.timezone }})</th><th style="text-align:right">Actions</th></tr>
         </thead>
         <tbody>
           {% for survey in surveys %}
             <tr>
               <td class="stack-title">{{ survey.name }}</td>
               <td>{% if survey.enabled %}<span class="pill ok">Enabled</span>{% else %}<span class="pill mute">Disabled</span>{% endif %}</td>
-              <td>{{ survey.opens_at|date:"Y-m-d H:i" }}</td>
-              <td>{{ survey.deadline|date:"Y-m-d H:i" }}</td>
+              <td>{% timezone tournament.timezone %}{{ survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+              <td>{% timezone tournament.timezone %}{{ survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %}</td>
               <td class="stack-actions" style="text-align:right">
                 <a class="btn btn-sm" href="{% url 'rescue:survey_edit' slug=tournament.slug pk=survey.pk %}">Edit</a>
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:survey_answers' slug=tournament.slug pk=survey.pk %}">Answers</a>

@@ -619,14 +619,14 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
         from rescue.forms import RescueDocumentConfigForm
 
         league, config = self._get_or_create_config()
-        form = RescueDocumentConfigForm(instance=config)
+        form = RescueDocumentConfigForm(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentConfigForm
 
         league, config = self._get_or_create_config()
-        form = RescueDocumentConfigForm(request.POST, instance=config)
+        form = RescueDocumentConfigForm(request.POST, instance=config, tournament=self.tournament)
         if form.is_valid():
             form.save()
             messages.success(request, "Document config saved.")
@@ -691,7 +691,9 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
-        form = self._row_form(RescueTeamDocumentForm, team, document, data=request.POST)
+        form = self._row_form(
+            RescueTeamDocumentForm, team, document, self.tournament, data=request.POST
+        )
         if form.is_valid():
             form.save()
             messages.success(request, f"Updated document access for {team.name}.")
@@ -711,8 +713,8 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         return f"{url}?{query}" if query else url
 
     @staticmethod
-    def _row_form(form_class, team, document, data=None):
-        form = form_class(data, instance=document)
+    def _row_form(form_class, team, document, tournament, data=None):
+        form = form_class(data, instance=document, tournament=tournament)
         # HTML5 form="..." attribute lets each row's inputs live inside the
         # <table> while submitting to a same-named empty <form> placed
         # outside it -- valid markup for "one form per table row" without
@@ -750,7 +752,10 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
                 form = error_form
             else:
                 form = self._row_form(
-                    RescueTeamDocumentForm, team, document or RescueTeamDocument(profile_id=None)
+                    RescueTeamDocumentForm,
+                    team,
+                    document or RescueTeamDocument(profile_id=None),
+                    self.tournament,
                 )
             rows.append(
                 {
@@ -775,12 +780,16 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
 # ---------------------------------------------------------------------------
 
 
-def _render_blocks(config, document, errors=None):
+def _render_blocks(config, document, errors=None, answers=None):
     """Flatten ``config.blocks`` + the team's current answers/files/errors
     into template-friendly dicts -- Django templates cannot index a dict by
     a variable key (``document.answers[question.question_id]``), so this
-    denormalizes ``answer``/``file``/``errors`` onto each question here."""
+    denormalizes ``answer``/``file``/``errors`` onto each question here.
+    ``answers`` overrides ``document.answers`` (the rejected POST's
+    sanitized answers, so a 400 re-render keeps what the team typed)."""
     errors = errors or {}
+    if answers is None:
+        answers = document.answers
     files_by_qid = {f.question_id: f for f in document.files.all()}
     rendered = []
     for block in config.blocks:
@@ -790,7 +799,7 @@ def _render_blocks(config, document, errors=None):
             questions.append(
                 {
                     **question,
-                    "answer": document.answers.get(qid, ""),
+                    "answer": answers.get(qid, ""),
                     "file": files_by_qid.get(qid),
                     "errors": errors.get(qid) or [],
                 }
@@ -804,7 +813,9 @@ def _validate_answers(config, document, request):
     the source enforces none of this. Returns ``(answers, file_uploads,
     errors)``: ``answers`` is the new ``RescueTeamDocument.answers`` dict,
     ``file_uploads`` maps ``question_id -> validated UploadedFile`` ready to
-    upsert, ``errors`` maps ``question_id -> [message, ...]``."""
+    upsert, ``errors`` maps ``question_id -> [message, ...]``. When there are
+    errors, ``answers`` holds what was posted (sanitized, including the
+    rejected values) for re-rendering the form; it must not be saved."""
     from rescue.forms import RescueDocumentFileUploadForm
 
     existing_file_qids = set(document.files.values_list("question_id", flat=True))
@@ -845,12 +856,14 @@ def _validate_answers(config, document, request):
             else:
                 text_only = raw
 
-            if required and not text_only:
-                errors[qid] = ["This field is required."]
-                continue
             if not text_only:
                 answers.pop(qid, None)
+                if required:
+                    errors[qid] = ["This field is required."]
                 continue
+            # Keep the posted (sanitized) value even if a check below rejects
+            # it, so the 400 re-render does not lose the team's text.
+            answers[qid] = raw
 
             max_len = question.get("max_length") or config.max_length
             if max_len and len(text_only) > max_len:
@@ -874,14 +887,11 @@ def _validate_answers(config, document, request):
                 if raw not in valid_keys:
                     errors[qid] = ["Select a valid option."]
                     continue
-                answers[qid] = raw
-            else:
-                # "input": rich-text answer (static/js/rich_text_editor.js
-                # + core.richtext.sanitize_answer_html -- see that
-                # module's docstring for why server-side sanitization is
-                # mandatory here regardless of what the client editor's
-                # toolbar can produce).
-                answers[qid] = raw
+            # "input" is stored as the sanitized rich text set above
+            # (static/js/rich_text_editor.js + core.richtext.sanitize_answer_html
+            # -- see that module's docstring for why server-side sanitization
+            # is mandatory here regardless of what the client editor's
+            # toolbar can produce).
 
     return answers, file_uploads, errors
 
@@ -931,7 +941,15 @@ class RescueDocumentFormView(TeamPortalMixin, View):
 
         answers, file_uploads, errors = _validate_answers(config, document, request)
         if errors:
-            return self._render(request, config, document, editable=True, errors=errors, status=400)
+            return self._render(
+                request,
+                config,
+                document,
+                editable=True,
+                errors=errors,
+                answers=answers,
+                status=400,
+            )
 
         with transaction.atomic():
             document.answers = answers
@@ -950,7 +968,9 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             token=self.profile.access_token,
         )
 
-    def _render(self, request, config, document, *, editable, errors=None, status=200):
+    def _render(
+        self, request, config, document, *, editable, errors=None, answers=None, status=200
+    ):
         return render(
             request,
             self.template_name,
@@ -961,7 +981,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "config": config,
                 "document": document,
                 "editable": editable,
-                "blocks": _render_blocks(config, document, errors),
+                "blocks": _render_blocks(config, document, errors, answers),
             },
             status=status,
         )
