@@ -4,7 +4,7 @@ import zoneinfo
 from functools import cached_property
 
 from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import Count, Exists, F, OuterRef
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import ListView, TemplateView
@@ -58,8 +58,11 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         if can_edit_tournament(self.request.user, self.tournament):
             ctx["host_join_panel"] = True
             ctx["join_link"] = join_link(self.request, self.tournament)
+            # A requester may have joined meanwhile (join link, a host linking them).
+            already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
             ctx["volunteer_requests"] = (
                 self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                .annotate(already_referee=already_referee)
                 .select_related("user")
                 .prefetch_related("leagues")
                 .order_by("created_at", "id")

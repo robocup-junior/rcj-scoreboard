@@ -34,7 +34,10 @@
         {% for req in volunteer_requests %}
           {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
           <tr>
-            <td class="stack-title">{{ req.full_name }}</td>
+            <td class="stack-title">
+              {{ req.full_name }}
+              {% if req.already_referee %}<span class="pill ok">already a referee</span>{% endif %}
+            </td>
             <td data-label="Email">{{ req.user.email }}</td>
             <td data-label="Preferred leagues">
               {% for league in req.leagues.all %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
@@ -48,7 +51,7 @@
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
                 <form method="post" action="{{ decide_action }}" class="d-inline"
-                      data-confirm="Deny the request from {{ req.full_name }}? They get an email and can ask again later.">
+                      data-confirm="{% if req.already_referee %}Close the request from {{ req.full_name }}? They stay a referee and are not notified.{% else %}Deny the request from {{ req.full_name }}? They get an email and can ask again later.{% endif %}">
                   {% csrf_token %}
                   <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Deny</button>
                 </form>

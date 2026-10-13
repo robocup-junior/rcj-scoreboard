@@ -195,6 +195,13 @@ class VolunteerRequestDecideView(HostRequiredMixin, View):
         elif action == "approve":
             self._notify_approved(req)
             messages.success(request, f"Approved {req.full_name}. They are now a referee.")
+        elif self.tournament.referees.filter(user=req.user).exists():
+            # They joined another way while it waited; "declined" would tell a referee otherwise.
+            messages.info(
+                request,
+                f"Closed the request from {req.full_name}, who is already a referee. "
+                "They were not notified.",
+            )
         else:
             self._notify_denied(req)
             messages.info(request, f"Denied the request from {req.full_name}.")

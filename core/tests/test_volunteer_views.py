@@ -463,6 +463,20 @@ class TestDecide:
         assert message.to == ["grace@example.test"]
         assert "declined" in message.subject
 
+    def test_denying_an_existing_referee_does_not_tell_them_they_were_declined(
+        self, host_client, tournament, req
+    ):
+        """E.g. they used the join link while the request waited; the host clears it."""
+        referee = RefereeFactory(tournament=tournament, user=req.user, active=True)
+        response = host_client.post(_decide_url(req), {"action": "deny"}, follow=True)
+        req.refresh_from_db()
+        assert req.status == "denied"
+        referee.refresh_from_db()
+        assert referee.active
+        assert not PendingToast.objects.filter(recipient=req.user).exists()
+        assert not mail.outbox
+        assert b"who is already a referee" in response.content
+
     def test_after_a_denial_the_user_may_ask_again(self, host_client, public_tournament):
         user = UserFactory()
         req = VolunteerRequestFactory(tournament=public_tournament, user=user)
@@ -521,6 +535,21 @@ class TestHostSection:
         html = self._html(client_for(role), public_tournament)
         assert "volunteer-requests" not in html
         assert "pending@example.test" not in html
+
+    def test_flags_a_requester_who_is_already_a_referee(self, client_for, tournament):
+        joined = VolunteerRequestFactory(tournament=tournament, last_name="Joined")
+        RefereeFactory(tournament=tournament, user=joined.user)
+        waiting = VolunteerRequestFactory(tournament=tournament, last_name="Waiting")
+        RefereeFactory(user=waiting.user)  # a referee elsewhere is not one here
+        response = client_for("host").get(_referee_list(tournament))
+        flags = {
+            req.last_name: req.already_referee for req in response.context["volunteer_requests"]
+        }
+        assert flags == {"Joined": True, "Waiting": False}
+        html = response.content.decode()
+        assert html.count('<span class="pill ok">already a referee</span>') == 1
+        assert html.count("They stay a referee and are not notified.") == 1
+        assert html.count("They get an email and can ask again later.") == 1
 
     def test_no_section_without_pending_requests(self, client_for, tournament):
         assert 'id="volunteer-requests"' not in self._html(client_for("host"), tournament)
