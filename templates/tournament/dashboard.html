@@ -59,6 +59,14 @@
   </div>
 {% endif %}
 
+{% if pending_volunteer_requests %}
+  <div class="alert alert-info" role="status">
+    <a href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests">
+      {{ pending_volunteer_requests }} volunteer request{{ pending_volunteer_requests|pluralize }} awaiting your review →
+    </a>
+  </div>
+{% endif %}
+
 {% if can_enter_results %}
   <div class="mb-3">
     <a class="btn btn-primary"

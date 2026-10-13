@@ -1,23 +1,31 @@
-"""Volunteer requests: the public request page and its status."""
+"""Volunteer requests: the request page and its status, and the hosts' decisions."""
 
+import datetime
+import logging
 import time
 import types
+import zoneinfo
 from urllib.parse import quote
 
 import django_ratelimit.core
 import pytest
+from django.core import mail
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.models import PendingToast, VolunteerRequest
+from core.models import PendingToast, TournamentMembership, VolunteerRequest
 from core.tests.factories import (
     LeagueFactory,
     TournamentMembershipFactory,
     UserFactory,
     VolunteerRequestFactory,
 )
+from core.views import join as join_views
+from core.views import volunteer as volunteer_views
 from core.views.volunteer import VolunteerRequestView
+from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import assert_access
 
@@ -282,3 +290,257 @@ class TestRateLimit:
         VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
         for _ in range(11):
             assert client.post(_url(public_tournament), _payload()).status_code == 200
+
+
+def _decide_url(req):
+    return reverse(
+        "tournament:volunteer_request_decide", kwargs={"slug": req.tournament.slug, "pk": req.pk}
+    )
+
+
+def _referee_list(tournament):
+    return reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+
+
+class TestDecide:
+    @pytest.fixture
+    def req(self, tournament):
+        return VolunteerRequestFactory(
+            tournament=tournament,
+            user=UserFactory(email="grace@example.test"),
+            first_name="Grace",
+            last_name="Hopper",
+        )
+
+    def test_host_only_and_post_only(self, client_for, tournament, req):
+        url = _decide_url(req)
+        assert_access(
+            client_for,
+            url,
+            method="post",
+            data={"action": "deny"},
+            anon=404,
+            viewer=404,
+            referee=403,
+            editor=403,
+            host=302,
+            region_admin=302,
+        )
+        assert client_for("host").get(url).status_code == 405
+
+    def test_a_foreign_request_404s(self, host_client, tournament):
+        foreign = VolunteerRequestFactory()
+        url = reverse(
+            "tournament:volunteer_request_decide",
+            kwargs={"slug": tournament.slug, "pk": foreign.pk},
+        )
+        assert host_client.post(url, {"action": "approve"}).status_code == 404
+        foreign.refresh_from_db()
+        assert foreign.status == "pending"
+
+    def test_an_unknown_action_changes_nothing(self, host_client, req):
+        response = host_client.post(_decide_url(req), {"action": "maybe"})
+        assert response["Location"] == _referee_list(req.tournament)
+        req.refresh_from_db()
+        assert req.status == "pending"
+
+    def test_approve_enlists_the_requester(self, host_client, host, tournament, req):
+        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+        tournament.save(update_fields=["day_starts_at", "day_ends_at"])
+        ir = LeagueFactory(tournament=tournament, abbrev="IR")
+        LeagueFactory(tournament=tournament, abbrev="VIS")
+        req.leagues.set([ir])
+        response = host_client.post(_decide_url(req), {"action": "approve"})
+        assert response["Location"] == _referee_list(tournament)
+
+        req.refresh_from_db()
+        assert (req.status, req.decided_by) == ("approved", host)
+        assert req.decided_at is not None
+        referee = Referee.objects.get(tournament=tournament, user=req.user)
+        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
+        assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
+        membership = TournamentMembership.objects.get(tournament=tournament, user=req.user)
+        assert membership.role == TournamentMembership.Role.REFEREE
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        windows = referee.availability.order_by("starts_at")
+        assert [
+            (w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in windows
+        ] == [(9, 17)] * 3
+
+        toast = PendingToast.objects.get(recipient=req.user)
+        assert toast.level == "success"
+        assert toast.text == f"You are now a referee at {tournament.name}."
+        [message] = mail.outbox
+        assert message.to == ["grace@example.test"]
+        assert message.subject == f"You are a referee at {tournament.name}"
+        assert f"http://testserver{_my_matches(tournament)}" in message.body
+
+    def test_approving_never_downgrades_an_existing_role(self, host_client, tournament, req):
+        TournamentMembershipFactory(tournament=tournament, user=req.user, role="editor")
+        host_client.post(_decide_url(req), {"action": "approve"})
+        assert Referee.objects.filter(tournament=tournament, user=req.user).exists()
+        membership = TournamentMembership.objects.get(tournament=tournament, user=req.user)
+        assert membership.role == TournamentMembership.Role.EDITOR
+
+    def test_approving_an_existing_referee_just_marks_it_approved(
+        self, host_client, tournament, req
+    ):
+        """E.g. they used the join link, or a host linked them, while the request waited."""
+        LeagueFactory(tournament=tournament)
+        req.leagues.set([LeagueFactory(tournament=tournament)])
+        referee = RefereeFactory(tournament=tournament, user=req.user, first_name="Gracie")
+        host_client.post(_decide_url(req), {"action": "approve"})
+        req.refresh_from_db()
+        assert req.status == "approved"
+        assert list(Referee.objects.filter(user=req.user)) == [referee]
+        referee.refresh_from_db()
+        assert referee.first_name == "Gracie"
+        assert not referee.league_eligibilities.exists()
+        # A link made outside the referee form (e.g. the Django admin) gets its membership.
+        assert TournamentMembership.objects.filter(
+            tournament=tournament, user=req.user, role="referee"
+        ).exists()
+        assert len(mail.outbox) == 1
+
+    def test_approving_while_the_requester_joins_by_link(
+        self, host_client, tournament, req, monkeypatch
+    ):
+        """The join link's referee lands between our check and our insert."""
+
+        def joined_meanwhile(tournament, user, **kwargs):
+            RefereeFactory(tournament=tournament, user=user)
+            raise IntegrityError("referee_one_account_per_tournament")
+
+        monkeypatch.setattr(volunteer_views, "enlist_referee", joined_meanwhile)
+        response = host_client.post(_decide_url(req), {"action": "approve"})
+        assert response.status_code == 302
+        req.refresh_from_db()
+        assert req.status == "approved"
+        # The savepoint rolled the stray referee back; the membership is still made.
+        assert TournamentMembership.objects.filter(
+            tournament=tournament, user=req.user, role="referee"
+        ).exists()
+
+    def test_a_double_click_approves_once(self, host_client, tournament, req):
+        host_client.post(_decide_url(req), {"action": "approve"})
+        response = host_client.post(_decide_url(req), {"action": "approve"}, follow=True)
+        assert b"was already decided" in response.content
+        assert Referee.objects.filter(user=req.user).count() == 1
+        assert len(mail.outbox) == 1
+        assert PendingToast.objects.filter(recipient=req.user).count() == 1
+
+    def test_a_denied_request_cannot_be_approved(self, host_client, tournament, req):
+        host_client.post(_decide_url(req), {"action": "deny"})
+        host_client.post(_decide_url(req), {"action": "approve"})
+        req.refresh_from_db()
+        assert req.status == "denied"
+        assert not Referee.objects.exists()
+
+    def test_approval_is_one_transaction(self, host_client, tournament, req, monkeypatch):
+        def fail(referee, leagues):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
+        with pytest.raises(RuntimeError):
+            host_client.post(_decide_url(req), {"action": "approve"})
+        req.refresh_from_db()
+        assert req.status == "pending"
+        assert not Referee.objects.exists()
+        assert not TournamentMembership.objects.filter(user=req.user).exists()
+        assert not mail.outbox
+
+    def test_deny_creates_nothing_and_tells_the_requester(self, host_client, host, tournament, req):
+        response = host_client.post(_decide_url(req), {"action": "deny"})
+        assert response["Location"] == _referee_list(tournament)
+        req.refresh_from_db()
+        assert (req.status, req.decided_by) == ("denied", host)
+        assert req.decided_at is not None
+        assert not Referee.objects.exists()
+        assert not TournamentMembership.objects.filter(user=req.user).exists()
+        assert PendingToast.objects.get(recipient=req.user).level == "warning"
+        [message] = mail.outbox
+        assert message.to == ["grace@example.test"]
+        assert "declined" in message.subject
+
+    def test_after_a_denial_the_user_may_ask_again(self, host_client, public_tournament):
+        user = UserFactory()
+        req = VolunteerRequestFactory(tournament=public_tournament, user=user)
+        host_client.post(_decide_url(req), {"action": "deny"})
+        requester = Client()
+        requester.force_login(user)
+        requester.post(_url(public_tournament), _payload())
+        statuses = VolunteerRequest.objects.filter(user=user).values_list("status", flat=True)
+        assert sorted(statuses) == ["denied", "pending"]
+
+    @pytest.mark.parametrize("action", ["approve", "deny"])
+    def test_a_mail_outage_is_logged_not_raised(
+        self, host_client, tournament, req, monkeypatch, caplog, action
+    ):
+        def dead_send_mail(**_kwargs):
+            raise OSError("simulated outage")
+
+        monkeypatch.setattr(volunteer_views, "send_mail", dead_send_mail)
+        with caplog.at_level(logging.WARNING, logger="core.views.volunteer"):
+            response = host_client.post(_decide_url(req), {"action": action})
+        assert response.status_code == 302
+        req.refresh_from_db()
+        assert req.status == {"approve": "approved", "deny": "denied"}[action]
+        assert PendingToast.objects.filter(recipient=req.user).exists()
+        assert any("simulated outage" in r.getMessage() for r in caplog.records)
+
+
+class TestHostSection:
+    def _html(self, client, tournament):
+        return client.get(_referee_list(tournament)).content.decode()
+
+    def test_hosts_see_pending_requests(self, client_for, tournament):
+        ir = LeagueFactory(tournament=tournament, abbrev="IR")
+        pending = VolunteerRequestFactory(
+            tournament=tournament,
+            user=UserFactory(email="pending@example.test"),
+            last_name="Pending",
+            note="Free on Saturday",
+        )
+        pending.leagues.set([ir])
+        VolunteerRequestFactory(tournament=tournament, last_name="Decided", status="denied")
+        VolunteerRequestFactory(last_name="Elsewhere")
+        html = self._html(client_for("host"), tournament)
+        assert 'id="volunteer-requests"' in html
+        assert "Ada Pending" in html and "pending@example.test" in html
+        assert "Free on Saturday" in html and "<code>IR</code>" in html
+        assert f'action="{_decide_url(pending)}"' in html
+        assert 'value="approve"' in html and 'value="deny"' in html
+        assert "Decided" not in html and "Elsewhere" not in html
+
+    @pytest.mark.parametrize("role", ["editor", "referee", "viewer", "anon"])
+    def test_others_do_not(self, client_for, public_tournament, role):
+        VolunteerRequestFactory(
+            tournament=public_tournament, user=UserFactory(email="pending@example.test")
+        )
+        html = self._html(client_for(role), public_tournament)
+        assert "volunteer-requests" not in html
+        assert "pending@example.test" not in html
+
+    def test_no_section_without_pending_requests(self, client_for, tournament):
+        assert 'id="volunteer-requests"' not in self._html(client_for("host"), tournament)
+
+
+class TestDashboardCount:
+    def _html(self, client, tournament):
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        return client.get(url).content.decode()
+
+    def test_hosts_see_the_pending_count(self, client_for, tournament):
+        VolunteerRequestFactory.create_batch(2, tournament=tournament)
+        VolunteerRequestFactory(tournament=tournament, status="approved")
+        html = self._html(client_for("host"), tournament)
+        assert "2 volunteer requests awaiting your review" in html
+        assert f"{_referee_list(tournament)}#volunteer-requests" in html
+
+    @pytest.mark.parametrize("role", ["editor", "referee", "anon"])
+    def test_others_do_not(self, client_for, public_tournament, role):
+        VolunteerRequestFactory(tournament=public_tournament)
+        assert "awaiting your review" not in self._html(client_for(role), public_tournament)
+
+    def test_nothing_without_pending_requests(self, client_for, tournament):
+        assert "awaiting your review" not in self._html(client_for("host"), tournament)

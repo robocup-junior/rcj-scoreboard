@@ -1,21 +1,31 @@
 """Volunteer requests: a signed-in visitor asks to volunteer at a public tournament.
 
-The request page doubles as its status page. Refereeing is the only volunteer
-role so far (#189 tracks others), so the form asks what the join link's does.
+The request page doubles as its status page; a host approves or denies on the
+Referees page. Refereeing is the only volunteer role so far (#189 tracks
+others), so the form asks what the join link's does and approval enlists the
+requester exactly like joining with the link.
 """
 
+import logging
+import smtplib
 from functools import cached_property
 
 from django import forms
 from django.contrib import messages
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils import timezone
+from django.views.generic import View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.mixins import LoginRequiredVisibleMixin
-from core.models import VolunteerRequest
-from core.views.join import JoinForm, notify_hosts
+from core.mixins import HostRequiredMixin, LoginRequiredVisibleMixin
+from core.models import PendingToast, TournamentMembership, VolunteerRequest
+from core.views.join import JoinForm, enlist_referee, notify_hosts
+
+logger = logging.getLogger(__name__)
 
 SUBMIT_RATE = "10/h"
 _RATELIMIT_GROUP = "core.volunteer.submit"
@@ -124,3 +134,109 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
             "Request sent. The hosts will review it, and you will get an email once they decide.",
         )
         return redirect("tournament:volunteer_request", slug=tournament.slug)
+
+
+def _notify_requester(volunteer_request, *, level, text, subject, body):
+    """In-app toast plus a best-effort email to the requester."""
+    user = volunteer_request.user
+    PendingToast.objects.create(recipient=user, level=level, text=text)
+    if not user.email:
+        return
+    try:
+        send_mail(subject=subject, message=body, from_email=None, recipient_list=[user.email])
+    except (ValueError, smtplib.SMTPException, OSError) as exc:
+        # The decision is saved and the toast carries it; a mail outage must not fail it.
+        logger.warning(
+            "send_mail failed for volunteer request %s notification: %s", volunteer_request.pk, exc
+        )
+
+
+class VolunteerRequestDecideView(HostRequiredMixin, View):
+    """POST ``action=approve|deny`` on one of the tournament's pending volunteer requests."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        # Scoped to the URL tournament so a foreign pk 404s.
+        target = get_object_or_404(self.tournament.volunteer_requests, pk=kwargs["pk"])
+        action = request.POST.get("action")
+        if action not in ("approve", "deny"):
+            return self._back()
+        with transaction.atomic():
+            # A double click, or a second host deciding at the same moment, finds it decided.
+            req = (
+                VolunteerRequest.objects.select_for_update()
+                .filter(pk=target.pk, status=VolunteerRequest.Status.PENDING)
+                .first()
+            )
+            if req is not None:
+                if action == "approve":
+                    self._enlist(req)
+                req.status = (
+                    VolunteerRequest.Status.APPROVED
+                    if action == "approve"
+                    else VolunteerRequest.Status.DENIED
+                )
+                req.decided_by = request.user
+                req.decided_at = timezone.now()
+                req.save(update_fields=["status", "decided_by", "decided_at"])
+        if req is None:
+            messages.info(request, f"The request from {target.full_name} was already decided.")
+        elif action == "approve":
+            self._notify_approved(req)
+            messages.success(request, f"Approved {req.full_name}. They are now a referee.")
+        else:
+            self._notify_denied(req)
+            messages.info(request, f"Denied the request from {req.full_name}.")
+        return self._back()
+
+    def _back(self):
+        return redirect("tournament:referee_list", slug=self.tournament.slug)
+
+    def _enlist(self, req):
+        """Make the requester a referee, unless they became one meanwhile (e.g. the join link)."""
+        tournament = self.tournament
+        if not tournament.referees.filter(user=req.user).exists():
+            try:
+                with transaction.atomic():
+                    enlist_referee(
+                        tournament,
+                        req.user,
+                        first_name=req.first_name,
+                        last_name=req.last_name,
+                        leagues=req.leagues.filter(tournament=tournament),
+                    )
+                return
+            except IntegrityError:
+                pass  # they joined with the join link a moment ago
+        TournamentMembership.ensure_referee(req.user, tournament)
+
+    def _notify_approved(self, req):
+        tournament = self.tournament
+        my_matches_url = self.request.build_absolute_uri(
+            reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+        )
+        _notify_requester(
+            req,
+            level=PendingToast.Level.SUCCESS,
+            text=f"You are now a referee at {tournament.name}.",
+            subject=f"You are a referee at {tournament.name}",
+            body=(
+                f"Your request to volunteer at {tournament.name} was approved, and you are "
+                "now on its referee list. Your matches will show up here:\n"
+                f"{my_matches_url}\n"
+            ),
+        )
+
+    def _notify_denied(self, req):
+        tournament = self.tournament
+        _notify_requester(
+            req,
+            level=PendingToast.Level.WARNING,
+            text=f"Your request to volunteer at {tournament.name} was declined.",
+            subject=f"Volunteer request declined: {tournament.name}",
+            body=(
+                f"Your request to volunteer at {tournament.name} was declined. "
+                "Contact the organizers for details.\n"
+            ),
+        )

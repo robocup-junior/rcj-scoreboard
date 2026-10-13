@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras static %}
+{% load nav_extras static tz %}
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
@@ -10,6 +10,63 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
+
+{% if volunteer_requests %}
+  <div class="panel mb-3" id="volunteer-requests" aria-labelledby="volunteer-requests-title">
+    <div class="panel-head">
+      <div class="panel-title" id="volunteer-requests-title">
+        Pending volunteer requests <span class="muted">· {{ volunteer_requests|length }}</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Preferred leagues</th>
+          <th scope="col">Note</th>
+          <th scope="col">Sent</th>
+          <th scope="col" class="text-end">Decision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in volunteer_requests %}
+          {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+          <tr>
+            <td class="stack-title">{{ req.full_name }}</td>
+            <td data-label="Email">{{ req.user.email }}</td>
+            <td data-label="Preferred leagues">
+              {% for league in req.leagues.all %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
+            </td>
+            <td data-label="Note">{% if req.note %}{{ req.note|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td data-label="Sent" class="mono">{% timezone tournament.timezone %}{{ req.created_at|date:"Y-m-d H:i" }}{% endtimezone %}</td>
+            <td class="text-end stack-actions" data-label="">
+              <span class="row-actions">
+                <form method="post" action="{{ decide_action }}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
+                </form>
+                <form method="post" action="{{ decide_action }}" class="d-inline"
+                      data-confirm="Deny the request from {{ req.full_name }}? They get an email and can ask again later.">
+                  {% csrf_token %}
+                  <button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Deny</button>
+                </form>
+              </span>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="panel-body">
+      <p class="form-text mb-0">
+        Approving adds them as an active referee with these leagues and, if the
+        daily hours are set, availability for every tournament day.
+      </p>
+    </div>
+  </div>
+{% endif %}
 
 {% if host_join_panel %}
   {% url 'tournament:referee_join_code' slug=tournament.slug as join_action %}

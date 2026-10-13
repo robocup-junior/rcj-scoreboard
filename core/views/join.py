@@ -162,19 +162,13 @@ class JoinView(FormView):
         data = form.cleaned_data
         try:
             with transaction.atomic():
-                referee = Referee.objects.create(
-                    tournament=tournament,
-                    user=user,
+                referee = enlist_referee(
+                    tournament,
+                    user,
                     first_name=data["first_name"],
                     last_name=data["last_name"],
-                    active=True,
+                    leagues=data.get("leagues", []),
                 )
-                leagues = list(data.get("leagues", []))
-                RefereeLeagueEligibility.objects.bulk_create(
-                    RefereeLeagueEligibility(referee=referee, league=league) for league in leagues
-                )
-                TournamentMembership.ensure_referee(user, tournament)
-                fill_availability_from_time_window(referee, leagues)
                 notify_hosts(
                     tournament,
                     f"{referee.first_name} {referee.last_name} joined {tournament.name} "
@@ -189,6 +183,25 @@ class JoinView(FormView):
             raise
         messages.success(self.request, f"You joined {tournament.name} as a referee.")
         return self._my_matches()
+
+
+def enlist_referee(tournament, user, *, first_name, last_name, leagues) -> Referee:
+    """Make ``user`` an active referee of ``tournament`` who may referee ``leagues``.
+
+    Also gives them the durable REFEREE membership (an existing role is kept) and
+    availability from the leagues' time windows. Call it inside the caller's
+    transaction; raises ``IntegrityError`` if ``user`` already referees there.
+    """
+    referee = Referee.objects.create(
+        tournament=tournament, user=user, first_name=first_name, last_name=last_name, active=True
+    )
+    leagues = list(leagues)
+    RefereeLeagueEligibility.objects.bulk_create(
+        RefereeLeagueEligibility(referee=referee, league=league) for league in leagues
+    )
+    TournamentMembership.ensure_referee(user, tournament)
+    fill_availability_from_time_window(referee, leagues)
+    return referee
 
 
 def notify_hosts(tournament, text, *, exclude) -> None:

@@ -18,7 +18,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import TournamentMembership
+from core.models import TournamentMembership, VolunteerRequest
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_edit_tournament, can_enter_results
@@ -58,6 +58,12 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         if can_edit_tournament(self.request.user, self.tournament):
             ctx["host_join_panel"] = True
             ctx["join_link"] = join_link(self.request, self.tournament)
+            ctx["volunteer_requests"] = (
+                self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                .select_related("user")
+                .prefetch_related("leagues")
+                .order_by("created_at", "id")
+            )
         return ctx
 
 

@@ -14,7 +14,7 @@ from core.forms.tournament import (
     TournamentUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import Tournament, TournamentMembership
+from core.models import Tournament, TournamentMembership, VolunteerRequest
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import (
     can_create_tournaments,
@@ -69,6 +69,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 if not self.tournament.setup_checklist_hidden:
                     ctx["setup_steps"] = steps
                     ctx["setup_done"] = sum(step.done for step in steps)
+            ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
+                status=VolunteerRequest.Status.PENDING
+            ).count()
         ctx["join_link"] = self._member_join_link()
         return ctx
 
