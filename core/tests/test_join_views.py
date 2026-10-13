@@ -211,6 +211,12 @@ class TestJoinPage:
         assert response.status_code == 200
         assert "leagues" in response.context["form"].errors
         assert not Referee.objects.exists()
+        # The checkboxes are a named group, and the error has an id of its own.
+        html = response.content.decode()
+        assert '<legend class="form-label">Leagues</legend>' in html
+        assert 'for=""' not in html
+        assert 'aria-describedby="id_leagues_errors"' in html
+        assert '<span id="id_leagues_errors"' in html
 
     def test_no_league_field_without_leagues(self, client, joiner, tournament, code):
         response = client.get(_join_url(code))
