@@ -207,6 +207,7 @@ def _update_payload(tournament, **overrides):
         "timezone",
         "has_third_place_match",
         "is_public",
+        "show_join_link_to_members",
         "description",
     ]
     return {
@@ -237,6 +238,22 @@ class TestTournamentUpdateView:
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+
+    def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
+        assert b"Show the referee join link to members" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["show_join_link_to_members"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.show_join_link_to_members is False
+
+    def test_crafted_join_code_is_ignored(self, host_client, tournament, url):
+        assert (
+            host_client.post(url, _update_payload(tournament, join_code="ABCD2345")).status_code
+            == 302
+        )
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region

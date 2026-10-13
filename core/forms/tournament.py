@@ -135,6 +135,7 @@ class TournamentUpdateForm(forms.ModelForm):
             "timezone",
             "has_third_place_match",
             "is_public",
+            "show_join_link_to_members",
             "description",
         ]
         labels = _DAY_WINDOW_LABELS

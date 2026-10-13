@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load nav_extras static %}
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
@@ -10,6 +10,53 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
+
+{% if host_join_panel %}
+  {% url 'tournament:referee_join_code' slug=tournament.slug as join_action %}
+  <div class="panel mb-3" aria-labelledby="join-title">
+    <div class="panel-head">
+      <div class="panel-title" id="join-title">
+        Join link
+        <span class="muted">· {% if join_link %}on{% else %}off{% endif %}</span>
+      </div>
+      <div class="d-flex gap-2">
+        {% if join_link %}
+          <form method="post" action="{{ join_action }}"
+                data-confirm="Create a new join link? The current link and any printed QR codes stop working.">
+            {% csrf_token %}
+            <button type="submit" name="action" value="rotate" class="btn btn-sm">New link</button>
+          </form>
+          <form method="post" action="{{ join_action }}"
+                data-confirm="Turn the join link off? The link and any printed QR codes stop working.">
+            {% csrf_token %}
+            <button type="submit" name="action" value="disable" class="btn btn-sm btn-outline-danger">Turn off</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ join_action }}">
+            {% csrf_token %}
+            <button type="submit" name="action" value="enable" class="btn btn-sm btn-primary">Turn on</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="panel-body">
+      {% if join_link %}
+        {% include "join/_join_link.html" %}
+        <p class="form-text mb-0 mt-2">
+          Volunteers who open the link sign in, enter their name and leagues,
+          and appear here as active referees. You can deactivate or delete them.
+          {% if tournament.is_archived %}<strong>Joining is closed while the tournament is archived.</strong>{% endif %}
+        </p>
+      {% else %}
+        <p class="mb-0">
+          Turn the join link on to get a link and QR code that volunteers can
+          use to add themselves as referees.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+  <script src="{% static 'js/join_link.js' %}" defer></script>
+{% endif %}
 
 {% if referees %}
   <div class="table-wrap">

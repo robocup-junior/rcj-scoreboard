@@ -22,6 +22,7 @@ from core.scopes import (
     reviewable_requests,
     tournaments_visible_to,
 )
+from core.views.join import join_link
 
 
 class HomeView(TemplateView):
@@ -68,7 +69,21 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 if not self.tournament.setup_checklist_hidden:
                     ctx["setup_steps"] = steps
                     ctx["setup_done"] = sum(step.done for step in steps)
+        ctx["join_link"] = self._member_join_link()
         return ctx
+
+    def _member_join_link(self):
+        """Any member may recruit referees, if the hosts allow it; never shown publicly."""
+        tournament, user = self.tournament, self.request.user
+        if (
+            not tournament.show_join_link_to_members
+            or tournament.is_archived
+            or not tournament.join_code
+            or not user.is_authenticated
+            or not tournament.memberships.filter(user=user).exists()
+        ):
+            return None
+        return join_link(self.request, tournament)
 
 
 class SetupChecklistToggleView(HostRequiredMixin, View):

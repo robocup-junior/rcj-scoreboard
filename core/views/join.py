@@ -34,7 +34,9 @@ def join_link(request, tournament) -> dict | None:
     url = request.build_absolute_uri(reverse("core:join_code", args=[tournament.join_code]))
     qr = segno.make(url, error="m")
     # Safe: segno emits only path data for the modules plus our fixed title.
-    svg = qr.svg_inline(scale=4, border=2, omitsize=True, svgclass="join-qr-svg", title="QR code")
+    svg = qr.svg_inline(
+        scale=4, border=4, light="#fff", omitsize=True, svgclass="join-qr-svg", title="QR code"
+    )
     return {
         "url": url,
         "entry_url": request.build_absolute_uri(reverse("core:join")),

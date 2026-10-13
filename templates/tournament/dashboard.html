@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load static tz %}
 
 {% block tournament_actions %}
   {% if can_edit %}
@@ -66,6 +66,22 @@
       Enter results →
     </a>
   </div>
+{% endif %}
+
+{% if join_link %}
+  <div class="panel" aria-labelledby="invite-title">
+    <div class="panel-head">
+      <div class="panel-title" id="invite-title">Invite referees</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Share this link or QR code with volunteers who want to referee. They
+        sign in and add themselves to the referee list.
+      </p>
+      {% include "join/_join_link.html" %}
+    </div>
+  </div>
+  <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}
 
 <div class="panel">

@@ -721,6 +721,13 @@ textarea.form-control { line-height: 1.5; }
 .setup-step-hint { color: var(--mute); margin-top: 2px; }
 .setup-step-count { color: var(--mute); font-size: 12px; }
 
+/* Referee join link: QR code beside the copyable URL */
+.join-link { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.join-qr-svg { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
+.join-link-body { flex: 1 1 260px; min-width: 0; }
+.join-url-row { display: flex; gap: 8px; align-items: center; }
+.join-url-row .form-control { flex: 1; min-width: 0; }
+
 /* Join code box (landing page) */
 .join-code-box { display: flex; gap: 8px; }
 .join-code-box .form-control { flex: 1; min-width: 0; text-transform: uppercase; }

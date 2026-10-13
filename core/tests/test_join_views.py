@@ -269,3 +269,77 @@ class TestJoinCodeActions:
         client_for("host").post(self._url(tournament), {"action": "explode"})
         tournament.refresh_from_db()
         assert tournament.join_code == code
+
+
+QR_MARKER = 'class="join-qr-svg"'
+
+
+class TestHostPanel:
+    def _html(self, client, tournament):
+        url = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+        return client.get(url).content.decode()
+
+    @pytest.mark.parametrize(
+        ("role", "shown"),
+        [
+            ("host", True),
+            ("region_admin", True),
+            ("editor", False),
+            ("referee", False),
+            ("viewer", False),
+            ("anon", False),
+        ],
+    )
+    def test_only_hosts_see_it(self, client_for, public_tournament, code, role, shown):
+        html = self._html(client_for(role), public_tournament)
+        assert (QR_MARKER in html) is shown
+        assert (code in html) is shown
+        assert ("join-code/" in html) is shown
+
+    def test_shows_link_qr_and_code_when_on(self, client_for, tournament, code):
+        html = self._html(client_for("host"), tournament)
+        assert f'value="http://testserver/join/{code}/"' in html
+        assert QR_MARKER in html
+        assert 'data-copy-target="join-url"' in html
+        assert 'value="rotate"' in html and 'value="disable"' in html
+        assert "js/join_link.js" in html
+
+    def test_offers_to_turn_it_on_when_off(self, client_for, tournament):
+        html = self._html(client_for("host"), tournament)
+        assert 'value="enable"' in html
+        assert QR_MARKER not in html
+
+
+class TestDashboardInvite:
+    def _html(self, client, tournament):
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        return client.get(url).content.decode()
+
+    @pytest.mark.parametrize(
+        ("role", "shown"),
+        [
+            ("host", True),
+            ("editor", True),
+            ("referee", True),
+            ("region_admin", False),  # not a member; hosts' Referees page has it
+            ("viewer", False),
+            ("anon", False),
+        ],
+    )
+    def test_members_see_it(self, client_for, public_tournament, code, role, shown):
+        html = self._html(client_for(role), public_tournament)
+        assert ("Invite referees" in html) is shown
+        assert (code in html) is shown
+
+    @pytest.mark.parametrize("state", ["setting_off", "joining_off", "archived"])
+    def test_hidden(self, client_for, tournament, code, state):
+        if state == "setting_off":
+            tournament.show_join_link_to_members = False
+        elif state == "joining_off":
+            tournament.join_code = None
+        else:
+            tournament.is_archived = True
+        tournament.save()
+        html = self._html(client_for("referee"), tournament)
+        assert "Invite referees" not in html
+        assert QR_MARKER not in html

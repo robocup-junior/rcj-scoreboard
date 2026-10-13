@@ -21,7 +21,8 @@ from core.mixins import (
 from core.models import TournamentMembership
 from core.nav import NextUrlMixin, safe_next_url
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_enter_results
+from core.scopes import can_edit_tournament, can_enter_results
+from core.views.join import join_link
 from soccer.models import Referee
 
 
@@ -51,6 +52,13 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             .prefetch_related("league_eligibilities__league")
             .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
         )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        if can_edit_tournament(self.request.user, self.tournament):
+            ctx["host_join_panel"] = True
+            ctx["join_link"] = join_link(self.request, self.tournament)
+        return ctx
 
 
 class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
