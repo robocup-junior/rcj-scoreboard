@@ -60,6 +60,16 @@ class OrganizerRequestFactory(factory.django.DjangoModelFactory):
     timezone = "Europe/Berlin"
 
 
+class VolunteerRequestFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerRequest"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    user = factory.SubFactory(UserFactory)
+    first_name = "Ada"
+    last_name = factory.Sequence(lambda n: f"Volunteer{n}")
+
+
 class LeagueFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.League"

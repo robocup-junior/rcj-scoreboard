@@ -15,6 +15,7 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
+    VolunteerRequest,
     _leagues_error,
 )
 
@@ -134,6 +135,16 @@ class OrganizerRequestModelAdmin(admin.ModelAdmin):
     list_select_related = ("region", "requester")
     search_fields = ("name", "slug", "requester__email")
     autocomplete_fields = ("requester", "region", "decided_by", "tournament")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(VolunteerRequest)
+class VolunteerRequestModelAdmin(admin.ModelAdmin):
+    list_display = ("user", "tournament", "status", "created_at")
+    list_filter = ("status",)
+    list_select_related = ("user", "tournament")
+    search_fields = ("user__email", "first_name", "last_name", "tournament__name")
+    autocomplete_fields = ("tournament", "user", "decided_by", "leagues")
     readonly_fields = ("created_at",)
 
 

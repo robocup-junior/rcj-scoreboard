@@ -22,6 +22,7 @@ pytestmark = pytest.mark.django_db
         ("team", factories.TeamFactory),
         ("field", factories.FieldFactory),
         ("stageentry", factories.StageEntryFactory),
+        ("volunteerrequest", factories.VolunteerRequestFactory),
     ],
 )
 def test_admin_pages_render(admin_client, model, factory):

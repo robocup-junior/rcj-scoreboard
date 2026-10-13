@@ -246,6 +246,15 @@ class Tournament(models.Model):
             "always see it on the Referees page."
         ),
     )
+    accept_volunteer_requests = models.BooleanField(
+        "Accept volunteer requests",
+        default=True,
+        help_text=(
+            "While the tournament is public, its main page shows everyone a link and "
+            "QR code to ask to volunteer as a referee. You approve or deny each "
+            "request on the Referees page."
+        ),
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -312,6 +321,11 @@ class Tournament(models.Model):
     def disable_join(self) -> None:
         self.join_code = None
         self.save(update_fields=["join_code", "updated_at"])
+
+    @property
+    def accepts_volunteer_requests(self) -> bool:
+        """New volunteer requests are open: the public page offers them and the hosts allow it."""
+        return self.accept_volunteer_requests and self.is_public and not self.is_archived
 
 
 class TournamentMembership(models.Model):
@@ -419,6 +433,59 @@ class OrganizerRequest(models.Model):
         super().clean()
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "End date cannot be before start date."})
+
+
+class VolunteerRequest(models.Model):
+    """A user's request to volunteer at a tournament, decided by one of its hosts.
+
+    Refereeing is the only volunteer role so far, so approval makes the user a
+    referee with the name and leagues given here. Other roles are future work (#189).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DENIED = "denied", "Denied"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    leagues = models.ManyToManyField(
+        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
+    )
+    note = models.TextField(
+        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "user"],
+                condition=models.Q(status="pending"),
+                name="core_volunteerrequest_one_pending",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "denied"]),
+                name="core_volunteerrequest_status_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
 
 
 @dataclass(frozen=True)
@@ -779,7 +846,16 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, OrganizerRequest, League, Stage, Team, StageEntry, StageRound):
+for _model in (
+    Tournament,
+    OrganizerRequest,
+    VolunteerRequest,
+    League,
+    Stage,
+    Team,
+    StageEntry,
+    StageRound,
+):
     auditlog.register(_model)
 
 # Bare imports so migration autodetection sees models living in feature modules.
