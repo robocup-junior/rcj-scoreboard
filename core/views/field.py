@@ -46,6 +46,11 @@ class FieldListView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, ListVi
         return super().get_context_data(time_window=self.league.time_window(), **kwargs)
 
 
+#: Fill availability refuses longer tournaments: a mistyped end date (a year or
+#: a century out) would otherwise insert a window for every day of it.
+MAX_FILL_DAYS = 31
+
+
 class FieldFillAvailabilityView(HostRequiredMixin, _FieldScopedMixin, View):
     """POST: give each of this league's fields the league's daily window on every
     tournament day it has no window yet. Repeating it adds nothing new.
@@ -64,12 +69,19 @@ class FieldFillAvailabilityView(HostRequiredMixin, _FieldScopedMixin, View):
             # dates under it also picks up an edit made since the page loaded.
             tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
             span = (tournament.end_date - tournament.start_date).days + 1
+            if span > MAX_FILL_DAYS:
+                messages.error(
+                    request,
+                    f"This tournament runs {span} days, and filling works for up to "
+                    f"{MAX_FILL_DAYS}. Check its dates, or add the windows by hand.",
+                )
+                return redirect(list_url)
             days = [tournament.start_date + datetime.timedelta(days=n) for n in range(span)]
             fields = list(self.league_fields())
             taken = set(
-                FieldAvailability.objects.filter(field__in=fields, date__in=days).values_list(
-                    "field_id", "date"
-                )
+                FieldAvailability.objects.filter(
+                    field__in=fields, date__range=(tournament.start_date, tournament.end_date)
+                ).values_list("field_id", "date")
             )
             new = [
                 FieldAvailability(

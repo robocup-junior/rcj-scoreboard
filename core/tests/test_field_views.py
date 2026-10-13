@@ -4,10 +4,11 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import Field
+from core.models import Field, Tournament
 from core.nav import append_next
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 from core.views import field as field_views
+from core.views.field import MAX_FILL_DAYS
 from soccer.models import FieldAvailability
 from soccer.tests.factories import FieldAvailabilityFactory
 from tests.helpers import assert_access
@@ -325,6 +326,26 @@ def test_fill_uses_the_league_override_and_only_this_league_s_fields(
     assert {window[1:] for window in _windows(field)} == {(datetime.time(10), datetime.time(12))}
     assert not vis_field.availability.exists()
     assert not universal.availability.exists()
+
+
+@pytest.mark.parametrize(
+    ("extra_days", "filled"), [(MAX_FILL_DAYS - 1, True), (MAX_FILL_DAYS, False)]
+)
+def test_fill_refuses_a_tournament_longer_than_the_cap(
+    host_client, tournament, league, field, extra_days, filled
+):
+    _set_window(tournament)
+    Tournament.objects.filter(pk=tournament.pk).update(
+        end_date=tournament.start_date + datetime.timedelta(days=extra_days)
+    )
+    response = host_client.post(_url("field_fill_availability", league))
+    assert response.url == _url("field_list", league)
+    assert field.availability.count() == (MAX_FILL_DAYS if filled else 0)
+    if not filled:
+        assert _message(response) == (
+            f"This tournament runs {MAX_FILL_DAYS + 1} days, and filling works for up to "
+            f"{MAX_FILL_DAYS}. Check its dates, or add the windows by hand."
+        )
 
 
 def test_fill_without_a_window_refuses(host_client, league, field):
