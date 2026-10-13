@@ -58,6 +58,26 @@ def test_time_window_step_shows_the_window(tournament):
     assert step.url == reverse("tournament:edit", kwargs={"slug": tournament.slug})
 
 
+def test_time_window_step_reads_not_set_until_a_window_is_set(tournament):
+    step = _steps(tournament)["time_window"]
+    assert not step.done
+    assert step.display == "not set"
+
+
+def test_time_window_step_is_done_when_every_league_has_its_own_hours(tournament):
+    first = LeagueFactory(tournament=tournament, abbrev="AAA")
+    second = LeagueFactory(tournament=tournament, abbrev="BBB")
+    for league in (first, second):
+        league.day_starts_at, league.day_ends_at = datetime.time(9), datetime.time(17)
+    first.save()
+    assert _steps(tournament)["time_window"].display == "not set"  # BBB has none
+
+    second.save()
+    step = _steps(tournament)["time_window"]
+    assert step.done
+    assert step.display == "per league"
+
+
 def test_referees_are_counted(tournament):
     RefereeFactory(tournament=tournament)
     assert _steps(tournament)["referees"].done

@@ -24,10 +24,23 @@ class SetupStep:
         return self.count > 0
 
 
+def _daily_hours(tournament: Tournament, league_count: int) -> str:
+    """The time-window step's state: the tournament's hours, "per league" when
+    every league has its own instead, else "".
+    """
+    window = tournament.time_window()
+    if window is not None:
+        return str(window)
+    if league_count and not tournament.leagues.filter(day_starts_at__isnull=True).exists():
+        return "per league"
+    return ""
+
+
 def checklist(tournament: Tournament) -> list[SetupStep]:
     slug = tournament.slug
     first_league = tournament.leagues.order_by("order", "name").first()
-    window = tournament.time_window()
+    league_count = tournament.leagues.count()
+    hours = _daily_hours(tournament, league_count)
 
     def league_url(name):
         if first_league is None:
@@ -39,17 +52,17 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
             key="leagues",
             title="Leagues",
             hint="Pick the leagues played at this tournament.",
-            count=tournament.leagues.count(),
+            count=league_count,
             url=reverse("tournament:league_select", kwargs={"slug": slug}),
         ),
         SetupStep(
             key="time_window",
             title="Time window",
             hint="Set the hours play runs each day, so field availability can be filled in.",
-            count=int(window is not None),
+            count=int(bool(hours)),
             url=reverse("tournament:edit", kwargs={"slug": slug}),
             required=False,
-            display=str(window) if window else "",
+            display=hours or "not set",
         ),
         SetupStep(
             key="fields",
