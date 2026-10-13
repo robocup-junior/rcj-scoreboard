@@ -2,6 +2,8 @@
 {% comment %}
   Catalog league picker (core.views.league.LeagueSelectView). ``rows`` are
   _PickerRow objects; disabled rows are never posted, so they never change.
+  The hidden ``shown`` / ``removable`` inputs tell the POST which leagues this
+  page showed and which of them the host could untick.
 {% endcomment %}
 
 {% block tournament_content %}
@@ -33,6 +35,10 @@
   <ul class="list-group mb-3">
     {% for row in rows %}
       <li class="list-group-item">
+        {% if row.league %}
+          <input type="hidden" name="shown" value="{{ row.league.pk }}">
+          {% if not row.disabled %}<input type="hidden" name="removable" value="{{ row.league.pk }}">{% endif %}
+        {% endif %}
         <div class="form-check mb-0">
           <input class="form-check-input" type="checkbox" name="leagues"
                  value="{{ row.entry.abbrev }}" id="league-{{ row.entry.abbrev }}"

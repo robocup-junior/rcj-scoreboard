@@ -368,6 +368,11 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
 
     Disabled rows (other apps, leagues in use, taken names) never change, so a
     tampered POST for them is ignored. Custom leagues are listed read-only.
+
+    Disabled boxes are never posted, so the form also posts the pks of the
+    leagues it showed (``shown``) and of those whose box was enabled
+    (``removable``). Only a removable league missing from the ticks is
+    deleted: one locked when the page loaded, or added since, is kept.
     """
 
     template_name = "league/select.html"
@@ -380,6 +385,8 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         ticked = set(request.POST.getlist("leagues"))
+        shown = set(request.POST.getlist("shown"))
+        removable = set(request.POST.getlist("removable"))
         try:
             with transaction.atomic():
                 _lock(self.tournament)
@@ -390,7 +397,7 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
                     if row.entry.abbrev in ticked and row.league is None and row.blocked
                 ]
                 if not errors:
-                    removed, kept = self._delete_unticked(rows, ticked)
+                    removed, kept, unseen = self._delete_unticked(rows, ticked, shown, removable)
                     added = self._create_ticked(rows, ticked)
         except IntegrityError:
             errors = ["Another change to these leagues just happened. Check them and try again."]
@@ -403,16 +410,33 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
         ]
         if changes:
             messages.success(request, " ".join(changes))
-        if kept:
-            messages.warning(request, f"Kept {', '.join(kept)}: in use since the page loaded.")
-        if not changes and not kept:
+        warnings = [
+            f"Kept {', '.join(abbrevs)}: {reason} since the page loaded."
+            for abbrevs, reason in ((kept, "in use"), (unseen, "added"))
+            if abbrevs
+        ]
+        for warning in warnings:
+            messages.warning(request, warning)
+        if not changes and not warnings:
             messages.info(request, "No changes to the leagues.")
         return redirect("tournament:league_list", slug=self.tournament.slug)
 
-    def _delete_unticked(self, rows, ticked) -> tuple[list[str], list[str]]:
-        removed, kept = [], []
+    def _delete_unticked(self, rows, ticked, shown, removable):
+        """Delete the leagues the host unticked.
+
+        Returns the abbrevs removed, kept because they are in use, and kept
+        because the page never showed them (created since it loaded).
+        """
+        removed, kept, unseen = [], [], []
         for row in rows:
-            if row.league is None or row.blocked or row.entry.abbrev in ticked:
+            if row.league is None or row.entry.abbrev in ticked:
+                continue
+            pk = str(row.league.pk)
+            if pk not in shown:
+                unseen.append(row.league.abbrev)
+                continue
+            # A box locked when the page loaded could not be unticked.
+            if pk not in removable or row.blocked:
                 continue
             # Lock the row, then recount: as in LeagueDeleteView, a team added
             # since the counts were read must stop the delete.
@@ -424,7 +448,7 @@ class LeagueSelectView(HostRequiredMixin, TemplateView):
             else:
                 league.delete()
                 removed.append(league.abbrev)
-        return removed, kept
+        return removed, kept, unseen
 
     def _create_ticked(self, rows, ticked) -> list[str]:
         """Append newly ticked leagues after the existing ones, in catalog order."""

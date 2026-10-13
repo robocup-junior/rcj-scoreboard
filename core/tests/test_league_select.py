@@ -1,5 +1,8 @@
 """The catalog league picker at /t/<slug>/leagues/select/."""
 
+import re
+from collections import defaultdict
+
 import pytest
 from django.contrib.messages import get_messages
 from django.db import IntegrityError
@@ -29,6 +32,21 @@ def _rows(response):
 
 def _messages(response):
     return [str(m) for m in get_messages(response.wsgi_request)]
+
+
+_HIDDEN = re.compile(r'<input type="hidden" name="(shown|removable)" value="([^"]*)">')
+
+
+def _save(client, tournament, ticked=(), page=None):
+    """Submit the picker as a browser would: ``page``'s hidden inputs plus ``ticked``.
+
+    ``page`` defaults to a fresh GET; pass an earlier one to submit a stale form.
+    """
+    page = page or client.get(_url(tournament))
+    data = defaultdict(list)
+    for name, value in _HIDDEN.findall(page.content.decode()):
+        data[name].append(value)
+    return client.post(_url(tournament), {**data, "leagues": list(ticked)})
 
 
 def test_catalog_lists_every_league_and_only_soccer_is_selectable():
@@ -85,7 +103,7 @@ def test_existing_catalog_leagues_show_ticked_and_resubmitting_is_a_no_op(host_c
 def test_unticking_an_unused_league_deletes_it(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
     LeagueFactory(tournament=tournament, abbrev="LW", name="Soccer Lightweight")
-    response = host_client.post(_url(tournament), {"leagues": ["LW"]})
+    response = _save(host_client, tournament, ["LW"])
     assert _abbrevs(tournament) == ["LW"]
     assert _messages(response) == ["Removed OPEN."]
 
@@ -109,14 +127,42 @@ def test_a_league_in_use_is_locked(host_client, tournament, make_usage, reason):
     assert row.disabled
     assert reason in row.blocked
     # A disabled box is never posted: the league must survive its absence.
-    host_client.post(_url(tournament), {})
+    _save(host_client, tournament)
     assert _abbrevs(tournament) == ["OPEN"]
+
+
+def test_a_league_locked_when_the_page_loaded_survives_once_it_is_free(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    field = FieldFactory(tournament=tournament)
+    field.leagues.add(league)
+    referee = RefereeFactory(tournament=tournament)
+    referee.league_eligibilities.create(league=league)
+    page = host_client.get(_url(tournament))
+    assert _rows(page)["OPEN"].disabled
+    field.delete()  # e.g. in another tab: OPEN is free now, but its box was locked
+    response = _save(host_client, tournament, ["LW"], page=page)
+    assert _abbrevs(tournament) == ["OPEN", "LW"]
+    assert referee.league_eligibilities.count() == 1
+    assert _messages(response) == ["Added LW."]
+
+
+def test_a_league_added_since_the_page_loaded_is_kept(host_client, tournament):
+    page = host_client.get(_url(tournament))
+    assert not _rows(page)["OPEN"].checked
+    # A co-host makes it by hand; it matches the OPEN row by name.
+    league = LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer Open")
+    referee = RefereeFactory(tournament=tournament)
+    referee.league_eligibilities.create(league=league)
+    response = _save(host_client, tournament, ["LW"], page=page)
+    assert _abbrevs(tournament) == ["SO", "LW"]
+    assert referee.league_eligibilities.count() == 1
+    assert _messages(response) == ["Added LW.", "Kept SO: added since the page loaded."]
 
 
 def test_referee_eligibility_does_not_lock(host_client, tournament):
     league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
     RefereeFactory(tournament=tournament).league_eligibilities.create(league=league)
-    host_client.post(_url(tournament), {})
+    _save(host_client, tournament)
     assert _abbrevs(tournament) == []
 
 
@@ -124,6 +170,7 @@ def test_a_team_added_after_the_counts_were_read_keeps_the_league(
     host_client, tournament, monkeypatch
 ):
     league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    page = host_client.get(_url(tournament))
     real_picker_rows = league_views._picker_rows
 
     def picker_rows_then_a_team_arrives(*args, **kwargs):
@@ -132,7 +179,7 @@ def test_a_team_added_after_the_counts_were_read_keeps_the_league(
         return result
 
     monkeypatch.setattr(league_views, "_picker_rows", picker_rows_then_a_team_arrives)
-    response = host_client.post(_url(tournament), {})
+    response = _save(host_client, tournament, page=page)
     assert _abbrevs(tournament) == ["OPEN"]
     assert _messages(response) == ["Kept OPEN: in use since the page loaded."]
 
@@ -144,7 +191,7 @@ def test_a_league_matches_by_name_when_its_abbrev_differs(host_client, tournamen
     assert row.checked
     assert row.abbrev == "SO"
     assert response.context["custom_leagues"] == []
-    host_client.post(_url(tournament), {"leagues": ["OPEN"]})
+    _save(host_client, tournament, ["OPEN"], page=response)
     assert _abbrevs(tournament) == ["SO"]
 
 
@@ -152,7 +199,7 @@ def test_custom_leagues_are_listed_and_left_alone(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
     response = host_client.get(_url(tournament))
     assert [league.abbrev for league in response.context["custom_leagues"]] == ["IR"]
-    host_client.post(_url(tournament), {})
+    _save(host_client, tournament, page=response)
     assert _abbrevs(tournament) == ["IR"]
 
 
@@ -179,7 +226,7 @@ def test_a_coming_soon_league_that_exists_is_never_deleted(host_client, tourname
     LeagueFactory(tournament=tournament, abbrev="LINE", name="Rescue Line")
     row = _rows(host_client.get(_url(tournament)))["LINE"]
     assert (row.checked, row.disabled) == (True, True)
-    host_client.post(_url(tournament), {})
+    _save(host_client, tournament)
     assert _abbrevs(tournament) == ["LINE"]
 
 
