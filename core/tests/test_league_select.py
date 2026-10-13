@@ -272,3 +272,13 @@ def test_league_pages_link_to_the_picker_for_hosts(client_for, tournament, page)
     picker = _url(tournament).encode()
     assert picker in client_for("host").get(url).content
     assert picker not in client_for("editor").get(url).content
+
+
+@pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])
+def test_the_picker_is_the_primary_league_action(host_client, tournament, page):
+    body = host_client.get(reverse(page, kwargs={"slug": tournament.slug})).content.decode()
+    primary_links = re.findall(r'<a class="[^"]*\bbtn-primary\b[^"]*"\s+href="([^"]+)"', body)
+    assert _url(tournament) in primary_links
+    assert reverse("tournament:league_create", kwargs={"slug": tournament.slug}) not in (
+        primary_links
+    )

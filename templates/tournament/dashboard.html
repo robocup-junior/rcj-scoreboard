@@ -123,9 +123,9 @@
     </div>
     {% if can_edit %}
       <span class="d-inline-flex gap-2">
-        <a class="btn btn-sm"
-           href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
         <a class="btn btn-sm btn-primary"
+           href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
+        <a class="btn btn-sm"
            href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
       </span>
     {% endif %}
