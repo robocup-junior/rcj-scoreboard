@@ -242,6 +242,19 @@ def test_a_coming_soon_league_that_exists_is_never_deleted(host_client, tourname
     assert _abbrevs(tournament) == ["LINE"]
 
 
+def test_a_coming_soon_league_that_exists_says_where_to_change_it(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="LINE", name="Rescue Line")
+    response = host_client.get(_url(tournament))
+    rows = _rows(response)
+    assert "Edit or delete it from the league list" in rows["LINE"].note
+    assert rows["LINEE"].note == ""
+    body = response.content.decode()
+    line = body[body.index('id="league-LINE"') : body.index('id="league-LINEE"')]
+    assert 'aria-describedby="league-LINE-note"' in line
+    assert "coming soon" not in line
+    assert "coming soon" in body  # still on the leagues that do not exist yet
+
+
 def test_a_create_race_re_renders_instead_of_500(host_client, tournament, monkeypatch):
     def raise_integrity_error(*args, **kwargs):
         raise IntegrityError

@@ -299,6 +299,13 @@ class _PickerRow:
         return not self.entry.selectable or bool(self.blocked)
 
     @property
+    def note(self) -> str:
+        """Why the box is locked, shown under it."""
+        if self.league is not None and not self.entry.selectable:
+            return "Can't be changed here yet. Edit or delete it from the league list."
+        return self.blocked
+
+    @property
     def abbrev(self) -> str:
         return self.league.abbrev if self.league else self.entry.abbrev
 

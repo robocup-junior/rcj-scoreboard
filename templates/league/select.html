@@ -44,13 +44,13 @@
                  value="{{ row.entry.abbrev }}" id="league-{{ row.entry.abbrev }}"
                  {% if row.checked %}checked{% endif %}
                  {% if row.disabled %}disabled{% endif %}
-                 {% if row.blocked %}aria-describedby="league-{{ row.entry.abbrev }}-note"{% endif %}>
+                 {% if row.note %}aria-describedby="league-{{ row.entry.abbrev }}-note"{% endif %}>
           <label class="form-check-label" for="league-{{ row.entry.abbrev }}">
             <strong>{{ row.abbrev }}</strong> — {{ row.name }}
           </label>
-          {% if not row.entry.selectable %}<span class="pill mute">coming soon</span>{% endif %}
-          {% if row.blocked %}
-            <div class="form-text" id="league-{{ row.entry.abbrev }}-note">{{ row.blocked }}</div>
+          {% if not row.entry.selectable and not row.league %}<span class="pill mute">coming soon</span>{% endif %}
+          {% if row.note %}
+            <div class="form-text" id="league-{{ row.entry.abbrev }}-note">{{ row.note }}</div>
           {% endif %}
         </div>
       </li>
