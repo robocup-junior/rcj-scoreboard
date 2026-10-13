@@ -1,7 +1,9 @@
 """Referee self-join: /join/, /join/<code>/ and the host's join code actions."""
 
+import datetime
 import time
 import types
+import zoneinfo
 from urllib.parse import quote
 
 import django_ratelimit.core
@@ -11,6 +13,7 @@ from django.urls import reverse
 
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentMembershipFactory, UserFactory
+from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
@@ -155,6 +158,48 @@ class TestJoinPage:
         membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
         assert membership.role == TournamentMembership.Role.HOST
         assert not PendingToast.objects.exists()
+
+    def test_join_adds_availability_from_the_chosen_leagues_hours(
+        self, client, joiner, tournament, code
+    ):
+        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+        tournament.save(update_fields=["day_starts_at", "day_ends_at"])
+        early = LeagueFactory(
+            tournament=tournament, day_starts_at=datetime.time(8), day_ends_at=datetime.time(12)
+        )
+        inherits = LeagueFactory(tournament=tournament)
+        client.post(
+            _join_url(code),
+            {"first_name": "Grace", "last_name": "Hopper", "leagues": [early.pk, inherits.pk]},
+        )
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+        windows = Referee.objects.get(user=joiner).availability.order_by("starts_at")
+        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
+        assert [(w.starts_at.astimezone(tz), w.ends_at.astimezone(tz)) for w in windows] == [
+            (
+                datetime.datetime.combine(day, datetime.time(8), tzinfo=tz),
+                datetime.datetime.combine(day, datetime.time(17), tzinfo=tz),
+            )
+            for day in days
+        ]
+
+    def test_join_without_a_time_window_adds_no_availability(
+        self, client, joiner, tournament, code
+    ):
+        client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert not Referee.objects.get(user=joiner).availability.exists()
+
+    def test_availability_is_part_of_the_join_transaction(
+        self, client, joiner, tournament, code, monkeypatch
+    ):
+        def fail(referee, leagues):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
+        with pytest.raises(RuntimeError):
+            client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert not Referee.objects.exists()
+        assert not TournamentMembership.objects.filter(user=joiner).exists()
 
     def test_leagues_are_required_when_the_tournament_has_any(
         self, client, joiner, tournament, code

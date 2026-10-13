@@ -22,6 +22,7 @@ from core.mixins import HostRequiredMixin
 from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
 from core.ratelimit import client_ip
 from soccer.models import Referee, RefereeLeagueEligibility
+from soccer.models.referee import fill_availability_from_time_window
 
 MISS_RATE = "20/h"
 _RATELIMIT_GROUP = "core.join.miss"
@@ -166,11 +167,12 @@ class JoinView(FormView):
                     last_name=data["last_name"],
                     active=True,
                 )
+                leagues = list(data.get("leagues", []))
                 RefereeLeagueEligibility.objects.bulk_create(
-                    RefereeLeagueEligibility(referee=referee, league=league)
-                    for league in data.get("leagues", [])
+                    RefereeLeagueEligibility(referee=referee, league=league) for league in leagues
                 )
                 TournamentMembership.ensure_referee(user, tournament)
+                fill_availability_from_time_window(referee, leagues)
                 _notify_hosts(tournament, referee, joined_by=user)
         except IntegrityError:
             # A double submit: the first POST already linked this account.

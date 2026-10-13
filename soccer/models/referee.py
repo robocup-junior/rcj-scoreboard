@@ -284,6 +284,39 @@ def has_covering_availability(referee, match) -> bool:
     ).exists()
 
 
+def fill_availability_from_time_window(referee, leagues) -> list[RefereeAvailability]:
+    """Give ``referee`` one availability window per tournament day from the daily hours.
+
+    The window runs from the earliest start to the latest end of the chosen
+    ``leagues``' time windows (each a league's own, else the tournament's), or is
+    the tournament's own window when no leagues are chosen. Nothing is created
+    when no window is set. Days on which the referee already has an overlapping
+    window are skipped, so running it again adds nothing. Call it inside the
+    caller's transaction.
+    """
+    tournament = referee.tournament
+    leagues = list(leagues)
+    sources = (
+        [league.time_window() for league in leagues] if leagues else [tournament.time_window()]
+    )
+    windows = [window for window in sources if window is not None]
+    if not windows:
+        return []
+    starts_at = min(window.starts_at for window in windows)
+    ends_at = max(window.ends_at for window in windows)
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    taken = list(referee.availability.values_list("starts_at", "ends_at"))
+    new = []
+    for offset in range((tournament.end_date - tournament.start_date).days + 1):
+        day = tournament.start_date + datetime.timedelta(days=offset)
+        start = datetime.datetime.combine(day, starts_at, tzinfo=tz)
+        end = datetime.datetime.combine(day, ends_at, tzinfo=tz)
+        if any(s < end and e > start for s, e in taken):
+            continue
+        new.append(RefereeAvailability(referee=referee, starts_at=start, ends_at=end))
+    return RefereeAvailability.objects.bulk_create(new)
+
+
 def team_conflict_message(referee, match) -> str | None:
     """Names every conflicted side, so a host doesn't fix one and then discover the other."""
     sides = {"home": match.home_team_id, "away": match.away_team_id}

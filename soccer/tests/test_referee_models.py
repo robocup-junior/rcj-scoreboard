@@ -1,6 +1,7 @@
 """Referee, RefereeAvailability, RefereeLeagueEligibility and RefereeTeamConflict."""
 
 import datetime
+import zoneinfo
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -15,6 +16,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
+from soccer.models.referee import fill_availability_from_time_window
 from soccer.tests.factories import (
     RefereeAvailabilityFactory,
     RefereeFactory,
@@ -161,3 +163,89 @@ def test_tournament_delete_cascades_through_referee_graph():
     ref.tournament.delete()
     for model in (Referee, RefereeAvailability, RefereeLeagueEligibility, RefereeTeamConflict):
         assert not model.objects.exists()
+
+
+def _hours(day_starts_at, day_ends_at):
+    """Factory kwargs for a daily window given as whole hours (``None`` for no window)."""
+    if day_starts_at is None:
+        return {"day_starts_at": None, "day_ends_at": None}
+    return {
+        "day_starts_at": datetime.time(day_starts_at),
+        "day_ends_at": datetime.time(day_ends_at),
+    }
+
+
+def _local_windows(referee):
+    """``referee``'s availability as "YYYY-MM-DD HH:MM-HH:MM" in the tournament's timezone."""
+    tz = zoneinfo.ZoneInfo(referee.tournament.timezone)
+    return [
+        f"{w.starts_at.astimezone(tz):%Y-%m-%d %H:%M}-{w.ends_at.astimezone(tz):%H:%M}"
+        for w in referee.availability.order_by("starts_at")
+    ]
+
+
+def _every_day(tournament, hours):
+    span = (tournament.end_date - tournament.start_date).days + 1
+    days = [tournament.start_date + datetime.timedelta(days=n) for n in range(span)]
+    return [f"{day:%Y-%m-%d} {hours}" for day in days]
+
+
+class TestFillAvailabilityFromTimeWindow:
+    def test_without_leagues_it_uses_the_tournament_window_in_its_timezone(self):
+        tournament = TournamentFactory(timezone="America/New_York", **_hours(9, 17))
+        ref = RefereeFactory(tournament=tournament)
+        created = fill_availability_from_time_window(ref, [])
+        assert len(created) == 3
+        assert _local_windows(ref) == _every_day(tournament, "09:00-17:00")
+
+    @pytest.mark.parametrize(
+        ("tournament_hours", "league_hours", "expected"),
+        [
+            # A league without its own window inherits the tournament's.
+            ((9, 17), [(8, 12), (None, None)], "08:00-17:00"),
+            ((None, None), [(10, 12), (13, 18)], "10:00-18:00"),
+            # A league's own window replaces the tournament's.
+            ((9, 17), [(10, 12)], "10:00-12:00"),
+            # Leagues with no window at all don't widen it.
+            ((None, None), [(10, 12), (None, None)], "10:00-12:00"),
+        ],
+    )
+    def test_with_leagues_it_spans_their_windows(self, tournament_hours, league_hours, expected):
+        tournament = TournamentFactory(**_hours(*tournament_hours))
+        leagues = [LeagueFactory(tournament=tournament, **_hours(*h)) for h in league_hours]
+        ref = RefereeFactory(tournament=tournament)
+        fill_availability_from_time_window(ref, leagues)
+        assert _local_windows(ref) == _every_day(tournament, expected)
+
+    def test_unchosen_leagues_do_not_count(self):
+        tournament = TournamentFactory(**_hours(9, 17))
+        chosen = LeagueFactory(tournament=tournament, **_hours(10, 12))
+        LeagueFactory(tournament=tournament, **_hours(6, 22))
+        ref = RefereeFactory(tournament=tournament)
+        fill_availability_from_time_window(ref, [chosen])
+        assert _local_windows(ref) == _every_day(tournament, "10:00-12:00")
+
+    @pytest.mark.parametrize("with_leagues", [False, True])
+    def test_creates_nothing_without_a_window(self, with_leagues):
+        tournament = TournamentFactory()
+        leagues = [LeagueFactory(tournament=tournament)] if with_leagues else []
+        ref = RefereeFactory(tournament=tournament)
+        assert fill_availability_from_time_window(ref, leagues) == []
+        assert not ref.availability.exists()
+
+    def test_skips_days_with_an_overlapping_window_and_repeats_safely(self):
+        tournament = TournamentFactory(**_hours(9, 17))
+        ref = RefereeFactory(tournament=tournament)
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+
+        def at(day, hour):
+            date = tournament.start_date + datetime.timedelta(days=day)
+            return datetime.datetime.combine(date, datetime.time(hour), tzinfo=tz)
+
+        # Day 0 overlaps the 09:00-17:00 window; day 1's evening window doesn't.
+        RefereeAvailability.objects.create(referee=ref, starts_at=at(0, 16), ends_at=at(0, 18))
+        RefereeAvailability.objects.create(referee=ref, starts_at=at(1, 17), ends_at=at(1, 20))
+        created = fill_availability_from_time_window(ref, [])
+        assert [w.starts_at for w in created] == [at(1, 9), at(2, 9)]
+        assert fill_availability_from_time_window(ref, []) == []
+        assert ref.availability.count() == 4
