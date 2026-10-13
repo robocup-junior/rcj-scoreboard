@@ -146,12 +146,14 @@ are #189.
   archived; the dashboard then shows everyone a "Volunteer as a referee" panel
   with the link, a copy button and the QR code (shared `qr_svg`).
 - `/t/<slug>/volunteer/`: login required (the tournament `next` round trip);
-  a private tournament 404s like everywhere else. The form asks for the name,
-  preferred leagues (required when the tournament has leagues) and a note, and
-  toasts the hosts. The page doubles as the status page: pending, or approved
-  with a link to `my-matches/`; after a denial the form comes back. Linked
-  referees are sent to `my-matches/`. Submissions are rate limited per user
-  (10/h).
+  a private tournament 404s like everywhere else. While requests are closed a
+  signed-out visitor sees that before signing in (a printed QR code outlives
+  the setting), with a sign-in link to check an earlier request. The form asks
+  for the name, preferred leagues (required when the tournament has leagues)
+  and a note, and toasts the hosts. The page doubles as the status page:
+  pending, or approved with a link to `my-matches/`; after a denial the form
+  comes back. Linked referees are sent to `my-matches/`. Submissions are rate
+  limited per user (10/h).
 - Referee list (hosts): "Pending volunteer requests" with Approve / Deny; the
   dashboard shows hosts the pending count. Approve runs under a row lock and
   enlists the user exactly like the join link (`enlist_referee`), or only

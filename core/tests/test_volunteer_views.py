@@ -103,6 +103,23 @@ class TestAccess:
         assert b'name="first_name"' not in response.content
         assert not VolunteerRequest.objects.exists()
 
+    @pytest.mark.parametrize("state", ["setting_off", "archived"])
+    def test_closed_shows_before_signing_in(self, client, public_tournament, state):
+        """A stale printed QR code says so without a sign-in round trip through the inbox."""
+        if state == "setting_off":
+            public_tournament.accept_volunteer_requests = False
+        else:
+            public_tournament.is_archived = True
+        public_tournament.save()
+        url = _url(public_tournament)
+        response = client.get(url)
+        assert response.status_code == 404
+        html = response.content.decode()
+        assert "not taking volunteer requests" in html
+        assert 'name="first_name"' not in html
+        # Someone who already asked can still sign in to see their request.
+        assert f'href="{reverse("accounts:login")}?next={quote(url)}"' in html
+
     def test_missing_tournament_404s(self, client, volunteer):
         url = reverse("tournament:volunteer_request", kwargs={"slug": "nope"})
         assert client.get(url).status_code == 404

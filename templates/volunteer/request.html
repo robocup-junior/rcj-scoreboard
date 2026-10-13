@@ -75,6 +75,12 @@
         {{ tournament.name }} is not taking volunteer requests right now.
         If you were given a referee join link or code, use that instead.
       </p>
+      {% if not request.user.is_authenticated %}
+        <p class="mb-0">
+          Already sent a request?
+          <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Sign in to see it</a>.
+        </p>
+      {% endif %}
     {% else %}
       <p>
         Ask the hosts of {{ tournament.name }} to add you as a referee. You are

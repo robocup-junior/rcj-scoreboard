@@ -63,8 +63,18 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
     template_name = "volunteer/request.html"
     form_class = VolunteerRequestForm
 
+    def dispatch(self, request, *args, **kwargs):
+        # Closed reads the same for everyone, so a stale printed QR code says so before
+        # the sign-in round trip through the visitor's inbox.
+        if not request.user.is_authenticated and not self.tournament.accepts_volunteer_requests:
+            self.ensure_visible(request)
+            return self._render(status=404, closed=True)
+        return super().dispatch(request, *args, **kwargs)
+
     @cached_property
     def latest_request(self) -> VolunteerRequest | None:
+        if not self.request.user.is_authenticated:
+            return None
         return self.tournament.volunteer_requests.filter(user=self.request.user).first()
 
     def _status_response(self):
