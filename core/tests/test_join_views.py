@@ -9,6 +9,7 @@ from urllib.parse import quote
 import django_ratelimit.core
 import pytest
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.urls import reverse
 
 from core.models import PendingToast, TournamentMembership
@@ -250,6 +251,20 @@ class TestJoinPage:
         response = client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
         assert response["Location"] == _my_matches(tournament)
         assert Referee.objects.filter(user=joiner).count() == 1
+
+    def test_any_other_integrity_error_is_not_passed_off_as_a_double_submit(
+        self, client, joiner, tournament, code, monkeypatch
+    ):
+        """E.g. a league deleted mid-join: the join rolled back, so my-matches would 404."""
+
+        def clash(referee, leagues):
+            raise IntegrityError("soccer_refereeavail_ends_after_start")
+
+        monkeypatch.setattr(join_views, "fill_availability_from_time_window", clash)
+        with pytest.raises(IntegrityError):
+            client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        assert not Referee.objects.exists()
+        assert not TournamentMembership.objects.filter(user=joiner).exists()
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")

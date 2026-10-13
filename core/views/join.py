@@ -175,8 +175,11 @@ class JoinView(FormView):
                 fill_availability_from_time_window(referee, leagues)
                 _notify_hosts(tournament, referee, joined_by=user)
         except IntegrityError:
-            # A double submit: the first POST already linked this account.
-            return self._my_matches()
+            # A double submit: the first POST already linked this account. Any other
+            # clash rolled the join back, so my-matches would 404 on a private tournament.
+            if tournament.referees.filter(user=user).exists():
+                return self._my_matches()
+            raise
         messages.success(self.request, f"You joined {tournament.name} as a referee.")
         return self._my_matches()
 
