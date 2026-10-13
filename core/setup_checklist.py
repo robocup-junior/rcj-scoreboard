@@ -37,7 +37,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
             title="Leagues",
             hint="Pick the leagues played at this tournament.",
             count=tournament.leagues.count(),
-            url=reverse("tournament:league_list", kwargs={"slug": slug}),
+            url=reverse("tournament:league_select", kwargs={"slug": slug}),
         ),
         SetupStep(
             key="fields",

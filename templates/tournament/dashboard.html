@@ -122,8 +122,12 @@
       Leagues <span class="muted">· {{ leagues|length }}</span>
     </div>
     {% if can_edit %}
-      <a class="btn btn-sm btn-primary"
-         href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+      <span class="d-inline-flex gap-2">
+        <a class="btn btn-sm"
+           href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
+        <a class="btn btn-sm btn-primary"
+           href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+      </span>
     {% endif %}
   </div>
   {% if leagues %}
@@ -141,7 +145,8 @@
     <div class="panel-empty">
       No leagues yet.
       {% if can_edit %}
-        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create one</a>.
+        <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose from the RCJ leagues</a>
+        or <a href="{% url 'tournament:league_create' slug=tournament.slug %}">create one</a>.
       {% endif %}
     </div>
   {% endif %}

@@ -1,11 +1,13 @@
-"""League list / detail / CRUD / reorder views."""
+"""League list / detail / CRUD / reorder views, plus the catalog league picker."""
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
-from django.db import transaction
-from django.db.models import Exists, F, OuterRef
+from django.contrib import messages
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Exists, F, OuterRef
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
@@ -13,10 +15,11 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
+from core.league_catalog import CATALOG, CatalogLeague
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, StageEntry, StageRound
 from core.scopes import can_edit_tournament
-from core.views.ordering import AppendOrderMixin, ReorderMixin
+from core.views.ordering import AppendOrderMixin, ReorderMixin, _lock, _max_order
 from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
 from soccer.models import (
@@ -279,3 +282,156 @@ class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
 
 class LeagueReorderView(HostRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
     pass
+
+
+@dataclass
+class _PickerRow:
+    """One catalog league on the picker, with the tournament's matching league if any."""
+
+    entry: CatalogLeague
+    league: League | None = None
+    # Why the box cannot be changed: the league is in use, or its name is taken.
+    blocked: str = ""
+    checked: bool = False
+
+    @property
+    def disabled(self) -> bool:
+        return not self.entry.selectable or bool(self.blocked)
+
+    @property
+    def abbrev(self) -> str:
+        return self.league.abbrev if self.league else self.entry.abbrev
+
+    @property
+    def name(self) -> str:
+        return self.league.name if self.league else self.entry.name
+
+
+def _in_use(league) -> str:
+    """Why unticking ``league`` must not delete it ("" when nothing hangs off it)."""
+    counts = [
+        (league.team_count, "team(s)"),
+        (league.stage_count, "stage(s)"),
+        (league.field_count, "field(s)"),
+    ]
+    parts = [f"{n} {noun}" for n, noun in counts if n]
+    return f"In use: {', '.join(parts)}." if parts else ""
+
+
+def _with_usage(leagues):
+    return leagues.annotate(
+        team_count=Count("teams", distinct=True),
+        stage_count=Count("stages", distinct=True),
+        field_count=Count("fields", distinct=True),
+    )
+
+
+def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League]]:
+    """Catalog rows plus the tournament's leagues that match no catalog entry.
+
+    A league matches an entry by abbrev, or failing that by name (ignoring
+    case), so a hand-made "Soccer Open" with another abbrev still counts.
+    ``ticked`` (submitted abbrevs) overrides the stored state of free rows.
+    """
+    leagues = list(_with_usage(tournament.leagues.all()).order_by("order", "name"))
+    by_abbrev = {league.abbrev.upper(): league for league in leagues}
+    by_name = {league.name.casefold(): league for league in leagues}
+    rows = [_PickerRow(entry) for entry in CATALOG]
+    claimed = set()
+    # Abbrev matches first, so an earlier entry's name match cannot steal one.
+    for row in rows:
+        league = by_abbrev.get(row.entry.abbrev)
+        if league is not None:
+            row.league = league
+            claimed.add(league.pk)
+    for row in rows:
+        league = by_name.get(row.entry.name.casefold())
+        if row.league is None and league is not None and league.pk not in claimed:
+            row.league = league
+            claimed.add(league.pk)
+    for row in rows:
+        if row.league is not None:
+            row.blocked = _in_use(row.league)
+        else:
+            taken = by_abbrev.get(row.entry.abbrev) or by_name.get(row.entry.name.casefold())
+            if taken is not None:
+                row.blocked = f"{taken.abbrev} ({taken.name}) already uses this name or abbrev."
+        row.checked = row.league is not None
+        if ticked is not None and not row.disabled:
+            row.checked = row.entry.abbrev in ticked
+    custom = [league for league in leagues if league.pk not in claimed]
+    return rows, custom
+
+
+class LeagueSelectView(HostRequiredMixin, TemplateView):
+    """Tick catalog leagues to create them; untick an unused one to delete it.
+
+    Disabled rows (other apps, leagues in use, taken names) never change, so a
+    tampered POST for them is ignored. Custom leagues are listed read-only.
+    """
+
+    template_name = "league/select.html"
+
+    def get_context_data(self, ticked=None, errors=(), **kwargs):
+        rows, custom = _picker_rows(self.tournament, ticked)
+        return super().get_context_data(
+            rows=rows, custom_leagues=custom, errors=list(errors), **kwargs
+        )
+
+    def post(self, request, *args, **kwargs):
+        ticked = set(request.POST.getlist("leagues"))
+        try:
+            with transaction.atomic():
+                _lock(self.tournament)
+                rows = [row for row in _picker_rows(self.tournament)[0] if row.entry.selectable]
+                errors = [
+                    f"Can't add {row.entry.name}: {row.blocked}"
+                    for row in rows
+                    if row.entry.abbrev in ticked and row.league is None and row.blocked
+                ]
+                if not errors:
+                    removed, kept = self._delete_unticked(rows, ticked)
+                    added = self._create_ticked(rows, ticked)
+        except IntegrityError:
+            errors = ["Another change to these leagues just happened. Check them and try again."]
+        if errors:
+            return self.render_to_response(self.get_context_data(ticked=ticked, errors=errors))
+        changes = [
+            f"{verb} {', '.join(abbrevs)}."
+            for verb, abbrevs in (("Added", added), ("Removed", removed))
+            if abbrevs
+        ]
+        if changes:
+            messages.success(request, " ".join(changes))
+        if kept:
+            messages.warning(request, f"Kept {', '.join(kept)}: in use since the page loaded.")
+        if not changes and not kept:
+            messages.info(request, "No changes to the leagues.")
+        return redirect("tournament:league_list", slug=self.tournament.slug)
+
+    def _delete_unticked(self, rows, ticked) -> tuple[list[str], list[str]]:
+        removed, kept = [], []
+        for row in rows:
+            if row.league is None or row.blocked or row.entry.abbrev in ticked:
+                continue
+            # Lock the row, then recount: as in LeagueDeleteView, a team added
+            # since the counts were read must stop the delete.
+            if not list(League.objects.select_for_update().filter(pk=row.league.pk)):
+                continue
+            league = _with_usage(League.objects.filter(pk=row.league.pk)).get()
+            if _in_use(league):
+                kept.append(league.abbrev)
+            else:
+                league.delete()
+                removed.append(league.abbrev)
+        return removed, kept
+
+    def _create_ticked(self, rows, ticked) -> list[str]:
+        """Append newly ticked leagues after the existing ones, in catalog order."""
+        new = [row.entry for row in rows if row.league is None and row.entry.abbrev in ticked]
+        start = _max_order(self.tournament.leagues.all()) + 1
+        for order, entry in enumerate(new, start=start):
+            League.objects.create(
+                tournament=self.tournament, name=entry.name, abbrev=entry.abbrev, order=order
+            )
+        return [entry.abbrev for entry in new]

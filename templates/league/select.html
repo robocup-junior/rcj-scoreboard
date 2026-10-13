@@ -1,0 +1,72 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  Catalog league picker (core.views.league.LeagueSelectView). ``rows`` are
+  _PickerRow objects; disabled rows are never posted, so they never change.
+{% endcomment %}
+
+{% block tournament_content %}
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb mb-0 small">
+    <li class="breadcrumb-item">
+      <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">Choose leagues</li>
+  </ol>
+</nav>
+
+<h2 class="h4 mb-2">Choose leagues</h2>
+<p class="text-muted">
+  Tick the leagues played at this tournament. Unticking a league removes it,
+  as long as it has no teams, stages or fields yet.
+</p>
+
+{% if errors %}
+  <div class="alert alert-danger" role="alert">
+    <ul class="mb-0">
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+<form method="post">
+  {% csrf_token %}
+  <ul class="list-group mb-3">
+    {% for row in rows %}
+      <li class="list-group-item">
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" name="leagues"
+                 value="{{ row.entry.abbrev }}" id="league-{{ row.entry.abbrev }}"
+                 {% if row.checked %}checked{% endif %}
+                 {% if row.disabled %}disabled{% endif %}
+                 {% if row.blocked %}aria-describedby="league-{{ row.entry.abbrev }}-note"{% endif %}>
+          <label class="form-check-label" for="league-{{ row.entry.abbrev }}">
+            <strong>{{ row.abbrev }}</strong> — {{ row.name }}
+          </label>
+          {% if not row.entry.selectable %}<span class="pill mute">coming soon</span>{% endif %}
+          {% if row.blocked %}
+            <div class="form-text" id="league-{{ row.entry.abbrev }}-note">{{ row.blocked }}</div>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if custom_leagues %}
+    <h3 class="h6">Other leagues</h3>
+    <p class="text-muted small mb-2">Added with New league. Edit or delete them from the league list.</p>
+    <ul class="list-group mb-3">
+      {% for league in custom_leagues %}
+        <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <div class="d-flex gap-2 flex-wrap">
+    <button type="submit" class="btn btn-primary">Save leagues</button>
+    <a class="btn btn-outline-secondary"
+       href="{% url 'tournament:league_list' slug=tournament.slug %}">Cancel</a>
+    <a class="btn btn-outline-secondary ms-auto"
+       href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  </div>
+</form>
+{% endblock %}

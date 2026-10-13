@@ -150,6 +150,7 @@ urlpatterns = [
     ),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
+    path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
