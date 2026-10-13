@@ -13,12 +13,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='league',
             name='day_ends_at',
-            field=models.TimeField(blank=True, help_text="When play ends each day. Blank uses the tournament's.", null=True),
+            field=models.TimeField(blank=True, help_text='When play ends each day.', null=True),
         ),
         migrations.AddField(
             model_name='league',
             name='day_starts_at',
-            field=models.TimeField(blank=True, help_text="When play starts each day. Blank uses the tournament's.", null=True),
+            field=models.TimeField(blank=True, help_text="When play starts each day. Set both times to give this league its own hours, or leave both blank to use the tournament's.", null=True),
         ),
         migrations.AddField(
             model_name='tournament',

@@ -397,13 +397,16 @@ class League(models.Model):
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
     )
-    # NULL day bounds inherit the tournament's daily window.
+    # NULL day bounds inherit the tournament's daily window; it is both or neither.
     day_starts_at = models.TimeField(
-        null=True, blank=True, help_text="When play starts each day. Blank uses the tournament's."
+        null=True,
+        blank=True,
+        help_text=(
+            "When play starts each day. Set both times to give this league its own hours, "
+            "or leave both blank to use the tournament's."
+        ),
     )
-    day_ends_at = models.TimeField(
-        null=True, blank=True, help_text="When play ends each day. Blank uses the tournament's."
-    )
+    day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

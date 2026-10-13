@@ -163,3 +163,20 @@ class TestForms:
         response = host_client.post(url, {**data, "day_ends_at": "16:00"})
         assert response.status_code == 200
         assert "day_starts_at" in response.context["form"].errors
+
+    @pytest.mark.parametrize("page", ["league_create", "league_edit"])
+    def test_league_form_says_both_or_neither_and_shows_the_tournament_s_hours(
+        self, host_client, league, page
+    ):
+        tournament = league.tournament
+        kwargs = {"slug": tournament.slug}
+        if page == "league_edit":
+            kwargs["abbrev"] = league.abbrev
+        url = reverse(f"tournament:{page}", kwargs=kwargs)
+
+        help_text = host_client.get(url).context["form"]["day_starts_at"].help_text
+        assert "Set both times" in help_text
+        assert help_text.endswith("leave both blank to use the tournament's (not set).")
+
+        Tournament.objects.filter(pk=tournament.pk).update(day_starts_at=NINE, day_ends_at=FIVE_PM)
+        assert "(09:00-17:00)." in host_client.get(url).content.decode()

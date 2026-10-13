@@ -274,7 +274,7 @@ class LeagueForm(forms.ModelForm):
         labels = _DAY_WINDOW_LABELS
         widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
@@ -284,6 +284,11 @@ class LeagueForm(forms.ModelForm):
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
                         self.initial.setdefault(field_name, default)
+        if tournament is not None:
+            # "...leave both blank to use the tournament's (09:00-17:00)."
+            field = self.fields["day_starts_at"]
+            window = tournament.time_window() or "not set"
+            field.help_text = f"{field.help_text.removesuffix('.')} ({window})."
 
     def clean(self):
         return clean_league_type_scoring(

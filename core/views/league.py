@@ -150,6 +150,9 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
         "A league with this name or abbrev already exists. Try a different value."
     )
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
 
