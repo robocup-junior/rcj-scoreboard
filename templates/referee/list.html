@@ -53,6 +53,18 @@
           use to add themselves as referees.
         </p>
       {% endif %}
+      <p class="form-text mb-0 mt-2">
+        {% if not tournament.show_join_link_to_members %}
+          Only hosts see the link, on this page.
+        {% elif join_link %}
+          Hosts, editors and referees of this tournament also see it on its main
+          page, even referees you deactivate or delete.
+        {% else %}
+          Once it is on, hosts, editors and referees of this tournament also see
+          it on its main page.
+        {% endif %}
+        <a href="{% url 'tournament:edit' slug=tournament.slug %}">Change who sees it</a>.
+      </p>
     </div>
   </div>
   <script src="{% static 'js/join_link.js' %}" defer></script>

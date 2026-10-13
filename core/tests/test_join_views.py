@@ -384,6 +384,25 @@ class TestHostPanel:
         assert 'value="enable"' in html
         assert QR_MARKER not in html
 
+    @pytest.mark.parametrize(
+        ("members", "joining", "note"),
+        [
+            (True, True, "also see it on its main page, even referees you deactivate or delete"),
+            (True, False, "Once it is on, hosts, editors and referees"),
+            (False, True, "Only hosts see the link, on this page."),
+            (False, False, "Only hosts see the link, on this page."),
+        ],
+    )
+    def test_says_who_else_sees_the_link(self, client_for, tournament, members, joining, note):
+        tournament.show_join_link_to_members = members
+        tournament.save(update_fields=["show_join_link_to_members"])
+        if joining:
+            tournament.rotate_join_code()
+        html = " ".join(self._html(client_for("host"), tournament).split())
+        assert note in html
+        edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+        assert f'<a href="{edit_url}">Change who sees it</a>' in html
+
 
 class TestDashboardInvite:
     def _html(self, client, tournament):
