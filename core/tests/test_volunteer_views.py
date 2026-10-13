@@ -2,6 +2,7 @@
 
 import datetime
 import logging
+import re
 import time
 import types
 import zoneinfo
@@ -642,3 +643,12 @@ class TestTournamentPage:
         assert "Invite referees" in html and "Volunteer as a referee" in html
         assert html.count('class="join-qr-svg"') == 2
         assert html.count("js/join_link.js") == 1
+
+    def test_each_qr_code_says_which_link_it_is(self, client_for, public_tournament):
+        """Both codes on one page need distinct accessible names for screen readers."""
+        public_tournament.rotate_join_code()
+        html = self._html(client_for("referee"), public_tournament)
+        assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
+            "QR code for the referee join link",
+            "QR code for the volunteer request link",
+        ]

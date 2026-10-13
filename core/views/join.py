@@ -29,15 +29,16 @@ _RATELIMIT_GROUP = "core.join.miss"
 
 
 @lru_cache(maxsize=128)
-def qr_svg(url) -> SafeString:
+def qr_svg(url, *, title) -> SafeString:
     """An inline SVG QR code for ``url``, styled by ``.join-qr-svg``.
 
-    Cached: a public tournament page draws the same code on every view.
+    ``title`` is its accessible name; a page can show more than one code, so say
+    which link it is. Cached: a public tournament page draws the same code on every view.
     """
     qr = segno.make(url, error="m")
-    # Safe: segno emits only path data for the modules plus our fixed title.
+    # Safe: segno emits only path data for the modules plus the title, which it escapes.
     svg = qr.svg_inline(
-        scale=4, border=4, light="#fff", omitsize=True, svgclass="join-qr-svg", title="QR code"
+        scale=4, border=4, light="#fff", omitsize=True, svgclass="join-qr-svg", title=title
     )
     return mark_safe(svg)
 
@@ -51,7 +52,7 @@ def join_link(request, tournament) -> dict | None:
         "url": url,
         "entry_url": request.build_absolute_uri(reverse("core:join")),
         "code": tournament.join_code,
-        "qr_svg": qr_svg(url),
+        "qr_svg": qr_svg(url, title="QR code for the referee join link"),
     }
 
 
