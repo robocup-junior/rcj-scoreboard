@@ -248,6 +248,7 @@ class TestStatus:
         VolunteerRequestFactory(tournament=public_tournament, user=volunteer, status="denied")
         response = client.get(_url(public_tournament))
         assert b"declined your request" in response.content
+        assert b"You can send a new one" in response.content
         assert b'name="first_name"' in response.content
         client.post(_url(public_tournament), _payload())
         assert list(
