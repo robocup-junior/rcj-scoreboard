@@ -1,5 +1,7 @@
 """The dashboard setup checklist: step state, visibility and the hide / show toggle."""
 
+import datetime
+
 import pytest
 from django.urls import reverse
 
@@ -17,11 +19,12 @@ def _steps(tournament):
 
 def test_new_tournament_has_nothing_done_and_blocked_league_steps(tournament):
     steps = _steps(tournament)
-    assert list(steps) == ["leagues", "fields", "referees", "teams", "stages"]
+    assert list(steps) == ["leagues", "time_window", "fields", "referees", "teams", "stages"]
     assert not any(step.done for step in steps.values())
     assert steps["fields"].url is None
     assert steps["stages"].url is None
     assert not steps["referees"].required
+    assert not steps["time_window"].required
     assert not is_complete(list(steps.values()))
 
 
@@ -46,6 +49,15 @@ def test_required_steps_alone_complete_it(tournament, league):
     assert is_complete(steps)
 
 
+def test_time_window_step_shows_the_window(tournament):
+    tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+    tournament.save()
+    step = _steps(tournament)["time_window"]
+    assert step.done
+    assert step.display == "09:00-17:00"
+    assert step.url == reverse("tournament:edit", kwargs={"slug": tournament.slug})
+
+
 def test_referees_are_counted(tournament):
     RefereeFactory(tournament=tournament)
     assert _steps(tournament)["referees"].done
@@ -59,6 +71,12 @@ class TestDashboard:
     def test_only_hosts_see_it(self, client_for, tournament, role, shown):
         body = client_for(role).get(self._url(tournament)).content
         assert (b"Get set up" in body) is shown
+
+    def test_time_window_step_shows_the_hours(self, host_client, tournament):
+        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
+        tournament.save()
+        body = host_client.get(self._url(tournament)).content.decode()
+        assert '<span class="setup-step-count mono">09:00-17:00</span>' in body
 
     def test_hidden_once_complete(self, client_for, tournament, league):
         FieldFactory(tournament=tournament)

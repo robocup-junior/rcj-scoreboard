@@ -69,6 +69,11 @@ stage_patterns = [
 field_patterns = [
     path("", field.FieldListView.as_view(), name="field_list"),
     path("new/", field.FieldCreateView.as_view(), name="field_create"),
+    path(
+        "fill-availability/",
+        field.FieldFillAvailabilityView.as_view(),
+        name="field_fill_availability",
+    ),
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),

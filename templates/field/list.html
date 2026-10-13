@@ -45,6 +45,30 @@
     </tbody>
   </table>
   </div>
+  {% if can_edit %}
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+      {% if time_window %}
+        <form method="post" class="d-inline"
+              action="{% url 'tournament:field_fill_availability' slug=tournament.slug abbrev=league.abbrev %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-primary"
+                  aria-describedby="fill-availability-hint">Fill availability from time window</button>
+        </form>
+        <span class="text-muted small" id="fill-availability-hint">
+          Adds {{ time_window }} on each tournament day a field has no window yet.
+        </span>
+      {% else %}
+        <button type="button" class="btn btn-sm btn-outline-primary" disabled
+                aria-describedby="fill-availability-hint">Fill availability from time window</button>
+        <span class="text-muted small" id="fill-availability-hint">
+          Set the daily hours on the
+          <a href="{% url 'tournament:edit' slug=tournament.slug %}">tournament</a> or
+          <a href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">this league</a>
+          first.
+        </span>
+      {% endif %}
+    </div>
+  {% endif %}
 {% else %}
   <p class="text-muted">
     No fields yet.

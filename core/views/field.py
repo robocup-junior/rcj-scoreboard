@@ -5,19 +5,22 @@ so universal (no-league) fields stay hidden and a corrupt cross-tournament
 M2M row cannot leak a foreign field.
 """
 
+import datetime
 from functools import cached_property
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count
-from django.shortcuts import get_object_or_404
-from django.views.generic import ListView, TemplateView
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import Field
+from core.models import Field, Tournament
 from core.nav import NextUrlMixin, safe_next_url
+from soccer.models import FieldAvailability
 
 
 class _FieldScopedMixin(LeagueScopedMixin):
@@ -38,6 +41,54 @@ class FieldListView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, ListVi
 
     def get_queryset(self):
         return self.league_fields().annotate(availability_count=Count("availability"))
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(time_window=self.league.time_window(), **kwargs)
+
+
+class FieldFillAvailabilityView(HostRequiredMixin, _FieldScopedMixin, View):
+    """POST: give each of this league's fields the league's daily window on every
+    tournament day it has no window yet. Repeating it adds nothing new.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        list_url = self.url("tournament:field_list")
+        window = self.league.time_window()
+        if window is None:
+            messages.error(request, "Set the daily hours on the tournament or this league first.")
+            return redirect(list_url)
+        with transaction.atomic():
+            # The tournament row lock serialises double submits; reading the
+            # dates under it also picks up an edit made since the page loaded.
+            tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+            span = (tournament.end_date - tournament.start_date).days + 1
+            days = [tournament.start_date + datetime.timedelta(days=n) for n in range(span)]
+            fields = list(self.league_fields())
+            taken = set(
+                FieldAvailability.objects.filter(field__in=fields, date__in=days).values_list(
+                    "field_id", "date"
+                )
+            )
+            new = [
+                FieldAvailability(
+                    field=field, date=day, starts_at=window.starts_at, ends_at=window.ends_at
+                )
+                for day in days
+                for field in fields
+                if (field.pk, day) not in taken
+            ]
+            FieldAvailability.objects.bulk_create(new)
+        if not fields:
+            messages.info(request, "This league has no fields yet.")
+            return redirect(list_url)
+        skipped = len(days) * len(fields) - len(new)
+        text = f"Added {len(new)} availability window(s) of {window}."
+        if skipped:
+            text += f" Skipped {skipped} field-day(s) that already had a window."
+        messages.success(request, text)
+        return redirect(list_url)
 
 
 class FieldDetailView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, TemplateView):

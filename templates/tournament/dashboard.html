@@ -52,7 +52,7 @@
             </div>
             <div class="setup-step-hint">{{ step.hint }}</div>
           </div>
-          <span class="setup-step-count mono">{{ step.count }}</span>
+          <span class="setup-step-count mono">{{ step.display|default:step.count }}</span>
         </li>
       {% endfor %}
     </ol>

@@ -16,6 +16,8 @@ class SetupStep:
     # None while an earlier step blocks this one (e.g. fields need a league to live under).
     url: str | None
     required: bool = True
+    # Shown instead of ``count`` when set, e.g. "09:00-17:00".
+    display: str = ""
 
     @property
     def done(self) -> bool:
@@ -25,6 +27,7 @@ class SetupStep:
 def checklist(tournament: Tournament) -> list[SetupStep]:
     slug = tournament.slug
     first_league = tournament.leagues.order_by("order", "name").first()
+    window = tournament.time_window()
 
     def league_url(name):
         if first_league is None:
@@ -38,6 +41,15 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
             hint="Pick the leagues played at this tournament.",
             count=tournament.leagues.count(),
             url=reverse("tournament:league_select", kwargs={"slug": slug}),
+        ),
+        SetupStep(
+            key="time_window",
+            title="Time window",
+            hint="Set the hours play runs each day, so field availability can be filled in.",
+            count=int(window is not None),
+            url=reverse("tournament:edit", kwargs={"slug": slug}),
+            required=False,
+            display=str(window) if window else "",
         ),
         SetupStep(
             key="fields",
