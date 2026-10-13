@@ -122,7 +122,8 @@ class TestJoinPage:
         html = client.get(_join_url(code)).content.decode()
         assert tournament.name in html
         assert 'value="Grace"' in html and 'value="Hopper"' in html
-        assert "Infrared" in html
+        # The checkbox says just the league; the heading already names the tournament.
+        assert '<label class="form-check-label" for="id_leagues_0">Infrared</label>' in html
 
     def test_join_creates_referee_eligibility_membership_and_toasts(
         self, client, joiner, tournament, code

@@ -89,6 +89,8 @@ class JoinForm(forms.Form):
         leagues = tournament.leagues.order_by("order", "abbrev")
         if leagues.exists():
             self.fields["leagues"].queryset = leagues
+            # League.__str__ appends the tournament, which the page heading already names.
+            self.fields["leagues"].label_from_instance = lambda league: league.name
         else:
             del self.fields["leagues"]
 
