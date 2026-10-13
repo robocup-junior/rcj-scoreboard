@@ -31,7 +31,7 @@ from soccer.models.referee import (
     RefereeTeamConflict,
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
-from soccer.models.schedule import ScheduleTemplate, VenueAvailability
+from soccer.models.schedule import FieldAvailability, ScheduleTemplate
 
 __all__ = [
     "SOCCER_LEAGUE_APP",
@@ -41,6 +41,7 @@ __all__ = [
     "SUPPORTED_RR_LEGS",
     "SUPPORTED_SE_BRACKET_SIZES",
     "_SOCCER_TYPE_FIELD",
+    "FieldAvailability",
     "Inspection",
     "InspectionMeasurement",
     "LeagueInspectionProfile",
@@ -57,7 +58,6 @@ __all__ = [
     "RobotPhoto",
     "ScheduleTemplate",
     "SoccerStageConfig",
-    "VenueAvailability",
     "max_rounds_for",
     "robot_photo_path",
 ]

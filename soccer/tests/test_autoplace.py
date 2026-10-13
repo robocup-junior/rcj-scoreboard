@@ -10,12 +10,12 @@ from django.utils import timezone
 
 from core.models import Stage, Tournament
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer import scheduling
 from soccer.models import Match, MatchReferee, ScheduleTemplate
@@ -25,7 +25,7 @@ from soccer.tests.scheduling_helpers import (
     MIN25,
     at,
     eligible_referee,
-    open_venue,
+    open_field,
     pending_match,
     scheduled_match,
 )
@@ -34,8 +34,8 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def venue(tournament):
-    return open_venue(tournament)
+def field(tournament):
+    return open_field(tournament)
 
 
 @pytest.fixture
@@ -89,8 +89,8 @@ def test_unknown_mode_raises(stage):
         scheduling.autoplace_stage(stage, mode="bogus")
 
 
-def test_places_every_match_across_venues_and_rerun_is_a_no_op(tournament, league, stage):
-    venues = [open_venue(tournament), open_venue(tournament)]
+def test_places_every_match_across_fields_and_rerun_is_a_no_op(tournament, league, stage):
+    fields = [open_field(tournament), open_field(tournament)]
     for _ in range(2):
         eligible_referee(league)
     teams = [TeamFactory(league=league) for _ in range(3)]
@@ -106,24 +106,24 @@ def test_places_every_match_across_venues_and_rerun_is_a_no_op(tournament, leagu
     for m in matches:
         m.refresh_from_db()
         assert m.scheduled_start is not None
-        assert m.venue in venues
+        assert m.field in fields
         assert MatchReferee.objects.filter(match=m).count() == 1
     before = _starts(matches)
     assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0
     assert _starts(matches) == before
 
 
-def test_report_carries_placement_details(tournament, stage, venue, ref):
+def test_report_carries_placement_details(tournament, stage, field, ref):
     match = pending_match(stage)
     report = scheduling.autoplace_stage(stage)
     [placement] = report.placed
     assert placement.match == match
     assert placement.start == at(tournament, 9)
-    assert placement.venue == venue
+    assert placement.field == field
     assert placement.assignments == [(ref, MatchReferee.Role.MAIN)]
 
 
-def test_dry_run_matches_real_run_and_writes_nothing(stage, venue, ref):
+def test_dry_run_matches_real_run_and_writes_nothing(stage, field, ref):
     teams = [TeamFactory(league=stage.league) for _ in range(3)]
     for h, a in [(0, 1), (0, 2), (1, 2)]:
         pending_match(stage, home_team=teams[h], away_team=teams[a])
@@ -145,7 +145,7 @@ def test_dry_run_matches_real_run_and_writes_nothing(stage, venue, ref):
     assert len(real.unplaced) == len(dry.unplaced)
 
 
-def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, venue, ref):
+def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, field, ref):
     resolved = pending_match(stage)
     placeholder = pending_match(
         stage, home_team=TeamFactory(league=league), away_team=None, away_placeholder="Winner QF1"
@@ -160,7 +160,7 @@ def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, 
     assert unplaced.detail == {}
 
     resolved.refresh_from_db()
-    first_slot = (resolved.scheduled_start, resolved.venue_id)
+    first_slot = (resolved.scheduled_start, resolved.field_id)
     placeholder.away_team = TeamFactory(league=league)
     placeholder.away_placeholder = ""
     placeholder.save()
@@ -169,24 +169,24 @@ def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, 
     placeholder.refresh_from_db()
     resolved.refresh_from_db()
     assert placeholder.scheduled_start is not None
-    assert (resolved.scheduled_start, resolved.venue_id) == first_slot
+    assert (resolved.scheduled_start, resolved.field_id) == first_slot
 
 
-def _no_venue(tournament, league):
+def _no_field(tournament, league):
     pass
 
 
 def _short_window(tournament, league):
-    open_venue(tournament, end=datetime.time(9, 10))
+    open_field(tournament, end=datetime.time(9, 10))
 
 
-def _other_league_venue(tournament, league):
-    open_venue(tournament).leagues.set([LeagueFactory(tournament=tournament)])
+def _other_league_field(tournament, league):
+    open_field(tournament).leagues.set([LeagueFactory(tournament=tournament)])
 
 
-@pytest.mark.parametrize("venue_setup", [_no_venue, _short_window, _other_league_venue])
-def test_no_valid_slot(tournament, league, stage, ref, venue_setup):
-    venue_setup(tournament, league)
+@pytest.mark.parametrize("field_setup", [_no_field, _short_window, _other_league_field])
+def test_no_valid_slot(tournament, league, stage, ref, field_setup):
+    field_setup(tournament, league)
     pending_match(stage)
     report = scheduling.autoplace_stage(stage)
     assert report.placed_count == 0
@@ -195,16 +195,16 @@ def test_no_valid_slot(tournament, league, stage, ref, venue_setup):
     assert unplaced.detail == {}
 
 
-def test_venue_listing_several_leagues_accepts_each(tournament, league, stage, venue, ref):
-    venue.leagues.set([LeagueFactory(tournament=tournament), league])
+def test_field_listing_several_leagues_accepts_each(tournament, league, stage, field, ref):
+    field.leagues.set([LeagueFactory(tournament=tournament), league])
     match = pending_match(stage)
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
-    assert match.venue == venue
+    assert match.field == field
 
 
 @pytest.mark.parametrize("with_ineligible_ref", [False, True])
-def test_insufficient_referees(tournament, stage, venue, with_ineligible_ref):
+def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
     if with_ineligible_ref:
         eligible_referee(stage.league).league_eligibilities.all().delete()
     match = pending_match(stage)
@@ -217,28 +217,28 @@ def test_insufficient_referees(tournament, stage, venue, with_ineligible_ref):
         "available": 0,
         "required": 1,
         "attempted_start_iso": at(tournament, 9).isoformat(),
-        "attempted_venue_id": venue.id,
-        "attempted_venue_name": venue.name,
+        "attempted_field_id": field.id,
+        "attempted_field_name": field.name,
     }
     match.refresh_from_db()
     assert match.scheduled_start is None
-    assert match.venue is None
+    assert match.field is None
 
 
-def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, venue, ref):
+def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field, ref):
     team = TeamFactory(league=league)
     scheduled_match(
-        StageFactory(league=league), home_team=team, venue=VenueFactory(tournament=tournament)
+        StageFactory(league=league), home_team=team, field=FieldFactory(tournament=tournament)
     )
     match = pending_match(stage, home_team=team)
 
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 25)
-    assert match.venue == venue
+    assert match.field == field
 
 
-def test_venue_break_between_matches(tournament, stage, venue, ref):
+def test_field_break_between_matches(tournament, stage, field, ref):
     tournament.schedule_template.break_between_matches = datetime.timedelta(minutes=15)
     tournament.schedule_template.save()
     matches = [pending_match(stage), pending_match(stage)]
@@ -247,26 +247,26 @@ def test_venue_break_between_matches(tournament, stage, venue, ref):
     assert _starts(matches) == [at(tournament, 9), at(tournament, 9, 40)]
 
 
-def test_byes_are_skipped(league, stage, venue, ref):
+def test_byes_are_skipped(league, stage, field, ref):
     MatchFactory(stage=stage, home_team=TeamFactory(league=league), away_team=None, is_bye=True)
     report = scheduling.autoplace_stage(stage)
     assert report.placed_count == 0
     assert report.unplaced == []
 
 
-def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, venue, ref):
-    match = scheduled_match(stage, venue=venue)
+def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, ref):
+    match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
 
     assert scheduling.autoplace_stage(stage, mode="reset").placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
-    assert match.venue == venue
+    assert match.field == field
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
 @pytest.mark.parametrize("status", ["completed", "forfeited", "cancelled", "withdrawn_forfeit"])
-def test_reset_preserves_terminal_matches(tournament, stage, venue, status):
+def test_reset_preserves_terminal_matches(tournament, stage, field, status):
     result = {}
     if status != "cancelled":
         result = {
@@ -277,20 +277,20 @@ def test_reset_preserves_terminal_matches(tournament, stage, venue, status):
         }
         if status != "completed":
             result.update(home_points=tournament.points_win, away_points=0)
-    match = scheduled_match(stage, venue=venue, status=status, **result)
+    match = scheduled_match(stage, field=field, status=status, **result)
 
     scheduling.autoplace_stage(stage, mode="reset")
 
     match.refresh_from_db()
-    assert (match.scheduled_start, match.venue_id, match.status) == (
+    assert (match.scheduled_start, match.field_id, match.status) == (
         at(tournament, 9),
-        venue.id,
+        field.id,
         status,
     )
 
 
 @pytest.mark.parametrize("with_actor", [True, False])
-def test_audit_entries_carry_the_actor(stage, venue, ref, with_actor):
+def test_audit_entries_carry_the_actor(stage, field, ref, with_actor):
     actor = UserFactory() if with_actor else None
     match = pending_match(stage)
     scheduling.autoplace_stage(stage, actor=actor)
@@ -304,7 +304,7 @@ def test_audit_entries_carry_the_actor(stage, venue, ref, with_actor):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_failure_mid_run_rolls_back_every_write(stage, venue, ref, monkeypatch):
+def test_failure_mid_run_rolls_back_every_write(stage, field, ref, monkeypatch):
     matches = [pending_match(stage), pending_match(stage)]
     real_place = scheduling._place_match
     calls = []
@@ -322,7 +322,7 @@ def test_failure_mid_run_rolls_back_every_write(stage, venue, ref, monkeypatch):
     assert not MatchReferee.objects.exists()
 
 
-def test_two_referees_are_main_then_assistant(league, stage, venue):
+def test_two_referees_are_main_then_assistant(league, stage, field):
     eligible_referee(league)
     eligible_referee(league)
     match = pending_match(stage)
@@ -331,10 +331,10 @@ def test_two_referees_are_main_then_assistant(league, stage, venue):
     assert list(roles.values_list("role", flat=True)) == ["main", "assistant"]
 
 
-def test_prefers_the_less_loaded_referee(tournament, league, stage, venue):
+def test_prefers_the_less_loaded_referee(tournament, league, stage, field):
     busy, idle = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
     prior = scheduled_match(
-        StageFactory(league=league), start=at(tournament, 13), venue=open_venue(tournament)
+        StageFactory(league=league), start=at(tournament, 13), field=open_field(tournament)
     )
     MatchRefereeFactory(match=prior, referee=busy)
     match = pending_match(stage)
@@ -343,25 +343,25 @@ def test_prefers_the_less_loaded_referee(tournament, league, stage, venue):
     assert MatchReferee.objects.get(match=match).referee == idle
 
 
-def test_referee_busy_in_another_stage_is_skipped(tournament, league, stage, venue):
+def test_referee_busy_in_another_stage_is_skipped(tournament, league, stage, field):
     busy, free = eligible_referee(league, last_name="A"), eligible_referee(league, last_name="B")
     other_stage = StageFactory(league=league)
-    MatchRefereeFactory(match=scheduled_match(other_stage, venue=venue), referee=busy)
+    MatchRefereeFactory(match=scheduled_match(other_stage, field=field), referee=busy)
     # Equal load, so only the 09:00 double-booking can push "A" aside.
-    later = scheduled_match(other_stage, start=at(tournament, 13), venue=venue)
+    later = scheduled_match(other_stage, start=at(tournament, 13), field=field)
     MatchRefereeFactory(match=later, referee=free)
-    second_venue = open_venue(tournament)
+    second_field = open_field(tournament)
     match = pending_match(stage)
 
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
-    assert (match.scheduled_start, match.venue) == (at(tournament, 9), second_venue)
+    assert (match.scheduled_start, match.field) == (at(tournament, 9), second_field)
     assert MatchReferee.objects.get(match=match).referee == free
 
 
 def test_every_created_assignment_passes_full_clean(tournament, league, stage):
     for _ in range(2):
-        open_venue(tournament)
+        open_field(tournament)
     for _ in range(3):
         eligible_referee(league)
     teams = [TeamFactory(league=league) for _ in range(4)]
@@ -375,24 +375,24 @@ def test_every_created_assignment_passes_full_clean(tournament, league, stage):
         mr.full_clean()
 
 
-def test_rerun_after_adding_a_referee_places_only_the_leftovers(tournament, league, stage, venue):
+def test_rerun_after_adding_a_referee_places_only_the_leftovers(tournament, league, stage, field):
     eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 25))
     first, second = pending_match(stage), pending_match(stage)
 
     scheduling.autoplace_stage(stage)
     first.refresh_from_db()
-    first_slot = (first.scheduled_start, first.venue_id)
+    first_slot = (first.scheduled_start, first.field_id)
     assert first_slot[0] is not None
     assert _starts([second]) == [None]
 
     eligible_referee(league, starts_at=at(tournament, 9))
     scheduling.autoplace_stage(stage, mode="fill")
     first.refresh_from_db()
-    assert (first.scheduled_start, first.venue_id) == first_slot
+    assert (first.scheduled_start, first.field_id) == first_slot
     assert _starts([second]) != [None]
 
 
-def test_local_venue_time_survives_non_utc_timezone():
+def test_local_field_time_survives_non_utc_timezone():
     tournament = TournamentFactory(
         timezone="Europe/Bratislava",
         start_date=datetime.date(2026, 5, 1),
@@ -400,7 +400,7 @@ def test_local_venue_time_survives_non_utc_timezone():
     )
     league = LeagueFactory(tournament=tournament)
     stage = StageFactory(league=league)
-    open_venue(tournament)
+    open_field(tournament)
     eligible_referee(league)
     match = pending_match(stage)
 

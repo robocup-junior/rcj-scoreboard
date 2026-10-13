@@ -54,7 +54,7 @@ def test_buckets_by_token_selector(rf):
 
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_two_tokens_from_one_nat_address_get_separate_buckets(rf):
-    """The failure this whole change exists to prevent: a venue behind
+    """The failure this whole change exists to prevent: a field behind
     one NAT/proxy address must not exhaust a shared allowance."""
     _, raw_a = _mint()
     _, raw_b = _mint()

@@ -100,7 +100,7 @@ class Command(BaseCommand):
     def _print_summary(self, plan):
         s = plan.summary()
         self.stdout.write(f"Tournament: {plan.tournament.name} ({plan.tournament.action.value})")
-        for k in ("leagues", "stages", "teams", "venues", "matches", "referees"):
+        for k in ("leagues", "stages", "teams", "fields", "matches", "referees"):
             self.stdout.write(f"  {k:10}: {s[k]}")
         self.stdout.write(f"  stage_entries: {s['stage_entries']}")
         if plan.warnings:

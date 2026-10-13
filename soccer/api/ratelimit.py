@@ -1,7 +1,7 @@
 """Rate-limit keys for the referee result API.
 
 The honest bucket is the credential (one allowance per minted token), not the address: at a
-venue every phone shares one NAT/proxy address. An outer per-address limit (``ADDRESS_RATE``)
+field every phone shares one NAT/proxy address. An outer per-address limit (``ADDRESS_RATE``)
 only bounds the database lookups an unauthenticated flood can cause; it is set far above any
 legitimate aggregate so a whole field behind one address is not throttled.
 """

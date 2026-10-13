@@ -74,7 +74,7 @@ def _row(match):
         "status_display": match.get_status_display(),
         "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
         "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
-        "venue_name": match.venue.name if match.venue_id else "",
+        "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": (
@@ -91,7 +91,7 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         state = run_state.get_stage_run_state(stage)
         matches = list(
             Match.objects.filter(stage=stage, is_bye=False)
-            .select_related("stage_round", "home_team", "away_team", "venue")
+            .select_related("stage_round", "home_team", "away_team", "field")
             .prefetch_related("match_referees__referee")
             .order_by("sequence", "id")
         )

@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageFactory, VenueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -90,22 +90,22 @@ def test_grid_lists_only_scheduled_rows(editor_client, tournament, stage, match)
 @pytest.fixture
 def filter_rows(tournament, league, stage):
     today = _today(tournament)
-    venue = VenueFactory(tournament=tournament)
+    field = FieldFactory(tournament=tournament)
     other_stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="OTHER"))
     return {
-        "today_venue": MatchFactory(
-            stage=stage, venue=venue, scheduled_start=_at(tournament, today)
+        "today_field": MatchFactory(
+            stage=stage, field=field, scheduled_start=_at(tournament, today)
         ),
         "other_league": MatchFactory(stage=other_stage, scheduled_start=_at(tournament, today, 11)),
         "later": MatchFactory(
             stage=stage, scheduled_start=_at(tournament, today + dt.timedelta(3))
         ),
-        "venue": venue,
+        "field": field,
         "today": today,
     }
 
 
-ALL_ROWS = {"today_venue", "other_league", "later"}
+ALL_ROWS = {"today_field", "other_league", "later"}
 
 
 @pytest.mark.parametrize(
@@ -114,15 +114,15 @@ ALL_ROWS = {"today_venue", "other_league", "later"}
         ({}, ALL_ROWS),
         ({"date": "all"}, ALL_ROWS),
         ({"date": "bogus"}, ALL_ROWS),
-        ({"league": "IR", "date": "all"}, {"today_venue", "later"}),
-        ({"venue": "VENUE", "date": "all"}, {"today_venue"}),
-        ({"venue": "²", "date": "all"}, ALL_ROWS),
-        ({"venue": "abc", "date": "all"}, ALL_ROWS),
-        ({"date": "TODAY"}, {"today_venue", "other_league"}),
+        ({"league": "IR", "date": "all"}, {"today_field", "later"}),
+        ({"field": "FIELD", "date": "all"}, {"today_field"}),
+        ({"field": "²", "date": "all"}, ALL_ROWS),
+        ({"field": "abc", "date": "all"}, ALL_ROWS),
+        ({"date": "TODAY"}, {"today_field", "other_league"}),
     ],
 )
 def test_grid_filters(editor_client, tournament, filter_rows, params, visible):
-    substitutions = {"VENUE": filter_rows["venue"].id, "TODAY": filter_rows["today"].isoformat()}
+    substitutions = {"FIELD": filter_rows["field"].id, "TODAY": filter_rows["today"].isoformat()}
     params = {key: substitutions.get(value, value) for key, value in params.items()}
 
     response = editor_client.get(_grid_url(tournament), params)

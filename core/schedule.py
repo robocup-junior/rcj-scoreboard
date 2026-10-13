@@ -15,7 +15,7 @@ _TERMINAL_STATUSES = frozenset(
 def referee_assignments_qs(referee_ids):
     return MatchReferee.objects.filter(referee_id__in=referee_ids).select_related(
         "match",
-        "match__venue",
+        "match__field",
         "match__home_team",
         "match__away_team",
         "match__stage",

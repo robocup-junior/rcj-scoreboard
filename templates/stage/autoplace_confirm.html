@@ -8,13 +8,13 @@
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
-          <thead><tr><th>Match</th><th>Start</th><th>Venue</th><th>Referees</th></tr></thead>
+          <thead><tr><th>Match</th><th>Start</th><th>Field</th><th>Referees</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
                 <td class="mono">{{ row.match_code }}</td>
                 <td class="mono">{{ row.start_iso }}</td>
-                <td>{{ row.venue_name }}</td>
+                <td>{{ row.field_name }}</td>
                 <td class="muted">{{ row.referee_names }}</td>
               </tr>
             {% endfor %}

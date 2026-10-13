@@ -3,15 +3,15 @@
 {% block tournament_actions %}
   {% if can_edit %}
     <a class="btn btn-primary btn-sm"
-       href="{% url_with_next 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev%}">New venue</a>
+       href="{% url_with_next 'tournament:field_create' slug=tournament.slug abbrev=league.abbrev%}">New field</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Venues — {{ league.abbrev }}</h2>
+<h2 class="h4 mb-3">Fields — {{ league.abbrev }}</h2>
 
-{% if venues %}
+{% if fields %}
   <div class="table-wrap">
   <table class="table table-sm align-middle stack">
     <thead>
@@ -23,20 +23,20 @@
       </tr>
     </thead>
     <tbody>
-      {% for venue in venues %}
+      {% for field in fields %}
         <tr>
           <td class="stack-title">
-            <a href="{% url_with_next 'tournament:venue_detail' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">{{ venue.name }}</a>
+            <a href="{% url_with_next 'tournament:field_detail' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">{{ field.name }}</a>
           </td>
-          <td data-label="Short"><code>{{ venue.short_name }}</code></td>
-          <td class="text-end" data-label="Windows">{{ venue.availability_count }}</td>
+          <td data-label="Short"><code>{{ field.short_name }}</code></td>
+          <td class="text-end" data-label="Windows">{{ field.availability_count }}</td>
           {% if can_edit %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url_with_next 'tournament:venue_edit' slug=tournament.slug abbrev=league.abbrev pk=venue.pk%}">Edit</a>
+                   href="{% url_with_next 'tournament:field_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Edit</a>
                 <a class="btn btn-sm btn-outline-danger"
-                   href="{% url 'tournament:venue_delete' slug=tournament.slug abbrev=league.abbrev pk=venue.pk %}">Delete</a>
+                   href="{% url 'tournament:field_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}
@@ -47,9 +47,9 @@
   </div>
 {% else %}
   <p class="text-muted">
-    No venues yet.
+    No fields yet.
     {% if can_edit %}
-      <a href="{% url_with_next 'tournament:venue_create' slug=tournament.slug abbrev=league.abbrev%}">Add one.</a>
+      <a href="{% url_with_next 'tournament:field_create' slug=tournament.slug abbrev=league.abbrev%}">Add one.</a>
     {% endif %}
   </p>
 {% endif %}

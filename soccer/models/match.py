@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from core.models import Stage, Team, Venue
+from core.models import Field, Stage, Team
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
@@ -79,8 +79,8 @@ class Match(models.Model):
             "to LeagueScheduleOverrides → ScheduleTemplate (spec §5.2)."
         ),
     )
-    venue = models.ForeignKey(
-        Venue,
+    field = models.ForeignKey(
+        Field,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -176,8 +176,8 @@ class Match(models.Model):
                 name="soccer_match_stage_status_idx",
             ),
             models.Index(
-                fields=["venue", "scheduled_start"],
-                name="soccer_match_venue_start_idx",
+                fields=["field", "scheduled_start"],
+                name="soccer_match_field_start_idx",
             ),
         ]
 
@@ -384,9 +384,9 @@ class Match(models.Model):
             team = _fetch_related(self, side)
             if team is not None and team.league_id != stage.league_id:
                 err(side, f"{side} must belong to the stage's league.")
-        venue = _fetch_related(self, "venue")
-        if venue is not None and venue.tournament_id != stage.league.tournament_id:
-            err("venue", "venue must belong to the stage's tournament.")
+        pitch = _fetch_related(self, "field")
+        if pitch is not None and pitch.tournament_id != stage.league.tournament_id:
+            err("field", "Field must belong to the stage's tournament.")
 
     def _record_stage_round_errors(self, err, stage):
         is_swiss = stage.stage_type == STAGE_TYPE_SWISS

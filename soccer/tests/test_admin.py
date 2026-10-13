@@ -32,7 +32,7 @@ def _schedule_template():
     "model, factory",
     [
         ("soccerstageconfig", factories.SoccerStageConfigFactory),
-        ("venueavailability", factories.VenueAvailabilityFactory),
+        ("fieldavailability", factories.FieldAvailabilityFactory),
         ("referee", factories.RefereeFactory),
         ("refereeavailability", factories.RefereeAvailabilityFactory),
         ("refereeleagueeligibility", factories.RefereeLeagueEligibilityFactory),

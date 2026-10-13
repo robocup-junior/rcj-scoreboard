@@ -5,11 +5,11 @@ import datetime
 import factory
 
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    VenueFactory,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -45,14 +45,14 @@ class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
         return 4 if self.stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
 
 
-class VenueAvailabilityFactory(factory.django.DjangoModelFactory):
-    """A window inside the venue's tournament dates, so the outside-range warning stays quiet."""
+class FieldAvailabilityFactory(factory.django.DjangoModelFactory):
+    """A window inside the field's tournament dates, so the outside-range warning stays quiet."""
 
     class Meta:
-        model = "soccer.VenueAvailability"
+        model = "soccer.FieldAvailability"
 
-    venue = factory.SubFactory(VenueFactory)
-    date = factory.LazyAttribute(lambda o: o.venue.tournament.start_date)
+    field = factory.SubFactory(FieldFactory)
+    date = factory.LazyAttribute(lambda o: o.field.tournament.start_date)
     starts_at = datetime.time(9, 0)
     ends_at = datetime.time(12, 0)
 

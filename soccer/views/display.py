@@ -8,7 +8,7 @@ from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
 from soccer.models import Match
 from soccer.scheduling import effective_match_duration
 
-PER_VENUE_LIMIT = 6
+PER_FIELD_LIMIT = 6
 FLAT_LIMIT = 12
 REFRESH_SECONDS = 30
 
@@ -25,7 +25,7 @@ def upcoming_matches(tournament, league=None):
     return matches.select_related(
         "home_team",
         "away_team",
-        "venue",
+        "field",
         "stage__league__tournament__schedule_template",
     ).order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")
 
@@ -45,14 +45,14 @@ def partition_now_playing(matches, now):
     return now_playing, upcoming
 
 
-def group_by_venue(matches, limit):
-    """``(venue, rows)`` by venue name with the unassigned bucket last, each capped at ``limit``.
+def group_by_field(matches, limit):
+    """``(field, rows)`` by field name with the unassigned bucket last, each capped at ``limit``.
 
-    The cap is per venue so a busy field cannot push the others off the screen.
+    The cap is per field so a busy field cannot push the others off the screen.
     """
     buckets = {}
     for match in matches:
-        _, rows = buckets.setdefault(match.venue_id, (match.venue, []))
+        _, rows = buckets.setdefault(match.field_id, (match.field, []))
         if len(rows) < limit:
             rows.append(match)
     return sorted(buckets.values(), key=lambda b: (b[0] is None, b[0].name if b[0] else ""))
@@ -70,12 +70,12 @@ class NextMatchesView(PublicOrMemberMixin, TemplateView):
         now_playing, upcoming = partition_now_playing(
             upcoming_matches(self.tournament, league), now
         )
-        multi_venue = len({m.venue_id for m in upcoming}) > 1
+        multi_field = len({m.field_id for m in upcoming}) > 1
         return super().get_context_data(
             league=league,
             now_playing=now_playing,
-            venue_groups=group_by_venue(upcoming, PER_VENUE_LIMIT if multi_venue else FLAT_LIMIT),
-            multi_venue=multi_venue,
+            field_groups=group_by_field(upcoming, PER_FIELD_LIMIT if multi_field else FLAT_LIMIT),
+            multi_field=multi_field,
             refresh_seconds=REFRESH_SECONDS,
             generated_at=now,
             **kwargs,

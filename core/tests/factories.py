@@ -81,9 +81,9 @@ class TeamFactory(factory.django.DjangoModelFactory):
     country = "SK"
 
 
-class VenueFactory(factory.django.DjangoModelFactory):
+class FieldFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "core.Venue"
+        model = "core.Field"
 
     tournament = factory.SubFactory(TournamentFactory)
     name = factory.Sequence(lambda n: f"Field {n:02d}")

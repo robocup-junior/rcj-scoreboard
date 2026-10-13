@@ -60,7 +60,7 @@ class PlannedTeam:
 
 
 @dataclass
-class PlannedVenue:
+class PlannedField:
     action: Action
     name: str
     short_name: str
@@ -90,7 +90,7 @@ class PlannedMatch:
     away_points: int | None = None
     scheduled_start: str | None = None
     duration: str | None = None
-    venue_name: str | None = None
+    field_name: str | None = None
     stage_round_index: int | None = None
     group: int | None = None
     code: str = ""
@@ -119,7 +119,7 @@ class Plan:
     leagues: list = field(default_factory=list)
     stages: list = field(default_factory=list)
     teams: list = field(default_factory=list)
-    venues: list = field(default_factory=list)
+    fields: list = field(default_factory=list)
     stage_entries: list = field(default_factory=list)
     matches: list = field(default_factory=list)
     referees: list = field(default_factory=list)
@@ -130,7 +130,7 @@ class Plan:
 
     def summary(self):
         out = {}
-        for attr in ("leagues", "stages", "teams", "venues", "matches", "referees"):
+        for attr in ("leagues", "stages", "teams", "fields", "matches", "referees"):
             c = Counter(row.action.value for row in getattr(self, attr))
             out[attr] = {"create": c["create"], "update": c["update"], "skip": c["skip"]}
         out["stage_entries"] = len(self.stage_entries)
