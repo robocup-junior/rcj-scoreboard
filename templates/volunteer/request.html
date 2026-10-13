@@ -1,0 +1,103 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+
+{% block title %}Volunteer · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Volunteer</span>
+{% endblock %}
+
+{% block tournament_content %}
+<div style="max-width:720px">
+  <h2 class="h4 mb-3">Volunteer as a referee</h2>
+
+  {% if rate_limited %}
+    <p>
+      You have sent too many volunteer requests in the last hour. Please wait a
+      while and try again.
+    </p>
+  {% elif volunteer_request %}
+    {% timezone tournament.timezone %}
+    <div class="panel" aria-labelledby="request-status-title">
+      <div class="panel-head">
+        <div class="panel-title" id="request-status-title">
+          Your request
+          {% if volunteer_request.status == "approved" %}<span class="pill ok">approved</span>
+          {% else %}<span class="pill warn">pending</span>{% endif %}
+        </div>
+      </div>
+      <div class="panel-body">
+        {% if volunteer_request.status == "approved" %}
+          <p>
+            The hosts approved your request on
+            {{ volunteer_request.decided_at|date:"Y-m-d" }}. You are on the
+            referee list of {{ tournament.name }}.
+          </p>
+          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My matches →</a>
+        {% else %}
+          <p class="mb-2">
+            Sent {{ volunteer_request.created_at|date:"Y-m-d H:i" }}. The hosts
+            have not decided yet. You will get an email at
+            <strong>{{ request.user.email }}</strong> once they do.
+          </p>
+          <dl class="kv mb-0">
+            <dt>Name</dt>
+            <dd>{{ volunteer_request.full_name }}</dd>
+            {% with leagues=volunteer_request.leagues.all %}
+              {% if leagues %}
+                <dt>Preferred leagues</dt>
+                <dd>{% for league in leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% endfor %}</dd>
+              {% endif %}
+            {% endwith %}
+            {% if volunteer_request.note %}
+              <dt>Note</dt>
+              <dd class="desc">{{ volunteer_request.note|linebreaksbr }}</dd>
+            {% endif %}
+          </dl>
+        {% endif %}
+      </div>
+    </div>
+    {% endtimezone %}
+  {% else %}
+    {% if denied_request %}
+      {% timezone tournament.timezone %}
+      <div class="alert alert-warning" role="status">
+        The hosts declined your request of
+        {{ denied_request.created_at|date:"Y-m-d" }}.
+        {% if form %}You can send a new one.{% endif %}
+      </div>
+      {% endtimezone %}
+    {% endif %}
+
+    {% if closed %}
+      <p>
+        {{ tournament.name }} is not taking volunteer requests right now.
+        If you were given a referee join link or code, use that instead.
+      </p>
+    {% else %}
+      <p>
+        Ask the hosts of {{ tournament.name }} to add you as a referee. You are
+        signed in as <strong>{{ request.user.email }}</strong>; you will get an
+        email there once they decide.
+      </p>
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% for field in form %}
+          {% include "tournament/_form_field.html" with field=field %}
+        {% endfor %}
+
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-primary">Send request</button>
+          <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+      </form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

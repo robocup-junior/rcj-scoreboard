@@ -175,7 +175,12 @@ class JoinView(FormView):
                 )
                 TournamentMembership.ensure_referee(user, tournament)
                 fill_availability_from_time_window(referee, leagues)
-                _notify_hosts(tournament, referee, joined_by=user)
+                notify_hosts(
+                    tournament,
+                    f"{referee.first_name} {referee.last_name} joined {tournament.name} "
+                    "as a referee.",
+                    exclude=user,
+                )
         except IntegrityError:
             # A double submit: the first POST already linked this account. Any other
             # clash rolled the join back, so my-matches would 404 on a private tournament.
@@ -186,11 +191,11 @@ class JoinView(FormView):
         return self._my_matches()
 
 
-def _notify_hosts(tournament, referee, *, joined_by):
+def notify_hosts(tournament, text, *, exclude) -> None:
+    """Toast ``text`` to the tournament's active hosts, except the ``exclude`` user."""
     hosts = tournament.memberships.filter(
         role=TournamentMembership.Role.HOST, user__is_active=True
-    ).exclude(user=joined_by)
-    text = f"{referee.first_name} {referee.last_name} joined {tournament.name} as a referee."
+    ).exclude(user=exclude)
     PendingToast.objects.bulk_create(
         PendingToast(recipient_id=user_id, level=PendingToast.Level.INFO, text=text)
         for user_id in hosts.values_list("user_id", flat=True)
