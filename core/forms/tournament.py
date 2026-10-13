@@ -136,6 +136,7 @@ class TournamentUpdateForm(forms.ModelForm):
             "has_third_place_match",
             "is_public",
             "show_join_link_to_members",
+            "accept_volunteer_requests",
             "description",
         ]
         labels = _DAY_WINDOW_LABELS

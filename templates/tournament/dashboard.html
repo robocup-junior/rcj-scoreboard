@@ -89,6 +89,24 @@
       {% include "join/_join_link.html" %}
     </div>
   </div>
+{% endif %}
+
+{% if volunteer_link %}
+  <div class="panel" aria-labelledby="volunteer-title">
+    <div class="panel-head">
+      <div class="panel-title" id="volunteer-title">Volunteer as a referee</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Want to help run {{ tournament.name }}? Scan the QR code or open the
+        link, sign in and ask the hosts to add you as a referee.
+      </p>
+      {% include "volunteer/_volunteer_link.html" %}
+    </div>
+  </div>
+{% endif %}
+
+{% if join_link or volunteer_link %}
   <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}
 

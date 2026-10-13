@@ -4,7 +4,7 @@ A valid code is a credential, so only failed lookups count against the caller's 
 a crowd of referees on the event's shared network never throttles itself, but guessing does.
 """
 
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import segno
 from django import forms
@@ -13,7 +13,7 @@ from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
@@ -28,21 +28,30 @@ MISS_RATE = "20/h"
 _RATELIMIT_GROUP = "core.join.miss"
 
 
-def join_link(request, tournament) -> dict | None:
-    """Template context for the join URL, its QR code and the code; None while joining is off."""
-    if not tournament.join_code:
-        return None
-    url = request.build_absolute_uri(reverse("core:join_code", args=[tournament.join_code]))
+@lru_cache(maxsize=128)
+def qr_svg(url) -> SafeString:
+    """An inline SVG QR code for ``url``, styled by ``.join-qr-svg``.
+
+    Cached: a public tournament page draws the same code on every view.
+    """
     qr = segno.make(url, error="m")
     # Safe: segno emits only path data for the modules plus our fixed title.
     svg = qr.svg_inline(
         scale=4, border=4, light="#fff", omitsize=True, svgclass="join-qr-svg", title="QR code"
     )
+    return mark_safe(svg)
+
+
+def join_link(request, tournament) -> dict | None:
+    """Template context for the join URL, its QR code and the code; None while joining is off."""
+    if not tournament.join_code:
+        return None
+    url = request.build_absolute_uri(reverse("core:join_code", args=[tournament.join_code]))
     return {
         "url": url,
         "entry_url": request.build_absolute_uri(reverse("core:join")),
         "code": tournament.join_code,
-        "qr_svg": mark_safe(svg),
+        "qr_svg": qr_svg(url),
     }
 
 

@@ -23,12 +23,22 @@ from django_ratelimit.core import is_ratelimited
 
 from core.mixins import HostRequiredMixin, LoginRequiredVisibleMixin
 from core.models import PendingToast, TournamentMembership, VolunteerRequest
-from core.views.join import JoinForm, enlist_referee, notify_hosts
+from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
 
 logger = logging.getLogger(__name__)
 
 SUBMIT_RATE = "10/h"
 _RATELIMIT_GROUP = "core.volunteer.submit"
+
+
+def volunteer_link(request, tournament) -> dict | None:
+    """Template context for the request URL and its QR code; None while requests are closed."""
+    if not tournament.accepts_volunteer_requests:
+        return None
+    url = request.build_absolute_uri(
+        reverse("tournament:volunteer_request", kwargs={"slug": tournament.slug})
+    )
+    return {"url": url, "qr_svg": qr_svg(url)}
 
 
 class VolunteerRequestForm(JoinForm):

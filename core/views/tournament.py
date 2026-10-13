@@ -23,6 +23,7 @@ from core.scopes import (
     tournaments_visible_to,
 )
 from core.views.join import join_link
+from core.views.volunteer import volunteer_link
 
 
 class HomeView(TemplateView):
@@ -73,6 +74,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 status=VolunteerRequest.Status.PENDING
             ).count()
         ctx["join_link"] = self._member_join_link()
+        ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         return ctx
 
     def _member_join_link(self):

@@ -544,3 +544,44 @@ class TestDashboardCount:
 
     def test_nothing_without_pending_requests(self, client_for, tournament):
         assert "awaiting your review" not in self._html(client_for("host"), tournament)
+
+
+class TestTournamentPage:
+    """The public "volunteer" panel with its QR code on the tournament dashboard."""
+
+    def _html(self, client, tournament):
+        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+        return client.get(url).content.decode()
+
+    @pytest.mark.parametrize("role", ["anon", "viewer", "referee", "editor", "host"])
+    def test_everyone_sees_it_on_a_public_tournament(self, client_for, public_tournament, role):
+        html = self._html(client_for(role), public_tournament)
+        link = f"http://testserver{_url(public_tournament)}"
+        assert "Volunteer as a referee" in html
+        assert f'value="{link}"' in html
+        assert f'href="{link}"' in html
+        assert 'class="join-qr-svg"' in html
+        assert 'data-copy-target="volunteer-url"' in html
+        assert html.count("js/join_link.js") == 1
+
+    @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
+    def test_hidden_while_requests_are_closed(self, client_for, public_tournament, state):
+        if state == "private":
+            public_tournament.is_public = False
+        elif state == "setting_off":
+            public_tournament.accept_volunteer_requests = False
+        else:
+            public_tournament.is_archived = True
+        public_tournament.save()
+        html = self._html(client_for("host"), public_tournament)
+        assert "Volunteer as a referee" not in html
+        assert _url(public_tournament) not in html
+        assert 'class="join-qr-svg"' not in html
+        assert "js/join_link.js" not in html
+
+    def test_loads_the_copy_script_once_beside_the_join_link(self, client_for, public_tournament):
+        public_tournament.rotate_join_code()
+        html = self._html(client_for("referee"), public_tournament)
+        assert "Invite referees" in html and "Volunteer as a referee" in html
+        assert html.count('class="join-qr-svg"') == 2
+        assert html.count("js/join_link.js") == 1

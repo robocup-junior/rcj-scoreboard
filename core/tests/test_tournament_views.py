@@ -208,6 +208,7 @@ def _update_payload(tournament, **overrides):
         "has_third_place_match",
         "is_public",
         "show_join_link_to_members",
+        "accept_volunteer_requests",
         "description",
     ]
     return {
@@ -246,6 +247,14 @@ class TestTournamentUpdateView:
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.show_join_link_to_members is False
+
+    def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
+        assert b"Accept volunteer requests" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["accept_volunteer_requests"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.accept_volunteer_requests is False
 
     def test_crafted_join_code_is_ignored(self, host_client, tournament, url):
         assert (
