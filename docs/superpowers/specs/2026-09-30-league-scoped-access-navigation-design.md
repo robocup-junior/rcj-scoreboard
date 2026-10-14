@@ -1,6 +1,6 @@
 # League-scoped access and discipline-aware navigation
 
-**Status:** proposed, deferred
+**Status:** proposed, deferred; adopted as the role-model base and extended by [`2026-10-14-access-matrix-roles-design.md`](2026-10-14-access-matrix-roles-design.md) (sport-wide grants, full access matrix, capability registry, private-tournament visibility, users panel)
 **Date:** 2026-09-30
 **Related specs:** [`2026-04-17-scopes-permissions-design.md`](2026-04-17-scopes-permissions-design.md), [`2026-04-23-sidebar-ia-phase1-wiring-design.md`](2026-04-23-sidebar-ia-phase1-wiring-design.md)
 
