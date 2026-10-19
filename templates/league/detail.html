@@ -138,6 +138,8 @@
                   {% endif %}
                 {% endif %}
               </span>
+              {# "More" holds the fixtures link once fixtures exist, plus host-only soccer actions. #}
+              {% if stage.fixture_summary or can_edit and stage.league_app != "rescue" %}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
@@ -171,6 +173,7 @@
                   {% endif %}
                 </div>
               </details>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}
