@@ -533,6 +533,8 @@ class TestModules:
         )
         assert resp.status_code == 400
         assert "already registered" in html(resp)
+        assert "data-error-summary" in html(resp)
+        assert 'href="#id_mac_address"' in html(resp)
         assert Module.objects.count() == 1
 
     def test_register_attach_detach_on_robot(self, editor_client, profile, team):
