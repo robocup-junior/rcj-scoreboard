@@ -826,8 +826,8 @@ class RescueScheduleGeneratorForm(forms.Form):
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
     lunch_minutes = forms.IntegerField(min_value=0, initial=90)
+    #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(
-        input_formats=["%Y-%m-%dT%H:%M"],
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
     )
     schedule_mode = forms.ChoiceField(
