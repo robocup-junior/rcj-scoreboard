@@ -263,20 +263,17 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
 # -- CAS misses and recovery -------------------------------------------------------
 
 
-def test_stale_version_accepted_after_bookkeeping_only_bump(submit, match, token, editor):
-    original = match.version
-    Match.objects.filter(pk=match.pk).update(version=original + 1)
-    resp = submit(home_goals=1, away_goals=0)
-    assert resp.status_code == 200
-    assert resp.json()["version"] == original + 2
+def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
+    """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
+    stale_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=stale_version + 1)
+    resp = submit(version=stale_version)
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "conflict"
     match.refresh_from_db()
-    assert (match.status, match.home_goals, match.reported_by_id) == (
-        Match.Status.COMPLETED,
-        1,
-        editor.pk,
-    )
+    assert (match.status, match.version) == (Match.Status.SCHEDULED, stale_version + 1)
     token.refresh_from_db()
-    assert token.consumed_at is not None
+    assert token.consumed_at is None
 
 
 def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
@@ -394,10 +391,7 @@ def reasons(caplog):
     return collect
 
 
-@pytest.mark.parametrize("stale_version", [False, True])
-def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons, stale_version):
-    if stale_version:
-        Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
+def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons):
     resp = submit(actual_modules=_modules_report())
     assert resp.status_code == 200
     modules[0].refresh_from_db()
