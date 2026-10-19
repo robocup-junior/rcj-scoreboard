@@ -30,6 +30,8 @@
     // Exactly the platform's modifier: Cmd on macOS (Ctrl-K there is a text-editing key).
     if (isMac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return;
     if (isTyping(event.target)) return;
+    // Narrow screens hide the box with CSS; leave the browser's own Ctrl-K alone then.
+    if (input.getClientRects().length === 0) return;
     event.preventDefault();
     input.focus();
     input.select();
