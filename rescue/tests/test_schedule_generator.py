@@ -1,7 +1,9 @@
 """Unit tests for rescue.schedule_generator (pure, no DB)."""
 
 import random
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import pairwise
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -114,3 +116,29 @@ def test_generate_schedule_is_deterministic_with_fixed_rng_seed():
     runs_a = generate_schedule(**_base_kwargs(rng=random.Random(7)))
     runs_b = generate_schedule(**_base_kwargs(rng=random.Random(7)))
     assert [r.team_name for r in runs_a] == [r.team_name for r in runs_b]
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        # Spring forward: wall-clock stepping repeated 01:00 UTC.
+        datetime(2027, 3, 28, 1, 30, tzinfo=ZoneInfo("Europe/Berlin")),
+        # Fall back: wall-clock stepping skipped the repeated hour.
+        datetime(2026, 10, 25, 2, 0, tzinfo=ZoneInfo("Europe/Berlin")),
+    ],
+)
+def test_generate_schedule_keeps_slot_length_across_dst_change(start):
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(8)],
+            rounds=["R1"],
+            fields=["F1"],
+            maps=["M1"],
+            days=1,
+            slot_minutes=30,
+            start_time=start,
+        )
+    )
+    instants = sorted(r.start_time.astimezone(UTC) for r in runs)
+    gaps = {(b - a).total_seconds() / 60 for a, b in pairwise(instants)}
+    assert gaps == {30}
