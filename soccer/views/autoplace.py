@@ -18,6 +18,7 @@ from core.actions import (
     match_count,
     stage_type_label,
 )
+from core.models import Field
 from core.nav import append_next
 from soccer.models import Match, Referee, ScheduleTemplate
 from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
@@ -112,13 +113,10 @@ def _eligible_referee_count(stage) -> int:
 
 
 def _field_window_summary(stage) -> tuple[int, float]:
-    """(window count, total hours) over fields open to the stage's league (none listed = all)."""
+    """(window count, total hours) over fields the stage's league may use."""
     count = 0
     seconds = 0.0
-    for pitch in stage.league.tournament.fields.prefetch_related("leagues", "availability"):
-        league_ids = [league.id for league in pitch.leagues.all()]
-        if league_ids and stage.league_id not in league_ids:
-            continue
+    for pitch in Field.usable_by(stage.league).prefetch_related("availability"):
         for window in pitch.availability.all():
             count += 1
             start = datetime.datetime.combine(window.date, window.starts_at)

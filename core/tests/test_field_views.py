@@ -83,14 +83,41 @@ def test_http_delete_is_rejected(host_client, league, window, name):
     assert host_client.delete(_url(name, league, window.field, wid)).status_code == 405
 
 
-def test_list_shows_only_this_leagues_fields(host_client, tournament, league, field):
+def test_list_shows_this_leagues_and_shared_fields(host_client, tournament, league, field):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    FieldFactory(tournament=tournament, name="Universal")
-    _pinned_field(vis, name="VIS Field")
-    body = host_client.get(_url("field_list", league)).content
-    assert b"Main Pitch" in body
-    assert b"Universal" not in body
-    assert b"VIS Field" not in body
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    FieldAvailabilityFactory.create_batch(2, field=shared)
+    _pinned_field(vis, name="VIS Field 1")
+    FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
+    for lg in (league, vis):
+        response = host_client.get(_url("field_list", lg))
+        rows = {f.name: f.availability_count for f in response.context["fields"]}
+        assert rows.pop("Shared 1") == 2
+        assert set(rows) == ({"Main Pitch"} if lg == league else {"VIS Field 1"})
+        assert response.content.decode().count(">Shared</span>") == 1
+
+
+@pytest.mark.parametrize(
+    "name", ["field_detail", "field_edit", "availability_create", "availability_edit"]
+)
+def test_shared_field_resolves_under_every_league(host_client, tournament, league, name):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    window = FieldAvailabilityFactory(field=shared) if name == "availability_edit" else None
+    for lg in (league, vis):
+        assert host_client.get(_url(name, lg, shared, window)).status_code == 200
+
+
+def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    data = {"name": "Shared 2", "short_name": "S2"}
+    assert host_client.post(_url("field_edit", league, shared), data).status_code == 302
+    assert not shared.leagues.exists()
+
+
+def test_other_tournament_shared_field_404(host_client, league):
+    foreign = FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
+    assert host_client.get(_url("field_detail", league, foreign)).status_code == 404
 
 
 def test_other_league_field_and_window_404(host_client, tournament, league, field):

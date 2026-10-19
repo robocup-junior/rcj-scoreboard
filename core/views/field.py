@@ -1,8 +1,9 @@
 """Field + FieldAvailability views. Reads are public-or-member; mutations are host-only.
 
-Fields are reached through the URL league's M2M *and* filtered by tournament,
-so universal (no-league) fields stay hidden and a corrupt cross-tournament
-M2M row cannot leak a foreign field.
+A league's fields are the ones it may use (``Field.usable_by``, shared with the
+scheduler): those listing it, plus the shared ones that list no league. The
+tournament filter keeps a corrupt cross-tournament M2M row from leaking a
+foreign field.
 """
 
 from functools import cached_property
@@ -22,7 +23,7 @@ from core.nav import NextUrlMixin, safe_next_url
 
 class _FieldScopedMixin(LeagueScopedMixin):
     def league_fields(self):
-        return self.league.fields.filter(tournament_id=self.tournament.pk)
+        return Field.usable_by(self.league)
 
     @cached_property
     def field(self) -> Field:
@@ -37,7 +38,13 @@ class FieldListView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, ListVi
     context_object_name = "fields"
 
     def get_queryset(self):
-        return self.league_fields().annotate(availability_count=Count("availability"))
+        return (
+            self.league_fields()
+            .annotate(availability_count=Count("availability"))
+            .prefetch_related("leagues")
+            # Meta.ordering is dropped from GROUP BY queries.
+            .order_by("name", "id")
+        )
 
 
 class FieldDetailView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, TemplateView):
