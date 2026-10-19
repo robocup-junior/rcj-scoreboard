@@ -108,7 +108,7 @@
                     min="{{ row.question.scale_least }}" max="{{ row.question.scale_most }}"
                     aria-describedby="score-range-{{ row.question.id }}"
                   >
-                  <span class="muted text-nowrap" id="score-range-{{ row.question.id }}">{{ row.question.scale_least }}–{{ row.question.scale_most }}</span>
+                  <span class="text-muted text-nowrap" id="score-range-{{ row.question.id }}">{{ row.question.scale_least }}–{{ row.question.scale_most }}</span>
                 </div>
                 {% if row.errors %}
                   <div class="text-danger">{{ row.errors|join:", " }}</div>
@@ -123,7 +123,7 @@
         {# and have both buttons confirm the overwrite. A draft save keeps #}
         {# submitted_at but still replaces the counted scores, so it asks #}
         {# too; without JS the form posts as usual. #}
-        <div class="muted mb-2" data-review-submitted-state>
+        <div class="text-muted mb-2" data-review-submitted-state>
           Submitted {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Saving or submitting again overwrites your scores.
         </div>
       {% endif %}
