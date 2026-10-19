@@ -32,3 +32,22 @@ def test_sync_deletes_unlisted_regions_unless_referenced():
     sync_regions()
     assert not Region.objects.filter(pk=unused.pk).exists()
     assert Region.objects.filter(pk__in=[with_tournament.pk, with_admin.pk]).count() == 2
+
+
+def test_sync_adopts_a_region_that_already_has_the_name():
+    Region.objects.filter(slug="germany").delete()
+    custom = TournamentFactory(region=RegionFactory(name="Germany", slug="custom-germany")).region
+    sync_regions()
+    custom.refresh_from_db()
+    assert custom.slug == "germany"
+    assert Region.objects.filter(name="Germany").count() == 1
+
+
+def test_sync_skips_when_region_models_are_not_migrated_yet():
+    class NoModels:
+        def get_model(self, app_label, model_name):
+            raise LookupError(model_name)
+
+    Region.objects.all().delete()
+    sync_regions(NoModels())
+    assert not Region.objects.exists()

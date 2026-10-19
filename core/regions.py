@@ -5,7 +5,8 @@ deploy brings the Region table in line with it. Adding a region means editing th
 and shipping a release; the Django admin shows regions read-only.
 """
 
-from django.db import transaction
+from django.apps import apps as global_apps
+from django.db import DEFAULT_DB_ALIAS, router, transaction
 
 # (name, slug, country codes); slugs are fixed so they stay stable across renames.
 # "Global" is for international events such as the RoboCup world championship.
@@ -49,24 +50,36 @@ RCJ_REGIONS = [
 ]
 
 
-@transaction.atomic
-def sync_regions():
+def sync_regions(apps=None, using=DEFAULT_DB_ALIAS):
     """Create or update every listed region; delete unlisted ones nothing points at.
 
-    An unlisted region that still has tournaments or region admins is kept, since
-    deleting it would cascade into (or be blocked by) those rows.
+    A listed region is matched by slug, then by name, so a row that already holds the
+    name is adopted rather than colliding with it. An unlisted region that still has
+    tournaments or region admins is kept, since PROTECT blocks deleting it.
     """
-    from core.models import Region
+    apps = apps or global_apps
+    try:
+        Region = apps.get_model("core", "Region")
+        apps.get_model("core", "Tournament")
+        apps.get_model("core", "RegionAdmin")
+    except LookupError:  # migrated to before these models exist (or to zero)
+        return
+    if not router.allow_migrate_model(using, Region):
+        return
 
-    slugs = [slug for _, slug, _ in RCJ_REGIONS]
-    Region.objects.exclude(slug__in=slugs).filter(
-        tournaments__isnull=True, admins__isnull=True
-    ).delete()
-    for name, slug, country_codes in RCJ_REGIONS:
-        Region.objects.update_or_create(
-            slug=slug, defaults={"name": name, "country_codes": country_codes}
-        )
+    regions = Region.objects.using(using)
+    with transaction.atomic(using=using):
+        regions.exclude(slug__in=[slug for _, slug, _ in RCJ_REGIONS]).filter(
+            tournaments__isnull=True, admins__isnull=True
+        ).delete()
+        for name, slug, country_codes in RCJ_REGIONS:
+            region = regions.filter(slug=slug).first() or regions.filter(name=name).first()
+            if region is None:
+                region = Region(slug=slug)
+            region.name, region.slug, region.country_codes = name, slug, country_codes
+            region.save(using=using)
 
 
-def sync_regions_after_migrate(sender, **kwargs):
-    sync_regions()
+def sync_regions_after_migrate(sender, using, apps=None, **kwargs):
+    # flush (TransactionTestCase teardown) sends no apps; fall back to the live registry.
+    sync_regions(apps, using)
