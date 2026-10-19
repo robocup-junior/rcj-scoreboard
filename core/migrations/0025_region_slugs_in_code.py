@@ -1,7 +1,9 @@
 """Store region slugs from ``core.regions`` instead of FKs to a Region table (issue #222).
 
-Each Region row maps to the listed region with its slug, else the one with its name,
-else "global". A user holding two grants that land on the same slug keeps the oldest.
+Each Region row maps to the listed region with its slug, else the one with its name.
+Tournaments in an unmatched region move to "global"; admin grants on an unmatched region
+are dropped, not moved, so they never widen into Global. A user holding two grants that
+land on the same slug keeps the oldest.
 """
 
 from django.db import migrations, models
@@ -17,17 +19,15 @@ def regions_to_slugs(apps, schema_editor):
     RegionAdmin = apps.get_model("core", "RegionAdmin")
     by_name = {region.name.casefold(): slug for slug, region in REGIONS.items()}
     slug_for = {
-        region.pk: region.slug
-        if region.slug in REGIONS
-        else by_name.get(region.name.casefold(), "global")
+        region.pk: region.slug if region.slug in REGIONS else by_name.get(region.name.casefold())
         for region in Region.objects.all()
     }
     for pk, slug in slug_for.items():
-        Tournament.objects.filter(region_id=pk).update(region_slug=slug)
+        Tournament.objects.filter(region_id=pk).update(region_slug=slug or "global")
     granted = set()
     for grant in RegionAdmin.objects.order_by("granted_at", "pk"):
         key = (grant.user_id, slug_for[grant.region_id])
-        if key in granted:
+        if key[1] is None or key in granted:
             grant.delete()
             continue
         granted.add(key)
