@@ -183,9 +183,6 @@ def _update_payload(tournament, **overrides):
         "name",
         "slug",
         "timezone",
-        "points_win",
-        "points_draw",
-        "points_loss",
         "has_third_place_match",
         "is_public",
         "description",
@@ -207,7 +204,10 @@ class TestTournamentUpdateView:
         assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
-        assert tournament.name.encode() in host_client.get(url).content
+        content = host_client.get(url).content
+        assert tournament.name.encode() in content
+        # Points live on soccer leagues now, not on the tournament.
+        assert b'name="points_win"' not in content
         response = host_client.post(
             url, _update_payload(tournament, name="Post-rename", is_public=True)
         )

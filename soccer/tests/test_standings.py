@@ -210,8 +210,8 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
     stage, teams = _stage("A", "B")
     match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
     report_match(match, *goals, status=status, home_points=points[0], away_points=points[1])
-    stage.league.tournament.points_loss = 1  # stored points must win over the scheme
-    stage.league.tournament.save()
+    stage.league.points_loss = 1  # stored points must win over the league's scheme
+    stage.league.save()
     rows = _by_name(stage)
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
@@ -258,9 +258,9 @@ def test_qualifies_follows_num_qualifiers():
 
 def test_goals_decide_wdl_when_the_scheme_awards_no_points():
     stage, teams = _stage("A", "B")
-    tournament = stage.league.tournament
-    tournament.points_win = tournament.points_draw = tournament.points_loss = 0
-    tournament.save()
+    league = stage.league
+    league.points_win = league.points_draw = league.points_loss = 0
+    league.save()
     _play(stage, teams, ("A", "B", 1, 0))
     rows = _by_name(stage)
     assert _stats(rows["A"]) == (1, 1, 0, 0, 1, 0, 0)

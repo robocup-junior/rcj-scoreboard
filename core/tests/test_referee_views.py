@@ -177,7 +177,8 @@ def test_detail_for_host_shows_windows_notes_and_inline_form(host_client, tour, 
     assert _url("referee_availability_create", tour, pk=referee.pk).encode() in response.content
     assert response.context["availability_form"] is not None
     assert b'value="None"' not in response.content
-    assert b'name="next"' not in response.content
+    # Below the top bar, whose match-code jump always carries its own ``next``.
+    assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
 
 
 def test_detail_for_anon_hides_notes_and_shows_eligibility(client, tour, referee):
@@ -282,3 +283,25 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
     assert response.status_code == 200
     assert Referee.objects.filter(pk=referee.pk).exists()
     assert b"cannot be deleted" in response.content.lower()
+
+
+@pytest.mark.parametrize(
+    "role, sees", [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+)
+def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
+    client = client_for(role)
+    detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    listing = client.get(_url("referee_list", tour)).content.decode()
+    assert ("09:00" in detail) is sees
+    assert (">Availability<" in detail) is sees
+    assert (">Windows<" in listing) is sees
+    assert "Lovelace" in detail and "Lovelace" in listing
+
+
+def test_referee_sees_own_availability(client, tour, referee, window):
+    from core.tests.factories import UserFactory
+
+    referee.user = UserFactory()
+    referee.save(update_fields=["user"])
+    client.force_login(referee.user)
+    assert "09:00" in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()

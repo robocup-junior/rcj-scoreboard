@@ -16,7 +16,7 @@
 
 {% block tournament_content %}
   {% if error_message %}
-    <div class="alert alert-danger" role="alert" style="margin:0 28px 14px">
+    <div class="alert alert-danger" role="alert" style="margin:0 0 14px">
       {% if error_title %}<strong>{{ error_title }}</strong>{% endif %} {{ error_message }}
     </div>
   {% endif %}
@@ -56,7 +56,7 @@
 
   {% block after_preconditions %}{% endblock %}
 
-  <form method="post" action="{{ post_url }}" class="form-actions" style="margin:0 28px 14px">
+  <form method="post" action="{{ post_url }}" class="form-actions" style="margin:0 0 14px">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"
             {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>

@@ -5,6 +5,7 @@ import logging
 import re
 import zoneinfo
 
+from django.db.models import Q
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -36,9 +37,26 @@ def ensure_robots(team):
     profile = getattr(team.league, "inspection_profile", None)
     if profile is None:
         return Robot.objects.none()
-    for number in range(1, profile.robots_per_team + 1):
-        Robot.objects.get_or_create(team=team, number=number)
+    mint_robots([team], profile)
     return team.robots.filter(number__lte=profile.robots_per_team).order_by("number")
+
+
+def mint_robots(teams, profile) -> None:
+    """Create any missing Robot rows 1..robots_per_team for ``teams``; one read when none are.
+
+    Each insert still goes through get_or_create so it is audited and a concurrent mint is harmless.
+    """
+    from soccer.models import Robot
+
+    existing = set(
+        Robot.objects.filter(team__in=teams, number__lte=profile.robots_per_team).values_list(
+            "team_id", "number"
+        )
+    )
+    for team in teams:
+        for number in range(1, profile.robots_per_team + 1):
+            if (team.pk, number) not in existing:
+                Robot.objects.get_or_create(team=team, number=number)
 
 
 def tournament_tz(tournament) -> zoneinfo.ZoneInfo:
@@ -62,6 +80,29 @@ def day_bounds(date: datetime.date, tz: zoneinfo.ZoneInfo) -> tuple:
     """Aware ``[start, end)`` of ``date`` in ``tz``."""
     start = datetime.datetime.combine(date, datetime.time.min, tzinfo=tz)
     return start, start + datetime.timedelta(days=1)
+
+
+def first_match_starts(team_ids, date, tz) -> dict:
+    """``{team_id: earliest scheduled_start}`` on ``date`` in ``tz``, in one query.
+
+    Byes and cancelled matches don't count; teams without a match that day are absent.
+    """
+    from soccer.models import Match
+
+    team_ids = list(team_ids)
+    start, end = day_bounds(date, tz)
+    matches = (
+        Match.objects.filter(scheduled_start__gte=start, scheduled_start__lt=end, is_bye=False)
+        .filter(Q(home_team_id__in=team_ids) | Q(away_team_id__in=team_ids))
+        .exclude(status=Match.Status.CANCELLED)
+        .order_by("scheduled_start")
+        .values_list("home_team_id", "away_team_id", "scheduled_start")
+    )
+    starts = {}
+    for home_id, away_id, scheduled_start in matches:
+        starts.setdefault(home_id, scheduled_start)
+        starts.setdefault(away_id, scheduled_start)
+    return starts
 
 
 def _status(result) -> str:
@@ -117,22 +158,37 @@ def team_inspection_status(team, date) -> str:
 
 def team_inspection_robots(team, date) -> list:
     """``[{"robot", "status", "note"}, ...]`` for fielded robots 1..N; ``[]`` without a profile."""
+    profile = getattr(team.league, "inspection_profile", None)
+    return league_inspection_robots([team], profile, date)[team.pk]
+
+
+def league_inspection_robots(teams, profile, date) -> dict:
+    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``, in one query."""
     from soccer.models import Inspection
 
-    profile = getattr(team.league, "inspection_profile", None)
     if profile is None:
-        return []
+        return {team.pk: [] for team in teams}
     records = {
-        number: (result, notes)
-        for number, result, notes in Inspection.objects.filter(
-            robot__team=team, robot__number__lte=profile.robots_per_team, inspection_date=date
-        ).values_list("robot__number", "result", "notes")
+        (team_id, number): (result, notes)
+        for team_id, number, result, notes in Inspection.objects.filter(
+            robot__team__in=teams, robot__number__lte=profile.robots_per_team, inspection_date=date
+        ).values_list("robot__team_id", "robot__number", "result", "notes")
     }
-    robots = []
-    for number in range(1, profile.robots_per_team + 1):
-        result, notes = records.get(number, (None, ""))
-        robots.append({"robot": number, "status": _status(result), "note": notes or ""})
-    return robots
+    by_team = {}
+    for team in teams:
+        robots = by_team[team.pk] = []
+        for number in range(1, profile.robots_per_team + 1):
+            result, notes = records.get((team.pk, number), (None, ""))
+            robots.append({"robot": number, "status": _status(result), "note": notes or ""})
+    return by_team
+
+
+def rollup_status(robots) -> str:
+    """The team status for ``team_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
+    statuses = {row["status"] for row in robots}
+    if not robots or "missing" in statuses:
+        return "missing"
+    return "failed" if "failed" in statuses else "ok"
 
 
 def team_inspection_notes(team, date) -> list:

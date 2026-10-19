@@ -1,0 +1,895 @@
+"""Regression tests for the block-level review rubric slice
+(rescue/review.py): host assignment screen (RescueReviewAssignmentView),
+per-reviewer completion status + reminders (RescueReviewStatusView), and
+the rewritten reviewer-facing queue/scoring form
+(RescueDocumentReviewQueueView / RescueDocumentReviewFormView) against
+the new RescueReviewBlock/RescueReviewQuestion/RescueReviewAssignment
+models.
+
+Scope: everything the deleted RescueDocumentBlockReviewer-era
+test_document_review.py used to cover for the queue/form views, now
+reconstructed against the real rubric structure -- plus the
+assignment/status screens that never had tests before. Review config
+building (RescueReviewConfigView) and the reviewer roster
+(RescueDocumentReviewerListView) are covered elsewhere
+(test_review_config_roster.py); the model/validate/sync layer is
+covered in test_review.py.
+"""
+
+import io
+
+import pytest
+from django.contrib.messages import get_messages
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from django.utils import timezone
+
+from core.mail_models import OutboundEmail
+from core.models import TournamentMembership
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from rescue.models import RescueDocumentFile, RescueDocumentReview, RescueReviewAssignment
+from rescue.portal import get_or_create_team_profile
+from rescue.tests.factories import (
+    RescueDocumentConfigFactory,
+    RescueDocumentReviewerFactory,
+    RescueDocumentReviewFactory,
+    RescueReviewAssignmentFactory,
+    RescueReviewBlockFactory,
+    RescueReviewQuestionFactory,
+    RescueTeamDocumentFactory,
+    RescueTeamProfileFactory,
+)
+from rescue.tests.test_views import _member, _rescue_league
+
+pytestmark = pytest.mark.django_db
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _assignments_url(tournament, league):
+    return reverse(
+        "rescue:document_review_assignments",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def _status_url(tournament, league):
+    return reverse(
+        "rescue:document_review_status",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def _queue_url(tournament, league):
+    return reverse(
+        "rescue:document_review_queue",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def _form_url(tournament, league, team):
+    return reverse(
+        "rescue:document_review_team",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
+    )
+
+
+def _messages(resp):
+    return [str(m) for m in get_messages(resp.wsgi_request)]
+
+
+def _csv_upload(rows, header="ReviewerEmail,BlockTitle,TeamName"):
+    body = (header + "\n" + "\n".join(rows) + "\n").encode()
+    upload = io.BytesIO(body)
+    upload.name = "assignments.csv"
+    return upload
+
+
+def _session_key(league):
+    return f"rescue_review_assignment_import:{league.id}"
+
+
+# ---------------------------------------------------------------------------
+# RescueReviewAssignmentView -- add / remove
+# ---------------------------------------------------------------------------
+
+
+def test_add_blank_team_creates_all_teams_assignment(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _assignments_url(tournament, league),
+        {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""},
+    )
+    assert resp.status_code in (302, 303)
+    assignment = RescueReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
+    assert assignment.team is None
+    assert any("all teams" in m for m in _messages(resp))
+
+
+def test_add_with_team_creates_team_scoped_assignment(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    team = TeamFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _assignments_url(tournament, league),
+        {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": team.pk},
+    )
+    assert resp.status_code in (302, 303)
+    assignment = RescueReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
+    assert assignment.team_id == team.id
+
+
+def test_add_duplicate_does_not_create_second_row_shows_info(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    payload = {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""}
+
+    client.post(_assignments_url(tournament, league), payload)
+    resp = client.post(_assignments_url(tournament, league), payload)
+
+    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
+    assert any("already exists" in m for m in _messages(resp))
+
+
+def test_remove_deletes_assignment_in_same_league(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    assignment = RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "remove", "assignment_pk": assignment.pk}
+    )
+    assert resp.status_code in (302, 303)
+    assert not RescueReviewAssignment.objects.filter(pk=assignment.pk).exists()
+
+
+def test_remove_cross_league_assignment_is_not_deletable(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    other_league = _rescue_league(tournament, abbrev="RSB", name="Other Rescue")
+    other_block = RescueReviewBlockFactory(league=other_league)
+    other_reviewer = RescueDocumentReviewerFactory(league=other_league)
+    other_assignment = RescueReviewAssignmentFactory(
+        review_block=other_block, reviewer=other_reviewer
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _assignments_url(tournament, league),
+        {"action": "remove", "assignment_pk": other_assignment.pk},
+    )
+    assert resp.status_code in (302, 303)
+    assert RescueReviewAssignment.objects.filter(pk=other_assignment.pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# RescueReviewAssignmentView -- CSV preview / execute
+# ---------------------------------------------------------------------------
+
+
+def test_csv_preview_valid_stashes_session_without_writing_db(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league, title="Technical")
+    reviewer_user = UserFactory(email="reviewer@example.test")
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    team = TeamFactory(league=league, name="Falcons")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    upload = _csv_upload(
+        [
+            f"{reviewer_user.email},{block.title},{team.name}",
+            f"{reviewer_user.email},{block.title},",
+        ]
+    )
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert resp.status_code in (302, 303)
+    assert RescueReviewAssignment.objects.count() == 0
+    rows = client.session[_session_key(league)]
+    assert len(rows) == 2
+    assert any("Previewing 2 assignment" in m for m in _messages(resp))
+
+
+def test_csv_execute_commits_previewed_rows(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league, title="Technical")
+    reviewer_user = UserFactory(email="reviewer@example.test")
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    team = TeamFactory(league=league, name="Falcons")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload(
+        [
+            f"{reviewer_user.email},{block.title},{team.name}",
+            f"{reviewer_user.email},{block.title},",
+        ]
+    )
+    client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
+
+    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    assert resp.status_code in (302, 303)
+    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
+    assert RescueReviewAssignment.objects.filter(
+        review_block=block, reviewer=reviewer, team=team
+    ).exists()
+    assert RescueReviewAssignment.objects.filter(
+        review_block=block, reviewer=reviewer, team__isnull=True
+    ).exists()
+    assert any("Imported 2 new assignment" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+
+
+def test_csv_execute_without_pending_preview_shows_error_and_no_op(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    assert resp.status_code in (302, 303)
+    assert RescueReviewAssignment.objects.count() == 0
+    assert any("Nothing to import" in m for m in _messages(resp))
+
+
+def test_csv_execute_second_run_after_consumed_session_is_a_no_op(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league, title="Technical")
+    reviewer_user = UserFactory(email="reviewer@example.test")
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload([f"{reviewer_user.email},{block.title},"])
+    client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
+    client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    assert RescueReviewAssignment.objects.count() == 1
+
+    resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
+    assert RescueReviewAssignment.objects.count() == 1
+    assert any("Nothing to import" in m for m in _messages(resp))
+
+
+def test_csv_preview_missing_required_column_shows_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload(["a@example.test,"], header="ReviewerEmail,TeamName")
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert resp.status_code in (302, 303)
+    assert any("must have columns" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+
+
+def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league, title="Technical")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload([f"nobody@example.test,{block.title},"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert any("no granted reviewer" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+    assert RescueReviewAssignment.objects.count() == 0
+
+
+def test_csv_preview_unknown_block_title_shows_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    reviewer_user = UserFactory(email="reviewer@example.test")
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload([f"{reviewer_user.email},Nonexistent Block,"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert any("no review block titled" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+
+
+def test_csv_preview_unknown_team_name_shows_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league, title="Technical")
+    reviewer_user = UserFactory(email="reviewer@example.test")
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload([f"{reviewer_user.email},{block.title},Ghost Team"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert any("no team named" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+
+
+def test_assignment_view_editor_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.get(_assignments_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_assignment_view_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_assignments_url(tournament, league))
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# RescueReviewStatusView -- pending computation
+# ---------------------------------------------------------------------------
+
+
+def test_status_submitted_review_clears_all_pending_rows_for_that_team(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block_x = RescueReviewBlockFactory(league=league)
+    block_y = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block_x, reviewer=reviewer, team=team)
+    RescueReviewAssignmentFactory(review_block=block_y, reviewer=reviewer, team=team)
+    document = RescueTeamDocumentFactory(profile=RescueTeamProfileFactory(team=team))
+    # Blank scores but submitted -- "done" is all-or-nothing per team, not per block.
+    RescueDocumentReviewFactory(
+        document=document, reviewer=reviewer.user, submitted_at=timezone.now(), scores={}
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_status_url(tournament, league))
+    row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
+    assert row["has_assignments"] is True
+    assert row["pending"] == []
+    assert row["pending_count"] == 0
+
+
+def test_status_pending_one_row_per_assigned_block_when_no_review_submitted(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block_x = RescueReviewBlockFactory(league=league)
+    block_y = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block_x, reviewer=reviewer, team=team)
+    RescueReviewAssignmentFactory(review_block=block_y, reviewer=reviewer, team=team)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_status_url(tournament, league))
+    row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
+    assert row["pending_count"] == 2
+    assert {p["block"] for p in row["pending"]} == {block_x, block_y}
+    assert all(p["team"] == team for p in row["pending"])
+
+
+def test_status_has_assignments_false_for_reviewer_with_none(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_status_url(tournament, league))
+    row = next(r for r in resp.context["rows"] if r["reviewer"] == reviewer)
+    assert row["has_assignments"] is False
+    assert row["pending"] == []
+
+
+def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
+    assert resp.status_code in (302, 303)
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == [reviewer.user.email]
+
+    row = OutboundEmail.objects.get(to_email=reviewer.user.email)
+    assert row.team is None
+    assert "1 pending" in row.subject
+    assert "1 pending" in row.plain_body
+    assert any("Sent reminder" in m for m in _messages(resp))
+
+
+def test_status_post_no_pending_work_sends_no_email_shows_info(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
+    assert resp.status_code in (302, 303)
+    assert len(mail.outbox) == 0
+    assert not OutboundEmail.objects.filter(to_email=reviewer.user.email).exists()
+    assert any("no pending reviews" in m for m in _messages(resp))
+
+
+def test_status_view_editor_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.get(_status_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_status_view_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_status_url(tournament, league))
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewQueueView / RescueDocumentReviewFormView -- adoption
+# fallback + team scoping
+# ---------------------------------------------------------------------------
+
+
+def test_queue_no_league_wide_assignments_returns_none_for_any_reviewer(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueReviewBlockFactory(league=league)  # exists, but nobody assigned anywhere yet
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 200
+    assert resp.context["assigned_block_titles"] is None
+
+
+def test_form_no_league_wide_assignments_shows_all_questions_unassigned_false(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=block)
+    team = TeamFactory(league=league)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert resp.context["unassigned"] is False
+    assert [row["question"] for row in resp.context["questions"]] == [question]
+
+
+def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_reviewer(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    other_reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 200
+    assert resp.context["assigned_block_titles"] == []
+
+
+def test_form_assignment_exists_elsewhere_unassigned_true_zero_questions_status_200(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    RescueReviewQuestionFactory(review_block=block)
+    other_reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)
+    team = TeamFactory(league=league)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert resp.context["unassigned"] is True
+    assert resp.context["questions"] == []
+
+
+def test_form_team_scoped_assignment_visible_only_for_that_team(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team_a = TeamFactory(league=league)
+    team_b = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=block)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team_a)
+    client.force_login(reviewer_user)
+
+    resp_a = client.get(_form_url(tournament, league, team_a))
+    assert resp_a.context["unassigned"] is False
+    assert [row["question"] for row in resp_a.context["questions"]] == [question]
+
+    resp_b = client.get(_form_url(tournament, league, team_b))
+    assert resp_b.context["unassigned"] is True
+    assert resp_b.context["questions"] == []
+
+
+def test_form_all_teams_assignment_visible_for_every_team(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team_a = TeamFactory(league=league)
+    team_b = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=block)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=None)
+    client.force_login(reviewer_user)
+
+    for team in (team_a, team_b):
+        resp = client.get(_form_url(tournament, league, team))
+        assert resp.context["unassigned"] is False
+        assert [row["question"] for row in resp.context["questions"]] == [question]
+
+
+def test_form_host_sees_everything_regardless_of_assignment_state(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=block)
+    other_reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)  # someone else only
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert resp.context["unassigned"] is False
+    assert [row["question"] for row in resp.context["questions"]] == [question]
+
+
+def test_queue_editor_without_reviewer_grant_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_queue_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewFormView -- POST scoring
+# ---------------------------------------------------------------------------
+
+
+def test_form_post_draft_saves_scores_keyed_by_question_id(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=False
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "draft", str(question.id): "4"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 4}
+    assert review.submitted_at is None
+
+
+def test_form_post_submit_action_stamps_submitted_at(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=True
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "submit", str(question.id): "5"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 5}
+    assert review.submitted_at is not None
+
+
+def test_form_post_out_of_range_value_returns_400_with_inline_error(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=False
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "draft", str(question.id): "9"}
+    )
+    assert resp.status_code == 400
+    row = next(r for r in resp.context["questions"] if r["question"] == question)
+    assert any("between 1 and 6" in e for e in row["errors"])
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {}
+
+
+def test_form_post_non_integer_value_returns_400_with_inline_error(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=False
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "draft", str(question.id): "abc"}
+    )
+    assert resp.status_code == 400
+    row = next(r for r in resp.context["questions"] if r["question"] == question)
+    assert any("whole number" in e for e in row["errors"])
+
+
+def test_form_post_required_question_blocks_submit_when_unscored(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    RescueReviewQuestionFactory(review_block=block, required=True)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(_form_url(tournament, league, team), {"action": "submit"})
+    assert resp.status_code == 400
+    assert any("Every required question" in e for e in resp.context["form_errors"])
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.submitted_at is None
+
+
+def test_form_post_draft_allows_gaps_for_required_question(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    RescueReviewQuestionFactory(review_block=block, required=True)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(_form_url(tournament, league, team), {"action": "draft"})
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {}
+    assert review.submitted_at is None
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewFormView -- read-only submission + file download
+# (RescueDocumentFileServeView)
+# ---------------------------------------------------------------------------
+
+
+def _submission(league, team):
+    """An enabled document config with a text + pdf question and a team
+    submission answering both."""
+    RescueDocumentConfigFactory(
+        league=league,
+        enabled=True,
+        blocks=[
+            {
+                "block_id": "b1",
+                "title": "General",
+                "questions": [
+                    {"question_id": "q_text", "type": "input", "title": "Describe"},
+                    {"question_id": "q_pdf", "type": "pdf", "title": "TDP"},
+                ],
+            }
+        ],
+    )
+    document = RescueTeamDocumentFactory(
+        profile=get_or_create_team_profile(team), answers={"q_text": "<p>Our robot</p>"}
+    )
+    return RescueDocumentFile.objects.create(
+        document=document,
+        question_id="q_pdf",
+        file=SimpleUploadedFile("tdp.pdf", b"%PDF-1.4 tdp"),
+        original_name="tdp.pdf",
+    )
+
+
+def _file_url(tournament, league, team, document_file):
+    return reverse(
+        "rescue:document_review_file",
+        kwargs={
+            "slug": tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "file_pk": document_file.pk,
+        },
+    )
+
+
+def _answers_by_qid(resp):
+    return {
+        q["question_id"]: q for block in resp.context["answer_blocks"] for q in block["questions"]
+    }
+
+
+def test_form_shows_submitted_answers_and_file_link_to_covering_reviewer(
+    client, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    document_file = _submission(league, team)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+
+    assert resp.status_code == 200
+    answers = _answers_by_qid(resp)
+    assert answers["q_text"]["answer"] == "<p>Our robot</p>"
+    assert answers["q_pdf"]["file"] == document_file
+    assert _file_url(tournament, league, team, document_file) in resp.content.decode()
+
+
+def test_form_hides_submission_from_reviewer_not_covering_team(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team, other_team = TeamFactory(league=league), TeamFactory(league=league)
+    _submission(league, team)
+    block = RescueReviewBlockFactory(league=league)
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=other_team)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+
+    assert resp.status_code == 200
+    assert resp.context["answer_blocks"] is None
+    assert "Our robot" not in resp.content.decode()
+
+
+def _file_access_setup():
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team, other_team = TeamFactory(league=league), TeamFactory(league=league)
+    document_file = _submission(league, team)
+    return tournament, league, team, other_team, document_file
+
+
+def test_file_serve_host_downloads_original_file(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 200
+    assert b"".join(resp.streaming_content) == b"%PDF-1.4 tdp"
+    assert 'filename="tdp.pdf"' in resp["Content-Disposition"]
+    resp.close()
+
+
+@pytest.mark.parametrize("scope", ["unrestricted", "team", "all_teams"])
+def test_file_serve_reviewer_covering_team_allowed(client, settings, tmp_path, scope):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    if scope != "unrestricted":
+        RescueReviewAssignmentFactory(
+            review_block=RescueReviewBlockFactory(league=league),
+            reviewer=reviewer,
+            team=team if scope == "team" else None,
+        )
+    client.force_login(reviewer_user)
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 200
+    resp.close()
+
+
+def test_file_serve_reviewer_assigned_to_other_team_404(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, other_team, document_file = _file_access_setup()
+    reviewer_user = UserFactory()
+    reviewer = RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    RescueReviewAssignmentFactory(
+        review_block=RescueReviewBlockFactory(league=league), reviewer=reviewer, team=other_team
+    )
+    client.force_login(reviewer_user)
+
+    resp = client.get(_file_url(tournament, league, team, document_file))
+
+    assert resp.status_code == 404
+
+
+def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, other_team, document_file = _file_access_setup()
+    other_league = _rescue_league(tournament, abbrev="OTHR")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    assert client.get(_file_url(tournament, league, other_team, document_file)).status_code == 404
+    assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
+
+
+def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, league, team, _other, document_file = _file_access_setup()
+    url = _file_url(tournament, league, team, document_file)
+
+    other_reviewer = UserFactory()
+    other_league = _rescue_league(tournament, abbrev="OTHR")
+    RescueDocumentReviewerFactory(league=other_league, user=other_reviewer)
+    client.force_login(other_reviewer)
+    assert client.get(url).status_code == 404  # no membership, no grant here -> invisible
+
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    assert client.get(url).status_code == 403
+
+    client.logout()
+    assert client.get(url).status_code == 404

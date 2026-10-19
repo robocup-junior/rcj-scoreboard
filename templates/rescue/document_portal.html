@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% load static tz %}
+
+{% block title %}{{ team.name }} · Document Submission{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Document Submission</div>
+    <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
+  </div>
+  <div class="panel-body">
+    {% if not editable %}
+      <p class="muted">This form is currently read-only.</p>
+    {% endif %}
+    {% with deadline=document.deadline|default:config.default_deadline %}
+      {% if deadline %}
+        <p class="muted">Deadline: {% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
+      {% endif %}
+    {% endwith %}
+  </div>
+</div>
+
+{% if editable %}
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+{% endif %}
+  {% for block in blocks %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">{{ block.title }}</div>
+      </div>
+      <div class="panel-body">
+        {% for question in block.questions %}
+          <div class="mb-3">
+            <label class="form-label">
+              {{ question.title }}{% if question.required %} <span class="text-danger">*</span>{% endif %}
+            </label>
+
+            {% if question.type == "explanationOnly" %}
+              {# Display-only block: no input control at all. #}
+
+            {% elif not editable %}
+              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" %}
+                <div>
+                  {% if question.file %}{{ question.file.original_name }}{% else %}<span class="muted">No file uploaded.</span>{% endif %}
+                </div>
+              {% elif question.type == "select" %}
+                <div>
+                  {% for opt in question.options %}{% if opt.key == question.answer %}{{ opt.label }}{% endif %}{% endfor %}
+                  {% if not question.answer %}<span class="muted">No answer.</span>{% endif %}
+                </div>
+              {% elif question.type == "input" %}
+                <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
+              {% else %}
+                <div>{{ question.answer|default:"—" }}</div>
+              {% endif %}
+
+            {% else %}
+              {% if question.type == "input" %}
+                <textarea name="{{ question.question_id }}" class="form-control" rows="4"
+                  data-rich-text="true"
+                  data-question-id="{{ question.question_id }}"
+                  data-image-upload-url="{% url 'rescue:team_document_upload_image' slug=tournament.slug team_pk=team.pk token=profile.access_token %}"
+                  {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
+                >{{ question.answer }}</textarea>
+              {% elif question.type == "select" %}
+                <select name="{{ question.question_id }}" class="form-select">
+                  <option value="">&mdash;</option>
+                  {% for opt in question.options %}
+                    <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
+                  {% endfor %}
+                </select>
+              {% elif question.type == "scale" %}
+                <input type="number" name="{{ question.question_id }}" class="form-control"
+                  min="{{ question.scale.least }}" max="{{ question.scale.most }}" value="{{ question.answer }}">
+              {% elif question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" %}
+                <input type="file" name="{{ question.question_id }}" class="form-control">
+                {% if question.file %}<div class="form-text">Current file: {{ question.file.original_name }}</div>{% endif %}
+              {% endif %}
+            {% endif %}
+
+            {% if question.errors %}
+              <div class="invalid-feedback d-block">
+                {% for e in question.errors %}{{ e }}<br>{% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+
+  {% if editable %}
+    <div class="panel">
+      <div class="panel-body">
+        <button type="submit" class="btn btn-primary">Submit</button>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
+{% endblock %}

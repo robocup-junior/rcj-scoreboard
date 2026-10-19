@@ -1,0 +1,699 @@
+"""Regression tests for the Mail slice (core/mail_models.py,
+core/mail_views.py) -- compose/send, sent log, template manager,
+click/open tracking. Mirrors rescue/tests/test_documents.py's structure
+and rigor.
+"""
+
+import smtplib
+
+import pytest
+from django.conf import settings as django_settings
+from django.contrib.messages import get_messages
+from django.core import mail
+from django.core.mail import EmailMultiAlternatives, get_connection
+from django.core.mail.backends.base import BaseEmailBackend
+from django.urls import reverse
+
+from core.mail_views import render_template
+from core.models import MailTemplate, OutboundEmail, TournamentMembership
+from core.tests.factories import (
+    LeagueFactory,
+    MailTemplateFactory,
+    TeamFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+from rescue.models import RescueTeamProfile
+
+pytestmark = pytest.mark.django_db
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _member(tournament, role):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
+    return user
+
+
+def _compose_url(tournament):
+    return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+
+
+def _sent_log_url(tournament):
+    return reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug})
+
+
+def _detail_url(tournament, email):
+    return reverse("tournament:mail_detail", kwargs={"slug": tournament.slug, "pk": email.pk})
+
+
+def _template_list_url(tournament):
+    return reverse("tournament:mail_template_list", kwargs={"slug": tournament.slug})
+
+
+def _template_create_url(tournament):
+    return reverse("tournament:mail_template_create", kwargs={"slug": tournament.slug})
+
+
+def _template_edit_url(tournament, template):
+    return reverse(
+        "tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": template.pk}
+    )
+
+
+def _template_delete_url(tournament, template):
+    return reverse(
+        "tournament:mail_template_delete", kwargs={"slug": tournament.slug, "pk": template.pk}
+    )
+
+
+def _click_url(token, link_key):
+    return reverse("core:mail_click", kwargs={"token": token, "link_key": link_key})
+
+
+def _open_url(token):
+    return reverse("core:mail_open", kwargs={"token": token})
+
+
+# ---------------------------------------------------------------------------
+# render_template
+# ---------------------------------------------------------------------------
+
+
+def test_render_template_substitutes_known_vars():
+    out = render_template(
+        "Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"}
+    )
+    assert out == "Hi Foo from IR"
+
+
+def test_render_template_blanks_unknown_vars():
+    assert render_template("Hi ${nope}", {}) == "Hi "
+
+
+def test_render_template_handles_empty_text():
+    assert render_template("", {"a": "b"}) == ""
+    assert render_template(None, {}) == ""
+
+
+# ---------------------------------------------------------------------------
+# MailComposeView -- permissions
+# ---------------------------------------------------------------------------
+
+
+def test_compose_anon_redirected_on_public_tournament(client):
+    tournament = TournamentFactory(is_public=True)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 302
+
+
+def test_compose_anon_404_on_private_tournament(client):
+    tournament = TournamentFactory(is_public=False)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 404
+
+
+def test_compose_editor_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 403
+
+
+def test_compose_host_get_ok(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    TeamFactory(league=league, name="Alpha Team")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 200
+    assert b"Alpha Team" in resp.content
+
+
+def test_compose_get_prefills_from_template_query_param(client):
+    tournament = TournamentFactory(is_public=False)
+    template = MailTemplateFactory(
+        tournament=tournament, subject="A Unique Subject Line", html_body="Unique body text"
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    resp = client.get(_compose_url(tournament), {"template": template.pk})
+    assert resp.status_code == 200
+    assert b"A Unique Subject Line" in resp.content
+    assert b"Unique body text" in resp.content
+
+
+def test_compose_get_ignores_template_from_other_tournament(client):
+    tournament = TournamentFactory(is_public=False)
+    other = TournamentFactory(is_public=False)
+    foreign_template = MailTemplateFactory(
+        tournament=other, subject="Should Not Appear Anywhere", html_body="nope"
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    resp = client.get(_compose_url(tournament), {"template": foreign_template.pk})
+    assert resp.status_code == 200
+    assert b"Should Not Appear Anywhere" not in resp.content
+
+
+# ---------------------------------------------------------------------------
+# MailComposeView -- send
+# ---------------------------------------------------------------------------
+
+
+def test_compose_post_sends_to_each_selected_team_with_email(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    t1 = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
+    t2 = TeamFactory(league=league, name="Team Two", mentor_email="two@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _compose_url(tournament),
+        {
+            "teams": [t1.pk, t2.pk],
+            "subject": "Hello ${team_name}",
+            "html_body": "<p>Hi ${team_name}</p>",
+            "plain_body": "",
+        },
+        follow=True,
+    )
+    assert resp.status_code == 200
+    assert OutboundEmail.objects.filter(tournament=tournament).count() == 2
+    assert len(mail.outbox) == 2
+    assert {m.to[0] for m in mail.outbox} == {"one@example.test", "two@example.test"}
+    for row in OutboundEmail.objects.filter(tournament=tournament):
+        assert row.status == OutboundEmail.Status.SENT
+        assert row.events[-1]["event"] == "sent"
+
+
+def test_compose_post_skips_team_with_no_email_and_reports_count(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    has_email = TeamFactory(league=league, mentor_email="has@example.test")
+    no_email = TeamFactory(league=league, mentor_email="")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _compose_url(tournament),
+        {
+            "teams": [has_email.pk, no_email.pk],
+            "subject": "Hi ${team_name}",
+            "html_body": "<p>Hi</p>",
+        },
+        follow=True,
+    )
+    assert resp.status_code == 200
+    assert OutboundEmail.objects.filter(tournament=tournament).count() == 1
+    assert len(mail.outbox) == 1
+    msgs = [str(m) for m in get_messages(resp.wsgi_request)]
+    assert any("Skipped 1 team" in m for m in msgs)
+
+
+def test_compose_post_substitutes_variables_differently_per_team(client):
+    tournament = TournamentFactory(is_public=False, name="Regional Open")
+    league = LeagueFactory(tournament=tournament, name="Infrared")
+    t1 = TeamFactory(league=league, name="Falcons", mentor_email="falcons@example.test")
+    t2 = TeamFactory(league=league, name="Hawks", mentor_email="hawks@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {
+            "teams": [t1.pk, t2.pk],
+            "subject": "Hi ${team_name} at ${tournament_name}",
+            "html_body": "<p>${team_name} plays in ${league_name}, team id ${team_id}</p>",
+        },
+    )
+
+    row1 = OutboundEmail.objects.get(team=t1)
+    row2 = OutboundEmail.objects.get(team=t2)
+    assert row1.subject != row2.subject
+    assert "Falcons" in row1.subject and "Regional Open" in row1.subject
+    assert "Hawks" in row2.subject and "Regional Open" in row2.subject
+    assert row1.html_body != row2.html_body
+    assert str(t1.pk) in row1.html_body
+    assert str(t2.pk) in row2.html_body
+
+    # The template itself is identical (not just the stored row) -- the
+    # SENT outbox bodies differ per recipient too, not merely the DB rows.
+    bodies = {m.to[0]: m.body for m in mail.outbox}
+    assert bodies["falcons@example.test"] != bodies["hawks@example.test"]
+
+
+def test_compose_post_portal_url_variable_is_click_tracked(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, mentor_email="mentor@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {
+            "teams": [team.pk],
+            "subject": "Portal link",
+            "html_body": '<p>Visit <a href="${portal_url}">your portal</a></p>',
+        },
+    )
+
+    row = OutboundEmail.objects.get(team=team)
+    assert row.click_map  # one entry minted
+    assert "/mail/click/" in row.html_body
+    assert RescueTeamProfile.objects.filter(team=team).exists()
+    link_key, raw_url = next(iter(row.click_map.items()))
+    assert raw_url.startswith("http")
+    assert _click_url(row.tracking_token, link_key) in row.html_body
+    # The actual sent HTML alternative carries the tracked link too.
+    sent = mail.outbox[0]
+    html_alt = sent.alternatives[0][0]
+    assert "/mail/click/" in html_alt
+
+
+def test_compose_post_omits_portal_url_tracking_when_not_referenced(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, mentor_email="mentor@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {"teams": [team.pk], "subject": "No links here", "html_body": "<p>Just text</p>"},
+    )
+
+    row = OutboundEmail.objects.get(team=team)
+    assert row.click_map == {}
+    assert not RescueTeamProfile.objects.filter(team=team).exists()
+
+
+def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(client, monkeypatch):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    good_team = TeamFactory(league=league, mentor_email="good@example.test")
+    bad_team = TeamFactory(league=league, mentor_email="bad@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    original_send = EmailMultiAlternatives.send
+
+    def flaky_send(self, *args, **kwargs):
+        if "bad@example.test" in self.to:
+            raise smtplib.SMTPException("simulated SMTP failure")
+        return original_send(self, *args, **kwargs)
+
+    monkeypatch.setattr(EmailMultiAlternatives, "send", flaky_send)
+
+    resp = client.post(
+        _compose_url(tournament),
+        {
+            "teams": [good_team.pk, bad_team.pk],
+            "subject": "Hi ${team_name}",
+            "html_body": "<p>Hi ${team_name}</p>",
+        },
+        follow=True,
+    )
+    assert resp.status_code == 200
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].to == ["good@example.test"]
+
+    good_row = OutboundEmail.objects.get(team=good_team)
+    bad_row = OutboundEmail.objects.get(team=bad_team)
+    assert good_row.status == OutboundEmail.Status.SENT
+    assert bad_row.status == OutboundEmail.Status.ERROR
+    assert bad_row.events[-1]["event"] == "error"
+
+    msgs = [str(m) for m in get_messages(resp.wsgi_request)]
+    assert any("1 email(s) failed" in m for m in msgs)
+    assert any("Sent 1 email" in m for m in msgs)
+
+
+class FlakyBackend(BaseEmailBackend):
+    """Records opens/sends; the first send on each connection fails."""
+
+    opens = 0
+    sent_to = []
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.is_open = False
+        self.failed_once = False
+
+    def open(self):
+        if self.is_open:
+            return False
+        FlakyBackend.opens += 1
+        self.is_open = True
+        return True
+
+    def close(self):
+        self.is_open = False
+
+    def send_messages(self, email_messages):
+        assert self.is_open, "bulk send must reuse the already opened connection"
+        if not FlakyBackend.sent_to and not self.failed_once:
+            self.failed_once = True
+            raise smtplib.SMTPServerDisconnected("simulated drop")
+        FlakyBackend.sent_to.extend(m.to[0] for m in email_messages)
+        return len(email_messages)
+
+
+def test_compose_bulk_send_reuses_connection_and_continues_after_failure(client, settings):
+    settings.EMAIL_BACKEND = "core.tests.test_mail.FlakyBackend"
+    FlakyBackend.opens = 0
+    FlakyBackend.sent_to = []
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
+        for i in range(4)
+    ]
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
+    )
+
+    statuses = list(OutboundEmail.objects.order_by("pk").values_list("status", flat=True))
+    assert statuses.count(OutboundEmail.Status.ERROR) == 1
+    assert statuses.count(OutboundEmail.Status.SENT) == 3
+    assert len(FlakyBackend.sent_to) == 3
+    # One connection for the batch, plus one reopen after the failed send.
+    assert FlakyBackend.opens == 2
+
+
+def test_smtp_backend_uses_bounded_email_timeout():
+    connection = get_connection("django.core.mail.backends.smtp.EmailBackend")
+    assert connection.timeout == django_settings.EMAIL_TIMEOUT
+    assert connection.timeout is not None and connection.timeout > 0
+
+
+def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settings, monkeypatch):
+    settings.MAIL_BATCH_SECONDS = 5
+    clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
+    monkeypatch.setattr("core.mail_views.time.monotonic", lambda: next(clock))
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    teams = [
+        TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
+        for i in range(3)
+    ]
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _compose_url(tournament),
+        {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
+        follow=True,
+    )
+
+    assert len(mail.outbox) == 1
+    assert OutboundEmail.objects.count() == 1
+    msgs = [str(m) for m in get_messages(resp.wsgi_request)]
+    assert any("2 team(s) were not emailed" in m for m in msgs)
+
+
+# ---------------------------------------------------------------------------
+# MailSentLogView / MailDetailView
+# ---------------------------------------------------------------------------
+
+
+def test_sent_log_editor_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    resp = client.get(_sent_log_url(tournament))
+    assert resp.status_code == 403
+
+
+def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    t1 = TeamFactory(league=league, name="Alpha")
+    t2 = TeamFactory(league=league, name="Beta")
+    from core.tests.factories import OutboundEmailFactory
+
+    OutboundEmailFactory(
+        tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test"
+    )
+    OutboundEmailFactory(tournament=tournament, team=t2, subject="Reminder", to_email="b@x.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_sent_log_url(tournament))
+    assert resp.status_code == 200
+    assert b"Welcome pack" in resp.content
+    assert b"Reminder" in resp.content
+
+    resp = client.get(_sent_log_url(tournament), {"team": t1.pk})
+    assert b"Welcome pack" in resp.content
+    assert b"Reminder" not in resp.content
+
+    resp = client.get(_sent_log_url(tournament), {"q": "remind"})
+    assert b"Reminder" in resp.content
+    assert b"Welcome pack" not in resp.content
+
+
+def test_sent_log_only_shows_this_tournaments_rows(client):
+    tournament = TournamentFactory(is_public=False)
+    other = TournamentFactory(is_public=False)
+    from core.tests.factories import OutboundEmailFactory
+
+    OutboundEmailFactory(tournament=other, subject="Foreign email")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_sent_log_url(tournament))
+    assert b"Foreign email" not in resp.content
+
+
+def test_detail_view_shows_body_and_events(client):
+    tournament = TournamentFactory(is_public=False)
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(
+        tournament=tournament,
+        html_body="<p>Unique HTML marker</p>",
+        plain_body="Unique plain marker",
+    )
+    row.record_event("queued")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_detail_url(tournament, row))
+    assert resp.status_code == 200
+    assert b"Unique HTML marker" in resp.content
+    assert b"Unique plain marker" in resp.content
+    assert b"queued" in resp.content
+
+
+def test_detail_view_404s_for_other_tournaments_row(client):
+    tournament = TournamentFactory(is_public=False)
+    other = TournamentFactory(is_public=False)
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(tournament=other)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_detail_url(tournament, row))
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# MailTemplate CRUD
+# ---------------------------------------------------------------------------
+
+
+def test_template_list_shows_system_and_tournament_templates(client):
+    tournament = TournamentFactory(is_public=False)
+    MailTemplateFactory(tournament=tournament, name="My Custom Template")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_template_list_url(tournament))
+    assert resp.status_code == 200
+    assert b"My Custom Template" in resp.content
+    # Seeded system templates (migration 0022) should be visible too.
+    assert MailTemplate.objects.filter(is_system=True).exists()
+    for name in MailTemplate.objects.filter(is_system=True).values_list("name", flat=True):
+        assert name.encode() in resp.content
+
+
+def test_template_create_view_host_creates_tournament_scoped_template(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _template_create_url(tournament),
+        {"name": "New Tpl", "subject": "Subject ${team_name}", "html_body": "<p>Body</p>"},
+        follow=True,
+    )
+    assert resp.status_code == 200
+    template = MailTemplate.objects.get(name="New Tpl")
+    assert template.tournament_id == tournament.id
+    assert template.is_system is False
+
+
+def test_template_edit_view_updates_own_tournament_template(client):
+    tournament = TournamentFactory(is_public=False)
+    template = MailTemplateFactory(tournament=tournament, name="Old Name")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _template_edit_url(tournament, template),
+        {"name": "New Name", "subject": template.subject, "html_body": template.html_body},
+        follow=True,
+    )
+    assert resp.status_code == 200
+    template.refresh_from_db()
+    assert template.name == "New Name"
+
+
+def test_template_edit_view_blocks_system_template(client):
+    tournament = TournamentFactory(is_public=False)
+    system_template = MailTemplate.objects.filter(is_system=True).first()
+    assert system_template is not None
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_template_edit_url(tournament, system_template))
+    assert resp.status_code == 403
+
+
+def test_template_edit_view_404s_for_other_tournaments_template(client):
+    tournament = TournamentFactory(is_public=False)
+    other = TournamentFactory(is_public=False)
+    foreign_template = MailTemplateFactory(tournament=other)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.get(_template_edit_url(tournament, foreign_template))
+    assert resp.status_code == 404
+
+
+def test_template_delete_view_deletes_own_tournament_template(client):
+    tournament = TournamentFactory(is_public=False)
+    template = MailTemplateFactory(tournament=tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_template_delete_url(tournament, template), follow=True)
+    assert resp.status_code == 200
+    assert not MailTemplate.objects.filter(pk=template.pk).exists()
+
+
+def test_template_delete_view_blocks_system_template(client):
+    tournament = TournamentFactory(is_public=False)
+    system_template = MailTemplate.objects.filter(is_system=True).first()
+    assert system_template is not None
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(_template_delete_url(tournament, system_template))
+    assert resp.status_code == 403
+    assert MailTemplate.objects.filter(pk=system_template.pk).exists()
+
+
+def test_template_views_editor_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    assert client.get(_template_list_url(tournament)).status_code == 403
+    assert client.get(_template_create_url(tournament)).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Click tracking
+# ---------------------------------------------------------------------------
+
+
+def test_click_tracking_redirects_and_bumps_status(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="sent", click_map={"lk1": "https://example.test/portal/"})
+    row.record_event("sent")
+
+    resp = client.get(_click_url(row.tracking_token, "lk1"))
+    assert resp.status_code == 302
+    assert resp.url == "https://example.test/portal/"
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.CLICKED
+    assert row.events[-1]["event"] == "clicked"
+
+
+def test_click_tracking_does_not_downgrade_already_clicked_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="clicked", click_map={"lk1": "https://example.test/x/"})
+    row.record_event("clicked")
+    event_count_before = len(row.events)
+
+    resp = client.get(_click_url(row.tracking_token, "lk1"))
+    assert resp.status_code == 302
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.CLICKED
+    # Repeat clicks are still logged, just never downgrade status.
+    assert len(row.events) == event_count_before + 1
+
+
+def test_click_tracking_does_not_promote_error_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="error", click_map={"lk1": "https://example.test/x/"})
+
+    client.get(_click_url(row.tracking_token, "lk1"))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.ERROR
+
+
+def test_click_tracking_garbage_token_redirects_gracefully(client):
+    resp = client.get(_click_url("does-not-exist", "lk1"))
+    assert resp.status_code == 302
+
+
+def test_click_tracking_unknown_link_key_redirects_gracefully(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="sent", click_map={"lk1": "https://example.test/x/"})
+    resp = client.get(_click_url(row.tracking_token, "does-not-exist"))
+    assert resp.status_code == 302
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.SENT  # unchanged
+
+
+# ---------------------------------------------------------------------------
+# Open tracking
+# ---------------------------------------------------------------------------
+
+
+def test_open_tracking_returns_pixel_and_bumps_status(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="sent")
+    row.record_event("sent")
+
+    resp = client.get(_open_url(row.tracking_token))
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "image/gif"
+    assert resp.content.startswith(b"GIF89a")
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.OPENED
+    assert row.events[-1]["event"] == "opened"
+
+
+def test_open_tracking_does_not_downgrade_clicked_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="clicked")
+
+    client.get(_open_url(row.tracking_token))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.CLICKED
+
+
+def test_open_tracking_does_not_re_downgrade_opened_row_but_logs_event(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="opened")
+    before = len(row.events)
+
+    client.get(_open_url(row.tracking_token))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.OPENED
+    assert len(row.events) == before + 1
+
+
+def test_open_tracking_garbage_token_returns_pixel_not_500(client):
+    resp = client.get(_open_url("does-not-exist"))
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "image/gif"

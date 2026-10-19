@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from core.crud import FormPageMixin
@@ -22,9 +23,11 @@ from core.nav import safe_next_url
 from soccer.inspection import (
     MAC_PATTERN,
     day_bounds,
-    ensure_robots,
+    first_match_starts,
+    league_inspection_robots,
+    mint_robots,
     normalize_mac,
-    team_inspection_status,
+    rollup_status,
     tournament_today,
     tournament_tz,
 )
@@ -65,6 +68,9 @@ class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPage
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
+        if not LeagueInspectionProfile.category_choices_for_league_type(self.league.league_type):
+            raise Http404("League is not inspectable.")
+        kwargs["league"] = self.league
         kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 
@@ -82,23 +88,39 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
     template_name = "soccer/inspection/dashboard.html"
 
     def get_context_data(self, **kwargs):
+        tz = tournament_tz(self.tournament)
         today = tournament_today(self.tournament)
         view_date = _requested_date(self.request, today)
-        rows = [
-            {
-                "team": team,
-                "robots": list(ensure_robots(team)),
-                "status": team_inspection_status(team, view_date),
-            }
-            for team in self.league.teams.order_by("name")
-        ]
+        is_today = view_date == today
+        teams = list(self.league.teams.order_by("name"))
+        starts = first_match_starts((team.pk for team in teams), view_date, tz)
+        profile = getattr(self.league, "inspection_profile", None)
+        if profile is not None:
+            mint_robots(teams, profile)
+        robots = league_inspection_robots(teams, profile, view_date)
+        now = timezone.now()
+        rows = []
+        for team in teams:
+            first_match = starts.get(team.pk)
+            rows.append(
+                {
+                    "team": team,
+                    "robots": robots[team.pk],
+                    "status": rollup_status(robots[team.pk]),
+                    "first_match": first_match,
+                    "started": is_today and first_match is not None and first_match <= now,
+                }
+            )
+        # Soonest first so teams about to play stand out; teams without a match that day last.
+        rows.sort(key=lambda row: (row["first_match"] is None, row["first_match"] or now))
         return super().get_context_data(
             view_date=view_date,
-            is_today=view_date == today,
+            is_today=is_today,
             is_past=view_date < today,
             is_future=view_date > today,
             rows=rows,
-            has_profile=hasattr(self.league, "inspection_profile"),
+            display_tz=tz,
+            has_profile=profile is not None,
             **kwargs,
         )
 
@@ -217,7 +239,8 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
         messages.success(request, f"Inspection saved for robot {self.robot.number}.")
-        return redirect(self.url("soccer:inspection_dashboard"))
+        # Stay put: inspectors check the robot's photos before moving on (#201).
+        return self.redirect_to_robot()
 
     def _initial_for(self, today):
         inspection = self.robot.inspections.filter(inspection_date=today).first()

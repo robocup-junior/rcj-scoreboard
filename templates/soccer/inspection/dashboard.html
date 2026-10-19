@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -62,28 +62,40 @@
 
     {% if rows %}
       <div class="table-wrap">
-      <table class="table">
+      <table class="table stack">
         <thead>
-          <tr><th>Team</th><th>Status</th><th>Robots</th></tr>
+          <tr><th scope="col">Team</th><th scope="col">First match</th><th scope="col">Status</th><th scope="col">Robots</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.team.name }}</td>
-              <td>
+              <td class="stack-title">{{ row.team.name }}</td>
+              {# Each multi-part cell sits in one span: stacked cards lay td children out space-between. #}
+              <td data-label="First match">
+                {% if row.first_match %}
+                  <span>{% timezone display_tz %}{{ row.first_match|date:"H:i" }}{% endtimezone %}
+                    {% if row.started %}<span class="pill {% if row.status == "ok" %}mute{% else %}warn{% endif %}">Started</span>{% endif %}</span>
+                {% else %}<span class="text-muted">—</span>{% endif %}
+              </td>
+              <td data-label="Status">
                 {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
                 {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
                 {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
-              <td>
+              <td data-label="Robots">
+                <span>
                 {% for robot in row.robots %}
                   {% if is_future %}
-                    <span>Robot {{ robot.number }}</span>
+                    <span>Robot {{ robot.robot }}</span>
                   {% else %}
-                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.number %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.number }}</a>
+                    <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.robot %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.robot }}
+                      {# Hidden text rather than aria-label: a link's name is built from its content. #}
+                      {% if robot.status == "ok" %}<span class="inspection-marker inspection-ok" title="Passed">✔<span class="visually-hidden"> passed</span></span>
+                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>{% endif %}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}
+                </span>
               </td>
             </tr>
           {% endfor %}

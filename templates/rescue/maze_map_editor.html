@@ -1,0 +1,102 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Maps</a>
+  <span class="sep">/</span>
+  <span class="cur">{{ map.name }}</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ map.name }} &middot; Maze Map Editor{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'rescue:stage_map_export' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Export JSON</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div data-maze-editor>
+  {{ map_definition|json_script:"maze-definition-data" }}
+
+  <form method="post" data-maze-form novalidate>
+    {% csrf_token %}
+    <div class="map-editor-shell">
+      <div class="map-editor-topbar">
+        <div class="map-editor-title-fields">
+          <label>Name {{ form.name }}</label>
+          <label>Height (floors) {{ form.height }}</label>
+          <label>Width (tiles) {{ form.width }}</label>
+          <label>Length (tiles) {{ form.length }}</label>
+          <label>Duration (s) {{ form.duration_seconds }}</label>
+          <label>League type {{ form.league_type }}</label>
+          <label class="map-editor-check">{{ form.is_finished }} Finished</label>
+        </div>
+        <div class="map-editor-actions">
+          <button type="button" class="btn btn-sm" data-maze-undo>Undo</button>
+          <button type="button" class="btn btn-sm" data-maze-redo>Redo</button>
+          <button type="button" class="btn btn-sm" data-maze-maxscore>Max score</button>
+          <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
+          <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
+          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+        </div>
+      </div>
+
+      {% if form.non_field_errors or form.errors %}
+        <div class="alert alert-danger">
+          {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+          {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="map-editor-workbench maze-editor-workbench">
+        <aside class="map-editor-side">
+          <div class="panel-title mb-2">Floors</div>
+          <div class="map-editor-floor-buttons" data-maze-floors></div>
+          <div class="map-editor-status" data-maze-start-status></div>
+          <div class="map-editor-status" data-maze-reachable-status></div>
+        </aside>
+
+        <section class="map-editor-grid-wrap">
+          <div class="maze-editor-grid" data-maze-grid></div>
+        </section>
+
+        <aside class="map-editor-palette maze-editor-legend">
+          <div class="panel-title mb-2">Legend</div>
+          <ul class="maze-editor-legend-list">
+            <li><span class="maze-legend-swatch maze-legend-wall"></span> Wall (click to toggle)</li>
+            <li><span class="maze-legend-swatch maze-legend-tile"></span> Tile (click to edit)</li>
+            <li><span class="maze-legend-swatch maze-legend-start"></span> Start tile</li>
+            <li><span class="maze-legend-swatch maze-legend-unreachable"></span> Not reachable from start</li>
+          </ul>
+          <p class="map-editor-hint">
+            Click a wall spot (the thin gap between two tiles) to toggle a wall.
+            Click a tile to edit checkpoints, obstacles, floor transitions, and
+            (Standard league only) victim placement: PHI/PSI/OMEGA letter
+            victims or a 5-ring Cognitive target. Reachability updates
+            automatically from the start tile.
+          </p>
+        </aside>
+      </div>
+    </div>
+
+    {{ form.definition_json }}
+  </form>
+</div>
+
+<div class="panel mt-3">
+  <div class="panel-head"><div class="panel-title">Import JSON</div></div>
+  <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    {{ import_form.file }}
+    <button type="submit" class="btn">Import &amp; overwrite</button>
+  </form>
+</div>
+
+{% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+<script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
+{% endblock %}

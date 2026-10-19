@@ -18,7 +18,7 @@ from core.scopes import tournaments_visible_to
 logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
-_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer"})
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue"})
 
 _EMPTY_NAV = {
     "nav_tournaments": [],
@@ -28,6 +28,7 @@ _EMPTY_NAV = {
     "nav_tournament_leagues": [],
     "nav_tournament_team_count": 0,
     "nav_can_enter_results": False,
+    "nav_can_edit_tournament": False,
     "nav_my_matches_url": None,
 }
 
@@ -71,20 +72,25 @@ def _tournament_context(user, slug, is_region_admin):
         league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
 
     # Derived from rows already fetched; only a region admin costs an extra query.
-    can_enter_results = (
-        user.is_superuser
-        or membership_role in {TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR}
-        or (
-            is_region_admin
-            and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
-        )
+    # Mirrors core.scopes: can_edit_tournament (site/region/HOST) is narrower than
+    # can_enter_results, which also admits EDITOR.
+    is_tournament_region_admin = (
+        is_region_admin
+        and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
     )
+    can_edit_tournament = (
+        user.is_superuser
+        or membership_role == TournamentMembership.Role.HOST
+        or is_tournament_region_admin
+    )
+    can_enter_results = can_edit_tournament or membership_role == TournamentMembership.Role.EDITOR
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         "nav_can_enter_results": can_enter_results,
+        "nav_can_edit_tournament": can_edit_tournament,
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),

@@ -1,0 +1,58 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Mail</a>
+  <span class="sep">/</span>
+  <span class="cur">Compose</span>
+{% endblock %}
+
+{% block tournament_heading %}Compose mail{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Sent log</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel mb-3">
+  <div class="panel-head">
+    <div class="panel-title">Start from a template</div>
+  </div>
+  <div class="panel-body">
+    {% if templates %}
+      <div class="d-flex flex-wrap gap-2">
+        {% for t in templates %}
+          <a class="btn btn-sm btn-outline-secondary"
+             href="?template={{ t.pk }}">
+            {{ t.name }}{% if t.is_system %} <span class="pill mute">system</span>{% endif %}
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted mb-0">No templates yet — write the subject and body below directly.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">New email</div>
+  </div>
+  <form method="post" class="panel-body" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+    {% include "tournament/_form_field.html" with field=form.subject %}
+    {% include "tournament/_form_field.html" with field=form.html_body %}
+    {% include "tournament/_form_field.html" with field=form.plain_body %}
+    {% include "tournament/_form_field.html" with field=form.teams %}
+    <button type="submit" class="btn btn-primary">Send</button>
+  </form>
+</div>
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+  <span class="sep">/</span>
+  <span class="cur">Ranking</span>
+{% endblock %}
+
+{% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print / Export PDF</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% if can_edit %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Ranking settings</div></div>
+  <form method="post" class="panel-body d-flex gap-3 align-items-end flex-wrap">
+    {% csrf_token %}
+    <div>
+      <label class="form-label">Mode</label>
+      {{ config_form.mode }}
+    </div>
+    <div>
+      <label class="form-label">Best N games</label>
+      {{ config_form.best_n }}
+    </div>
+    <label class="d-flex align-items-center gap-1" style="margin-bottom: 0;">
+      {{ config_form.disclose }} Disclose publicly
+    </label>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
+  <p class="muted" style="padding: 0 16px 16px;">
+    "Mean of normalized best N games" scales each run's score against the
+    highest score in its normalization group before averaging the best N.
+    "+ document review" blends in the document review score (80/20); "Games
+    + document review + technical challenge" additionally blends in each
+    team's Technical Challenge score (60/20/20) -- enter it from a
+    Technical challenge stage in this league.
+  </p>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Standings <span class="muted">&middot; {{ mode_label }}, best {{ best_n }}</span></div>
+    {% if not disclose %}<span class="pill mute">Not publicly disclosed</span>{% endif %}
+  </div>
+  {% if rows %}
+    <div class="table-wrap">
+      <table class="table table-sm">
+        <thead>
+          <tr>
+            <th>Rank</th><th>Team</th><th>Score</th><th>Time</th><th>Games used</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.rank }}</td>
+              <td>{{ row.team.name }}</td>
+              <td>{{ row.final_score|floatformat:2 }}</td>
+              <td>{{ row.total_time_seconds }}s</td>
+              <td>
+                {% for game in row.games %}
+                  {% if game.used %}
+                    <span class="pill mute" title="{{ game.run.round.name|default:'—' }} &middot; {{ game.run.normalization_group|default:'—' }}">{{ game.effective_score|floatformat:1 }}</span>
+                  {% endif %}
+                {% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No runs with an assigned team yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

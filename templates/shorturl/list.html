@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Short links · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">Home</a>
+  <span class="sep">/</span>
+  <span class="cur">Short links</span>
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="main-head">
+    <div>
+      <h1>Short links</h1>
+      <p class="text-muted">
+        Site-wide URL shortener (superuser-only). Visiting <code>/s/&lt;code&gt;/</code>
+        redirects to the configured target URL.
+      </p>
+    </div>
+    <div class="main-head-actions">
+      <a class="btn btn-primary" href="{% url 'core:shortlink_create' %}">New short link</a>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Links <span class="muted">&middot; {{ links|length }}</span></div>
+    </div>
+    {% if links %}
+      <div class="table-wrap">
+        <table class="table table-sm table-borderless stack" aria-label="Short links">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Code</th>
+              <th>Target</th>
+              <th class="text-end">Clicks</th>
+              <th style="text-align:right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for link in links %}
+              <tr>
+                <td class="stack-title">{{ link.name }}</td>
+                <td><code>/s/{{ link.code }}/</code></td>
+                <td>{{ link.target_url }}</td>
+                <td class="text-end">{{ link.click_count }}</td>
+                <td class="stack-actions" style="text-align:right">
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'core:shortlink_edit' pk=link.pk %}">Edit</a>
+                  <form method="post"
+                        action="{% url 'core:shortlink_delete' pk=link.pk %}"
+                        class="d-inline"
+                        onsubmit="return confirm('Delete this short link?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="panel-empty">No short links yet.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
