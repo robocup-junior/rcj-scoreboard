@@ -17,6 +17,7 @@ covered in test_review.py.
 """
 
 import io
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.contrib.messages import get_messages
@@ -715,6 +716,124 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
     review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {}
     assert review.submitted_at is None
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewFormView -- overwrite confirmation (#262), notice
+# styling and score ranges (#264)
+# ---------------------------------------------------------------------------
+
+
+def _review_form_setup(client):
+    """A logged-in reviewer on a league with one required 1-6 question."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=True
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+    return tournament, league, team, question, reviewer_user
+
+
+def _existing_review(team, reviewer_user, **kwargs):
+    profile = get_or_create_team_profile(team)
+    return RescueDocumentReviewFactory(
+        document=RescueTeamDocumentFactory(profile=profile), reviewer=reviewer_user, **kwargs
+    )
+
+
+def _button_tag(html, action):
+    """The opening ``<button>`` tag of the form's draft/submit button."""
+    at = html.index(f'value="{action}"')
+    return html[html.rindex("<button", 0, at) : html.index(">", at) + 1]
+
+
+def test_form_first_submission_has_no_overwrite_confirm(client):
+    tournament, league, team, _question, _user = _review_form_setup(client)
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    assert "confirm(" not in _button_tag(html, "submit")
+    assert "Overwrite your scores?" not in html
+    assert "data-review-submitted-state" not in html
+
+
+def test_form_first_submit_saves(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "submit", str(question.id): "3"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 3}
+    assert review.submitted_at is not None
+
+
+def test_form_already_submitted_submit_button_confirms_with_date(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+    _existing_review(
+        team,
+        reviewer_user,
+        scores={str(question.id): 2},
+        submitted_at=datetime(2026, 10, 13, 9, 30, tzinfo=UTC),
+    )
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    # Cancelling the browser's confirm() is what keeps the form from
+    # posting; the test client cannot click a dialog, so pin the hook on
+    # the submit button (drafts never touch submitted_at, so no prompt).
+    submit = _button_tag(html, "submit")
+    assert 'onclick="return confirm(this.dataset.confirm)"' in submit
+    assert (
+        'data-confirm="You already submitted this review on 2026-10-13 10:30 '
+        '(Europe/London). Overwrite your scores?"' in submit
+    )
+    assert "confirm(" not in _button_tag(html, "draft")
+    # The submitted state is repeated next to the buttons, inside the form.
+    state_at = html.index("data-review-submitted-state")
+    assert html.index("<form") < state_at < html.index('value="submit"')
+    assert "2026-10-13 10:30" in html[state_at : html.index('value="submit"')]
+
+
+def test_form_confirmed_resubmit_overwrites_scores_and_stamp(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+    first = timezone.now() - timedelta(days=1)
+    _existing_review(team, reviewer_user, scores={str(question.id): 2}, submitted_at=first)
+
+    # A confirmed dialog lets the browser send the ordinary submit POST.
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "submit", str(question.id): "6"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 6}
+    assert review.submitted_at > first
+
+
+def test_form_already_submitted_notice_is_neutral_not_alert_info(client):
+    tournament, league, team, _question, reviewer_user = _review_form_setup(client)
+    _existing_review(team, reviewer_user, submitted_at=timezone.now())
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    notice_at = html.index("You submitted this review on")
+    notice_tag = html[html.rindex("<div", 0, notice_at) : notice_at]
+    assert 'class="alert"' in notice_tag
+
+
+def test_form_shows_score_range_next_to_each_box(client):
+    tournament, league, team, question, _user = _review_form_setup(client)
+    other = RescueReviewQuestionFactory(
+        review_block=question.review_block, scale_least=0, scale_most=42, required=False
+    )
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    for q, label in ((question, "1\u20136"), (other, "0\u201342")):
+        assert f'aria-describedby="score-range-{q.id}"' in html
+        assert f'id="score-range-{q.id}">{label}<' in html
 
 
 # ---------------------------------------------------------------------------

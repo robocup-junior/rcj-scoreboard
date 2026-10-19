@@ -16,7 +16,9 @@
 
 {% block tournament_content %}
 {% if review.submitted_at %}
-  <div class="alert alert-info">
+  {# Plain .alert (neutral): this is information, and the theme's #}
+  {# .alert-info reads like an error under the green "Review submitted." #}
+  <div class="alert">
     You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Re-submitting will
     overwrite your prior scores.
   </div>
@@ -97,13 +99,17 @@
                 {% endif %}
               </div>
               <div class="col-md-2">
-                <input
-                  type="number"
-                  name="{{ row.question.id }}"
-                  class="form-control{% if row.errors %} is-invalid{% endif %}"
-                  value="{{ row.value }}"
-                  min="{{ row.question.scale_least }}" max="{{ row.question.scale_most }}"
-                >
+                <div class="d-flex align-items-center gap-2">
+                  <input
+                    type="number"
+                    name="{{ row.question.id }}"
+                    class="form-control{% if row.errors %} is-invalid{% endif %}"
+                    value="{{ row.value }}"
+                    min="{{ row.question.scale_least }}" max="{{ row.question.scale_most }}"
+                    aria-describedby="score-range-{{ row.question.id }}"
+                  >
+                  <span class="muted text-nowrap" id="score-range-{{ row.question.id }}">{{ row.question.scale_least }}–{{ row.question.scale_most }}</span>
+                </div>
                 {% if row.errors %}
                   <div class="text-danger">{{ row.errors|join:", " }}</div>
                 {% endif %}
@@ -112,9 +118,19 @@
           {% endfor %}
         </div>
       {% endfor %}
+      {% if review.submitted_at %}
+        {# The top notice has scrolled away on a long rubric: repeat it here #}
+        {# and have "Submit review" confirm the overwrite. Drafts never touch #}
+        {# submitted_at, so they don't ask; without JS the form posts as usual. #}
+        <div class="muted mb-2" data-review-submitted-state>
+          Submitted {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Submitting again overwrites your scores.
+        </div>
+      {% endif %}
       <div class="d-flex gap-2">
         <button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save draft</button>
-        <button type="submit" name="action" value="submit" class="btn btn-primary">Submit review</button>
+        <button type="submit" name="action" value="submit" class="btn btn-primary"{% if review.submitted_at %}
+                data-confirm="You already submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Overwrite your scores?"
+                onclick="return confirm(this.dataset.confirm)"{% endif %}>Submit review</button>
       </div>
     </form>
   </div>
