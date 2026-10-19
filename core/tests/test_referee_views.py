@@ -177,7 +177,8 @@ def test_detail_for_host_shows_windows_notes_and_inline_form(host_client, tour, 
     assert _url("referee_availability_create", tour, pk=referee.pk).encode() in response.content
     assert response.context["availability_form"] is not None
     assert b'value="None"' not in response.content
-    assert b'name="next"' not in response.content
+    # Below the top bar, whose match-code jump always carries its own ``next``.
+    assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
 
 
 def test_detail_for_anon_hides_notes_and_shows_eligibility(client, tour, referee):

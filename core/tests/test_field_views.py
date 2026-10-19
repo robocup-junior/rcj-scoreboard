@@ -255,7 +255,8 @@ def test_list_and_detail_links_carry_next(host_client, league, field):
 def test_form_pages_handle_next(host_client, league, field):
     response = host_client.get(_url("availability_create", league, field))
     assert b'value="None"' not in response.content
-    assert b'name="next"' not in response.content
+    # Below the top bar, whose match-code jump always carries its own ``next``.
+    assert b'name="next"' not in response.content.split(b"</header>", 1)[1]
     response = host_client.get(_url("field_create", league), {"next": BACK})
     assert append_next(_url("field_list", league), BACK).encode() in response.content
     assert f'name="next" value="{BACK}"'.encode() in response.content

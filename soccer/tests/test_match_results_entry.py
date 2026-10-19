@@ -6,6 +6,7 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -342,3 +343,122 @@ def test_commit_cas_takes_stage_lock(editor, match, monkeypatch):
         match=match, payload=payload, submitted_version=match.version, actor=editor
     )
     assert calls
+
+
+# Top-bar "Jump to…" box: a GET to the same resolver the grid's jump field POSTs to.
+
+
+def _jump_url(tournament):
+    return reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
+
+
+def _jump(client, tournament, **params):
+    return client.get(_jump_url(tournament), params)
+
+
+def _message_texts(response):
+    return [str(m) for m in get_messages(response.wsgi_request)]
+
+
+def test_jump_get_access(client_for, tournament, match):
+    url = f"{_jump_url(tournament)}?code={match.code}"
+    assert_access(client_for, url, anon=404, viewer=404, editor=302, host=302)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, anon="login", viewer=403, editor=302)
+
+
+def test_jump_get_known_code_opens_match(editor_client, tournament, match):
+    response = _jump(editor_client, tournament, code=f"  {match.code} ", next="/elsewhere/")
+
+    assert response.status_code == 302
+    assert response["Location"] == _edit_url(match)
+
+
+@pytest.mark.parametrize(
+    "code,message",
+    [
+        ("NOPE#1:01", "No match with code 'NOPE#1:01' in this tournament."),
+        ("   ", "Enter a match code."),
+    ],
+)
+def test_jump_get_miss_returns_to_next_with_message(editor_client, tournament, code, message):
+    back = f"/t/{tournament.slug}/"
+    response = _jump(editor_client, tournament, code=code, next=back)
+
+    assert response.status_code == 302
+    assert response["Location"] == back
+    assert _message_texts(response) == [message]
+
+
+@pytest.mark.parametrize("params", [{}, {"next": "https://evil.example/"}])
+def test_jump_get_miss_without_safe_next_falls_back_to_grid(editor_client, tournament, params):
+    response = _jump(editor_client, tournament, code="NOPE#1:01", **params)
+
+    assert response["Location"] == _grid_url(tournament)
+
+
+def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):
+    foreign = MatchFactory()
+
+    response = _jump(editor_client, tournament, code=foreign.code)
+
+    assert response["Location"] == _grid_url(tournament)
+    assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
+
+
+def _topbar_of(response):
+    content = response.content.decode()
+    return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
+
+
+def _topbar(client, url):
+    return _topbar_of(client.get(url))
+
+
+def test_topbar_jump_form_for_editors_in_a_tournament(editor_client, tournament):
+    dashboard = f"/t/{tournament.slug}/"
+    topbar = _topbar(editor_client, dashboard)
+
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert 'method="get"' in topbar
+    assert 'name="code"' in topbar
+    assert f'name="next" value="{dashboard}"' in topbar
+    assert 'aria-label="Match code"' in topbar
+    assert "coming soon" not in topbar
+
+
+def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
+    # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
+    url = reverse(
+        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    response = host_client.post(url, {})
+    topbar = _topbar_of(response)
+
+    assert response.status_code == 200
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert 'name="next"' not in topbar
+
+
+def test_topbar_jump_hidden_outside_a_tournament(editor_client, tournament):
+    topbar = _topbar(editor_client, "/")
+
+    assert "kbar" not in topbar
+    assert "Jump to" not in topbar
+
+
+# ``viewer`` exercises the editor gate; ``anon`` is a sanity check (never saw the box).
+@pytest.mark.parametrize("role", ["viewer", "anon"])
+def test_topbar_jump_hidden_for_non_editors(client_for, public_tournament, role):
+    topbar = _topbar(client_for(role), f"/t/{public_tournament.slug}/")
+
+    assert "kbar" not in topbar
+    assert _jump_url(public_tournament) not in topbar
+
+
+def test_topbar_jump_yields_to_the_grids_own_jump(editor_client, tournament):
+    # The grid has its own jump field (and "/" shortcut); one box per page.
+    topbar = _topbar(editor_client, _grid_url(tournament))
+
+    assert "kbar" not in topbar
