@@ -176,7 +176,7 @@
   {% endif %}
 </div>
 
-{% if fixture_sections %}
+{% if fixture_count %}
   {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
   <div class="panel" id="fixtures" style="margin-top:14px">
     <div class="panel-head">

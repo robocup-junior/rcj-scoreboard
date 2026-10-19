@@ -440,3 +440,10 @@ def test_list_without_matches_has_no_fixtures_panel(client_for, entry):
     body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
     assert 'id="fixtures"' not in body
     assert "View fixtures" not in body
+
+
+def test_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
+    rescue = StageFactory(league=entry.stage.league, league_app="rescue", stage_type="line")
+    body = client_for("host").get(_url("entry_list", rescue)).content.decode()
+    assert 'id="fixtures"' not in body
+    assert "Open Progress" not in body
