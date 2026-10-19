@@ -215,7 +215,8 @@ class TestPost:
     ):
         stage = make_stage(stage_type, **config)
         resp = host_client.post(_url(stage), follow=True)
-        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list")
+        fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
+        assert resp.redirect_chain[-1][0] == fixtures_url
         assert Match.objects.filter(stage=stage).count() == expected
         assert not stage.entries.filter(
             status=StageEntry.Status.ACTIVE, frozen_at__isnull=True
@@ -224,6 +225,7 @@ class TestPost:
         assert f"Generated {expected} matches." in message
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in message
         assert "Auto-place the schedule." in message
+        assert f'<a href="{fixtures_url}">View fixtures</a>' in message
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
 

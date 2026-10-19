@@ -104,12 +104,17 @@ class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
     def render_error(self, message: str, *, plan=None):
         return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
 
-    def flash_autoplace_link(self, text: str, link_text: str) -> None:
+    def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
+        """Success flash ending in an Auto-place link, optionally after a "View fixtures" one."""
+        view = (
+            format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
+        )
         messages.success(
             self.request,
             format_html(
-                '{} <a href="{}">{}</a>',
+                '{} {}<a href="{}">{}</a>',
                 text,
+                view,
                 self.url("tournament:stage_autoplace_confirm"),
                 link_text,
             ),
