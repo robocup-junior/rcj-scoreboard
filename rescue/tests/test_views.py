@@ -835,6 +835,14 @@ def test_generator_interprets_start_time_in_tournament_timezone(client, tz_name)
     }
 
 
+def test_generator_shows_tournament_timezone_for_start_time(client):
+    tournament = TournamentFactory(is_public=False, timezone="Europe/Berlin")
+    stage = _run_stage(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    resp = client.get(_schedule_url(tournament, stage.league, stage))
+    assert "Time zone: Europe/Berlin." in resp.content.decode()
+
+
 def test_generator_rejects_mismatched_rounds_and_maps(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
