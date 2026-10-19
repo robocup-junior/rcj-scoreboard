@@ -408,7 +408,10 @@ def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):
 
 
 def _topbar_of(response):
-    content = response.content.decode()
+    return _topbar_of_content(response.content.decode())
+
+
+def _topbar_of_content(content):
     return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
 
 
@@ -426,6 +429,16 @@ def test_topbar_jump_form_for_editors_in_a_tournament(editor_client, tournament)
     assert f'name="next" value="{dashboard}"' in topbar
     assert 'aria-label="Match code"' in topbar
     assert "coming soon" not in topbar
+
+
+def test_topbar_jump_wires_the_ctrl_k_shortcut(editor_client, tournament):
+    # kbar.js focuses the input on Ctrl-K / Cmd-K and fills in the platform's hint.
+    content = editor_client.get(f"/t/{tournament.slug}/").content.decode()
+    topbar = _topbar_of_content(content)
+
+    assert "data-kbar-input" in topbar
+    assert 'class="kbar-hint" data-kbar-hint hidden' in topbar
+    assert "js/kbar.js" in content
 
 
 def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
