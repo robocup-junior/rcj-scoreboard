@@ -202,7 +202,9 @@ def _match_payload(match):
         payload[f"{side}_inspection_notes"] = team_inspection_notes(team, today) if team else []
         payload[f"{side}_inspection_robots"] = team_inspection_robots(team, today) if team else []
     payload.update(
-        venue=match.venue.short_name if match.venue_id else None,
+        field=match.field.short_name if match.field_id else None,
+        # Deprecated alias of ``field``: soccer-referee-app still reads ``venue``.
+        venue=match.field.short_name if match.field_id else None,
         scheduled_start=match.scheduled_start.isoformat() if match.scheduled_start else None,
         duration_seconds=int(timing.slot_duration.total_seconds()),
         slot_duration_seconds=int(timing.slot_duration.total_seconds()),

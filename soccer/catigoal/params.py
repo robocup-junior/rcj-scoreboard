@@ -26,7 +26,7 @@ class ExistingSnapshot:
     league_pk_by_abbrev: dict = field(default_factory=dict)
     stage_pk_by_key: dict = field(default_factory=dict)  # (abbrev, name) -> pk
     team_pk_by_cid: dict = field(default_factory=dict)  # catigoal id -> pk
-    venue_pk_by_name: dict = field(default_factory=dict)
+    field_pk_by_name: dict = field(default_factory=dict)
     match_lastpub_by_seq: dict = field(default_factory=dict)  # catigoal number -> last_published
     match_status_by_seq: dict = field(default_factory=dict)  # catigoal number -> Match.status
     has_non_catigoal_matches: bool = False

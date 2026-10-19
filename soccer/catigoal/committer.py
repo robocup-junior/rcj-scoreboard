@@ -15,6 +15,7 @@ from django.db import transaction
 from django.utils import timezone as djtz
 
 from core.models import (
+    Field,
     League,
     Region,
     Stage,
@@ -23,7 +24,6 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    Venue,
 )
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
@@ -302,9 +302,9 @@ def commit_plan(plan, params, *, actor):
                 },
             ),
         )
-    venue_by_name = {}
-    for pv in plan.venues:
-        venue_by_name[pv.name], _ = Venue.objects.get_or_create(
+    field_by_name = {}
+    for pv in plan.fields:
+        field_by_name[pv.name], _ = Field.objects.get_or_create(
             tournament=tournament, name=pv.name, defaults=dict(short_name=pv.short_name)
         )
     for pe in plan.stage_entries:
@@ -333,7 +333,7 @@ def commit_plan(plan, params, *, actor):
             away_team=team_by_cid.get(pm.away_team_cid),
             scheduled_start=_parse_dt(pm.scheduled_start, tournament.timezone),
             duration=parse_duration(pm.duration),
-            venue=venue_by_name.get(pm.venue_name),
+            field=field_by_name.get(pm.field_name),
             group=pm.group,
             stage_round=round_by_stage_idx.get((stage.pk, pm.stage_round_index)),
         )

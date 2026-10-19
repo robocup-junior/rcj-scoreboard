@@ -98,7 +98,7 @@ class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
 class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
-    match_select_related = ("stage__league__tournament", "home_team", "away_team", "venue")
+    match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -309,7 +309,7 @@ class MatchReopenView(MatchMixin, HostRequiredMixin, View):
         "stage__league__tournament",
         "home_team",
         "away_team",
-        "venue",
+        "field",
         "reported_by",
     )
 

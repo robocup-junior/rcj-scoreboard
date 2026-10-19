@@ -5,6 +5,7 @@ from django.urls import include, path
 from core import mail_views
 from core.views import (
     catigoal_import,
+    field,
     league,
     referee,
     stage,
@@ -12,7 +13,6 @@ from core.views import (
     team,
     team_import,
     tournament,
-    venue,
 )
 from soccer.views import autoplace, fixtures, seeding, swiss
 
@@ -66,25 +66,25 @@ stage_patterns = [
     ),
 ]
 
-venue_patterns = [
-    path("", venue.VenueListView.as_view(), name="venue_list"),
-    path("new/", venue.VenueCreateView.as_view(), name="venue_create"),
-    path("<int:pk>/", venue.VenueDetailView.as_view(), name="venue_detail"),
-    path("<int:pk>/edit/", venue.VenueUpdateView.as_view(), name="venue_edit"),
-    path("<int:pk>/delete/", venue.VenueDeleteView.as_view(), name="venue_delete"),
+field_patterns = [
+    path("", field.FieldListView.as_view(), name="field_list"),
+    path("new/", field.FieldCreateView.as_view(), name="field_create"),
+    path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
+    path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
+    path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
     path(
         "<int:pk>/availability/new/",
-        venue.AvailabilityCreateView.as_view(),
+        field.AvailabilityCreateView.as_view(),
         name="availability_create",
     ),
     path(
         "<int:pk>/availability/<int:aid>/edit/",
-        venue.AvailabilityUpdateView.as_view(),
+        field.AvailabilityUpdateView.as_view(),
         name="availability_edit",
     ),
     path(
         "<int:pk>/availability/<int:aid>/delete/",
-        venue.AvailabilityDeleteView.as_view(),
+        field.AvailabilityDeleteView.as_view(),
         name="availability_delete",
     ),
 ]
@@ -106,7 +106,7 @@ league_patterns = [
         team_import.TeamImportConfirmView.as_view(),
         name="team_import_confirm",
     ),
-    path("venues/", include(venue_patterns)),
+    path("fields/", include(field_patterns)),
 ]
 
 referee_patterns = [

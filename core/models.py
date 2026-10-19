@@ -387,32 +387,32 @@ def _names_outside(rows, tournament_id) -> str:
 
 
 def _leagues_error(leagues, tournament_id, verb) -> str:
-    """Error text for ``leagues`` outside the venue's tournament ("" when all fit)."""
+    """Error text for ``leagues`` outside the field's tournament ("" when all fit)."""
     names = _names_outside(leagues, tournament_id)
     return names and (
-        f"All {verb} leagues must belong to the venue's tournament. Wrong tournament: {names}."
+        f"All {verb} leagues must belong to the field's tournament. Wrong tournament: {names}."
     )
 
 
-class Venue(models.Model):
-    """A pitch. Empty ``leagues`` means the venue may host any league."""
+class Field(models.Model):
+    """A pitch. Empty ``leagues`` means the field may host any league."""
 
-    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
     name = models.CharField(
         max_length=120,
-        validators=[RegexValidator(r"\d", "Venue name must contain a number.")],
+        validators=[RegexValidator(r"\d", "Field name must contain a number.")],
         help_text="Must contain a number, e.g. 'Field 1'.",
     )
     short_name = models.CharField(
         max_length=20,
-        validators=[RegexValidator(r"\d", "Venue short name must contain a number.")],
+        validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
         help_text="Must contain a number, e.g. 'F1'.",
     )
     leagues = models.ManyToManyField(
         League,
         blank=True,
-        related_name="venues",
-        help_text="Leagues this venue may host. Empty means any league.",
+        related_name="fields",
+        help_text="Leagues this field may host. Empty means any league.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -420,7 +420,7 @@ class Venue(models.Model):
         ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "name"], name="core_venue_tournament_name_uniq"
+                fields=["tournament", "name"], name="core_field_tournament_name_uniq"
             )
         ]
 
@@ -488,19 +488,19 @@ class StageEntry(models.Model):
             raise ValidationError({"team": "Team's league must match the stage's league."})
 
 
-@receiver(m2m_changed, sender=Venue.leagues.through)
-def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
+@receiver(m2m_changed, sender=Field.leagues.through)
+def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
     if action != "pre_add" or not pk_set:
         return
     if reverse:
-        candidates = Venue.objects.filter(pk__in=pk_set)
+        candidates = Field.objects.filter(pk__in=pk_set)
     elif instance.tournament_id is None:
         return
     else:
         candidates = League.objects.filter(pk__in=pk_set)
     names = _names_outside(candidates, instance.tournament_id)
     if names:
-        raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
+        raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
 
 
 class StageRound(models.Model):

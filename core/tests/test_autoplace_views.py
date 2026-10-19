@@ -6,15 +6,15 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, VenueFactory
+from core.tests.factories import FieldFactory, StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
-    VenueAvailabilityFactory,
 )
 from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
 
@@ -26,7 +26,7 @@ LABELS = [
     "Schedule template configured",
     "Auto-placement enabled",
     "Timezone valid",
-    "Venue availability present",
+    "Field availability present",
     "Referee availability present",
 ]
 
@@ -43,7 +43,7 @@ def _unplaced_match(stage, sequence, home=None, away=None):
         home_team=home,
         away_team=away,
         scheduled_start=None,
-        venue=None,
+        field=None,
         duration=datetime.timedelta(minutes=25),
     )
 
@@ -57,7 +57,7 @@ def draft_stage(league):
 
 @pytest.fixture
 def frozen_stage(draft_stage, league):
-    """Frozen entries and one unplaced match, but no venues or referees."""
+    """Frozen entries and one unplaced match, but no fields or referees."""
     teams = [TeamFactory(league=league) for _ in range(2)]
     for team in teams:
         StageEntryFactory(stage=draft_stage, team=team, frozen_at=_frozen_at())
@@ -67,10 +67,10 @@ def frozen_stage(draft_stage, league):
 
 @pytest.fixture
 def ready_stage(frozen_stage, tournament, league):
-    """``frozen_stage`` plus a 09:00-12:00 venue window and one available referee."""
-    venue = VenueFactory(tournament=tournament, name="Field 1")
-    VenueAvailabilityFactory(
-        venue=venue,
+    """``frozen_stage`` plus a 09:00-12:00 field window and one available referee."""
+    field = FieldFactory(tournament=tournament, name="Field 1")
+    FieldAvailabilityFactory(
+        field=field,
         date=tournament.start_date,
         starts_at=datetime.time(9, 0),
         ends_at=datetime.time(12, 0),
@@ -100,13 +100,13 @@ class TestConfirmPage:
         assert [p.label for p in plan.preconditions] == LABELS
         assert all(p.status == "ok" and p.fix_url is None for p in plan.preconditions)
         assert (plan.pending_match_count, plan.total_match_count) == (1, 1)
-        assert (plan.venue_window_count, plan.eligible_referee_count) == (1, 1)
-        assert plan.venue_window_hours == pytest.approx(3.0)
+        assert (plan.field_window_count, plan.eligible_referee_count) == (1, 1)
+        assert plan.field_window_hours == pytest.approx(3.0)
         assert plan.can_run
         assert plan.proposed_unplaced == []
         [row] = plan.proposed_placed
         assert row.match_code == Match.objects.get(stage=ready_stage).code
-        assert row.venue_name == "Field 1"
+        assert row.field_name == "Field 1"
         assert Referee.objects.get().last_name in row.referee_names
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
@@ -128,12 +128,12 @@ class TestConfirmPage:
         )
         assert "Won't place — 1 match" in resp.content.decode()
 
-    def test_fix_links_render_for_missing_venues_and_referees(self, host_client, frozen_stage):
+    def test_fix_links_render_for_missing_fields_and_referees(self, host_client, frozen_stage):
         body = host_client.get(_url(frozen_stage)).content.decode()
         slug = frozen_stage.league.tournament.slug
         assert reverse("tournament:referee_list", kwargs={"slug": slug}) in body
         assert "Add referees" in body
-        assert "Add venue availability" in body
+        assert "Add field availability" in body
         assert "disabled" in body
 
 
@@ -156,8 +156,8 @@ def _break_timezone(stage):
     stage.league.tournament.save()
 
 
-def _drop_venues(stage):
-    stage.league.tournament.venues.all().delete()
+def _drop_fields(stage):
+    stage.league.tournament.fields.all().delete()
 
 
 def _drop_referees(stage):
@@ -175,9 +175,9 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
         ("Auto-placement enabled", _disable_autoplace, None, False),
         ("Timezone valid", _break_timezone, ("tournament:edit", ("slug",)), False),
         (
-            "Venue availability present",
-            _drop_venues,
-            ("tournament:venue_list", ("slug", "abbrev")),
+            "Field availability present",
+            _drop_fields,
+            ("tournament:field_list", ("slug", "abbrev")),
             True,
         ),
         (
@@ -217,7 +217,7 @@ class TestPost:
         resp = host_client.post(_url(ready_stage))
         assert resp.url == _url(ready_stage, "tournament:stage_autoplace_report")
         match = Match.objects.get(stage=ready_stage)
-        assert match.scheduled_start is not None and match.venue is not None
+        assert match.scheduled_start is not None and match.field is not None
         assert host_client.session[f"autoplace_report_{ready_stage.pk}"] == {
             "placed_count": 1,
             "unplaced": [],
@@ -262,7 +262,7 @@ class TestReport:
                 {
                     "match_code": "F1",
                     "reason": "no_valid_slot",
-                    "reason_label": "No valid venue + time slot",
+                    "reason_label": "No valid field + time slot",
                     "detail_text": "",
                     "detail": {},
                 },
@@ -280,17 +280,17 @@ class TestReport:
         resp = host_client.get(url)
         assert resp.context["report"].placed_count == 3
         body = resp.content.decode()
-        for text in ("F1", "SF1", "No valid venue + time slot", "0 of 1 needed at Field 1"):
+        for text in ("F1", "SF1", "No valid field + time slot", "0 of 1 needed at Field 1"):
             assert text in body
         assert b"No report yet" in host_client.get(url).content
 
 
-def test_insufficient_referee_detail_names_venue_and_slot():
+def test_insufficient_referee_detail_names_field_and_slot():
     detail = {
         "available": 0,
         "required": 1,
         "attempted_start_iso": "2026-04-25T14:00:00+02:00",
-        "attempted_venue_name": "Field 1",
+        "attempted_field_name": "Field 1",
     }
     reason = UnplacedReason.INSUFFICIENT_REFEREES.value
     assert _unplaced_detail_text(reason, detail) == "0 of 1 needed at Field 1 · 2026-04-25 14:00"

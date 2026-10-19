@@ -174,11 +174,11 @@ def _swap_teams(number):
         ),
         (
             _republish(1, pitch="Field 5 (1vs1 Standard Kit)"),
-            lambda m: m.venue.name == "Field 5 (1vs1 Standard Kit)",
+            lambda m: m.field.name == "Field 5 (1vs1 Standard Kit)",
         ),
         (_swap_teams(1), lambda m: m.home_team.name == "No Name Penguins"),
     ],
-    ids=["scalar", "venue", "teams"],
+    ids=["scalar", "field", "teams"],
 )
 def test_reimport_syncs_republished_fixture(actor, edit, synced):
     _import(actor, "RCJE26")

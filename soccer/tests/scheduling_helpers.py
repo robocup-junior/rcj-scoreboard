@@ -3,13 +3,13 @@
 import datetime
 import zoneinfo
 
-from core.tests.factories import VenueFactory
+from core.tests.factories import FieldFactory
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
-    VenueAvailabilityFactory,
 )
 
 MIN25 = datetime.timedelta(minutes=25)
@@ -21,11 +21,11 @@ def at(tournament, hour, minute=0):
     return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
 
 
-def open_venue(tournament, *, start=datetime.time(9), end=datetime.time(12), **kwargs):
-    """A venue with one availability window on the tournament's first day."""
-    venue = VenueFactory(tournament=tournament, **kwargs)
-    VenueAvailabilityFactory(venue=venue, starts_at=start, ends_at=end)
-    return venue
+def open_field(tournament, *, start=datetime.time(9), end=datetime.time(12), **kwargs):
+    """A field with one availability window on the tournament's first day."""
+    field = FieldFactory(tournament=tournament, **kwargs)
+    FieldAvailabilityFactory(field=field, starts_at=start, ends_at=end)
+    return field
 
 
 def eligible_referee(league, *, starts_at=None, ends_at=None, **kwargs):
@@ -43,7 +43,7 @@ def eligible_referee(league, *, starts_at=None, ends_at=None, **kwargs):
 
 def pending_match(stage, **kwargs):
     """Unscheduled 25-minute match (teams default to fresh teams in the stage's league)."""
-    kwargs = {"scheduled_start": None, "venue": None, "duration": MIN25, **kwargs}
+    kwargs = {"scheduled_start": None, "field": None, "duration": MIN25, **kwargs}
     return MatchFactory(stage=stage, **kwargs)
 
 
