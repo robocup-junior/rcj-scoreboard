@@ -19,7 +19,7 @@
   {# Plain .alert (neutral): this is information, and the theme's #}
   {# .alert-info reads like an error under the green "Review submitted." #}
   <div class="alert">
-    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Re-submitting will
+    You submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Saving or re-submitting will
     overwrite your prior scores.
   </div>
 {% endif %}
@@ -120,14 +120,17 @@
       {% endfor %}
       {% if review.submitted_at %}
         {# The top notice has scrolled away on a long rubric: repeat it here #}
-        {# and have "Submit review" confirm the overwrite. Drafts never touch #}
-        {# submitted_at, so they don't ask; without JS the form posts as usual. #}
+        {# and have both buttons confirm the overwrite. A draft save keeps #}
+        {# submitted_at but still replaces the counted scores, so it asks #}
+        {# too; without JS the form posts as usual. #}
         <div class="muted mb-2" data-review-submitted-state>
-          Submitted {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Submitting again overwrites your scores.
+          Submitted {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Saving or submitting again overwrites your scores.
         </div>
       {% endif %}
       <div class="d-flex gap-2">
-        <button type="submit" name="action" value="draft" class="btn btn-outline-secondary">Save draft</button>
+        <button type="submit" name="action" value="draft" class="btn btn-outline-secondary"{% if review.submitted_at %}
+                data-confirm="You already submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Saving a draft replaces the submitted scores, and they still count. Continue?"
+                onclick="return confirm(this.dataset.confirm)"{% endif %}>Save draft</button>
         <button type="submit" name="action" value="submit" class="btn btn-primary"{% if review.submitted_at %}
                 data-confirm="You already submitted this review on {% timezone tournament.timezone %}{{ review.submitted_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). Overwrite your scores?"
                 onclick="return confirm(this.dataset.confirm)"{% endif %}>Submit review</button>

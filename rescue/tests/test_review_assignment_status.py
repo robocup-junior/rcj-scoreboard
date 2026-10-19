@@ -757,6 +757,7 @@ def test_form_first_submission_has_no_overwrite_confirm(client):
 
     html = client.get(_form_url(tournament, league, team)).content.decode()
     assert "confirm(" not in _button_tag(html, "submit")
+    assert "confirm(" not in _button_tag(html, "draft")
     assert "Overwrite your scores?" not in html
     assert "data-review-submitted-state" not in html
 
@@ -785,14 +786,21 @@ def test_form_already_submitted_submit_button_confirms_with_date(client):
     html = client.get(_form_url(tournament, league, team)).content.decode()
     # Cancelling the browser's confirm() is what keeps the form from
     # posting; the test client cannot click a dialog, so pin the hook on
-    # the submit button (drafts never touch submitted_at, so no prompt).
+    # both buttons (a draft save keeps submitted_at but replaces the
+    # counted scores).
     submit = _button_tag(html, "submit")
     assert 'onclick="return confirm(this.dataset.confirm)"' in submit
     assert (
         'data-confirm="You already submitted this review on 2026-10-13 10:30 '
         '(Europe/London). Overwrite your scores?"' in submit
     )
-    assert "confirm(" not in _button_tag(html, "draft")
+    draft = _button_tag(html, "draft")
+    assert 'onclick="return confirm(this.dataset.confirm)"' in draft
+    assert (
+        'data-confirm="You already submitted this review on 2026-10-13 10:30 '
+        "(Europe/London). Saving a draft replaces the submitted scores, and they "
+        'still count. Continue?"' in draft
+    )
     # The submitted state is repeated next to the buttons, inside the form.
     state_at = html.index("data-review-submitted-state")
     assert html.index("<form") < state_at < html.index('value="submit"')
