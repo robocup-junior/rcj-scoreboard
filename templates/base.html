@@ -51,13 +51,22 @@
         {% endblock %}
 
         {% if request.user.is_authenticated %}
-          <div class="kbar" role="button" aria-label="Command palette (coming soon)">
-            <span>⌘</span>
-            <span>Jump to…</span>
-            <span style="flex:1"></span>
-            <span class="kbd">⌘</span>
-            <span class="kbd">K</span>
-          </div>
+          {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
+          {% block topbar_jump %}
+            {% if nav_can_enter_results %}
+              <form class="kbar" role="search" aria-label="Jump to match" method="get"
+                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
+                {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
+                {% if request.method == "GET" %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {% endif %}
+                <span class="kbar-prefix" aria-hidden="true">Jump to</span>
+                <input name="code" type="text" autocomplete="off" placeholder="match code"
+                       aria-label="Match code" required>
+                <button type="submit">Go</button>
+              </form>
+            {% endif %}
+          {% endblock %}
           <div class="avatar" title="{{ request.user.email }}">{{ request.user.email.0|upper }}</div>
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">

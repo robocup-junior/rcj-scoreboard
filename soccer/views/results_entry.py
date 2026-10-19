@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin
+from core.nav import safe_next_url
 from soccer.inspection import team_inspection_statuses, tournament_tz
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
@@ -31,8 +32,19 @@ from soccer.services.match_writes import (
 
 
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
+    """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
+
+    POST from the grid's jump field, GET from the top-bar box so it works without JS.
+    """
+
+    def get(self, request, *args, **kwargs):
+        return self._jump(request, request.GET)
+
     def post(self, request, *args, **kwargs):
-        code = (request.POST.get("code") or "").strip()
+        return self._jump(request, request.POST)
+
+    def _jump(self, request, params):
+        code = (params.get("code") or "").strip()
         if not code:
             messages.error(request, "Enter a match code.")
         elif not Match.objects.filter(
@@ -41,7 +53,7 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
             messages.error(request, f"No match with code {code!r} in this tournament.")
         else:
             return redirect(self.url("soccer:match_edit", code=code))
-        return redirect(self.url("soccer:results_entry"))
+        return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
 class MatchResultsEntryView(EditorRequiredMixin, View):
