@@ -838,6 +838,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.stage = stage
         tournament = stage.league.tournament
+        localize_datetime_fields(self, tournament, "start_time")
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
