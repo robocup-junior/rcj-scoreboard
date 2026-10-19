@@ -13,7 +13,6 @@ pytestmark = pytest.mark.django_db
     "model, factory",
     [
         ("user", factories.UserFactory),
-        ("region", factories.RegionFactory),
         ("regionadmin", factories.RegionAdminFactory),
         ("tournament", factories.TournamentFactory),
         ("tournamentmembership", factories.TournamentMembershipFactory),
@@ -38,6 +37,15 @@ def test_admin_pages_render(admin_client, model, factory):
 def test_every_changelist_renders_and_searches(admin_client, model):
     url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
     assert admin_client.get(url, {"q": "x"}).status_code == 200
+
+
+def test_region_admin_is_read_only(admin_client):
+    region = factories.RegionFactory()
+    assert admin_client.get(reverse("admin:core_region_changelist")).status_code == 200
+    assert admin_client.get(reverse("admin:core_region_add")).status_code == 403
+    response = admin_client.get(reverse("admin:core_region_change", args=[region.pk]))
+    assert response.status_code == 200
+    assert 'name="name"' not in response.content.decode()
 
 
 def test_user_change_form_uses_email(admin_client):

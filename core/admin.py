@@ -48,10 +48,19 @@ class UserModelAdmin(BaseUserAdmin):
 
 @admin.register(Region)
 class RegionModelAdmin(admin.ModelAdmin):
+    """Read-only: regions come from ``core.regions.RCJ_REGIONS``."""
+
     list_display = ("name", "slug", "country_list", "created_at")
     search_fields = ("name", "slug")
-    prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("created_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     @admin.display(description="Countries")
     def country_list(self, obj):
