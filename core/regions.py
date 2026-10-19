@@ -55,7 +55,8 @@ def sync_regions(apps=None, using=DEFAULT_DB_ALIAS):
 
     A listed region is matched by slug, then by name, so a row that already holds the
     name is adopted rather than colliding with it. An unlisted region that still has
-    tournaments or region admins is kept, since PROTECT blocks deleting it.
+    tournaments or region admins is kept, since PROTECT blocks deleting it; if it holds
+    a listed name that another row's slug claims, it is renamed "<name> (<its slug>)".
     """
     apps = apps or global_apps
     try:
@@ -76,6 +77,9 @@ def sync_regions(apps=None, using=DEFAULT_DB_ALIAS):
             region = regions.filter(slug=slug).first() or regions.filter(name=name).first()
             if region is None:
                 region = Region(slug=slug)
+            for other in regions.filter(name=name).exclude(pk=region.pk):
+                other.name = f"{name} ({other.slug})"
+                other.save(using=using, update_fields=["name"])
             region.name, region.slug, region.country_codes = name, slug, country_codes
             region.save(using=using)
 

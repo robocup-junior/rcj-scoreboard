@@ -51,3 +51,12 @@ def test_sync_skips_when_region_models_are_not_migrated_yet():
     Region.objects.all().delete()
     sync_regions(NoModels())
     assert not Region.objects.exists()
+
+
+def test_sync_renames_a_kept_region_holding_a_listed_name_another_slug_claims():
+    Region.objects.filter(slug="germany").update(name="Deutschland")
+    custom = TournamentFactory(region=RegionFactory(name="Germany", slug="custom-germany")).region
+    sync_regions()
+    custom.refresh_from_db()
+    assert Region.objects.get(slug="germany").name == "Germany"
+    assert custom.name == "Germany (custom-germany)"
