@@ -3,6 +3,7 @@
 from functools import cached_property
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -13,9 +14,10 @@ from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
 from core.models import League, Stage
-from core.views.league import _fixture_summaries, next_stage_ready
+from core.views.league import _fixture_summaries, format_suggestion_inputs, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.format_suggestions import suggest_formats
+from soccer.models import SOCCER_LEAGUE_APP, STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
 
 
 class _StageOrderMixin:
@@ -214,3 +216,70 @@ class StageDeleteView(HostRequiredMixin, _SoccerStageMixin, StageScopedMixin, Co
 
 class StageReorderView(HostRequiredMixin, LeagueScopedMixin, _StageOrderMixin, ReorderMixin, View):
     pass
+
+
+def create_suggested_stages(league, suggestion) -> list[Stage]:
+    """Stages ``1..N`` with their configs; each later stage is seeded from the one before."""
+    stages = []
+    for order, spec in enumerate(suggestion.stages, start=1):
+        stage = Stage.objects.create(
+            league=league,
+            name=spec.name,
+            order=order,
+            league_app=SOCCER_LEAGUE_APP,
+            stage_type=spec.stage_type,
+        )
+        SoccerStageConfig.objects.create(
+            stage=stage,
+            rr_legs=spec.rr_legs,
+            swiss_rounds=spec.swiss_rounds,
+            se_bracket_size=spec.se_bracket_size,
+            num_qualifiers=spec.num_qualifiers,
+            seed_source_stage=stages[-1] if stages else None,
+        )
+        stages.append(stage)
+    return stages
+
+
+class StageApplySuggestionView(HostRequiredMixin, _SoccerLeagueMixin, LeagueScopedMixin, View):
+    """POST ``key``: create that suggested format's stages, for a league with none yet.
+
+    Suggestions are recomputed here, so a key rendered before the teams or fields
+    changed no longer matches and is refused rather than applied stale.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            # Serialises with stage create / reorder, which lock the league too.
+            League.objects.select_for_update().filter(pk=self.league.pk).get()
+            if self.league.stages.exists():
+                messages.error(
+                    request,
+                    "This league already has stages; suggested formats only apply to a "
+                    "league without any.",
+                )
+                return redirect(_league_url(self))
+            key = request.POST.get("key", "")
+            inputs = format_suggestion_inputs(self.league)
+            suggestion = next((s for s in suggest_formats(**inputs) if s.key == key), None)
+            if suggestion is None:
+                messages.error(
+                    request,
+                    "That format is no longer suggested for this league (its teams or "
+                    "fields changed). Pick one of the current suggestions.",
+                )
+                return redirect(_league_url(self))
+            stages = create_suggested_stages(self.league, suggestion)
+        messages.success(request, _applied_message(stages[0], suggestion))
+        return redirect(_league_url(self))
+
+
+def _applied_message(first, suggestion) -> str:
+    names = " → ".join(spec.name for spec in suggestion.stages)
+    next_step = f"Next: add the teams to {first.name}"
+    groups = suggestion.stages[0].group_sizes
+    if groups:
+        next_step += f" and give each one a group number from 1 to {len(groups)}"
+    return f"Created {names}. {next_step}, then generate its fixtures."

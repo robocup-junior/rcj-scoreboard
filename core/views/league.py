@@ -1,12 +1,15 @@
 """League list / detail / CRUD / reorder views, plus the catalog league picker."""
 
+import datetime
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import pairwise
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, F, OuterRef
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
@@ -22,11 +25,14 @@ from core.scopes import can_edit_tournament
 from core.views.ordering import AppendOrderMixin, ReorderMixin, _lock, _max_order
 from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
+from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    FieldAvailability,
     Match,
+    ScheduleTemplate,
 )
 from soccer.views.advance import _advance_state
 
@@ -126,6 +132,39 @@ def next_stage_ready(summary) -> bool:
     return summary is not None and summary.reported_count > 0 and summary.outstanding_count == 0
 
 
+def _window_minutes(starts_at, ends_at) -> int:
+    day = datetime.date.min
+    span = datetime.datetime.combine(day, ends_at) - datetime.datetime.combine(day, starts_at)
+    return int(span.total_seconds() // 60)
+
+
+def format_suggestion_inputs(league) -> dict:
+    """``suggest_formats`` kwargs for ``league``, sized by the fields that may host it.
+
+    Field time is summed from every availability window, as auto-placement reads them;
+    other leagues sharing a field are not subtracted. The slot is rounded up to whole
+    minutes because auto-placement starts matches on the minute.
+    """
+    tournament = league.tournament
+    fields = tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=league))
+    windows = FieldAvailability.objects.filter(field__in=fields.values("pk"))
+    minutes_by_field = Counter()
+    for field_id, starts_at, ends_at in windows.values_list("field_id", "starts_at", "ends_at"):
+        minutes_by_field[field_id] += _window_minutes(starts_at, ends_at)
+    total = sum(minutes_by_field.values())
+    n_fields = len(minutes_by_field)
+    template = ScheduleTemplate.objects.filter(tournament=tournament).first() or ScheduleTemplate()
+    slot = template.default_match_duration + template.break_between_matches
+    return {
+        "n_teams": league.teams.count(),
+        "n_fields": n_fields,
+        # Exact, so available_minutes * n_fields gives back the summed total.
+        "available_minutes": Fraction(total, n_fields) if total else None,
+        "slot_minutes": math.ceil(slot.total_seconds() / 60),
+        "third_place_match": tournament.has_third_place_match,
+    }
+
+
 class _LeagueOrderMixin:
     def order_parent(self):
         return self.tournament
@@ -212,6 +251,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
         ctx["stages"] = stages
         ctx["can_edit"] = can_edit
+        # Suggested formats are soccer stage plans; Rescue provisions its own stages.
+        if can_edit and not stages and self.league.league_type == League.Type.SOCCER:
+            ctx.update(self._format_suggestions_context())
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
@@ -233,6 +275,18 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
         return ctx
+
+    def _format_suggestions_context(self) -> dict:
+        inputs = format_suggestion_inputs(self.league)
+        if inputs["n_teams"] < 2:
+            return {}
+        available = inputs["available_minutes"]
+        return {
+            "format_suggestions": suggest_formats(**inputs),
+            "format_inputs": inputs,
+            "format_capacity": available and format_minutes(available * inputs["n_fields"]),
+            "format_slot": format_minutes(inputs["slot_minutes"]),
+        }
 
 
 class LeagueUpdateView(HostRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
