@@ -63,7 +63,9 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="tournament",
             name="region",
-            field=models.CharField(choices=core.regions.region_choices, max_length=50),
+            field=models.CharField(
+                choices=core.regions.region_choices, db_index=True, max_length=50
+            ),
         ),
         migrations.AlterField(
             model_name="regionadmin",

@@ -120,7 +120,7 @@ class RegionAdmin(models.Model):
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
-    region = models.CharField(max_length=50, choices=region_choices)
+    region = models.CharField(max_length=50, choices=region_choices, db_index=True)
     start_date = models.DateField()
     end_date = models.DateField()
     timezone = models.CharField(
