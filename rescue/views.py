@@ -26,7 +26,7 @@ from core.mixins import (
     StageScopedMixin,
 )
 from core.models import League, Stage, TournamentMembership
-from core.scopes import can_edit_tournament, can_enter_results, tournaments_editable_by
+from core.scopes import can_edit_tournament, tournaments_editable_by
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -136,7 +136,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
                 "tournament": self.tournament,
                 "leagues": leagues,
                 "can_edit": can_edit_tournament(self.request.user, self.tournament),
-                "can_enter_results": can_enter_results(self.request.user, self.tournament),
             }
         )
         return ctx
@@ -275,8 +274,6 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
                 "is_run_stage": is_run_stage,
                 "has_maps": has_maps,
                 "is_technical_challenge_stage": is_technical_challenge_stage,
-                "can_edit": can_edit_tournament(self.request.user, self.tournament),
-                "can_enter_results": can_enter_results(self.request.user, self.tournament),
             }
         )
         if is_run_stage:
