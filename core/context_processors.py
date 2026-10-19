@@ -12,7 +12,15 @@ from django.db.models import Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
+from core.models import (
+    League,
+    PendingToast,
+    RegionAdmin,
+    Stage,
+    Team,
+    Tournament,
+    TournamentMembership,
+)
 from core.scopes import tournaments_visible_to
 
 logger = logging.getLogger(__name__)
@@ -76,7 +84,9 @@ def _tournament_context(user, slug, is_region_admin):
     # can_enter_results, which also admits EDITOR.
     is_tournament_region_admin = (
         is_region_admin
-        and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
+        and RegionAdmin.objects.filter(
+            user=user, region__in=Tournament.objects.filter(slug=slug).values("region")
+        ).exists()
     )
     can_edit_tournament = (
         user.is_superuser

@@ -39,15 +39,6 @@ def test_every_changelist_renders_and_searches(admin_client, model):
     assert admin_client.get(url, {"q": "x"}).status_code == 200
 
 
-def test_region_admin_is_read_only(admin_client):
-    region = factories.RegionFactory()
-    assert admin_client.get(reverse("admin:core_region_changelist")).status_code == 200
-    assert admin_client.get(reverse("admin:core_region_add")).status_code == 403
-    response = admin_client.get(reverse("admin:core_region_change", args=[region.pk]))
-    assert response.status_code == 200
-    assert 'name="name"' not in response.content.decode()
-
-
 def test_user_change_form_uses_email(admin_client):
     user = factories.UserFactory()
     response = admin_client.get(reverse("admin:core_user_change", args=[user.pk]))

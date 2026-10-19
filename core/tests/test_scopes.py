@@ -4,7 +4,7 @@ from django.db import IntegrityError
 
 from core import scopes
 from core.models import TournamentMembership
-from core.tests.factories import RegionAdminFactory, RegionFactory, TournamentFactory
+from core.tests.factories import RegionAdminFactory, TournamentFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -17,7 +17,8 @@ def public():
 
 @pytest.fixture
 def private():
-    return TournamentFactory(is_public=False)
+    # Another region than ``public``, so its region admin does not also edit ``public``.
+    return TournamentFactory(is_public=False, region="germany")
 
 
 PUB, PRIV, BOTH = ("public",), ("private",), ("public", "private")
@@ -63,7 +64,7 @@ def test_anon_cannot_change_public_tournament(check, public):
         lambda caller: scopes.can_edit_tournament(caller, TournamentFactory()),
         lambda caller: scopes.can_enter_results(caller, TournamentFactory()),
         lambda caller: scopes.can_manage_members(caller, TournamentFactory()),
-        lambda caller: scopes.can_create_tournament_in_region(caller, RegionFactory()),
+        lambda caller: scopes.can_create_tournament_in_region(caller, "global"),
     ],
 )
 def test_unknown_principal_type_raises(call):

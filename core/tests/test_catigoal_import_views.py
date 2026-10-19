@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.forms.catigoal import CatigoalImportForm
 from core.models import RegionAdmin, Tournament
-from core.tests.factories import RegionFactory, TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory, UserFactory
 from core.views.catigoal_import import SESSION_KEY
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
@@ -25,16 +25,15 @@ def patched_fetch(monkeypatch):
 
 @pytest.fixture
 def region(client):
-    """Region "europe", administered by the logged-in ``client`` user."""
+    """Region "germany", administered by the logged-in ``client`` user."""
     user = UserFactory()
-    region = RegionFactory(slug="europe")
-    RegionAdmin.objects.create(user=user, region=region)
+    RegionAdmin.objects.create(user=user, region="germany")
     client.force_login(user)
-    return region
+    return "germany"
 
 
 def _form(region, slug="RCJE26", **extra):
-    data = {"slug": slug, "region": region.pk, "points_win": 3, "points_draw": 1, "points_loss": 0}
+    data = {"slug": slug, "region": region, "points_win": 3, "points_draw": 1, "points_loss": 0}
     return {**data, "default_country": "", "timezone": "", **extra}
 
 
@@ -48,7 +47,7 @@ def _stash(client, **fields):
     session = client.session
     session[SESSION_KEY] = {
         "raw_slug": "RCJE26",
-        "region_slug": "europe",
+        "region_slug": "germany",
         "timezone": "",
         "default_country": "",
         "points_win": 3,
@@ -73,13 +72,14 @@ def _completed(tournament):
 
 class TestForm:
     def test_region_choices_are_scoped_to_administered_regions(self):
-        user, own, foreign = UserFactory(), RegionFactory(), RegionFactory()
-        RegionAdmin.objects.create(user=user, region=own)
-        assert list(CatigoalImportForm(user=user).fields["region"].queryset) == [own]
+        user = UserFactory()
+        RegionAdmin.objects.create(user=user, region="germany")
+        choices = CatigoalImportForm(user=user).fields["region"].choices
+        assert choices == [("", "---------"), ("germany", "Germany")]
         data = {"slug": "RCJI25", "points_win": 3, "points_draw": 1, "points_loss": 0}
-        assert "region" in CatigoalImportForm(data={**data, "region": foreign.pk}, user=user).errors
+        assert "region" in CatigoalImportForm(data={**data, "region": "austria"}, user=user).errors
         form = CatigoalImportForm(
-            data={**data, "region": own.pk, "default_country": "BR"}, user=user
+            data={**data, "region": "germany", "default_country": "BR"}, user=user
         )
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
@@ -90,7 +90,7 @@ class TestForm:
         client.force_login(UserFactory())
         assert client.get(PREVIEW_URL).status_code == 403
         user = UserFactory()
-        RegionAdmin.objects.create(user=user, region=RegionFactory())
+        RegionAdmin.objects.create(user=user, region="usa")
         client.force_login(user)
         page = client.get(PREVIEW_URL).content.decode()
         assert "CatiGoal" in page and "anyone can view" in page
@@ -138,8 +138,7 @@ class TestPreviewConfirm:
 
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
-        RegionFactory(slug="europe")
-        RegionAdmin.objects.create(user=user, region=RegionFactory(slug="other"))
+        RegionAdmin.objects.create(user=user, region="austria")
         client.force_login(user)
         _stash(client)  # a stash for a region the user does not administer
         assert client.post(CONFIRM_URL).status_code == 403

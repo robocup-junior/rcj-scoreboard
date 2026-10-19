@@ -4,13 +4,12 @@ import re
 from django import forms
 from django.db import transaction
 
-from core.forms import TIMEZONE_CHOICES
+from core.forms import TIMEZONE_CHOICES, admin_region_choices
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
     League,
-    Region,
     Stage,
     StageEntry,
     Team,
@@ -47,14 +46,7 @@ class TournamentCreateForm(forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._user = user
-        if user is None or not user.is_authenticated:
-            self.fields["region"].queryset = Region.objects.none()
-        elif user.is_superuser:
-            self.fields["region"].queryset = Region.objects.all().order_by("name")
-        else:
-            self.fields["region"].queryset = (
-                Region.objects.filter(admins__user=user).order_by("name").distinct()
-            )
+        self.fields["region"].choices = admin_region_choices(user)
 
     def clean_region(self):
         region = self.cleaned_data["region"]

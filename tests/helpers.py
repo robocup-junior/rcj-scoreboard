@@ -18,7 +18,7 @@ def make_caller(kind, tournament):
     """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``)."""
     from django.contrib.auth.models import AnonymousUser
 
-    from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
+    from core.tests.factories import RegionAdminFactory, UserFactory
     from core.tests.factories import TournamentMembershipFactory as Membership
 
     if kind == "anon":
@@ -33,7 +33,7 @@ def make_caller(kind, tournament):
     if kind == "region_admin":
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
-        RegionAdminFactory(user=user, region=RegionFactory())
+        RegionAdminFactory(user=user, region="usa" if tournament.region != "usa" else "japan")
     elif kind in ("host", "editor", "inactive_host"):
         role = "editor" if kind == "editor" else "host"
         Membership(user=user, tournament=tournament, role=role)
