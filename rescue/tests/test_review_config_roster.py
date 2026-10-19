@@ -166,9 +166,10 @@ def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(clien
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": "{not valid json"})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     errors = resp.context["errors"]
     assert any("Invalid JSON" in error for error in errors)
+    assert b"data-error-summary" in resp.content
     assert not RescueReviewBlock.objects.filter(league=league).exists()
 
 
@@ -179,7 +180,7 @@ def test_review_config_post_invalid_shape_rerenders_with_validation_errors(clien
 
     payload = [{"title": "Missing client_key", "questions": []}]
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": json.dumps(payload)})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     errors = resp.context["errors"]
     assert errors
     assert any("client_key" in error for error in errors)

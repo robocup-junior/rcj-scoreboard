@@ -436,7 +436,7 @@ def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament,
     response = host_client.post(url, {})
     topbar = _topbar_of(response)
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert f'action="{_jump_url(tournament)}"' in topbar
     assert 'name="next"' not in topbar
 

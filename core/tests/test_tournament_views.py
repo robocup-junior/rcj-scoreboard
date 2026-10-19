@@ -225,14 +225,14 @@ class TestTournamentUpdateView:
 
     def test_end_before_start_re_renders(self, host_client, tournament, url):
         payload = _update_payload(tournament, start_date="2026-06-03", end_date="2026-06-01")
-        assert host_client.post(url, payload).status_code == 200
+        assert host_client.post(url, payload).status_code == 400
         tournament.refresh_from_db()
         assert tournament.start_date.isoformat() != "2026-06-03"
 
     def test_slug_race_re_renders_instead_of_500(self, host_client, tournament, url, monkeypatch):
         monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)
         response = host_client.post(url, _update_payload(tournament, slug="new-slug"))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert b"slug already exists" in response.content
         tournament.refresh_from_db()
         assert tournament.slug != "new-slug"
@@ -292,7 +292,7 @@ class TestScheduleSettingsView:
         self, host_client, tournament, url, payload, error_field
     ):
         response = host_client.post(url, _schedule_payload(**payload))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert error_field in response.context["form"].errors
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert template.default_match_duration == datetime.timedelta(minutes=25)

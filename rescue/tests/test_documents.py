@@ -376,8 +376,10 @@ def test_host_gets_clear_error_for_malformed_json(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": "{not valid"}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
+    assert b'<a href="#id_blocks_json" class="alert-link">' in resp.content
+    assert b'id="id_blocks_json"' in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.enabled is False
     assert config.blocks == []
@@ -393,7 +395,7 @@ def test_host_gets_clear_error_for_missing_question_id(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"question_id" in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.blocks == []
@@ -409,7 +411,7 @@ def test_host_gets_clear_error_for_invalid_question_type(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"invalid &#x27;type&#x27;" in resp.content or b"invalid 'type'" in resp.content
 
 

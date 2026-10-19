@@ -110,13 +110,13 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
 
 def test_create_duplicate_abbrev_re_renders(host_client, league):
     response = host_client.post(_create_url(league.tournament), _soccer(name="IR 2", abbrev="IR"))
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert league.tournament.leagues.count() == 1
 
 
 def test_create_rescue_league_requires_subleague(host_client, tournament):
     response = host_client.post(_create_url(tournament), _rescue(subleague=""))
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "rescue_subleague" in response.context["form"].errors
     assert not tournament.leagues.exists()
 
@@ -161,7 +161,7 @@ def test_edit_renames_league(host_client, league):
 def test_edit_duplicate_abbrev_re_renders(host_client, league):
     LeagueFactory(tournament=league.tournament, abbrev="VIS")
     url = _league_url("league_edit", league)
-    assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 200
+    assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 400
 
 
 def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):

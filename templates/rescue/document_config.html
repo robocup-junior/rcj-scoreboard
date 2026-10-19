@@ -18,6 +18,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_error_summary.html" %}
 {{ config.blocks|json_script:"blocks-data" }}
 
 <div class="panel mb-3">
@@ -25,16 +26,13 @@
     <div class="panel-title">Settings</div>
   </div>
   <div class="panel-body">
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-    {% endif %}
     <form method="post" id="document-config-form" novalidate>
       {% csrf_token %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}
       {% include "tournament/_form_field.html" with field=form.max_length %}
 
-      <div class="panel mt-3" data-block-builder>
+      <div class="panel mt-3" id="{{ form.blocks_json.auto_id }}" data-block-builder>
         <div class="panel-head">
           <div class="panel-title">Blocks &amp; questions</div>
           <div class="d-flex gap-2">

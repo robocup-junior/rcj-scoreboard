@@ -146,7 +146,7 @@ def test_create_rejects_ineligible_team(host_client, entry, case):
     else:
         team = TeamFactory(league=LeagueFactory(tournament=stage.league.tournament))
     response = host_client.post(_url("entry_create", stage), {"team": team.pk})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert StageEntry.objects.count() == 1
 
 
