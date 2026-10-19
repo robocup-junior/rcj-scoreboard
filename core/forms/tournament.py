@@ -405,7 +405,7 @@ class ScheduleTemplateForm(forms.ModelForm):
     break_between_matches_minutes = forms.IntegerField(
         min_value=0,
         label="Break between matches (minutes)",
-        help_text="Gap the auto-placer leaves between matches on a venue.",
+        help_text="Gap the auto-placer leaves between matches on a field.",
     )
 
     DURATION_FIELDS = {

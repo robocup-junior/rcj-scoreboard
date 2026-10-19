@@ -96,11 +96,11 @@ class TestBergerPairings:
         pairs = _berger(n, rr_legs)
         leg_size = len(pairs) // rr_legs
         for leg in range(rr_legs):
-            venues = {}
+            fields = {}
             for _, home, away in pairs[leg * leg_size : (leg + 1) * leg_size]:
-                venues.setdefault(home, []).append("H")
-                venues.setdefault(away, []).append("A")
-            assert all("HH" not in "".join(v) and "AA" not in "".join(v) for v in venues.values())
+                fields.setdefault(home, []).append("H")
+                fields.setdefault(away, []).append("A")
+            assert all("HH" not in "".join(v) and "AA" not in "".join(v) for v in fields.values())
 
 
 @pytest.mark.django_db

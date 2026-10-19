@@ -12,13 +12,13 @@ from django.utils import timezone
 
 from core.models import StageRound
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageFactory,
     StageRoundFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, report_match
@@ -302,7 +302,7 @@ def test_clean_on_a_row_without_stage_raises_nothing_but_validation_errors():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("problem", ["same_team", "home_league", "away_league", "venue"])
+@pytest.mark.parametrize("problem", ["same_team", "home_league", "away_league", "field"])
 def test_cross_table_invariants(problem):
     stage = StageFactory()
     other_league = LeagueFactory(tournament=stage.league.tournament)
@@ -313,7 +313,7 @@ def test_cross_table_invariants(problem):
         sequence=1,
         home_team=home,
         away_team=home if problem == "same_team" else away,
-        venue=VenueFactory() if problem == "venue" else None,
+        field=FieldFactory() if problem == "field" else None,
     )
     with pytest.raises(ValidationError):
         m.save()

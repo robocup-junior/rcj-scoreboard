@@ -295,7 +295,7 @@ work, but don't yet use the full primitive set:
 1. `templates/team/list.html` — mirror the entries table pattern
 2. `templates/team/import_preview.html` — mockup 05 diff UI
 3. `templates/league/list.html` — reorderable list, use table like `league/detail.html`
-4. `templates/venue/list.html` + `venue/detail.html`
+4. `templates/field/list.html` + `field/detail.html`
 5. `templates/stage/form.html` + `templates/tournament/create.html` + sibling form pages — minor polish: wrap in `.panel`, add eyebrow + tighter actions row
 6. Delete-confirm pages — one shared pattern
 

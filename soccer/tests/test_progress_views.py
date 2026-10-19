@@ -7,22 +7,22 @@ from django.utils import timezone
 
 from core.models import Stage
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
     MatchRefereeFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
-    VenueAvailabilityFactory,
     make_swiss_stage_with_completed_round_1,
 )
 from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
@@ -30,7 +30,7 @@ from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-COLUMNS = ["Match", "Teams", "Status / result", "Kickoff", "Venue", "Referees", "Action"]
+COLUMNS = ["Match", "Teams", "Status / result", "Kickoff", "Field", "Referees", "Action"]
 
 
 def progress_url(stage):
@@ -155,10 +155,10 @@ def test_se_round_label(code, label):
 def test_row_renders_every_column(editor_client, tournament, league, stage):
     home = TeamFactory(league=league, name="Red Giants")
     away = TeamFactory(league=league, name="Blue Sharks")
-    venue = VenueFactory(tournament=tournament, name="Pitch A")
+    field = FieldFactory(tournament=tournament, name="Pitch A")
     start = timezone.make_aware(dt.datetime(2026, 5, 1, 9, 30))
-    VenueAvailabilityFactory(
-        venue=venue, date=start.date(), starts_at=dt.time(9, 0), ends_at=dt.time(17, 0)
+    FieldAvailabilityFactory(
+        field=field, date=start.date(), starts_at=dt.time(9, 0), ends_at=dt.time(17, 0)
     )
     match = MatchFactory(
         stage=stage,
@@ -168,7 +168,7 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
         home_team=home,
         away_team=away,
         scheduled_start=start,
-        venue=venue,
+        field=field,
         duration=dt.timedelta(minutes=25),
     )
     referee = RefereeFactory(tournament=tournament, first_name="Alice", last_name="Smith")
@@ -190,7 +190,7 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
     assert cell(html, "Kickoff") == "Fri 1 May 10:30"
-    assert cell(html, "Venue") == "Pitch A"
+    assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
     assert f'href="{edit_url}"' in html
@@ -207,10 +207,10 @@ def test_completed_row_shows_score(editor_client, stage):
 
 
 def test_unplaced_row_shows_explicit_missing_copy(editor_client, stage):
-    MatchFactory(stage=stage, group=1, scheduled_start=None, venue=None)
+    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(editor_client, stage)
     assert cell(html, "Kickoff") == "No kickoff"
-    assert cell(html, "Venue") == "No venue"
+    assert cell(html, "Field") == "No field"
     assert cell(html, "Referees") == "No refs"
 
 

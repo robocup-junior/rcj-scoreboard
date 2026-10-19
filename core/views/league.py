@@ -217,7 +217,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             Match.objects.filter(
                 stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
             )
-            .select_related("home_team", "away_team", "venue", "stage")
+            .select_related("home_team", "away_team", "field", "stage")
             .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")[
                 :UPCOMING_MATCHES_LIMIT
             ]

@@ -25,7 +25,7 @@ def authenticate_capability_token(request) -> MatchCapabilityToken | None:
             "match__stage__league__tournament",
             "match__home_team",
             "match__away_team",
-            "match__venue",
+            "match__field",
             "created_by",
         ).get(selector=selector)
     except MatchCapabilityToken.DoesNotExist:

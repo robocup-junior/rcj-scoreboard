@@ -17,7 +17,7 @@ _KIND_LABELS = {
     "score_not_imported": "Score not imported (tied knockout)",
 }
 
-_SUMMARY_ROWS = ("leagues", "stages", "teams", "venues", "matches", "referees")
+_SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "referees")
 
 
 def _grouped(warnings_by_kind, cannot):

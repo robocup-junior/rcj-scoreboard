@@ -1,21 +1,21 @@
 from django import forms
 
 from core.forms.team import PinnedParentUniqueMixin
-from core.models import Venue
-from soccer.models import VenueAvailability
+from core.models import Field
+from soccer.models import FieldAvailability
 
 
-class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
-    """On create, pins the venue to ``league`` (and its tournament).
+class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
+    """On create, pins the field to ``league`` (and its tournament).
 
     Edits leave ``tournament`` and ``leagues`` alone so admin-made
-    multi-league venues survive a per-league edit.
+    multi-league fields survive a per-league edit.
     """
 
     pinned_field = "tournament"
 
     class Meta:
-        model = Venue
+        model = Field
         fields = ["name", "short_name"]
 
     def __init__(self, *args, league=None, **kwargs):
@@ -25,17 +25,17 @@ class VenueForm(PinnedParentUniqueMixin, forms.ModelForm):
             self.instance.tournament = league.tournament
 
     def save(self, commit=True):
-        venue = super().save(commit=commit)
+        field = super().save(commit=commit)
         if commit and self._new_in_league is not None:
-            venue.leagues.set([self._new_in_league])
-        return venue
+            field.leagues.set([self._new_in_league])
+        return field
 
 
-class VenueAvailabilityForm(forms.ModelForm):
+class FieldAvailabilityForm(forms.ModelForm):
     """A date outside the tournament range is a non-blocking entry in ``warnings``."""
 
     class Meta:
-        model = VenueAvailability
+        model = FieldAvailability
         fields = ["date", "starts_at", "ends_at"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
@@ -43,11 +43,11 @@ class VenueAvailabilityForm(forms.ModelForm):
             "ends_at": forms.TimeInput(attrs={"type": "time"}),
         }
 
-    def __init__(self, *args, venue, **kwargs):
+    def __init__(self, *args, field, **kwargs):
         super().__init__(*args, **kwargs)
         self.warnings: list[str] = []
-        self.instance.venue = venue
-        self._tournament = venue.tournament
+        self.instance.field = field
+        self._tournament = field.tournament
 
     def clean(self):
         cleaned = super().clean()

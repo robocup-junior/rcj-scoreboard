@@ -18,7 +18,7 @@ event day-to-day:
 - **Fixture generation** — Round Robin (incl. 1–2-team groups with
   phantom byes), Swiss (round-at-a-time, hard no-rematch invariant),
   and Single Elimination (bye materialisation, optional third place).
-- **Scheduling** — venue/referee availability, greedy auto-place with
+- **Scheduling** — field/referee availability, greedy auto-place with
   conflict validation, schedule templates.
 - **Results entry** — per-match form and a fast results-entry grid for
   paper scoresheets, with optimistic locking, reopen flow, and a JSON
@@ -46,7 +46,7 @@ is [`docs/catigoal.md`](docs/catigoal.md).
 
 | Path | What lives there |
 |---|---|
-| `core/` | Users, regions, tournaments, leagues, stages, teams, venues, auth, scopes/permissions, `/healthz/` |
+| `core/` | Users, regions, tournaments, leagues, stages, teams, fields, auth, scopes/permissions, `/healthz/` |
 | `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |

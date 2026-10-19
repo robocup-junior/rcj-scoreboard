@@ -8,6 +8,7 @@ from .country import resolve_country
 from .plan import (
     Action,
     Plan,
+    PlannedField,
     PlannedLeague,
     PlannedMatch,
     PlannedReferee,
@@ -15,7 +16,6 @@ from .plan import (
     PlannedStageEntry,
     PlannedTeam,
     PlannedTournament,
-    PlannedVenue,
 )
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS, UNKNOWN, classify_stage, group_name_to_int
 
@@ -148,7 +148,7 @@ def plan_matches(feed, stages, params):
             away_team_cid=m.team2_id,
             scheduled_start=m.start,
             duration=m.duration,
-            venue_name=m.pitch,
+            field_name=m.pitch,
             last_published=m.last_published,
             stage_round_index=rnd if stage.stage_type == SWISS else None,
             group=group_name_to_int(m.group_name),
@@ -261,8 +261,8 @@ def build_plan(feed, params, snapshot):
         m.pitch for m in feed.matches if m.pitch and not m.pitch.lower().startswith("interview")
     }
     for p in sorted(pitches):
-        action = Action.SKIP if p in snapshot.venue_pk_by_name else Action.CREATE
-        plan.venues.append(PlannedVenue(action=action, name=p, short_name=p[:20]))
+        action = Action.SKIP if p in snapshot.field_pk_by_name else Action.CREATE
+        plan.fields.append(PlannedField(action=action, name=p, short_name=p[:20]))
 
     matches, match_warnings = plan_matches(feed, plan.stages, params)
     for kind, message in match_warnings:

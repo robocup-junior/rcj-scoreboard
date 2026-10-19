@@ -1,4 +1,4 @@
-"""Team, Venue (incl. the leagues invariant) and StageEntry models."""
+"""Team, Field (incl. the leagues invariant) and StageEntry models."""
 
 from datetime import timedelta
 
@@ -7,14 +7,14 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 
-from core.models import StageEntry, Team, Venue
+from core.models import Field, StageEntry, Team
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    VenueFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -45,7 +45,7 @@ VIOLATIONS = {
     "team_start_number_per_league": lambda: TeamFactory.create_batch(
         2, league=LeagueFactory(), start_number=42
     ),
-    "venue_name_per_tournament": lambda: VenueFactory.create_batch(
+    "field_name_per_tournament": lambda: FieldFactory.create_batch(
         2, tournament=TournamentFactory(), name="Field 01"
     ),
     "stageentry_stage_team": lambda: StageEntryFactory.create_batch(
@@ -71,7 +71,7 @@ def test_uniqueness_is_scoped_to_parent():
     for other_league in LeagueFactory.create_batch(2):
         TeamFactory(league=other_league, name="a", start_number=7)
     for tournament in TournamentFactory.create_batch(2):
-        VenueFactory(tournament=tournament, name="Field 01")
+        FieldFactory(tournament=tournament, name="Field 01")
 
 
 @pytest.mark.parametrize("offset", [timedelta(0), timedelta(seconds=1)])
@@ -113,21 +113,21 @@ def test_delete_semantics():
     entry.team.league.delete()
     assert not Team.objects.filter(pk=entry.team.pk).exists()
 
-    venue = VenueFactory()
-    venue.tournament.delete()
-    assert not Venue.objects.filter(pk=venue.pk).exists()
+    field = FieldFactory()
+    field.tournament.delete()
+    assert not Field.objects.filter(pk=field.pk).exists()
 
 
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("op", ["add", "set"])
-def test_cross_tournament_venue_league_link_rejected(op, reverse):
+def test_cross_tournament_field_league_link_rejected(op, reverse):
     tournament = TournamentFactory()
-    venue = VenueFactory(tournament=tournament)
+    field = FieldFactory(tournament=tournament)
     league = LeagueFactory(tournament=tournament)
     if reverse:
-        manager, same, foreign = league.venues, venue, VenueFactory()
+        manager, same, foreign = league.fields, field, FieldFactory()
     else:
-        manager, same, foreign = venue.leagues, league, LeagueFactory()
+        manager, same, foreign = field.leagues, league, LeagueFactory()
     with pytest.raises(ValueError), transaction.atomic():
         if op == "add":
             manager.add(foreign)
@@ -136,15 +136,15 @@ def test_cross_tournament_venue_league_link_rejected(op, reverse):
     assert manager.count() == 0
 
 
-def test_same_tournament_venue_league_link_allowed():
-    venue = VenueFactory()
-    league = LeagueFactory(tournament=venue.tournament)
-    venue.leagues.add(league)
-    assert list(venue.leagues.all()) == [league]
+def test_same_tournament_field_league_link_allowed():
+    field = FieldFactory()
+    league = LeagueFactory(tournament=field.tournament)
+    field.leagues.add(league)
+    assert list(field.leagues.all()) == [league]
 
 
-def test_venue_full_clean_rejects_links_written_past_the_signal():
-    venue = VenueFactory()
-    Venue.leagues.through.objects.create(venue=venue, league=LeagueFactory())
+def test_field_full_clean_rejects_links_written_past_the_signal():
+    field = FieldFactory()
+    Field.leagues.through.objects.create(field=field, league=LeagueFactory())
     with pytest.raises(ValidationError, match="Wrong tournament"):
-        venue.full_clean()
+        field.full_clean()

@@ -937,7 +937,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .upnext-team { font-weight: 500; color: var(--ink); }
 .upnext-vs { font-size: 11px; color: var(--mute); }
 .upnext-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.upnext-venue {
+.upnext-field {
   font-family: 'Geist Mono', monospace;
   font-size: 11px;
   color: var(--ink-2);

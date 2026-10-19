@@ -2,7 +2,7 @@ import pytest
 from django.contrib import admin
 from django.urls import reverse
 
-from core.models import League, Stage, Tournament, Venue
+from core.models import Field, League, Stage, Tournament
 from core.tests import factories
 from rescue.models import RescueLeagueConfig
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.django_db
         ("league", factories.LeagueFactory),
         ("stage", factories.StageFactory),
         ("team", factories.TeamFactory),
-        ("venue", factories.VenueFactory),
+        ("field", factories.FieldFactory),
         ("stageentry", factories.StageEntryFactory),
     ],
 )
@@ -73,26 +73,26 @@ def test_autocomplete_finds_by_search_term(admin_client, model, field, factory, 
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_venue_form_rejects_cross_tournament_league(admin_client, existing):
+def test_field_form_rejects_cross_tournament_league(admin_client, existing):
     tournament = factories.TournamentFactory()
     foreign_league = factories.LeagueFactory()
     data = {"tournament": tournament.pk, "name": "Bad 1", "short_name": "B1"}
     if existing:
-        venue = factories.VenueFactory(tournament=tournament, name="Bad 1")
-        url = reverse("admin:core_venue_change", args=[venue.pk])
+        field = factories.FieldFactory(tournament=tournament, name="Bad 1")
+        url = reverse("admin:core_field_change", args=[field.pk])
     else:
-        url = reverse("admin:core_venue_add")
+        url = reverse("admin:core_field_add")
     response = admin_client.post(url, {**data, "leagues": [foreign_league.pk]})
     assert response.status_code == 200
     assert "leagues" in response.context["adminform"].form.errors
-    assert not Venue.objects.filter(leagues=foreign_league).exists()
+    assert not Field.objects.filter(leagues=foreign_league).exists()
 
 
-def test_venue_leagues_picker_is_scoped_to_its_tournament(admin_client):
-    venue = factories.VenueFactory()
-    own = factories.LeagueFactory(tournament=venue.tournament)
+def test_field_leagues_picker_is_scoped_to_its_tournament(admin_client):
+    field = factories.FieldFactory()
+    own = factories.LeagueFactory(tournament=field.tournament)
     foreign = factories.LeagueFactory()
-    content = admin_client.get(reverse("admin:core_venue_change", args=[venue.pk])).content
+    content = admin_client.get(reverse("admin:core_field_change", args=[field.pk])).content
     assert f'value="{own.pk}"'.encode() in content
     assert f'value="{foreign.pk}"'.encode() not in content
 

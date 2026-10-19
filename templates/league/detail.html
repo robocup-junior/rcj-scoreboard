@@ -28,7 +28,7 @@
        href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
   {% endif %}
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-  <a class="btn" href="{% url 'tournament:venue_list' slug=tournament.slug abbrev=league.abbrev %}">Venues</a>
+  <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
     {% if league.inspection_profile %}
@@ -209,7 +209,7 @@
             </span>
             <span class="upnext-meta">
               {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}
-              {% if m.venue_id %}<span class="upnext-venue">{{ m.venue.short_name|default:m.venue.name }}</span>{% endif %}
+              {% if m.field_id %}<span class="upnext-field">{{ m.field.short_name|default:m.field.name }}</span>{% endif %}
             </span>
           {% if nav_can_enter_results %}</a>{% else %}</div>{% endif %}
         </li>

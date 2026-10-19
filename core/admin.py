@@ -5,6 +5,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
 from core.models import (
+    Field,
     League,
     Region,
     RegionAdmin,
@@ -13,7 +14,6 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    Venue,
     _leagues_error,
 )
 
@@ -202,11 +202,11 @@ class TeamModelAdmin(admin.ModelAdmin):
     )
 
 
-class _VenueAdminForm(forms.ModelForm):
+class _FieldAdminForm(forms.ModelForm):
     """The load-bearing leagues check; the picker narrowing below is UX only."""
 
     class Meta:
-        model = Venue
+        model = Field
         fields = ["tournament", "name", "short_name", "leagues"]
 
     def clean(self):
@@ -219,9 +219,9 @@ class _VenueAdminForm(forms.ModelForm):
         return cleaned
 
 
-@admin.register(Venue)
-class VenueModelAdmin(admin.ModelAdmin):
-    form = _VenueAdminForm
+@admin.register(Field)
+class FieldModelAdmin(admin.ModelAdmin):
+    form = _FieldAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
     list_select_related = ("tournament",)
@@ -231,9 +231,9 @@ class VenueModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        venue_id = request.resolver_match.kwargs.get("object_id")
-        if db_field.name == "leagues" and venue_id:
-            kwargs["queryset"] = League.objects.filter(tournament__venues=venue_id)
+        field_id = request.resolver_match.kwargs.get("object_id")
+        if db_field.name == "leagues" and field_id:
+            kwargs["queryset"] = League.objects.filter(tournament__fields=field_id)
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 
