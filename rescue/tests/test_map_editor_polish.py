@@ -180,8 +180,10 @@ def test_map_editor_context_exposes_save_as_stages_for_host(client):
 def test_maps_pdf_export_returns_one_page_per_map(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, name="Map A", definition=_cms_map_definition())
-    RescueMapFactory(stage=stage, name="Map B", definition=_cms_map_definition(name="Map B"))
+    RescueMapFactory(stage=stage, name="Map A", definition=_cms_map_definition(), is_finished=True)
+    RescueMapFactory(
+        stage=stage, name="Map B", definition=_cms_map_definition(name="Map B"), is_finished=True
+    )
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
@@ -213,13 +215,14 @@ def test_maps_pdf_export_empty_stage_returns_404_or_empty(client):
         assert resp["Content-Type"] == "application/pdf"
 
 
-def test_maps_pdf_anonymous_public_tournament_allowed(client):
+def test_maps_pdf_anonymous_public_tournament_sent_to_login(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, definition=_cms_map_definition())
+    RescueMapFactory(stage=stage, definition=_cms_map_definition(), is_finished=True)
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
+    assert resp.status_code == 302
+    assert resp["Location"].startswith("/accounts/login/")
 
 
 def test_maps_pdf_anonymous_private_tournament_rejected(client):
