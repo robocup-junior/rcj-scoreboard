@@ -1,5 +1,4 @@
 {% extends "crud/form.html" %}
-{% load static %}
 
 {% block form_fields %}
 {% if file_errors %}
@@ -19,7 +18,7 @@
 <div class="d-flex align-items-center gap-2 mb-2">
   <span class="small text-muted">Not sure about the format?</span>
   <a class="btn btn-sm btn-outline-secondary"
-     href="{% static 'referee_import_template.csv' %}" download>&darr; Download a ready-made template</a>
+     href="{% url 'tournament:referee_import_template' slug=tournament.slug %}" download>&darr; Download a ready-made template</a>
 </div>
 <details class="mb-3">
   <summary class="small" style="cursor: pointer">What goes in each column</summary>
@@ -28,8 +27,8 @@
       <tr><td style="width: 34%"><strong>First name</strong>, <strong>Last name</strong></td><td>Required.</td></tr>
       <tr><td><strong>Active</strong></td><td>Yes or no. Blank means yes.</td></tr>
       <tr><td><strong>Position</strong></td><td>Optional. Sets the order in the referee list.</td></tr>
-      <tr><td><strong>Leagues</strong></td><td>League codes this person can referee, e.g. {% for league in tournament.leagues.all %}<span class="lg-code">{{ league.abbrev }}</span> {% empty %}<span class="lg-code">IR</span> {% endfor %}</td></tr>
-      <tr><td><strong>Available</strong></td><td>Optional. When they can referee, e.g. <code>2027-03-20 09:00-17:00</code>. Separate several windows with a semicolon.</td></tr>
+      <tr><td><strong>Leagues</strong></td><td>League codes this person can referee, separated by commas, e.g. <code>{% for league in tournament.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% empty %}IR, VIS{% endfor %}</code></td></tr>
+      <tr><td><strong>Available</strong></td><td>Optional. When they can referee, e.g. <code>{{ tournament.start_date|date:"Y-m-d" }} 09:00-17:00</code>. Separate several windows with a semicolon.</td></tr>
       <tr><td><strong>Can't referee</strong></td><td>Optional. Team names they must not referee, e.g. their own.</td></tr>
     </tbody>
   </table>

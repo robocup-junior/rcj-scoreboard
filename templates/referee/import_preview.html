@@ -6,6 +6,7 @@
 <div class="mb-3">
   <span class="badge bg-success me-1">{{ summary.create }} new</span>
   <span class="badge bg-warning text-dark me-1">{{ summary.update }} will be overwritten</span>
+  {% if summary.unchanged %}<span class="badge bg-secondary me-1">{{ summary.unchanged }} unchanged</span>{% endif %}
   <span class="badge {% if summary.error %}bg-danger{% else %}bg-secondary{% endif %}">{{ summary.error }} error{{ summary.error|pluralize }}</span>
 </div>
 
@@ -13,6 +14,9 @@
   <div class="alert alert-danger" role="alert">
     Fix the errors in your file and re-upload. You cannot confirm an import with errors.
   </div>
+{% endif %}
+{% if not has_errors and not importable %}
+  <div class="alert alert-info" role="status">Nothing to import: everyone in the file is already up to date.</div>
 {% endif %}
 {% if confirm_error %}
   <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
@@ -57,11 +61,12 @@
     </thead>
     <tbody>
       {% for row in rows %}
-        <tr class="{% if row.action == 'error' %}table-danger{% elif row.action == 'update' %}table-warning{% else %}table-success{% endif %}">
+        <tr class="{% if row.action == 'error' %}table-danger{% elif row.action == 'update' %}table-warning{% elif row.action == 'unchanged' %}{% else %}table-success{% endif %}">
           <td>{{ row.row_number }}</td>
           <td>
             {% if row.action == 'create' %}<span class="badge bg-success">New</span>
             {% elif row.action == 'update' %}<span class="badge bg-warning text-dark">Overwrite</span>
+            {% elif row.action == 'unchanged' %}<span class="badge bg-secondary">Unchanged</span>
             {% else %}<span class="badge bg-danger">Error</span>{% endif %}
           </td>
           <td>{{ row.name|default:"—" }}</td>

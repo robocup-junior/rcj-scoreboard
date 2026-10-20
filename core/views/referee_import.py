@@ -1,6 +1,8 @@
 """Bulk referee CSV / JSON import: upload + preview, then a transactional confirm. Host-only."""
 
+import csv
 import datetime
+import io
 import logging
 import uuid
 import zoneinfo
@@ -8,6 +10,7 @@ import zoneinfo
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
@@ -17,6 +20,7 @@ from core.forms.referee import RefereeImportUploadForm
 from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import League, Team, Tournament
 from core.referee_import import (
+    COLUMNS,
     assignment_problems,
     current_data,
     format_window,
@@ -117,6 +121,39 @@ def _preview_context(view, display_rows, summary, **extra) -> dict:
     }
 
 
+def template_rows(tournament) -> list[list[str]]:
+    """Two example rows that preview cleanly here: this tournament's own league codes and a
+    window on its first day (a second one on day two when the tournament has one)."""
+    leagues = list(tournament.leagues.order_by("order", "abbrev"))
+    soccer = [league for league in leagues if league.league_type == League.Type.SOCCER]
+    codes = [league.abbrev for league in soccer or leagues]
+    day_one = tournament.start_date
+    windows = [f"{day_one:%Y-%m-%d} 09:00-17:00"]
+    if tournament.end_date > day_one:
+        windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
+    return [
+        ["Mia", "Schulz", "yes", "1", ", ".join(codes[:2]), "; ".join(windows), ""],
+        ["Tim", "Roth", "yes", "", ", ".join(codes[:1]), "", ""],
+    ]
+
+
+class RefereeImportTemplateView(HostRequiredMixin, TournamentScopedMixin, View):
+    """The ready-made template, written for this tournament so it uploads unchanged."""
+
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(COLUMNS)
+        writer.writerows(template_rows(self.tournament))
+        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = (
+            f'attachment; filename="referees-{self.tournament.slug}.csv"'
+        )
+        return response
+
+
 class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScopedMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
@@ -144,7 +181,7 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
         display_rows = _display_rows(parsed.rows, self.tournament)
         preview_id = uuid.uuid4().hex
         context = _preview_context(self, display_rows, parsed.summary, preview_id=preview_id)
-        if not context["has_errors"]:
+        if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
                 "preview_id": preview_id,
                 "rows": [
@@ -177,7 +214,12 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         key = _session_key_for(self.tournament)
         stash = request.session.get(key)
         if not stash:
-            return self.fail("Import session expired; please re-upload your file.")
+            # Usually Back + Import after a confirm that already went through, so not an error.
+            messages.info(
+                request,
+                "Nothing to import — this file was already imported or the preview expired.",
+            )
+            return redirect(self.url("tournament:referee_import"))
         if request.POST.get("preview_id") != stash["preview_id"]:
             # Another tab uploaded a newer file; keep its stash so that preview still works.
             return self.fail(
@@ -222,13 +264,17 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
                 "update_count": summary["update"],
             },
         )
+        unchanged = summary.get("unchanged", 0)
         messages.success(
             request,
-            f"Import complete: {summary['create']} created, {summary['update']} overwritten.",
+            f"Import complete: {summary['create']} created, {summary['update']} overwritten"
+            f"{f', {unchanged} unchanged' if unchanged else ''}.",
         )
         return redirect(self.url("tournament:referee_list"))
 
     def apply(self, rows, columns):
+        # Unchanged rows matched the referee as it was at preview: nothing to write.
+        rows = [row for row in rows if row["action"] in ("create", "update")]
         # Serialise concurrent confirms on this tournament, then re-check everything
         # that could have changed since the preview before writing a single row.
         tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)

@@ -36,6 +36,8 @@ COLUMNS = (
     "cannot_host",
 )
 REQUIRED_COLUMNS = ("first_name", "last_name")
+#: Row actions, in summary order. "unchanged" is an existing referee the file leaves as is.
+ACTIONS = ("create", "update", "unchanged", "error")
 
 _NAME_MAX_LENGTH = 100
 _POSITION_MAX = 2_147_483_647  # PostgreSQL integer ceiling
@@ -155,12 +157,14 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     if file_errors:
         return _file_error(*file_errors)
 
+    if not records:
+        return _file_error("The file has no referee rows.")
     if len(records) > MAX_ROWS:
         return _file_error(f"Too many rows ({len(records)}). Max {MAX_ROWS} per import.")
 
     rows = _validate_and_classify(records, set(header), tournament, tz)
     counts = Counter(row.action for row in rows)
-    summary = {action: counts[action] for action in ("create", "update", "error")}
+    summary = {action: counts[action] for action in ACTIONS}
     return ParsedImport(rows=rows, file_errors=[], summary=summary, columns=frozenset(header))
 
 
@@ -232,7 +236,8 @@ class _Lookups:
 
 def _parse_leagues(text: str, lookups: _Lookups, errors: dict, data: dict) -> None:
     ids, unknown = [], []
-    for code in _split(text, ";,"):
+    # Codes never contain spaces, so "IR VIS", "IR, VIS" and "IR;VIS" all read alike.
+    for code in _split(text, r";,\s"):
         pk = lookups.by_code.get(code.casefold())
         if pk is None:
             unknown.append(code)
@@ -400,6 +405,8 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
+            if not row.diff:
+                row.action = "unchanged"
 
     updates = [r for r in updates if r.action == "update"]
     assignments = _scheduled_assignments([r.existing_pk for r in updates])
@@ -468,8 +475,12 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("position", referee.position)
 
     old_name = f"{referee.first_name} {referee.last_name}"
-    if _full_name(data) != old_name:
-        row.diff["name"] = f"{old_name} → {_full_name(data)}"
+    if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
+        if _full_name(data) == old_name:  # a word moved between first and last name
+            old_name = f"{referee.first_name} / {referee.last_name}"
+            row.diff["name"] = f"{old_name} → {data['first_name']} / {data['last_name']}"
+        else:
+            row.diff["name"] = f"{old_name} → {_full_name(data)}"
     if data["active"] != referee.active:
         row.diff["active"] = f"{_yes_no(referee.active)} → {_yes_no(data['active'])}"
     if data["position"] != referee.position:

@@ -57,7 +57,7 @@ def test_valid_row_creates(tournament, league, vis):
         f'Mia,Schulz,yes,2,IR; VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
     )
     assert result.file_errors == []
-    assert result.summary == {"create": 1, "update": 0, "error": 0}
+    assert result.summary == {"create": 1, "update": 0, "unchanged": 0, "error": 0}
     (row,) = result.rows
     assert (row.row_number, row.action, row.existing_pk, row.errors) == (2, "create", None, {})
     tz = _tz(tournament)
@@ -91,7 +91,7 @@ def test_existing_name_is_update_case_and_space_insensitive(tournament):
     first, second = result.rows
     assert (first.action, first.existing_pk) == ("update", jonas.pk)
     assert (second.action, second.existing_pk) == ("create", None)
-    assert result.summary == {"create": 1, "update": 1, "error": 0}
+    assert result.summary == {"create": 1, "update": 1, "unchanged": 0, "error": 0}
 
 
 def test_accented_name_is_not_the_same_person(tournament):
@@ -118,7 +118,7 @@ def test_duplicate_name_in_file_is_error(tournament):
     result = _parse(tournament, "Mia,Schulz,,,,,", "mia,  schulz,,,,,", "Other,Person,,,,,")
     assert [r.action for r in result.rows] == ["error", "error", "create"]
     assert result.rows[0].errors["name"] == "Duplicate of row(s) 3 in this file."
-    assert result.summary == {"create": 1, "update": 0, "error": 2}
+    assert result.summary == {"create": 1, "update": 0, "unchanged": 0, "error": 2}
 
 
 def test_required_names_and_lengths(tournament):
@@ -305,7 +305,7 @@ def test_missing_columns_leave_existing_values_alone_on_update(tournament, leagu
         io.BytesIO(b"first_name,last_name\nMia,Schulz\n"), "r.csv", tournament
     )
     (row,) = result.rows
-    assert row.action == "update"
+    assert row.action == "unchanged"
     assert row.data["active"] is False
     assert row.data["position"] == 4
     assert row.data["league_ids"] == [league.pk]
@@ -575,7 +575,7 @@ def test_lookups_are_batched(tournament, league, django_assert_num_queries):
     # leagues, teams, referees, 3 existing-state tables, scheduled assignments
     with django_assert_num_queries(7):
         result = _parse(tournament, *rows)
-    assert result.summary == {"create": 10, "update": 10, "error": 0}
+    assert result.summary == {"create": 10, "update": 10, "unchanged": 0, "error": 0}
 
 
 def test_cannot_host_accepts_comma_separated_names(tournament, league):
@@ -632,7 +632,10 @@ def assigned_without_checks(tournament, league, stage):
 
 
 def test_preexisting_assignment_problems_do_not_block(tournament, assigned_without_checks):
-    (row,) = _parse(tournament, "Mia,Schulz,", header="first_name,last_name,eligible_leagues").rows
+    # Position changes, so the row is an update and its assignments are re-checked.
+    (row,) = _parse(
+        tournament, "Mia,Schulz,,4", header="first_name,last_name,eligible_leagues,position"
+    ).rows
     assert (row.action, row.errors) == ("update", {})
 
 
@@ -669,3 +672,40 @@ def test_diff_position_set_from_none(tournament):
         tournament, "Mia,Schulz,yes,4", header="first_name,last_name,active,position"
     ).rows
     assert row.diff == {"active": "no → yes", "position": "(none) → 4"}
+
+
+# --- QA fixes -------------------------------------------------------------------------
+
+
+def test_leagues_may_be_separated_by_spaces(tournament, league, vis):
+    (row,) = _parse(tournament, "Mia,Schulz,,,ir vis,,").rows
+    assert row.errors == {}
+    assert row.data["league_ids"] == [league.pk, vis.pk]
+    (row,) = _parse(tournament, 'Mia,Schulz,,,"IR, VIS;IR",,').rows
+    assert row.data["league_ids"] == [league.pk, vis.pk]
+
+
+def test_header_only_file_is_a_file_error(tournament):
+    result = _parse(tournament)
+    assert result.file_errors == ["The file has no referee rows."]
+    result = parse_referee_file(io.BytesIO(b"first_name,last_name\n\n,\n"), "r.csv", tournament)
+    assert result.file_errors == ["The file has no referee rows."]
+
+
+def test_existing_referee_without_changes_is_unchanged(tournament, league):
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=2)
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
+    day = _day(tournament)
+    result = _parse(tournament, f'Mia,Schulz,yes,2,IR,"{day} 09:00-12:00",', "Tim,Roth,yes,2,IR,,")
+    mia, tim = result.rows
+    assert (mia.action, mia.existing_pk, mia.diff) == ("unchanged", ref.pk, {})
+    assert tim.action == "create"
+    assert result.summary == {"create": 1, "update": 0, "unchanged": 1, "error": 0}
+
+
+def test_moving_a_word_between_first_and_last_name_is_a_change(tournament):
+    RefereeFactory(tournament=tournament, first_name="Anna", last_name="van Berg")
+    (row,) = _parse(tournament, "Anna van,Berg", header="first_name,last_name").rows
+    assert row.action == "update"
+    assert row.diff == {"name": "Anna / van Berg → Anna van / Berg"}

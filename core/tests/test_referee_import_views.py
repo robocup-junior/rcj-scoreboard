@@ -8,7 +8,6 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -93,7 +92,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     assert b"Yes, overwrite" not in response.content
     stash = host_client.session[_stash_key(tournament)]
     assert stash["overwrite_count"] == 0
-    assert stash["summary"] == {"create": 2, "update": 0, "error": 0}
+    assert stash["summary"] == {"create": 2, "update": 0, "unchanged": 0, "error": 0}
 
     response = _confirm(host_client, tournament)
     assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
@@ -305,14 +304,106 @@ def test_list_shows_import_button_to_hosts_only(client_for, tournament):
     assert b"Import CSV" not in client_for("editor").get(url).content
 
 
-def test_template_download():
-    path = finders.find("referee_import_template.csv")
-    assert path
-    with open(path, newline="", encoding="utf-8") as handle:
-        rows = list(csv.reader(io.StringIO(handle.read())))
+def test_template_download_uses_this_tournaments_leagues_and_dates(host_client, tournament, vis):
+    LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
+    response = host_client.get(_url("referee_import_template", tournament))
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/csv")
+    assert "attachment" in response["Content-Disposition"]
+    rows = list(csv.reader(io.StringIO(response.content.decode())))
     assert tuple(rows[0]) == COLUMNS
     assert len(rows) == 3
     assert all(len(row) == len(COLUMNS) for row in rows)
+    body = response.content.decode()
+    assert _day(tournament) in body
+    assert "IR" in body and "VIS" in body
+
+
+def test_template_uploaded_unchanged_previews_without_errors(host_client, tournament, vis):
+    LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
+    body = host_client.get(_url("referee_import_template", tournament)).content
+    response = _upload(host_client, tournament, body=body)
+    assert response.status_code == 200
+    stash = host_client.session[_stash_key(tournament)]
+    assert stash["summary"]["error"] == 0
+    assert stash["summary"]["create"] == 2
+    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
+
+
+def test_template_without_leagues_still_previews(host_client, tournament):
+    body = host_client.get(_url("referee_import_template", tournament)).content
+    _upload(host_client, tournament, body=body)
+    assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
+
+
+def test_template_is_host_only(client_for, tournament):
+    assert_access(
+        client_for, _url("referee_import_template", tournament), anon=404, editor=403, host=200
+    )
+
+
+def test_upload_page_links_to_the_tournament_template(host_client, tournament):
+    html = host_client.get(_url("referee_import", tournament)).content.decode()
+    assert _url("referee_import_template", tournament) in html
+    assert "referee_import_template.csv" not in html
+
+
+def test_upload_guide_example_is_accepted(host_client, tournament, league, vis):
+    html = host_client.get(_url("referee_import", tournament)).content.decode()
+    assert "<code>IR, VIS</code>" in html
+    _upload(host_client, tournament, 'Mia,Schulz,,,"IR, VIS",,')
+    assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
+
+
+def test_header_only_file_shows_a_file_error(host_client, tournament):
+    response = _upload(host_client, tournament)
+    assert response.status_code == 200
+    assert b"The file has no referee rows." in response.content
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_unchanged_referees_need_no_tick(host_client, tournament, league):
+    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,", "Tim,Roth,yes,,IR,,")
+    _confirm(host_client, tournament)
+
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    response = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,", "Tim,Roth,no,,IR,,")
+    html = response.content.decode()
+    assert "Unchanged" in html
+    assert "1 unchanged" in html
+    assert "1 will be overwritten" in html
+    assert "Yes, overwrite this referee" in html
+    assert "Mia Schulz" not in html.split("confirm-box", 1)[1].split("</div>", 1)[0]
+    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert "Import complete: 0 created, 1 overwritten, 1 unchanged." in _flash(response)
+    assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
+        ("referee", "Roth, Tim")
+    ]
+
+
+def test_all_unchanged_file_has_nothing_to_import(host_client, tournament, league):
+    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
+    _confirm(host_client, tournament)
+    response = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
+    html = response.content.decode()
+    assert "confirm-box" not in html
+    assert 'id="import-go"' not in html
+    assert "Nothing to import: everyone in the file is already up to date." in html
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_resubmitting_a_confirmed_import_is_not_an_error(host_client, tournament, league):
+    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
+    preview_id = host_client.session[_stash_key(tournament)]["preview_id"]
+    _confirm(host_client, tournament)
+    response = _confirm(host_client, tournament, preview_id=preview_id)  # Back + click again
+    levels = [m.level_tag for m in response.context["messages"]]
+    assert _flash(response) == [
+        "Nothing to import — this file was already imported or the preview expired."
+    ]
+    assert levels == ["info"]
+    assert Referee.objects.filter(tournament=tournament).count() == 1
 
 
 def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tournament, stage):
@@ -328,7 +419,7 @@ def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tour
     assign_referee(match, mia)  # no window, no eligibility: invalid before the import
 
     response = _upload(
-        host_client, tournament, "Mia,Schulz,", header="first_name,last_name,cannot_host"
+        host_client, tournament, "Mia,Schulz,,4", header="first_name,last_name,cannot_host,position"
     )
     assert b"Match assignments" not in response.content
     response = _confirm(host_client, tournament, confirm_overwrite="on")
@@ -356,9 +447,10 @@ def test_reimporting_the_same_file_logs_nothing(host_client, tournament, league)
     assert "10 created" in _flash(_confirm(host_client, tournament))[0]
 
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
-    _upload(host_client, tournament, *rows)
+    response = _upload(host_client, tournament, *rows)
+    assert b"10 unchanged" in response.content
+    assert b"Yes, overwrite" not in response.content
     response = _confirm(host_client, tournament, confirm_overwrite="on")
-    assert "Import complete: 0 created, 10 overwritten." in _flash(response)
     assert _logged_since(before) == []
 
 

@@ -116,6 +116,11 @@ referee_patterns = [
     path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
+        "import/template.csv",
+        referee_import.RefereeImportTemplateView.as_view(),
+        name="referee_import_template",
+    ),
+    path(
         "import/confirm/",
         referee_import.RefereeImportConfirmView.as_view(),
         name="referee_import_confirm",
