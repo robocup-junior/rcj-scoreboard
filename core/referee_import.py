@@ -234,9 +234,26 @@ def _parse_leagues(text: str, lookups: _Lookups, errors: dict, data: dict) -> No
         data["league_ids"] = ids
 
 
+def _team_names(text: str, lookups: _Lookups) -> list[str]:
+    """Split on ``;`` and ``,``, but a piece that already is a team name stays whole.
+
+    The whole cell is tried first, then each ``;`` piece, so "Bots, Inc" survives.
+    """
+
+    def is_team(name: str) -> bool:
+        return normalize_name(name) in lookups.teams_by_name
+
+    if is_team(text):
+        return [text]
+    names = []
+    for piece in _split(text, ";"):
+        names.extend([piece] if is_team(piece) else _split(piece, ","))
+    return names
+
+
 def _parse_teams(text: str, lookups: _Lookups, errors: dict, data: dict) -> None:
     ids, problems = [], []
-    for name in _split(text, ";"):
+    for name in _team_names(text, lookups):
         matches = lookups.teams_by_name.get(normalize_name(name), [])
         if not matches:
             problems.append(f'unknown team "{name}"')

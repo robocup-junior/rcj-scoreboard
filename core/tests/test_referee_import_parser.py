@@ -542,3 +542,35 @@ def test_lookups_are_batched(tournament, league, django_assert_num_queries):
     with django_assert_num_queries(7):
         result = _parse(tournament, *rows)
     assert result.summary == {"create": 10, "update": 10, "error": 0}
+
+
+def test_cannot_host_accepts_comma_separated_names(tournament, league):
+    robonauts = TeamFactory(league=league, name="Robonauts")
+    twins = TeamFactory(league=league, name="Twins")
+    (row,) = _parse(tournament, 'Mia,Schulz,,,,,"Robonauts, Twins"').rows
+    assert row.errors == {}
+    assert row.data["conflict_team_ids"] == [robonauts.pk, twins.pk]
+
+
+def test_cannot_host_whole_cell_is_tried_as_one_name_first(tournament, league):
+    bots = TeamFactory(league=league, name="Bots, Inc")
+    TeamFactory(league=league, name="Bots")
+    TeamFactory(league=league, name="Inc")
+    (row,) = _parse(tournament, 'Mia,Schulz,,,,,"Bots, Inc"').rows
+    assert row.errors == {}
+    assert row.data["conflict_team_ids"] == [bots.pk]
+
+
+def test_cannot_host_mixes_semicolons_commas_and_comma_names(tournament, league):
+    robonauts = TeamFactory(league=league, name="Robonauts")
+    twins = TeamFactory(league=league, name="Twins")
+    bots = TeamFactory(league=league, name="Bots, Inc")
+    (row,) = _parse(tournament, 'Mia,Schulz,,,,,"Bots, Inc; Robonauts, Twins"').rows
+    assert row.errors == {}
+    assert row.data["conflict_team_ids"] == [bots.pk, robonauts.pk, twins.pk]
+
+
+def test_cannot_host_unknown_part_of_comma_list_is_named(tournament, league):
+    TeamFactory(league=league, name="Robonauts")
+    (row,) = _parse(tournament, 'Mia,Schulz,,,,,"Robonauts, Nope"').rows
+    assert row.errors["cannot_host"] == 'unknown team "Nope"'
