@@ -18,7 +18,7 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry, StageRound
-from core.scopes import can_edit_tournament, can_enter_results
+from core.scopes import can_edit_tournament
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.views.progress import stage_match_sections, unplaced_count
 
@@ -90,7 +90,6 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
         ctx["fixture_count"] = len(matches)
         ctx["unplaced_count"] = unplaced_count(matches)
-        ctx["can_view_progress"] = can_enter_results(self.request.user, self.tournament)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
             self.stage, can_edit=can_edit

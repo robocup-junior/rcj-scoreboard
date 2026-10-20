@@ -181,7 +181,7 @@
   <div class="panel" id="fixtures" style="margin-top:14px">
     <div class="panel-head">
       <div class="panel-title">Fixtures · {{ fixture_count }} match{{ fixture_count|pluralize:"es" }}</div>
-      {% if can_view_progress %}
+      {% if can_enter_results %}
         <a class="btn btn-sm"
            href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>
       {% endif %}
