@@ -454,6 +454,14 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("active", referee.active)
     data.setdefault("position", referee.position)
 
+    old_name = f"{referee.first_name} {referee.last_name}"
+    if _full_name(data) != old_name:
+        row.diff["name"] = f"{old_name} → {_full_name(data)}"
+    if data["active"] != referee.active:
+        row.diff["active"] = f"{_yes_no(referee.active)} → {_yes_no(data['active'])}"
+    if data["position"] != referee.position:
+        row.diff["position"] = f"{_or_none(referee.position)} → {_or_none(data['position'])}"
+
     old_league_ids = state.league_ids[pk]
     data.setdefault("league_ids", sorted(old_league_ids))
     old_windows = sorted(state.windows[pk])
@@ -482,6 +490,14 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+
+
+def _yes_no(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+def _or_none(value) -> str:
+    return "(none)" if value is None else str(value)
 
 
 def _show(items: set, tz) -> str:

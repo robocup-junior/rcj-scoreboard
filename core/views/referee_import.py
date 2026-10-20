@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 # ``ParsedRow.diff`` keys, in the words the upload guide uses.
 _DIFF_LABELS = {
+    "name": "name",
+    "active": "active",
+    "position": "position",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -258,16 +261,20 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             if referee is None:
                 referee = Referee(tournament=self.tournament)
             # An overwrite keeps ``notes`` and ``user``; everything else comes from the file.
-            referee.first_name = data["first_name"]
-            referee.last_name = data["last_name"]
             is_new = referee.pk is None
+            fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            if is_new or "active" in columns:
-                referee.active = data["active"]
-            if is_new or "position" in columns:
-                referee.position = data["position"]
-            referee.save()
-            self.replace_children(referee, data, columns, is_new=is_new)
+            for field in ("active", "position"):
+                if is_new or field in columns:
+                    fields[field] = data[field]
+            changed = (
+                fields if is_new else {k: v for k, v in fields.items() if getattr(referee, k) != v}
+            )
+            for name, value in changed.items():
+                setattr(referee, name, value)
+            if changed:
+                referee.save()
+            self.sync_children(referee, data, columns, is_new=is_new)
 
     @staticmethod
     def effective_data(data, current, columns):
@@ -278,23 +285,39 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         }
 
     @staticmethod
-    def replace_children(referee, data, columns, *, is_new):
+    def sync_children(referee, data, columns, *, is_new):
+        """Make each child table the file supplies match it: drop rows the file lacks, add
+        the new ones, and leave identical rows alone so a re-import logs nothing."""
         if is_new or "eligible_leagues" in columns:
-            referee.league_eligibilities.all().delete()
-            for league_id in data["league_ids"]:
-                RefereeLeagueEligibility.objects.create(referee=referee, league_id=league_id)
+            _sync(
+                referee.league_eligibilities.all(),
+                key=lambda row: row.league_id,
+                wanted=data["league_ids"],
+                create=lambda league_id: RefereeLeagueEligibility.objects.create(
+                    referee=referee, league_id=league_id
+                ),
+            )
         if is_new or "available_windows" in columns:
-            referee.availability.all().delete()
-            for start, end in data["windows"]:
-                RefereeAvailability.objects.create(
-                    referee=referee,
-                    starts_at=datetime.datetime.fromisoformat(start),
-                    ends_at=datetime.datetime.fromisoformat(end),
-                )
+            _sync(
+                referee.availability.all(),
+                key=lambda row: (row.starts_at, row.ends_at),
+                wanted=[
+                    (datetime.datetime.fromisoformat(start), datetime.datetime.fromisoformat(end))
+                    for start, end in data["windows"]
+                ],
+                create=lambda window: RefereeAvailability.objects.create(
+                    referee=referee, starts_at=window[0], ends_at=window[1]
+                ),
+            )
         if is_new or "cannot_host" in columns:
-            referee.conflicts.all().delete()
-            for team_id in data["conflict_team_ids"]:
-                RefereeTeamConflict.objects.create(referee=referee, team_id=team_id)
+            _sync(
+                referee.conflicts.all(),
+                key=lambda row: row.team_id,
+                wanted=data["conflict_team_ids"],
+                create=lambda team_id: RefereeTeamConflict.objects.create(
+                    referee=referee, team_id=team_id
+                ),
+            )
 
     def fail(self, message):
         logger.warning(
@@ -303,3 +326,18 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         )
         messages.error(self.request, message)
         return redirect(self.url("tournament:referee_import"))
+
+
+def _sync(existing, *, key, wanted, create):
+    """Delete rows of ``existing`` whose ``key`` is not ``wanted`` (and duplicates), create
+    the ``wanted`` keys that have no row. Aware datetimes compare equal across zones."""
+    remaining = set(wanted)
+    for row in existing:
+        k = key(row)
+        if k in remaining:
+            remaining.discard(k)
+        else:
+            row.delete()
+    for k in dict.fromkeys(wanted):
+        if k in remaining:
+            create(k)

@@ -310,3 +310,65 @@ def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tour
     assert b"Match assignments" not in response.content
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten." in _flash(response), _flash(response)
+
+
+def _ten_referee_file(tournament, *, last_window="13:00-17:00"):
+    day = _day(tournament)
+    rows = [
+        f'Ref{i},Same,yes,{i + 1},IR,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts'
+        for i in range(9)
+    ]
+    rows.append(f'Ref9,Same,yes,10,IR,"{day} 09:00-12:00; {day} {last_window}",Robonauts')
+    return rows
+
+
+def _logged_since(before_pk):
+    return list(LogEntry.objects.filter(pk__gt=before_pk).order_by("pk"))
+
+
+def test_reimporting_the_same_file_logs_nothing(host_client, tournament, league):
+    TeamFactory(league=league, name="Robonauts")
+    rows = _ten_referee_file(tournament)
+    _upload(host_client, tournament, *rows)
+    assert "10 created" in _flash(_confirm(host_client, tournament))[0]
+
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    _upload(host_client, tournament, *rows)
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert "Import complete: 0 created, 10 overwritten." in _flash(response)
+    assert _logged_since(before) == []
+
+
+def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tournament, league):
+    TeamFactory(league=league, name="Robonauts")
+    _upload(host_client, tournament, *_ten_referee_file(tournament))
+    _confirm(host_client, tournament)
+    ref9 = Referee.objects.get(tournament=tournament, first_name="Ref9")
+    kept = set(ref9.availability.values_list("pk", flat=True))
+
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    _upload(host_client, tournament, *_ten_referee_file(tournament, last_window="14:00-18:00"))
+    _confirm(host_client, tournament, confirm_overwrite="on")
+
+    entries = _logged_since(before)
+    assert [(e.content_type.model, e.action) for e in entries] == [
+        ("refereeavailability", LogEntry.Action.DELETE),
+        ("refereeavailability", LogEntry.Action.CREATE),
+    ]
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    windows = sorted(
+        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
+        for a in ref9.availability.all()
+    )
+    assert windows == [("09:00", "12:00"), ("14:00", "18:00")]
+    assert len(kept & set(ref9.availability.values_list("pk", flat=True))) == 1
+
+
+def test_overwrite_box_shows_active_and_position_changes(host_client, tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=3)
+    response = _upload(
+        host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,position"
+    )
+    html = response.content.decode()
+    assert "active yes → no" in html
+    assert "position 3 → (none)" in html

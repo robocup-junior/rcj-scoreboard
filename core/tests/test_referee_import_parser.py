@@ -611,3 +611,27 @@ def test_only_the_problem_the_file_introduces_blocks(tournament, league, assigne
     assert row.errors["assignments"] == (
         "Mia Schulz is assigned to IR#1:5 but would no longer be eligible for IR"
     )
+
+
+# --- diff covers active / position / name -------------------------------------------
+
+
+def test_diff_shows_active_position_and_name_casing(tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=3)
+    (row,) = _parse(
+        tournament, "mia,SCHULZ,no,", header="first_name,last_name,active,position"
+    ).rows
+    assert row.action == "update"
+    assert row.diff == {
+        "name": "Mia Schulz → mia SCHULZ",
+        "active": "yes → no",
+        "position": "3 → (none)",
+    }
+
+
+def test_diff_position_set_from_none(tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", active=False)
+    (row,) = _parse(
+        tournament, "Mia,Schulz,yes,4", header="first_name,last_name,active,position"
+    ).rows
+    assert row.diff == {"active": "no → yes", "position": "(none) → 4"}
