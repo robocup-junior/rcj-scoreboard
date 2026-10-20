@@ -3,6 +3,7 @@
 from django.views.generic import TemplateView
 
 from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.models import StageEntry
 from core.scopes import can_edit_tournament
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
@@ -117,6 +118,12 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             sections=sections,
             unscheduled_count=unplaced_count(matches),
             is_host=is_host,
+            # Only read by the no-fixtures empty state, which picks the host's next step.
+            active_entry_count=(
+                stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+                if state.total == 0
+                else None
+            ),
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(
                 is_host

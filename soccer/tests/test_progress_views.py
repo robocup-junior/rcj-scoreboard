@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage
+from core.models import Stage, StageEntry
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -279,3 +279,43 @@ class TestNextRoundCta:
         response = self._client(client, stage, "host").get(progress_url(stage))
         assert response.context["next_round_actionable"] is False
         assert "Generate next round" not in response.content.decode()
+
+
+def stage_action_url(name, stage):
+    league = stage.league
+    return reverse(
+        f"tournament:{name}",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+class TestEmptyStageNextSteps:
+    def test_no_teams_points_host_at_entries(self, host_client, stage):
+        html = get_html(host_client, stage)
+        assert "No teams entered" in html
+        assert stage_action_url("entry_list", stage) in html
+        assert "matches reported" not in html
+
+    def test_teams_without_fixtures_points_host_at_generator(self, host_client, stage):
+        StageEntryFactory(stage=stage)
+        StageEntryFactory(stage=stage)
+        StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
+        html = get_html(host_client, stage)
+        assert "2 teams entered, no fixtures yet" in html
+        assert stage_action_url("stage_generate_fixtures_confirm", stage) in html
+        assert "matches reported" not in html
+
+    def test_editor_sees_neutral_text_without_links(self, editor_client, stage):
+        StageEntryFactory(stage=stage)
+        html = get_html(editor_client, stage)
+        assert "No fixtures yet" in html
+        assert stage_action_url("entry_list", stage) not in html
+        assert stage_action_url("stage_generate_fixtures_confirm", stage) not in html
+
+    def test_unplaced_fixtures_keep_autoplace_alert(self, host_client, stage):
+        MatchFactory(stage=stage, group=1, scheduled_start=None)
+        html = get_html(host_client, stage)
+        assert "1 match is not yet scheduled" in html
+        assert stage_action_url("stage_autoplace_confirm", stage) in html
+        assert "0 of 1 matches reported" in html
+        assert "No teams entered" not in html
