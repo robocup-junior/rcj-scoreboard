@@ -178,7 +178,7 @@ class RescueRoundListView(HostRequiredMixin, TemplateView):
             form.save()
             messages.success(request, "Round added.")
             return redirect("rescue:rounds", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form))
+        return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
 class RescueRoundDeleteView(HostRequiredMixin, View):
@@ -211,7 +211,7 @@ class RescueFieldListView(HostRequiredMixin, TemplateView):
             form.save()
             messages.success(request, "Field added.")
             return redirect("rescue:fields", slug=self.tournament.slug)
-        return self.render_to_response(self.get_context_data(form=form))
+        return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
 class RescueFieldDeleteView(HostRequiredMixin, View):

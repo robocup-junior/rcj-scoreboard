@@ -292,11 +292,7 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
             cabinet_file.save()
             messages.success(request, "File uploaded.")
             return self._redirect_to_folder()
-        # Surface the real validation error (oversize file) instead of a
-        # hardcoded guess.
-        details = "; ".join(e for errors in form.errors.values() for e in errors)
-        messages.error(request, f"Could not upload file: {details}")
-        return self.render_to_response(self.get_context_data(form=form))
+        return self.render_to_response(self.get_context_data(form=form), status=400)
 
     def _redirect_to_folder(self):
         if self.league:

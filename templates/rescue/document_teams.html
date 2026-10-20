@@ -13,6 +13,7 @@
 {% block tournament_heading %}Team access{% endblock %}
 
 {% block tournament_content %}
+{% include "_error_summary.html" with form=error_form %}
 {# One empty form per row, referenced by the row's inputs via the HTML5 #}
 {# form="..." attribute (set on each widget server-side) -- lets each row #}
 {# submit independently without nesting <form> inside <tr>. #}

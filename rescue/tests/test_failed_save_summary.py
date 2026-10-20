@@ -4,6 +4,7 @@ import io
 import json
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -14,11 +15,13 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_MAZE,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.models import RescueRun
+from rescue.forms import CabinetFileUploadForm
+from rescue.models import CabinetFile, RescueRun
 from rescue.tests.factories import (
     RescueMapFactory,
     RescueMazeMapFactory,
     RescueReservationFactory,
+    RescueReservationSlotFactory,
     RescueRunFactory,
 )
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
@@ -191,3 +194,83 @@ def test_technical_challenge_scores(client):
     )
     _assert_not_saved(response, f"id_score_{team.id}")
     assert "Alpha</a>" in response.content.decode()
+
+
+@pytest.mark.parametrize("url_name", ["rescue:rounds", "rescue:fields"])
+def test_round_and_field_create(client, url_name):
+    tournament = TournamentFactory(is_public=False)
+    _login(client, tournament)
+    response = client.post(reverse(url_name, kwargs={"slug": tournament.slug}), {"name": ""})
+    _assert_not_saved(response, "id_name")
+
+
+def test_reservation_list_create(client):
+    tournament = TournamentFactory(is_public=False)
+    _login(client, tournament)
+    response = client.post(
+        reverse("rescue:reservation_list", kwargs={"slug": tournament.slug}), {"name": ""}
+    )
+    _assert_not_saved(response, "id_name")
+
+
+def _slots_url(tournament, reservation):
+    return reverse(
+        "rescue:reservation_slots", kwargs={"slug": tournament.slug, "pk": reservation.pk}
+    )
+
+
+def test_reservation_slot_create(client):
+    tournament = TournamentFactory(is_public=False)
+    reservation = RescueReservationFactory(tournament=tournament)
+    _login(client, tournament)
+    response = client.post(
+        _slots_url(tournament, reservation),
+        {"start": "", "duration_minutes": 15, "capacity": 1},
+    )
+    _assert_not_saved(response, "id_start")
+
+
+def test_reservation_slot_edit(client):
+    tournament = TournamentFactory(is_public=False)
+    reservation = RescueReservationFactory(tournament=tournament)
+    slot = RescueReservationSlotFactory(reservation=reservation)
+    _login(client, tournament)
+    response = client.post(
+        _slots_url(tournament, reservation),
+        {"slot_pk": slot.pk, "start": "", "duration_minutes": 15, "capacity": 1},
+    )
+    # The edit row has its own ids, so the link lands on it, not the add form.
+    _assert_not_saved(response, "id_edit_start")
+    assert 'id="id_edit_start"' in response.content.decode()
+
+
+def test_team_document_row(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    TeamFactory(league=league, name="Alpha")
+    team = TeamFactory(league=league, name="Beta")
+    _login(client, tournament)
+    response = client.post(
+        reverse("rescue:document_config_teams", kwargs={"slug": tournament.slug}),
+        {"team_pk": team.pk, "penalty_percent": "abc"},
+    )
+    field_id = f"id_team{team.pk}_penalty_percent"
+    _assert_not_saved(response, field_id)
+    html = response.content.decode()
+    assert f'id="{field_id}"' in html
+    assert "Beta \u00b7 Penalty" in html
+
+
+def test_cabinet_upload(client, settings, tmp_path, monkeypatch):
+    settings.MEDIA_ROOT = tmp_path
+    monkeypatch.setattr(CabinetFileUploadForm, "MAX_FILE_BYTES", 5)
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    _login(client, tournament)
+    response = client.post(
+        reverse("rescue:cabinet_league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}),
+        {"file": SimpleUploadedFile("big.txt", b"hello world", content_type="text/plain")},
+    )
+    _assert_not_saved(response, "id_file")
+    assert "too large" in response.content.decode()
+    assert not CabinetFile.objects.exists()

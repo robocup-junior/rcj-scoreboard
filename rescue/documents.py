@@ -747,13 +747,15 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             form.save()
             messages.success(request, f"Updated document access for {team.name}.")
             return redirect(self._list_url())
-        messages.error(
-            request,
-            f"Could not update {team.name}: "
-            + "; ".join(e for errs in form.errors.values() for e in errs),
-        )
+        # Every row has the same fields, so name the team in the summary
+        # links. Relabel the cached bound fields: is_valid() already built them.
+        for bound_field in form:
+            bound_field.label = f"{team.name} \u00b7 {bound_field.label}"
         return render(
-            request, self.template_name, self._context(error_team_pk=team.pk, error_form=form)
+            request,
+            self.template_name,
+            self._context(error_team_pk=team.pk, error_form=form),
+            status=400,
         )
 
     def _list_url(self):
@@ -763,7 +765,11 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
 
     @staticmethod
     def _row_form(form_class, team, document, tournament, data=None):
-        form = form_class(data, instance=document, tournament=tournament)
+        # One form per row on a single page: per-row ids keep them unique
+        # and let the "Not saved" summary link to the failing row's input.
+        form = form_class(
+            data, instance=document, tournament=tournament, auto_id=f"id_team{team.pk}_%s"
+        )
         # HTML5 form="..." attribute lets each row's inputs live inside the
         # <table> while submitting to a same-named empty <form> placed
         # outside it -- valid markup for "one form per table row" without
@@ -817,6 +823,7 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             )
         return {
             "tournament": self.tournament,
+            "error_form": error_form,
             "leagues": leagues,
             "selected_league": selected_league,
             "q": q,

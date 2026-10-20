@@ -233,7 +233,7 @@ def test_round_name_unique_per_tournament_surfaces_form_error(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_rounds_url(tournament), {"name": "R1"})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert RescueRound.objects.filter(tournament=tournament, name="R1").count() == 1
 
 
