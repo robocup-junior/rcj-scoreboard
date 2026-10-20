@@ -15,7 +15,7 @@ from core.models import (
     TournamentMembership,
     User,
 )
-from core.roles import REVIEWER_ROLE, ROLES, Cap, Role, Sport, editor_caps
+from core.roles import REVIEWER_ROLE, ROLES, WORK_CAPS, Cap, Role, Sport, editor_caps
 
 _EDIT_ROLES = [TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR]
 
@@ -140,6 +140,15 @@ class StaffSnapshot:
         if reviews:
             caps |= ROLES[REVIEWER_ROLE].caps
         return frozenset(caps)
+
+    @property
+    def scoped(self) -> bool:
+        """A staff role holder without host or editor rights: sees only their own pages."""
+        return not self.everything and not self.editor and bool(self.grants or self.reviewed)
+
+    def works_in(self, league: League) -> bool:
+        """Whether ``league`` is part of the caller's work (``core.roles.WORK_CAPS``)."""
+        return bool(self.caps(league) & WORK_CAPS)
 
     def role_labels(self) -> list[str]:
         keys = {role_key for role_key, _ in self.grants}

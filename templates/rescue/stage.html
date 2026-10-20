@@ -54,11 +54,13 @@
         <div class="rescue-common-card-desc">Generate or import the round-robin schedule in bulk.</div>
       </a>
     {% endif %}
-    <a class="rescue-common-card" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      <div class="rescue-common-card-icon">&#127942;</div>
-      <div class="rescue-common-card-title">Ranking</div>
-      <div class="rescue-common-card-desc">Team standings: best-N and normalized ranking modes.</div>
-    </a>
+    {% if not nav_focus or "ranking.view_undisclosed" in caps %}
+      <a class="rescue-common-card" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        <div class="rescue-common-card-icon">&#127942;</div>
+        <div class="rescue-common-card-title">Ranking</div>
+        <div class="rescue-common-card-desc">Team standings: best-N and normalized ranking modes.</div>
+      </a>
+    {% endif %}
   </div>
   <div class="meta-row">
     <span class="pill mute">{{ field_count }} tournament field(s)</span>

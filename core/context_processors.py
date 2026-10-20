@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
-from core.roles import Cap
+from core.roles import WORK_CAPS, Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,23 @@ _EMPTY_NAV = {
     "nav_my_matches_url": None,
     "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
+    "nav_focus": False,
+    "nav_show_leagues": True,
+    "nav_show_teams": True,
+    "nav_show_rescue": True,
+    "nav_show_referees": True,
+    "nav_visible_leagues": [],
 }
+
+# A rescue stage page is worth linking for these (maps, runs, schedule, scoring, setup).
+_RESCUE_STAGE_CAPS = frozenset(
+    {
+        Cap.RESCUE_MAPS_VIEW_READY,
+        Cap.SCHEDULE_VIEW,
+        Cap.RESULTS_ENTER,
+        Cap.LEAGUE_CONFIGURE,
+    }
+)
 
 
 def scoped_slug(request):
@@ -113,13 +129,38 @@ def _tournament_context(user, slug, is_region_admin):
     else:
         is_reviewer = bool(snapshot.reviewed)
     staff_labels = snapshot.role_labels()
+
+    # Focus mode: role holders (staff grants, reviewers, linked referees) without host or
+    # editor rights see only the pages their roles need; everyone else keeps the full
+    # (public) navigation.
+    focus = snapshot.scoped or (is_referee and not snapshot.everything and not snapshot.editor)
+    any_caps = frozenset().union(*(lg.nav_caps for lg in leagues))
+    for league in leagues:
+        league.nav_visible = not focus or bool(league.nav_caps & WORK_CAPS)
+        # In focus mode the league page is a setup/schedule page, so link it only then.
+        league.nav_linked = not focus or bool(
+            league.nav_caps & {Cap.LEAGUE_CONFIGURE, Cap.SCHEDULE_VIEW}
+        )
+        league.nav_rescue_stage_work = bool(league.nav_caps & _RESCUE_STAGE_CAPS)
+        # A technical challenge stage only has its score sheet.
+        league.nav_rescue_tc_work = bool(
+            league.nav_caps & {Cap.RESULTS_ENTER, Cap.LEAGUE_CONFIGURE}
+        )
+    rescue_work = any(
+        lg.nav_caps & WORK_CAPS for lg in leagues if lg.league_type == League.Type.RESCUE
+    )
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_visible_leagues": [lg for lg in leagues if lg.nav_visible],
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         "nav_can_enter_results": can_enter_results or soccer_results,
         "nav_can_edit_tournament": can_edit_tournament,
-        "nav_can_manage_staff": any(Cap.STAFF_GRANT in lg.nav_caps for lg in leagues)
-        or can_edit_tournament,
+        "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps or can_edit_tournament,
+        "nav_focus": focus,
+        "nav_show_leagues": not focus or Cap.LEAGUE_CONFIGURE in any_caps,
+        "nav_show_teams": not focus or bool(any_caps & {Cap.LEAGUE_CONFIGURE, Cap.TEAMS_PII_VIEW}),
+        "nav_show_rescue": not focus or rescue_work,
+        "nav_show_referees": not focus or Cap.REFEREES_MANAGE in any_caps,
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),

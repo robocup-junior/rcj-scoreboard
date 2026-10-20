@@ -10,11 +10,13 @@
 {% block tournament_content %}
 <div class="rescue-section-label">&#9873; Common</div>
 <div class="rescue-card-grid">
-  <a class="rescue-common-card" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128101;</div>
-    <div class="rescue-common-card-title">Teams</div>
-    <div class="rescue-common-card-desc">Register, edit, and manage participating teams and member info.</div>
-  </a>
+  {% if nav_show_teams %}
+    <a class="rescue-common-card" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128101;</div>
+      <div class="rescue-common-card-title">Teams</div>
+      <div class="rescue-common-card-desc">Register, edit, and manage participating teams and member info.</div>
+    </a>
+  {% endif %}
   {% if "rescue.fields.view" in caps %}
     <a class="rescue-common-card" href="{% url 'rescue:rounds' slug=tournament.slug %}">
       <div class="rescue-common-card-icon">&#128204;</div>
@@ -84,7 +86,7 @@
                     {{ card.stage.name }} &middot; {{ card.type_label }}
                   </a>
                 {% endif %}
-              {% else %}
+              {% elif not nav_focus or card.caps.can_score or card.caps.can_configure %}
                 <a class="rescue-pill-btn" href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
                   {{ card.stage.name }} &middot; {{ card.type_label }}
                 </a>

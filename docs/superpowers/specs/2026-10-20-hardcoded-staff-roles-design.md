@@ -1,6 +1,6 @@
-# Hardcoded staff roles (demo)
+# Hardcoded staff roles
 
-**Status:** demo implementation on `feat/role-access-demo`, for discussion
+**Status:** implemented on `feat/role-access-demo`, for discussion
 **Date:** 2026-10-20
 **Issues:** #235 (matrix and roles), #238 (capability registry), #241 (links follow access), #242 (soccer vs rescue), #245 (users panel), #280 (hardcoded, sport-scoped roles)
 **Builds on:** `2026-09-30-league-scoped-access-navigation-design.md`, the access-roles design notes on `docs/spec-access-roles`, PR #338 (403 page, editor-only rescue tools) and PR #336 (My reviews), both merged into this branch.
@@ -53,6 +53,16 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`); they sign in with the normal login link. No invitation mail is sent yet.
 - The panel also lists every grant with its source and the role catalogue generated from `core/roles.py`.
 
+## Focus mode (what a role holder sees)
+
+Anyone with a staff role, a reviewer grant or a referee link, but no host or editor rights, gets a **focused** navigation (`nav_focus` in `core/context_processors.py`): only the pages their roles need.
+
+- Sidebar: Dashboard, then Leagues (only with league setup), Teams (setup or team contacts), Rescue (any rescue work), Referees (referee managers), Users & roles, Enter results, My matches, My reviews, each only when the role needs it.
+- League tree and the dashboard's "Your leagues": only leagues the role works in (`core.roles.WORK_CAPS`; reviewing alone does not count). The league page is linked only with setup or schedule rights; stages only when the role has a page there (rescue maps/runs/scoring, technical challenge scoring, soccer progress).
+- Pages: the rescue landing lists only the role's leagues and cards; public links such as Standings, Fields or Ranking are hidden unless the role needs them.
+
+Hosts, editors, admins and public visitors keep the full navigation. Focus mode hides links; public pages of a public tournament can still be opened by URL.
+
 ## Code map
 
 - `core/roles.py`: `Sport`, `Cap`, `CAP_LABELS`, `ROLES`, `editor_caps`.
@@ -60,17 +70,9 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 - `core/mixins.py`: `CapabilityRequiredMixin` (`required_caps = Cap.X` or `{"GET": …, "POST": …}`; checks in `self.league`, else `capability_sport`), `self.staff`, and `caps` in every scoped template context (`{% if "rescue.maps.edit" in caps %}`).
 - `core/context_processors.py`: sidebar links from per-league capabilities.
 
-## Demo
-
-```sh
-docker compose -f compose.yml -f compose.demo.yml up --build
-```
-
-Open <http://localhost:8000/demo/accounts/> and sign in as any seeded account (`seed_roles_demo`). The switcher only exists with `DEMO_LOGIN=1`, which refuses to boot with `DEBUG=0`.
-
 ## Open points
 
 - Invitation mail on grant (#245).
-- Tablet accounts (#281) and rescue run assignment for referees (#296) are not part of this demo.
+- Tablet accounts (#281) and rescue run assignment for referees (#296) are not covered yet.
 - A URL × role test generated from the registry (#239).
 - Whether committee members may create leagues of their own sport (D-ACCESS-00-2).

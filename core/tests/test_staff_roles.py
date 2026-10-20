@@ -203,3 +203,60 @@ def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl
     )
     assert client.get(soccer_edit).status_code == 403
     assert client.get(rescue_edit).status_code == 200
+
+
+# -- Focus mode: role holders only see their roles' pages --------------------
+
+
+def _sidebar(client, tournament):
+    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    return client.get(url).context
+
+
+def test_field_builder_sidebar_shows_only_rescue_work(client, tournament, rl, so):
+    builder = UserFactory()
+    grant(builder, tournament, "rescue.field_builder")
+    client.force_login(builder)
+    ctx = _sidebar(client, tournament)
+
+    assert ctx["nav_focus"]
+    assert [lg.abbrev for lg in ctx["nav_visible_leagues"]] == ["RL"]
+    assert ctx["nav_show_rescue"]
+    for hidden in ("nav_show_leagues", "nav_show_teams", "nav_show_referees"):
+        assert not ctx[hidden], hidden
+    assert not ctx["nav_can_enter_results"]
+
+
+def test_map_designer_league_is_listed_but_not_linked(client, tournament, rl, rm, so):
+    designer = UserFactory()
+    grant(designer, tournament, "rescue.map_designer", rl)
+    client.force_login(designer)
+    ctx = _sidebar(client, tournament)
+
+    # No setup or schedule rights, so the league page itself is not one of their pages.
+    assert [lg.abbrev for lg in ctx["nav_visible_leagues"]] == ["RL"]
+    assert not ctx["nav_visible_leagues"][0].nav_linked
+    assert ctx["nav_visible_leagues"][0].nav_rescue_stage_work
+
+
+def test_reviewer_only_gets_no_leagues(client, tournament, rl):
+    from rescue.models import RescueDocumentReviewer
+
+    reviewer = UserFactory()
+    RescueDocumentReviewer.objects.create(user=reviewer, league=rl)
+    client.force_login(reviewer)
+    ctx = _sidebar(client, tournament)
+
+    assert ctx["nav_focus"]
+    assert ctx["nav_visible_leagues"] == []
+    assert ctx["nav_my_reviews_url"]
+
+
+def test_host_and_editor_keep_full_navigation(client, tournament, rl, so):
+    for role in (TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR):
+        user = UserFactory()
+        TournamentMembershipFactory(user=user, tournament=tournament, role=role)
+        client.force_login(user)
+        ctx = _sidebar(client, tournament)
+        assert not ctx["nav_focus"], role
+        assert len(ctx["nav_visible_leagues"]) == 2, role
