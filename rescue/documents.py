@@ -607,8 +607,9 @@ def _builder_can_load(blocks):
 
     The builder reads ``block_id`` on every block and ``question_id`` on
     every entry of a ``questions`` list. A ``null`` there throws and the
-    builder starts empty; other non-objects load as blank entries. Other
-    shape errors still load and stay visible for the host to fix."""
+    builder starts empty; other non-objects load as blank entries. This
+    guard rejects every non-object block or question, which covers both.
+    Other shape errors still load and stay visible for the host to fix."""
     return isinstance(blocks, list) and all(
         isinstance(block, dict)
         and (
