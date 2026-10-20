@@ -602,6 +602,23 @@ class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
         return ctx
 
 
+def _builder_can_load(blocks):
+    """Whether ``rescue_document_builder.js`` can seed from ``blocks``.
+
+    The builder reads ``block_id`` on every block and ``question_id`` on
+    every entry of a ``questions`` list. A ``null`` there throws and the
+    builder starts empty; other non-objects load as blank entries. Other
+    shape errors still load and stay visible for the host to fix."""
+    return isinstance(blocks, list) and all(
+        isinstance(block, dict)
+        and (
+            not isinstance(block.get("questions"), list)
+            or all(isinstance(question, dict) for question in block["questions"])
+        )
+        for block in blocks
+    )
+
+
 class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for RescueDocumentConfig. See this
     module's docstring's "Host config builder note" for the visual
@@ -638,15 +655,16 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
 
     def _context(self, league, config, form):
         # Seed the builder from the submitted blocks on an invalid POST so a
-        # failed save does not discard the host's unsaved edits. Unparseable
-        # or non-list JSON cannot seed the builder; fall back to the saved one.
+        # failed save does not discard the host's unsaved edits. JSON the
+        # builder cannot load falls back to the saved blocks: the builder
+        # would start empty, and saving that empty builder writes `[]`.
         builder_blocks = config.blocks
         if form.is_bound:
             try:
                 submitted = json.loads(form.data.get("blocks_json") or "[]")
             except json.JSONDecodeError:
                 submitted = None
-            if isinstance(submitted, list):
+            if _builder_can_load(submitted):
                 builder_blocks = submitted
         return {
             "tournament": self.tournament,

@@ -437,6 +437,31 @@ def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
     assert seeded == blocks
 
 
+@pytest.mark.parametrize(
+    "blocks_json",
+    ["[null]", '[{"block_id": "b", "title": "B", "questions": [null]}]'],
+    ids=["null-block", "null-question"],
+)
+def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks_json):
+    """The builder starts empty on JSON it cannot load, and saving that
+    empty builder writes `[]`. Such a POST must seed the saved blocks."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    saved = RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": blocks_json}
+    )
+    assert resp.status_code == 200
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == saved.blocks
+
+
 def test_editor_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
