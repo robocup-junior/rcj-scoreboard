@@ -230,3 +230,19 @@ class TestEmptyStandingsExplanation:
         assert "No fixtures yet" in html
         assert "Alpha" not in html
         assert 'class="table standings"' not in html
+
+    def test_single_elim_does_not_promise_a_table(self, client, public_tournament, stage):
+        stage.stage_type = "single_elim"
+        stage.save()
+        alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+        MatchFactory(stage=stage, home_team=alpha, away_team=bravo)
+        html = body(client, stage)
+        assert "No results recorded yet" in html
+        assert "Standings fill in" not in html
+
+    def test_all_cancelled_does_not_promise_a_table(self, client, public_tournament, stage):
+        alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+        MatchFactory(stage=stage, home_team=alpha, away_team=bravo, status=Match.Status.CANCELLED)
+        html = body(client, stage)
+        assert "No results recorded yet" in html
+        assert "Standings fill in" not in html
