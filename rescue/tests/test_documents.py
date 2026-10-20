@@ -439,8 +439,8 @@ def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
 
 @pytest.mark.parametrize(
     "blocks_json",
-    ["[null]", '[{"block_id": "b", "title": "B", "questions": [null]}]'],
-    ids=["null-block", "null-question"],
+    ["[", "{}", "[null]", '[{"block_id": "b", "title": "B", "questions": [null]}]'],
+    ids=["unparseable", "not-a-list", "null-block", "null-question"],
 )
 def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks_json):
     """The builder starts empty on JSON it cannot load, and saving that
