@@ -660,20 +660,27 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
         # failed save does not discard the host's unsaved edits. JSON the
         # builder cannot load falls back to the saved blocks: the builder
         # would start empty, and saving that empty builder writes `[]`.
+        # The submitted text then reopens in the raw JSON editor so the host
+        # can fix it instead of retyping it.
         builder_blocks = config.blocks
+        raw_blocks_json = None
         if form.is_bound:
+            raw = form.data.get("blocks_json") or "[]"
             try:
-                submitted = json.loads(form.data.get("blocks_json") or "[]")
+                submitted = json.loads(raw)
             except json.JSONDecodeError:
                 submitted = None
             if _builder_can_load(submitted):
                 builder_blocks = submitted
+            else:
+                raw_blocks_json = raw
         return {
             "tournament": self.tournament,
             "league": league,
             "config": config,
             "form": form,
             "builder_blocks": builder_blocks,
+            "raw_blocks_json": raw_blocks_json,
         }
 
 

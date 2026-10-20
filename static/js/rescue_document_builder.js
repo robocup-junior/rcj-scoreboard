@@ -261,14 +261,18 @@
 
   let jsonModeActive = false;
 
+  function showJsonMode() {
+    blocksListEl.style.display = "none";
+    root.querySelector("[data-add-block]").style.display = "none";
+    jsonFallbackEl.style.display = "";
+    toggleBtn.textContent = "Edit visually";
+    jsonModeActive = true;
+  }
+
   toggleBtn.addEventListener("click", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize(), null, 2);
-      blocksListEl.style.display = "none";
-      root.querySelector("[data-add-block]").style.display = "none";
-      jsonFallbackEl.style.display = "";
-      toggleBtn.textContent = "Edit visually";
-      jsonModeActive = true;
+      showJsonMode();
     } else {
       let parsed;
       try {
@@ -313,4 +317,7 @@
   });
 
   render();
+  // A failed save of JSON the builder cannot load: the server put the
+  // submitted text in the textarea, so open it there for the host to fix.
+  if (root.hasAttribute("data-start-json")) showJsonMode();
 })();

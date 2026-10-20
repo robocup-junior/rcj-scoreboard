@@ -6,6 +6,7 @@ rescue/documents.py's module docstring.
 """
 
 import copy
+import html
 import io
 import json
 import pathlib
@@ -437,6 +438,7 @@ def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
         .split("</script>", 1)[0]
     )
     assert seeded == blocks
+    assert b"data-start-json" not in resp.content
 
 
 @pytest.mark.parametrize(
@@ -460,7 +462,8 @@ def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
 )
 def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks_json):
     """The builder starts empty on JSON it cannot load, and saving that
-    empty builder writes `[]`. Such a POST must seed the saved blocks."""
+    empty builder writes `[]`. Such a POST must seed the saved blocks and
+    reopen the submitted text in the raw JSON editor."""
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     saved = RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
@@ -476,6 +479,9 @@ def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks
         .split("</script>", 1)[0]
     )
     assert seeded == saved.blocks
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
 
 
 def test_editor_forbidden_from_document_config(client):
