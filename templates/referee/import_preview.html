@@ -20,6 +20,7 @@
 
 <form method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
   {% csrf_token %}
+  <input type="hidden" name="preview_id" value="{{ preview_id }}">
   {% if overwrites %}
     <div class="confirm-box">
       <h3>&#9888; {{ overwrites|length }} referee{{ overwrites|length|pluralize }} already exist{{ overwrites|length|pluralize:"s," }} and will be overwritten</h3>

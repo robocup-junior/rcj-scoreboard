@@ -2,6 +2,7 @@
 
 import datetime
 import logging
+import uuid
 import zoneinfo
 
 from django.contrib import messages
@@ -141,9 +142,11 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
             )
 
         display_rows = _display_rows(parsed.rows, self.tournament)
-        context = _preview_context(self, display_rows, parsed.summary)
+        preview_id = uuid.uuid4().hex
+        context = _preview_context(self, display_rows, parsed.summary, preview_id=preview_id)
         if not context["has_errors"]:
             self.request.session[_session_key_for(self.tournament)] = {
+                "preview_id": preview_id,
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -175,6 +178,12 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         stash = request.session.get(key)
         if not stash:
             return self.fail("Import session expired; please re-upload your file.")
+        if request.POST.get("preview_id") != stash["preview_id"]:
+            # Another tab uploaded a newer file; keep its stash so that preview still works.
+            return self.fail(
+                "This preview is out of date because a newer file was uploaded. "
+                "Confirm the latest preview instead."
+            )
 
         if stash["overwrite_count"] and request.POST.get("confirm_overwrite") != "on":
             # The stash stays, so ticking the box and retrying works.
@@ -185,6 +194,7 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
                     self,
                     stash["preview_rows"],
                     stash["summary"],
+                    preview_id=stash["preview_id"],
                     confirm_error="Please confirm the overwrite before importing.",
                 ),
             )

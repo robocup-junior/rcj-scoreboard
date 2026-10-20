@@ -49,6 +49,9 @@ def _upload(client, tournament, *rows, **kwargs):
 
 
 def _confirm(client, tournament, **data):
+    # Confirm the preview the client saw last, like the page's hidden field does.
+    stash = client.session.get(_stash_key(tournament)) or {}
+    data.setdefault("preview_id", stash.get("preview_id", ""))
     return client.post(_url("referee_import_confirm", tournament), data, follow=True)
 
 
@@ -392,3 +395,18 @@ def test_overwrite_box_shows_active_and_position_changes(host_client, tournament
     html = response.content.decode()
     assert "active yes → no" in html
     assert "position 3 → (none)" in html
+
+
+def test_confirm_from_an_older_preview_is_refused(host_client, tournament, league):
+    _upload(host_client, tournament, "Jonas,Weber,yes,,IR,,")
+    first_id = host_client.session[_stash_key(tournament)]["preview_id"]
+    _upload(host_client, tournament, "Sophie,Lang,yes,,IR,,")
+
+    response = _confirm(host_client, tournament, preview_id=first_id)
+    assert any("out of date" in m for m in _flash(response))
+    assert not Referee.objects.filter(tournament=tournament).exists()
+    assert _stash_key(tournament) in host_client.session  # the newer preview can still be confirmed
+
+    response = _confirm(host_client, tournament)
+    assert "Import complete: 1 created, 0 overwritten." in _flash(response)
+    assert list(Referee.objects.values_list("first_name", flat=True)) == ["Sophie"]
