@@ -12,7 +12,15 @@ from django.db.models import Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
+from core.models import (
+    League,
+    PendingToast,
+    RegionAdmin,
+    Stage,
+    Team,
+    TournamentMembership,
+    UserPreference,
+)
 from core.scopes import tournaments_visible_to
 
 logger = logging.getLogger(__name__)
@@ -30,6 +38,7 @@ _EMPTY_NAV = {
     "nav_can_enter_results": False,
     "nav_can_edit_tournament": False,
     "nav_my_matches_url": None,
+    "nav_filtered_lists": frozenset(),
 }
 
 
@@ -85,6 +94,14 @@ def _tournament_context(user, slug, is_region_admin):
     )
     can_enter_results = can_edit_tournament or membership_role == TournamentMembership.Role.EDITOR
 
+    # Rows are deleted when emptied, but check the value so a stray empty row never badges.
+    filtered_lists = {
+        key
+        for key, value in UserPreference.objects.filter(
+            user=user, tournament__slug=slug
+        ).values_list("key", "value")
+        if value
+    }
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     ctx = {
         "nav_tournament_leagues": leagues,
@@ -94,6 +111,7 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
+        "nav_filtered_lists": filtered_lists,
     }
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels

@@ -185,8 +185,9 @@ def test_nav_query_count(public_tournament, django_assert_num_queries):
         StageFactory.create_batch(2, league=league)
     user = UserFactory()
     nav_for(user, dashboard(public_tournament))
-    # visible tournaments, region admin, membership, leagues, stages, teams, referee.
-    with django_assert_num_queries(7):
+    # visible tournaments, region admin, membership, leagues, stages, teams, filtered
+    # lists, referee.
+    with django_assert_num_queries(8):
         ctx = nav_for(user, dashboard(public_tournament))
         for league in ctx["nav_tournament_leagues"]:
             list(league.nav_stages)

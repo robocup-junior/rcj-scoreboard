@@ -559,6 +559,28 @@ class PendingToast(models.Model):
         )
 
 
+class UserPreference(models.Model):
+    """Per-user, per-tournament UI state (e.g. a list's saved filters). Not audited: personal."""
+
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="preferences")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="user_preferences"
+    )
+    key = models.CharField(max_length=64)
+    value = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "key"], name="core_userpreference_user_tournament_key"
+            )
+        ]
+
+    def __str__(self):
+        return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"
+
+
 for _model, _path in (
     (Tournament, "self"),
     (League, "tournament"),

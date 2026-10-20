@@ -18,6 +18,10 @@ from django.dispatch import receiver
 
 _SCOPES: dict[type[Model], str] = {}
 
+# Models deliberately left out of the audit log (``app_label.model_name``): personal UI
+# state, not tournament data. test_audit_scope checks each names a live, unaudited model.
+AUDIT_EXEMPT: tuple[str, ...] = ("core.userpreference",)
+
 
 class AuditScopeError(Exception):
     """An audit entry or object could not be tied to a single tournament."""
