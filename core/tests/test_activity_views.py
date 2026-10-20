@@ -1,0 +1,254 @@
+"""Host-only activity log: scoping, access, filters, labels and CSV."""
+
+import csv
+import datetime
+import io
+from zoneinfo import ZoneInfo
+
+import pytest
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.urls import reverse
+
+from core.audit import log_change
+from core.models import Team
+from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+)
+from soccer.tests.factories import MatchFactory
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+UPDATE = LogEntry.Action.UPDATE
+
+
+def activity_url(tournament, name="activity"):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+
+
+def team_in(tournament, name="Robo Raptors"):
+    league = LeagueFactory(tournament=tournament, abbrev="IR")
+    return TeamFactory(league=league, name=name)
+
+
+def log_team(team, *, actor=None, at=None, changes=None, extra=None):
+    entry = log_change(
+        team,
+        action=UPDATE,
+        actor=actor,
+        changes=changes or {"name": ["Old", "New"]},
+        extra=extra,
+    )
+    if at is not None:
+        LogEntry.objects.filter(pk=entry.pk).update(timestamp=at)
+    return entry
+
+
+def reprs(response):
+    return [e.object_repr for e in response.context["page_obj"]]
+
+
+@pytest.fixture
+def team(tournament):
+    return team_in(tournament)
+
+
+def test_host_sees_only_own_tournament(host_client, tournament, team):
+    other = TournamentFactory()
+    foreign = team_in(other, "Foreign Fox")
+    LogEntry.objects.all().delete()
+    log_team(team)
+    log_team(foreign)
+
+    response = host_client.get(activity_url(tournament))
+
+    assert response.status_code == 200
+    assert reprs(response) == [str(team)]
+    assert "Foreign Fox" not in response.content.decode()
+
+
+def test_access_matrix(client_for, public_tournament):
+    for name in ("activity", "activity_csv"):
+        url = activity_url(public_tournament, name)
+        assert_access(client_for, url, host=200, editor=403, viewer=403, anon="login")
+
+
+def test_private_tournament_hides_the_page_from_non_members(client_for, tournament):
+    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon=404)
+
+
+def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):
+    tz = ZoneInfo(tournament.timezone)
+    anna = UserFactory(email="anna@example.test")
+    match = MatchFactory(stage__league=team.league)
+    LogEntry.objects.all().delete()
+    log_team(team, actor=host, at=datetime.datetime(2027, 3, 20, 10, 0, tzinfo=tz))
+    log_team(team, actor=anna, at=datetime.datetime(2027, 3, 21, 23, 30, tzinfo=tz))
+    log_change(
+        match,
+        action=UPDATE,
+        actor=anna,
+        changes={"home_goals": ["1", "2"]},
+    )
+    LogEntry.objects.filter(content_type__model="match").update(
+        timestamp=datetime.datetime(2027, 3, 22, 9, 0, tzinfo=tz)
+    )
+    team_ct = ContentType.objects.get_for_model(Team).pk
+
+    def count(**query):
+        return host_client.get(activity_url(tournament), query).context["page_obj"].paginator.count
+
+    assert count() == 3
+    assert count(who=anna.pk) == 2
+    assert count(what=team_ct) == 2
+    assert count(who=anna.pk, what=team_ct) == 1
+    # Whole days in the tournament time zone, both ends inclusive.
+    assert count(**{"from": "2027-03-21", "to": "2027-03-21"}) == 1
+    assert count(**{"from": "2027-03-21"}) == 2
+    assert count(to="2027-03-20") == 1
+    assert count(**{"from": "not-a-date", "to": "2027-13-45"}) == 3
+
+
+def test_foreign_ids_in_filter_ignored(host_client, tournament, team):
+    other = TournamentFactory()
+    foreign_team = team_in(other, "Foreign Fox")
+    foreign_user = UserFactory()
+    LogEntry.objects.all().delete()
+    log_team(foreign_team, actor=foreign_user)
+    log_team(team)
+
+    response = host_client.get(activity_url(tournament), {"who": foreign_user.pk, "what": "9999"})
+
+    assert response.status_code == 200
+    assert "Foreign Fox" not in response.content.decode()
+    assert reprs(response) == [str(team)]
+
+
+def test_garbage_filter_values_are_ignored(host_client, tournament, team):
+    log_team(team)
+    response = host_client.get(activity_url(tournament), {"who": "abc", "what": "", "from": "x"})
+    assert response.status_code == 200
+
+
+def test_deleted_team_still_listed(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    team.delete()
+
+    response = host_client.get(activity_url(tournament))
+
+    assert "Robo Raptors" in response.content.decode()
+    assert "deleted" in response.content.decode()
+
+
+def test_referee_app_label(host_client, tournament, team, host):
+    match = MatchFactory(stage__league=team.league)
+    LogEntry.objects.all().delete()
+    log_change(
+        match,
+        action=UPDATE,
+        actor=host,
+        changes={"home_goals": ["1", "2"]},
+        extra={"via_token": {"id": 7, "match": "IR#1:3"}},
+    )
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+
+    assert f"Referee app link for IR#1:3 (issued by {host.email})" in html
+
+
+def test_system_label_without_actor(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    log_team(team)
+    assert "System" in host_client.get(activity_url(tournament)).content.decode()
+
+
+def test_update_shows_old_and_new_values(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    log_team(team, changes={"name": ["Old Name", "New Name"]})
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+
+    assert '<span class="diff-old">Old Name</span>' in html
+    assert '<span class="diff-new">New Name</span>' in html
+
+
+def test_csv_matches_filtered_rows(host_client, tournament, team, host):
+    anna = UserFactory(email="anna@example.test")
+    LogEntry.objects.all().delete()
+    log_team(team, actor=host, changes={"name": ["Old", "New"], "city": ["A", "B"]})
+    log_team(team, actor=anna)
+
+    page = host_client.get(activity_url(tournament), {"who": host.pk})
+    response = host_client.get(activity_url(tournament, "activity_csv"), {"who": host.pk})
+
+    assert response["Content-Type"].startswith("text/csv")
+    assert "attachment" in response["Content-Disposition"]
+    rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
+    assert rows[0] == ["when", "who", "action", "kind", "object", "changes"]
+    assert len(rows) - 1 == page.context["page_obj"].paginator.count == 1
+    when, who, action, kind, obj, changes = rows[1]
+    assert who == host.email
+    assert action == "updated"
+    assert kind == "team"
+    assert obj == str(team)
+    assert changes == "name: Old → New; city: A → B"
+    assert datetime.datetime.fromisoformat(when).utcoffset() is not None
+
+
+def test_csv_neutralises_spreadsheet_formulas(host_client, tournament):
+    team = team_in(tournament, "=HYPERLINK(1)")
+    LogEntry.objects.all().delete()
+    log_team(team)
+
+    response = host_client.get(activity_url(tournament, "activity_csv"))
+
+    rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
+    assert rows[1][4] == "'" + str(team)
+
+
+def test_csv_is_not_paged(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    for _ in range(55):
+        log_team(team)
+
+    page = host_client.get(activity_url(tournament))
+    response = host_client.get(activity_url(tournament, "activity_csv"))
+
+    assert len(page.context["page_obj"]) == 50
+    assert len(b"".join(response.streaming_content).decode().splitlines()) == 56
+
+
+def test_pre_launch_entries_hidden(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    LogEntry.objects.bulk_create(
+        [
+            LogEntry(
+                content_type=ContentType.objects.get_for_model(Team),
+                object_pk=str(team.pk),
+                object_repr="Legacy Team",
+                action=UPDATE,
+                changes={},
+            )
+        ]
+    )
+
+    response = host_client.get(activity_url(tournament))
+
+    assert reprs(response) == []
+    assert "Legacy Team" not in response.content.decode()
+
+
+def test_sidebar_link_only_for_hosts(client_for, tournament):
+    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    assert activity_url(tournament) in client_for("host").get(url).content.decode()
+    assert activity_url(tournament) not in client_for("editor").get(url).content.decode()
+
+
+def test_download_link_keeps_the_filters(host_client, tournament, team):
+    log_team(team)
+    html = host_client.get(activity_url(tournament), {"who": "", "what": "", "from": "2027-01-01"})
+    assert "activity.csv?from=2027-01-01" in html.content.decode()

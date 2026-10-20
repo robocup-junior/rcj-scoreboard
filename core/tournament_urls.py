@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from core import mail_views
 from core.views import (
+    activity,
     catigoal_import,
     field,
     league,
@@ -150,6 +151,8 @@ urlpatterns = [
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("referees/", include(referee_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("activity/", activity.ActivityListView.as_view(), name="activity"),
+    path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
         "mail/",
         mail_views.MailComposeView.as_view(),
