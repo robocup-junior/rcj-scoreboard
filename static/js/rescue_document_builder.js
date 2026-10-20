@@ -285,6 +285,21 @@
         alert("Top level must be a JSON array of blocks.");
         return;
       }
+      // The visual editor would crash on a null block or question and drop
+      // a non-list `questions`; keep such JSON in the raw editor instead.
+      const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const loadable = parsed.every(
+        (b) =>
+          isObject(b) &&
+          (b.questions === undefined ||
+            (Array.isArray(b.questions) && b.questions.every(isObject)))
+      );
+      if (!loadable) {
+        alert(
+          "Every block and question must be a JSON object, and questions must be a list. Fix it in the JSON editor."
+        );
+        return;
+      }
       blocks = parsed.map((b) => ({
         block_id: b.block_id || uid(),
         title: b.title || "",
