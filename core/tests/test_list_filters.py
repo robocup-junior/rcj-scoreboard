@@ -177,6 +177,20 @@ def test_inspection_filter_only_for_editors_on_inspected_soccer_league(
     assert (shown, names) == (False, ["Rescuer"])
 
 
+def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_for, tournament):
+    rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
+    LeagueInspectionProfileFactory(league=rescue, category="rescue", robots_per_team=1)
+    TeamFactory(league=rescue, name="Rescuer")
+    response = client_for("editor").get(
+        teams_url(tournament), {"league": rescue.pk, "inspection": "failed"}
+    )
+    html = response.content.decode()
+    assert response.context["show_inspection"] is False
+    assert 'name="inspection"' not in html
+    assert "Inspection today" not in html
+    assert team_names(response) == ["Rescuer"]  # the inspection value is ignored
+
+
 def test_inspection_status_uses_todays_date_in_tournament_zone(
     client_for, tournament, league, inspected
 ):
@@ -202,7 +216,7 @@ def test_restored_banner_rendered(client_for, tournament, league, referees):
     assert "Showing your saved filter" in html
     assert "Clear filters" in html
     assert 'href="?clear=1"' in html or f'href="{url}?clear=1"' in html
-    assert "ago" in html  # relative time of the saved filter
+    assert "just now" in html  # saved a moment ago
 
     cleared = client.get(url, {"clear": 1})
     assert "Showing your saved filter" not in cleared.content.decode()

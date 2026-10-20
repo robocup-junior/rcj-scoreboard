@@ -12,7 +12,7 @@ from django_countries import countries
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamForm
 from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import Team
+from core.models import League, Team
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -70,6 +70,15 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             - {""}
         )
 
+    def inspection_applies(self, league) -> bool:
+        """The inspection filter is for editors, on one soccer league that has an inspection profile."""
+        return (
+            league is not None
+            and league.league_type == League.Type.SOCCER
+            and hasattr(league, "inspection_profile")
+            and can_enter_results(self.request.user, self.tournament)
+        )
+
     @cached_property
     def filter_spec(self) -> FilterSpec:
         # Fields clean in order: ``inspection`` only counts for the league ``league`` just
@@ -77,7 +86,6 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
         # starts empty each time.
         chosen = {}
         league_clean = league_cleaner(self.tournament)
-        can_inspect = can_enter_results(self.request.user, self.tournament)
 
         def league(raw):
             chosen["league"] = league_clean(raw)
@@ -87,9 +95,8 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             return raw.upper() if raw.upper() in self.country_codes else None
 
         def inspection(raw):
-            picked = chosen.get("league")
-            inspectable = picked is not None and hasattr(picked, "inspection_profile")
-            return raw if can_inspect and inspectable and raw in INSPECTION_LABELS else None
+            applies = self.inspection_applies(chosen.get("league"))
+            return raw if applies and raw in INSPECTION_LABELS else None
 
         return FilterSpec(
             key="teams",
@@ -117,13 +124,9 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             teams = teams.filter(country=values["country"])
         teams = list(teams)
 
-        # The inspection control and column exist only for one inspected league.
+        # The inspection control and column exist only where the filter applies.
         picked = values.get("league")
-        show_inspection = (
-            picked is not None
-            and hasattr(picked, "inspection_profile")
-            and can_enter_results(self.request.user, self.tournament)
-        )
+        show_inspection = self.inspection_applies(picked)
         statuses = {}
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
