@@ -5,6 +5,7 @@ from functools import cached_property
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.views.generic import ListView, View
@@ -19,6 +20,7 @@ from core.activity import (
 )
 from core.mixins import HostRequiredMixin
 
+UPDATE = LogEntry.Action.UPDATE
 CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes"]
 
 
@@ -53,16 +55,16 @@ class ActivityListView(_ActivityMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        tz = ZoneInfo(self.tournament.timezone)
         flt = self.activity_filter
+        fk_names = {}
         ctx["rows"] = [
             {
                 "entry": entry,
-                "when": timezone.localtime(entry.timestamp, tz),
                 "who": who_label(entry),
                 "action": _action(entry),
                 "kind": entry.content_type.name,
-                "changes": change_rows(entry),
+                # Only updates show a diff; skip the per-FK lookups for the rest.
+                "changes": change_rows(entry, fk_names) if entry.action == UPDATE else [],
             }
             for entry in ctx["page_obj"]
         ]
@@ -77,10 +79,13 @@ class ActivityCsvView(_ActivityMixin, View):
         tz = ZoneInfo(self.tournament.timezone)
 
         def lines():
+            fk_names = {}
             writer = csv.writer(Echo())
             yield writer.writerow(CSV_COLUMNS)
             for entry in self.get_queryset().iterator(chunk_size=500):
-                changes = "; ".join(f"{f}: {old} → {new}" for f, old, new in change_rows(entry))
+                changes = "; ".join(
+                    f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names)
+                )
                 yield writer.writerow(
                     [
                         timezone.localtime(entry.timestamp, tz).isoformat(),

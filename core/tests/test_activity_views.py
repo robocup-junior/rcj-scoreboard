@@ -10,10 +10,11 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.audit import log_change
+from core.audit import created_changes, log_change
 from core.models import Team
 from core.tests.factories import (
     LeagueFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -252,3 +253,44 @@ def test_download_link_keeps_the_filters(host_client, tournament, team):
     log_team(team)
     html = host_client.get(activity_url(tournament), {"who": "", "what": "", "from": "2027-01-01"})
     assert "activity.csv?from=2027-01-01" in html.content.decode()
+
+
+def test_when_renders_in_tournament_time_zone(host_client, tournament, team):
+    tournament.timezone = "America/New_York"
+    tournament.save(update_fields=["timezone"])
+    LogEntry.objects.all().delete()
+    at = datetime.datetime(2027, 3, 20, 15, 0, tzinfo=datetime.UTC)  # EDT is UTC-4
+    log_team(team, at=at)
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+
+    assert "Sat 20 Mar 11:00" in html
+    assert "Sat 20 Mar 15:00" not in html
+
+
+def _created_match_entries(team, count):
+    """``count`` created-Match entries that all point at the same stage and teams."""
+    away = TeamFactory(league=team.league)
+    stage = StageFactory(league=team.league)
+    matches = [MatchFactory(stage=stage, home_team=team, away_team=away) for _ in range(count)]
+    LogEntry.objects.all().delete()
+    for match in matches:
+        log_change(match, action=LogEntry.Action.CREATE, changes=created_changes(match))
+
+
+def test_list_and_csv_query_counts_are_bounded(
+    host_client, tournament, team, django_assert_max_num_queries
+):
+    _created_match_entries(team, 30)
+
+    # The page's fixed chrome (session, sidebar, ...) is ~21 queries; 30 unmemoised FK
+    # lookups per column would add 60+.
+    with django_assert_max_num_queries(25):
+        page = host_client.get(activity_url(tournament))
+    with django_assert_max_num_queries(15):
+        response = host_client.get(activity_url(tournament, "activity_csv"))
+        body = b"".join(response.streaming_content).decode()
+
+    assert len(page.context["page_obj"]) == 30
+    assert len(body.splitlines()) == 31
+    assert "Match" in body

@@ -97,8 +97,22 @@ def who_label(entry: LogEntry) -> str:
     return entry.actor.email
 
 
-def change_rows(entry: LogEntry) -> list[tuple[str, str, str]]:
-    """(field label, old, new) per changed field."""
+def change_rows(entry: LogEntry, fk_names: dict | None = None) -> list[tuple[str, str, str]]:
+    """(field label, old, new) per changed field.
+
+    auditlog resolves every foreign-key value with its own query. Pass one shared
+    ``fk_names`` dict across entries to resolve each (model, pk) only once.
+    """
+    if fk_names is not None:
+        resolve = entry._get_changes_display_for_fk_field
+
+        def cached(field, value):
+            key = (field.related_model, value)
+            if key not in fk_names:
+                fk_names[key] = resolve(field, value)
+            return fk_names[key]
+
+        entry._get_changes_display_for_fk_field = cached
     return [(field, old, new) for field, (old, new) in entry.changes_display_dict.items()]
 
 
