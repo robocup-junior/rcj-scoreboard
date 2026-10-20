@@ -1134,9 +1134,10 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
     regardless (the standard override used throughout ``rescue``), and
     so does a granted reviewer in a league that has never assigned
     *anyone* to *any* block yet (see ``_assigned_block_ids``'s
-    docstring). Save-as-draft (``submitted_at`` stays null) / submit
+    docstring). Save-as-draft (leaves ``submitted_at`` as it was) / submit
     (stamps ``submitted_at``) actions -- ``compute_document_scores``
-    counts submitted reviews only."""
+    counts submitted reviews only, so a draft save on an already
+    submitted review still replaces the counted scores."""
 
     template_name = "rescue/document_review_form.html"
 
