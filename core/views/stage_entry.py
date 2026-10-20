@@ -16,9 +16,9 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry, StageRound
-from core.scopes import can_edit_tournament
+from core.roles import Cap
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 # Statuses owned by the fixtures pipeline; the UI never overwrites them.
@@ -55,8 +55,8 @@ def _populate_gate(stage, *, can_edit):
     return True, config.seed_source_stage
 
 
-class _EntryPageMixin(HostRequiredMixin, StageScopedMixin):
-    pk_url_kwarg = "eid"
+class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def list_url(self):
         return self.url("tournament:entry_list")
@@ -82,13 +82,15 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        can_edit = can_edit_tournament(self.request.user, self.tournament)
-        ctx["can_edit"] = can_edit
+        can_configure = self.request.user.is_authenticated and (
+            Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+        )
+        ctx["can_configure"] = can_configure
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
-            self.stage, can_edit=can_edit
+            self.stage, can_edit=can_configure
         )
         return ctx
 

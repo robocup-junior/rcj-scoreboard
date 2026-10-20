@@ -15,40 +15,48 @@
     <div class="rescue-common-card-title">Teams</div>
     <div class="rescue-common-card-desc">Register, edit, and manage participating teams and member info.</div>
   </a>
-  <a class="rescue-common-card" href="{% url 'rescue:rounds' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128204;</div>
-    <div class="rescue-common-card-title">Rounds</div>
-    <div class="rescue-common-card-desc">Create competition rounds shared across every Rescue league.</div>
-  </a>
-  <a class="rescue-common-card" href="{% url 'rescue:fields' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128205;</div>
-    <div class="rescue-common-card-title">Fields</div>
-    <div class="rescue-common-card-desc">Set up competition fields (arenas/tables) shared across leagues.</div>
-  </a>
-  <a class="rescue-common-card" href="{% url 'rescue:cabinet_browse' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128193;</div>
-    <div class="rescue-common-card-title">Cabinet</div>
-    <div class="rescue-common-card-desc">Share files with leagues and teams for download.</div>
-  </a>
-  <a class="rescue-common-card" href="{% url 'rescue:reservation_list' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128197;</div>
-    <div class="rescue-common-card-title">Reservations</div>
-    <div class="rescue-common-card-desc">Slot-booking events (interviews, inspections) teams self-book from their portal.</div>
-  </a>
-  <a class="rescue-common-card" href="{% if nav_my_reviews_url and not can_edit %}{{ nav_my_reviews_url }}{% else %}{% url 'rescue:document_admin' slug=tournament.slug %}{% endif %}">
-    <div class="rescue-common-card-icon">&#128196;</div>
-    <div class="rescue-common-card-title">Documents</div>
-    {% if nav_my_reviews_url and not can_edit %}
-      <div class="rescue-common-card-desc">Review the team documents assigned to you and track your progress.</div>
-    {% else %}
-      <div class="rescue-common-card-desc">Configure per-league document submissions, assign reviewers, and track status.</div>
-    {% endif %}
-  </a>
-  <a class="rescue-common-card" href="{% url 'rescue:survey_list' slug=tournament.slug %}">
-    <div class="rescue-common-card-icon">&#128203;</div>
-    <div class="rescue-common-card-title">Surveys</div>
-    <div class="rescue-common-card-desc">Questionnaires targeted at leagues or teams, answered from their portal.</div>
-  </a>
+  {% if "rescue.fields.view" in caps %}
+    <a class="rescue-common-card" href="{% url 'rescue:rounds' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128204;</div>
+      <div class="rescue-common-card-title">Rounds</div>
+      <div class="rescue-common-card-desc">Create competition rounds shared across every Rescue league.</div>
+    </a>
+    <a class="rescue-common-card" href="{% url 'rescue:fields' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128205;</div>
+      <div class="rescue-common-card-title">Fields</div>
+      <div class="rescue-common-card-desc">Set up competition fields (arenas/tables) shared across leagues.</div>
+    </a>
+  {% endif %}
+  {% if can_edit %}
+    <a class="rescue-common-card" href="{% url 'rescue:cabinet_browse' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128193;</div>
+      <div class="rescue-common-card-title">Cabinet</div>
+      <div class="rescue-common-card-desc">Share files with leagues and teams for download.</div>
+    </a>
+    <a class="rescue-common-card" href="{% url 'rescue:reservation_list' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128197;</div>
+      <div class="rescue-common-card-title">Reservations</div>
+      <div class="rescue-common-card-desc">Slot-booking events (interviews, inspections) teams self-book from their portal.</div>
+    </a>
+  {% endif %}
+  {% if "rescue.documents.configure" in caps or nav_my_reviews_url %}
+    <a class="rescue-common-card" href="{% if nav_my_reviews_url and not can_edit %}{{ nav_my_reviews_url }}{% else %}{% url 'rescue:document_admin' slug=tournament.slug %}{% endif %}">
+      <div class="rescue-common-card-icon">&#128196;</div>
+      <div class="rescue-common-card-title">Documents</div>
+      {% if nav_my_reviews_url and not can_edit %}
+        <div class="rescue-common-card-desc">Review the team documents assigned to you and track your progress.</div>
+      {% else %}
+        <div class="rescue-common-card-desc">Configure per-league document submissions, assign reviewers, and track status.</div>
+      {% endif %}
+    </a>
+  {% endif %}
+  {% if can_edit %}
+    <a class="rescue-common-card" href="{% url 'rescue:survey_list' slug=tournament.slug %}">
+      <div class="rescue-common-card-icon">&#128203;</div>
+      <div class="rescue-common-card-title">Surveys</div>
+      <div class="rescue-common-card-desc">Questionnaires targeted at leagues or teams, answered from their portal.</div>
+    </a>
+  {% endif %}
 </div>
 
 <div class="rescue-section-label">&#127942; Leagues</div>
@@ -60,16 +68,22 @@
         <div class="rescue-league-hero-actions">
           {% if league.rescue_stage_cards %}
             {% for card in league.rescue_stage_cards %}
-              {# Maps and Runs are editor-only; everyone else gets the stage hub. #}
-              {% if card.is_run_stage and can_enter_results %}
-                {% if card.has_maps %}
+              {% if card.is_run_stage %}
+                {% if card.has_maps and card.caps.can_view_maps %}
                   <a class="rescue-pill-btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
                     {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Maps
                   </a>
                 {% endif %}
-                <a class="rescue-pill-btn accent" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
-                  {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Runs
-                </a>
+                {% if card.caps.can_view_schedule %}
+                  <a class="rescue-pill-btn accent" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
+                    {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Runs
+                  </a>
+                {% endif %}
+                {% if not card.caps.can_view_schedule and not card.caps.can_view_maps %}
+                  <a class="rescue-pill-btn" href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
+                    {{ card.stage.name }} &middot; {{ card.type_label }}
+                  </a>
+                {% endif %}
               {% else %}
                 <a class="rescue-pill-btn" href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
                   {{ card.stage.name }} &middot; {{ card.type_label }}
@@ -78,7 +92,7 @@
             {% endfor %}
           {% else %}
             <span class="rescue-league-empty">No stages yet.</span>
-            {% if can_edit %}
+            {% if league.rescue_can_configure %}
               <a class="rescue-pill-btn accent" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ Set up stage</a>
             {% endif %}
           {% endif %}

@@ -17,9 +17,10 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, HostRequiredMixin
+from core.mixins import CapabilityRequiredMixin, EditorRequiredMixin
 from core.models import League
-from core.scopes import can_edit_tournament
+from core.roles import Cap
+from core.scopes import can
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -82,19 +83,26 @@ class MatchMixin:
 
 
 class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
-    """Tournament editors OR a referee assigned to *this* match (``can_edit_match``)."""
+    """Result staff or assigned referees; coordinators may open the assignment page."""
 
-    required_role = "editors, hosts and this match's referees"
+    required_role = "result staff, referee coordinators and this match's referees"
 
     def ensure_visible(self, request):
         # An assigned referee usually has no membership, so a private tournament would
         # 404 before the role check; they may see the one match they officiate.
-        if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
+        if request.user.is_authenticated and (
+            can_edit_match(request.user, self.get_match())
+            or self.has_required_role(request.user, self.tournament)
+        ):
             return
         super().ensure_visible(request)
 
     def has_required_role(self, user, tournament) -> bool:
-        return can_edit_match(user, self.get_match())
+        match = self.get_match()
+        return can_edit_match(user, match) or (
+            self.request.method in ("GET", "HEAD", "OPTIONS")
+            and can(user, tournament, Cap.REFEREES_MANAGE, league=match.stage.league)
+        )
 
 
 class MatchEditView(MatchEditAccessMixin, View):
@@ -119,12 +127,13 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(
                 request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
             )
-        is_host = can_edit_tournament(request.user, self.tournament)
+        can_correct = Cap.RESULTS_CORRECT in self.staff.caps(match.stage.league)
+        can_assign = Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league)
         context = self.get_context_data(
             match=match,
             form=MatchResultForm(instance=match),
-            can_reopen=is_host and match.status in REOPENABLE_STATUSES,
-            can_assign=is_host and match.status == Match.Status.SCHEDULED,
+            can_reopen=can_correct and match.status in REOPENABLE_STATUSES,
+            can_assign=can_assign and match.status == Match.Status.SCHEDULED,
         )
         if context["can_assign"]:
             assignees = match.match_referees.select_related("referee").order_by(
@@ -262,12 +271,13 @@ class MatchEditView(MatchEditAccessMixin, View):
 
 
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
-    """Host-only referee assignment change on a scheduled match; always redirects to /edit/."""
+    """Referee-coordinator assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "hosts"
+    required_role = "referee coordinators, soccer committee and hosts"
 
     def has_required_role(self, user, tournament) -> bool:
-        return can_edit_tournament(user, tournament)
+        league = self.get_match().stage.league
+        return can(user, tournament, Cap.REFEREES_MANAGE, league=league)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -310,7 +320,7 @@ class MatchRefereeRemoveView(_RefereeAssignmentView):
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
-class MatchReopenView(MatchMixin, HostRequiredMixin, View):
+class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
     """GET confirms (``match_reopen_confirm``), POST reopens (``match_reopen``)."""
 
     match_select_related = (
@@ -320,6 +330,10 @@ class MatchReopenView(MatchMixin, HostRequiredMixin, View):
         "field",
         "reported_by",
     )
+    required_caps = Cap.RESULTS_CORRECT
+
+    def capability_league(self):
+        return self.get_match().stage.league
 
     def _render_confirm(self, request, match, *, conflict=False):
         return render(

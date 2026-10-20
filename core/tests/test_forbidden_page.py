@@ -61,9 +61,8 @@ def test_editor_role_is_named(client, public_tournament):
     client.force_login(make_caller("viewer", public_tournament))
     response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
     assert response.status_code == 403
-    assert f"only for editors and hosts of {public_tournament.name}{SCOPE}" in (
-        response.content.decode()
-    )
+    expected = "only for Soccer committee, Scorekeeper, editors and hosts of "
+    assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
 
 
 def test_top_bar_names_the_signed_in_account(client, tournament):

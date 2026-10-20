@@ -221,11 +221,11 @@ def test_host_can_add_and_delete_round(client):
     assert not RescueRound.objects.filter(pk=round_.pk).exists()
 
 
-def test_editor_forbidden_from_rounds_page(client):
+def test_editor_reads_rounds_but_cannot_add_one(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_rounds_url(tournament))
-    assert resp.status_code == 403
+    assert client.get(_rounds_url(tournament)).status_code == 200
+    assert client.post(_rounds_url(tournament), {"name": "R9"}).status_code == 403
 
 
 def test_round_name_unique_per_tournament_surfaces_form_error(client):
@@ -1225,13 +1225,19 @@ def test_rescue_write_denial_names_the_role(client, page):
         "schedule": lambda: _schedule_url(tournament, league, stage),
         "runs": lambda: _runs_url(tournament, league, stage),
     }[page]()
-    # Anonymous visitors are sent to login by EditorRequiredMixin; a
-    # signed-in user without a role gets the explained 403.
+    holders = {
+        "maps": "Rescue committee, Map designer, editors and hosts",
+        "map_editor": "Rescue committee, Map designer, editors and hosts",
+        "schedule": "Rescue committee, editors and hosts",
+        "runs": "Rescue committee, editors and hosts",
+    }[page]
+    # Anonymous visitors are sent to login; a signed-in user without a role gets the
+    # explained 403 naming the roles that may write here.
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
     assert (
-        f"This page is only for editors and hosts of {tournament.name}, "
+        f"This page is only for {holders} of {tournament.name}, "
         "its region admins and site admins." in resp.content.decode()
     )
 

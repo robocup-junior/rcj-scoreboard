@@ -343,8 +343,8 @@ def test_ranking_view_non_host_cannot_save_settings(client):
     )
     assert resp.status_code == 403
     assert (
-        f"This page is only for hosts of {tournament.name}, its region admins and site admins."
-        in resp.content.decode()
+        f"This page is only for Rescue committee and hosts of {tournament.name}, "
+        "its region admins and site admins." in resp.content.decode()
     )
     assert not RescueRankingConfig.objects.filter(stage=stage).exists()
 

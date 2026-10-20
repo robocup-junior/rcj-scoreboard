@@ -221,6 +221,73 @@ class TournamentMembership(models.Model):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
 
 
+class StaffGrant(models.Model):
+    """One hardcoded staff role (``core.roles.ROLES``) for one sport or one league.
+
+    ``league`` empty means "every league of the role's sport", including leagues
+    created later. Hosts grant any role; committee members grant the non-committee
+    roles of their own sport within their own scope (``core.scopes.grantable_scopes``).
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
+    )
+    role = models.CharField(max_length=40)
+    league = models.ForeignKey(
+        "League",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="staff_grants",
+        help_text="Empty: every league of the role's sport.",
+    )
+    granted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "role", "league"],
+                name="core_staffgrant_league_uniq",
+                condition=models.Q(league__isnull=False),
+            ),
+            models.UniqueConstraint(
+                fields=["user", "tournament", "role"],
+                name="core_staffgrant_sport_uniq",
+                condition=models.Q(league__isnull=True),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.role} ({self.scope_label})"
+
+    @property
+    def role_def(self):
+        from core.roles import ROLES
+
+        return ROLES[self.role]
+
+    @property
+    def scope_label(self) -> str:
+        if self.league_id:
+            return f"{self.league.abbrev} · {self.league.name}"
+        return f"All {self.role_def.sport.value.title()} leagues"
+
+    def clean(self):
+        from core.roles import GRANT_ROLE_CHOICES, ROLES
+
+        if self.role not in dict(GRANT_ROLE_CHOICES):
+            raise ValidationError({"role": "Unknown role."})
+        if self.league_id is not None:
+            if self.league.tournament_id != self.tournament_id:
+                raise ValidationError({"league": "League belongs to another tournament."})
+            if self.league.league_type != ROLES[self.role].sport:
+                raise ValidationError({"league": "League is not in the role's sport."})
+
+
 @dataclass(frozen=True)
 class LeagueScoring:
     """Duck-types as a Tournament for scoring code."""
@@ -558,7 +625,7 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
+for _model in (Tournament, League, Stage, Team, StageEntry, StageRound, StaffGrant):
     auditlog.register(_model)
 
 # Bare imports so migration autodetection sees models living in feature modules.

@@ -13,14 +13,15 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.mixins import (
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
 from core.nav import NextUrlMixin, safe_next_url
+from core.roles import Cap, Sport
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_enter_results
+from core.scopes import can
 from soccer.models import Referee
 
 
@@ -65,11 +66,13 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         # Availability is private: members and the referee themself only (#198).
         user = self.request.user
         ctx["can_see_availability"] = user.is_authenticated and (
-            referee.user_id == user.pk or can_enter_results(user, self.tournament)
+            referee.user_id == user.pk
+            or can(user, self.tournament, Cap.REFEREES_MANAGE, sport=Sport.SOCCER)
+            or can(user, self.tournament, Cap.SCHEDULE_VIEW, sport=Sport.SOCCER)
         )
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
-        if ctx["can_edit"]:
+        if can(user, self.tournament, Cap.REFEREES_MANAGE, sport=Sport.SOCCER):
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
         return ctx
@@ -113,8 +116,10 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         return referee
 
 
-class _RefereeFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
     form_class = RefereeForm
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
@@ -148,7 +153,9 @@ class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
         return f"Edit referee: {_full_name(self.object)}"
 
 
-class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     protected_message = (
         "This referee cannot be deleted because they are assigned to one or more "
         "matches. Remove those assignments first."
@@ -178,7 +185,9 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteVie
         return ctx
 
 
-class _RefereeAvailabilityMixin(HostRequiredMixin, _RefereeScopedMixin):
+class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     pk_url_kwarg = "aid"
     context_object_name = "window"
 

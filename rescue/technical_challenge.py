@@ -43,7 +43,8 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
@@ -147,9 +148,11 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
             )
 
 
-class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, View):
+class RescueTechnicalChallengeScoreView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Host/editor score-entry table: every team in the stage's league,
     one editable raw-score field each, saved in a single POST."""
+
+    required_caps = Cap.RESULTS_ENTER
 
     template_name = "rescue/technical_challenge.html"
 

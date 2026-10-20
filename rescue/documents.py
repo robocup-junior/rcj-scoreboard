@@ -46,7 +46,7 @@ import secrets
 from uuid import uuid4
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
@@ -58,9 +58,10 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
+from core.roles import Cap, Sport
 from core.scopes import can_edit_tournament
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
@@ -544,7 +545,7 @@ class RescueDocumentReview(models.Model):
 # ---------------------------------------------------------------------------
 
 
-class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
+class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
     """Tournament-wide document-admin hub -- the CMS's ``/admin/:id/
     documents`` equivalent (source: ``rcj-rescue-cms-1/views/document/
     admin.pug``): one screen listing every Rescue league with its
@@ -564,12 +565,20 @@ class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
     (``RescueDocumentConfigView`` and friends below still own the actual
     functionality; this view is read-only, pure aggregation)."""
 
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    capability_sport = Sport.RESCUE
+
     template_name = "rescue/document_admin.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
+            league
+            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by(
+                "order", "name"
+            )
+            # A league-scoped committee member sees only the leagues they configure.
+            if Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
         )
         configs_by_league = {
             c.league_id: c for c in RescueDocumentConfig.objects.filter(league__in=leagues)
@@ -624,10 +633,12 @@ def _builder_can_load(blocks):
     )
 
 
-class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
+class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for RescueDocumentConfig. See this
     module's docstring's "Host config builder note" for the visual
     block/question builder's scope."""
+
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
 
     template_name = "rescue/document_config.html"
 
@@ -698,7 +709,7 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
 # ---------------------------------------------------------------------------
 
 
-class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
+class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
     """Every team across every Rescue league in the tournament with its
     document-submission state (enabled/public/deadline/penalty), each row
     a single-row-edit form (mirrors ``RescueRunEditView``'s edit-then-
@@ -722,6 +733,9 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
     every team is always in the response regardless; only the pre-
     filled control values differ from a bare visit)."""
 
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    capability_sport = Sport.RESCUE
+
     template_name = "rescue/document_teams.html"
 
     def get(self, request, *args, **kwargs):
@@ -736,6 +750,8 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
         )
+        if Cap.RESCUE_DOCS_CONFIGURE not in self.staff.caps(team.league):
+            raise PermissionDenied(self.permission_denied_message())
         # Lazily create the profile the first time a host touches this
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
@@ -783,7 +799,12 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         from rescue.forms import RescueTeamDocumentForm
 
         leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
+            league
+            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by(
+                "order", "name"
+            )
+            # A league-scoped committee member sees only the leagues they configure.
+            if Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
         )
         selected_league = (self.request.GET.get("league") or "").strip()
         q = (self.request.GET.get("q") or "").strip()

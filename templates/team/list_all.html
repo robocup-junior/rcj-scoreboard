@@ -20,7 +20,7 @@
           </a>
           <span class="muted">· {{ teams|length }}</span>
         </div>
-        {% if can_edit %}
+        {% if league_teams.0.can_configure %}
           <div class="panel-actions">
             <a class="btn btn-outline-secondary btn-sm me-2"
                href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
@@ -40,7 +40,7 @@
             {% if can_see_member_fields %}
               <th scope="col">Mentor</th>
             {% endif %}
-            {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if league_teams.0.can_configure %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -59,7 +59,7 @@
                   {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
                 </td>
               {% endif %}
-              {% if can_edit %}
+              {% if team.can_configure %}
                 <td class="text-end stack-actions" data-label="">
                   <span class="row-actions">
                     <a class="btn btn-sm btn-outline-secondary"
@@ -78,7 +78,7 @@
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if can_edit %}
+      {% if caps %}
         Create a league first, then add teams to it from the league page.
       {% endif %}
     </div>

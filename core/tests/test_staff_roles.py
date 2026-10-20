@@ -1,0 +1,205 @@
+"""Hardcoded staff roles: capability checks, scoping and who may grant what."""
+
+import pytest
+from django.urls import reverse
+
+from core.models import League, StaffGrant, TournamentMembership
+from core.roles import Cap
+from core.scopes import can, can_grant, grantable_scopes, leagues_with, tournaments_visible_to
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def tournament():
+    return TournamentFactory(is_public=False)
+
+
+@pytest.fixture
+def rl(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
+
+
+@pytest.fixture
+def rm(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="RM", league_type=League.Type.RESCUE)
+
+
+@pytest.fixture
+def so(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
+
+
+def grant(user, tournament, role, league=None):
+    return StaffGrant.objects.create(user=user, tournament=tournament, role=role, league=league)
+
+
+def test_sport_wide_grant_covers_only_its_sport_and_later_leagues(tournament, rl, so):
+    judge = UserFactory()
+    grant(judge, tournament, "rescue.judge")
+    later = LeagueFactory(tournament=tournament, abbrev="RX", league_type=League.Type.RESCUE)
+
+    assert can(judge, tournament, Cap.RESULTS_ENTER, league=rl)
+    assert can(judge, tournament, Cap.RESULTS_ENTER, league=later)
+    assert not can(judge, tournament, Cap.RESULTS_ENTER, league=so)
+    assert not can(judge, tournament, Cap.RESULTS_ENTER, sport="soccer")
+    assert set(leagues_with(judge, tournament, Cap.RESULTS_ENTER)) == {rl, later}
+
+
+def test_league_grant_stays_in_its_league(tournament, rl, rm):
+    designer = UserFactory()
+    grant(designer, tournament, "rescue.map_designer", rl)
+
+    assert can(designer, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
+    assert not can(designer, tournament, Cap.RESCUE_MAPS_EDIT, league=rm)
+
+
+def test_field_builder_sees_finished_maps_but_not_drafts_or_scores(tournament, rl):
+    builder = UserFactory()
+    grant(builder, tournament, "rescue.field_builder")
+
+    assert can(builder, tournament, Cap.RESCUE_MAPS_VIEW_READY, league=rl)
+    assert not can(builder, tournament, Cap.RESCUE_MAPS_VIEW_DRAFTS, league=rl)
+    assert not can(builder, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
+    assert not can(builder, tournament, Cap.RESULTS_ENTER, league=rl)
+
+
+def test_grant_makes_private_tournament_visible(tournament, rl):
+    builder = UserFactory()
+    assert not tournaments_visible_to(builder).filter(pk=tournament.pk).exists()
+    grant(builder, tournament, "rescue.field_builder")
+    assert tournaments_visible_to(builder).filter(pk=tournament.pk).exists()
+
+
+def test_legacy_editor_keeps_scoring_but_not_league_setup(tournament, rl, so):
+    editor = UserFactory()
+    TournamentMembershipFactory(
+        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
+    )
+    assert can(editor, tournament, Cap.RESULTS_ENTER, league=so)
+    assert can(editor, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
+    assert not can(editor, tournament, Cap.LEAGUE_CONFIGURE, league=so)
+
+
+def test_host_grants_every_role_including_committee(tournament, rl, so):
+    host = UserFactory()
+    TournamentMembershipFactory(
+        user=host, tournament=tournament, role=TournamentMembership.Role.HOST
+    )
+    scopes = grantable_scopes(host, tournament)
+    assert scopes["rescue.committee"] == [None, rl]
+    assert scopes["soccer.committee"] == [None, so]
+    # The reviewer role is per league only.
+    assert scopes["rescue.reviewer"] == [rl]
+
+
+def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    scopes = grantable_scopes(chair, tournament)
+
+    assert "rescue.committee" not in scopes
+    assert not any(key.startswith("soccer.") for key in scopes)
+    assert can_grant(chair, tournament, "rescue.judge", None)
+    assert can_grant(chair, tournament, "rescue.field_builder", rl)
+
+
+def test_league_committee_grants_only_in_its_league(tournament, rl, rm):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee", rl)
+
+    assert can_grant(chair, tournament, "rescue.judge", rl)
+    assert not can_grant(chair, tournament, "rescue.judge", rm)
+    assert not can_grant(chair, tournament, "rescue.judge", None)
+
+
+def test_judge_cannot_grant(tournament, rl):
+    judge = UserFactory()
+    grant(judge, tournament, "rescue.judge")
+    assert grantable_scopes(judge, tournament) == {}
+
+
+# -- Users & roles panel ----------------------------------------------------
+
+
+def _panel(tournament):
+    return reverse("tournament:staff_roles", kwargs={"slug": tournament.slug})
+
+
+def test_panel_is_403_for_staff_without_grant_rights(client, tournament, rl):
+    judge = UserFactory()
+    grant(judge, tournament, "rescue.judge")
+    client.force_login(judge)
+    assert client.get(_panel(tournament)).status_code == 403
+
+
+def test_committee_grants_a_new_person_from_the_panel(client, tournament, rl):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+
+    response = client.post(
+        _panel(tournament),
+        {
+            "action": "grant",
+            "email": "New.Builder@Example.org",
+            "assignment": "rescue.field_builder|*",
+        },
+    )
+
+    assert response.status_code == 302
+    new = StaffGrant.objects.get(role="rescue.field_builder")
+    assert new.user.email == "new.builder@example.org"
+    assert new.league is None
+    assert new.granted_by == chair
+
+
+def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+
+    for assignment in ("rescue.committee|*", f"soccer.scorekeeper|{so.pk}", "host"):
+        response = client.post(
+            _panel(tournament),
+            {"action": "grant", "email": "x@example.org", "assignment": assignment},
+        )
+        assert response.status_code == 403, assignment
+    assert not StaffGrant.objects.filter(user__email="x@example.org").exists()
+
+
+def test_committee_cannot_revoke_another_committee(client, tournament, rl):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    other = grant(UserFactory(), tournament, "rescue.committee")
+    client.force_login(chair)
+
+    response = client.post(
+        _panel(tournament), {"action": "revoke", "kind": "grant", "pk": other.pk}
+    )
+
+    assert response.status_code == 403
+    assert StaffGrant.objects.filter(pk=other.pk).exists()
+
+
+def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl, so):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+    StageFactory(league=so)
+
+    soccer_edit = reverse(
+        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": so.abbrev}
+    )
+    rescue_edit = reverse(
+        "tournament:league_edit", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
+    )
+    assert client.get(soccer_edit).status_code == 403
+    assert client.get(rescue_edit).status_code == 200

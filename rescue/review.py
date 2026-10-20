@@ -50,13 +50,14 @@ from django.views.generic import TemplateView, View
 from core.mail_models import OutboundEmail
 from core.mail_views import send_outbound_email
 from core.mixins import (
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
     LeagueScopedMixin,
     RoleRequiredMixin,
     TournamentScopedMixin,
 )
 from core.richtext import sanitize_host_html
-from core.scopes import can_edit_tournament, tournaments_visible_to
+from core.roles import Cap
+from core.scopes import can, can_edit_tournament, tournaments_visible_to
 from rescue.documents import (
     MINIMUM_REVIEWER,
     RescueDocumentConfig,
@@ -352,7 +353,7 @@ def sync_review_blocks(league, payload):
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
+class RescueReviewConfigView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for this league's review blocks +
     rubric questions -- INDEPENDENT of ``rescue.documents.
     RescueDocumentConfigView`` (the team-facing submission form builder).
@@ -362,6 +363,8 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
     Same visual add/remove/reorder builder pattern as
     ``rescue_document_builder.js``, posting one whole-tree JSON payload
     that :func:`sync_review_blocks` diffs against the existing rows."""
+
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
 
     template_name = "rescue/document_review_config.html"
 
@@ -441,7 +444,7 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
 # ---------------------------------------------------------------------------
 
 
-class RescueDocumentReviewerListView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
+class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host screen to grant/revoke document-review rights
     via one full-roster checkbox form -- check who should review this
     league's document submissions, save once (feature request: "I dont
@@ -471,6 +474,8 @@ class RescueDocumentReviewerListView(HostRequiredMixin, LeagueScopedMixin, Templ
     :class:`RescueReviewAssignmentView` -- deliberately two screens, not
     one, so "who is allowed to review at all" and "what do they review"
     stay independently editable."""
+
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
 
     template_name = "rescue/document_reviewers.html"
 
@@ -581,7 +586,7 @@ class RescueDocumentReviewerListView(HostRequiredMixin, LeagueScopedMixin, Templ
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
+class RescueReviewAssignmentView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host screen assigning granted reviewers to specific
     review blocks -- the second, independent half of review setup (see
     :class:`RescueDocumentReviewerListView`'s docstring). One
@@ -592,6 +597,8 @@ class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateV
     ``TeamName`` -- ``TeamName`` optional, blank applies to every team)
     is a preview-then-confirm two-step, mirroring
     ``rescue.views.RescueScheduleView``'s CSV tab."""
+
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
 
     template_name = "rescue/document_review_assignments.html"
 
@@ -769,12 +776,14 @@ class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateV
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewStatusView(HostRequiredMixin, LeagueScopedMixin, View):
+class RescueReviewStatusView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Per-reviewer completion status across every block/team they're
     assigned, with a per-reviewer "send reminder" action listing only
     their remaining (not-yet-submitted) assignments -- completed
     reviewers are left out of the reminder body entirely, and a reviewer
     with zero pending work has no reminder to send at all."""
+
+    required_caps = Cap.RESCUE_DOCS_CONFIGURE
 
     template_name = "rescue/document_review_status.html"
 
@@ -932,7 +941,9 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
         return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
     def has_required_role(self, user, tournament) -> bool:
-        if can_edit_tournament(user, tournament):
+        if can_edit_tournament(user, tournament) or can(
+            user, tournament, Cap.RESCUE_DOCS_CONFIGURE, league=self.league
+        ):
             return True
         return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
@@ -1040,7 +1051,9 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
             }
             for document in documents
         ]
-        is_host = can_edit_tournament(request.user, self.tournament)
+        is_host = can_edit_tournament(request.user, self.tournament) or (
+            Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
+        )
         assigned_ids = None if is_host else _assigned_block_ids(request.user, league)
         assigned_block_titles = (
             list(
@@ -1168,7 +1181,9 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         return team, document
 
     def _is_host(self, request):
-        return can_edit_tournament(request.user, self.tournament)
+        return can_edit_tournament(request.user, self.tournament) or (
+            Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(self.league)
+        )
 
     def get(self, request, *args, **kwargs):
         league = _require_rescue_league(self.league)
@@ -1317,7 +1332,10 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
         )
-        if not can_edit_tournament(request.user, self.tournament) and not _covers_team(
+        if not (
+            can_edit_tournament(request.user, self.tournament)
+            or (Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league))
+        ) and not _covers_team(
             _assigned_block_ids(request.user, league, team=document_file.document.profile.team)
         ):
             raise Http404

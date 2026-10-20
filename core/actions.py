@@ -8,7 +8,8 @@ from django.template.defaultfilters import pluralize
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 
 OK = "ok"
 WARN = "warn"
@@ -71,8 +72,8 @@ def match_count(n: int) -> str:
     return f"{n} match{pluralize(n, 'es')}"
 
 
-class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
-    """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
+class StageActionView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    required_caps = Cap.SCHEDULE_EDIT
 
     http_method_names = ["get", "post", "head", "options"]
     template_name = "stage/action_confirm.html"
@@ -132,8 +133,8 @@ class SessionReportMixin:
         return report_cls(**payload) if payload else None
 
 
-class StageReportView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
-    """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
+class StageReportView(CapabilityRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+    required_caps = Cap.SCHEDULE_EDIT
 
     report_class: type
 

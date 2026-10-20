@@ -15,7 +15,9 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Run overview{% endblock %}
 
 {% block tournament_actions %}
+{% if "schedule.edit" in caps %}
   <a class="btn" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule more</a>
+{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
@@ -64,22 +66,22 @@
     <div class="panel-title">Runs <span class="muted">&middot; {{ page.paginator.count }}</span></div>
   </div>
   {% if runs %}
-    <form method="post" onsubmit="return confirm('Delete selected runs?');">
-      {% csrf_token %}
+    {% if "schedule.edit" in caps %}<form method="post" onsubmit="return confirm('Delete selected runs?');">{% endif %}
+      {% if "schedule.edit" in caps %}{% csrf_token %}{% endif %}
       <div class="table-wrap">
         <table class="table table-sm">
           <thead>
             <tr>
-              <th></th>
+              {% if "schedule.edit" in caps %}<th></th>{% endif %}
               <th>Start <span class="muted">({{ tournament.timezone }})</span></th><th>Round</th><th>Team</th><th>Field</th>{% if has_maps %}<th>Map</th>{% endif %}
               <th>Score</th><th>Adj.</th><th>Time</th><th>Status</th>
-              <th></th>
+              {% if "results.enter" in caps %}<th></th>{% endif %}
             </tr>
           </thead>
           <tbody>
             {% for run in runs %}
               <tr>
-                <td>{% if run.status not in played_statuses %}<input type="checkbox" name="run_id" value="{{ run.pk }}" aria-label="Select run for deletion">{% endif %}</td>
+                {% if "schedule.edit" in caps %}<td>{% if run.status not in played_statuses %}<input type="checkbox" name="run_id" value="{{ run.pk }}" aria-label="Select run for deletion">{% endif %}</td>{% endif %}
                 <td>{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"Y-m-d H:i" }}{% endtimezone %}{% else %}<span class="muted">TBD</span>{% endif %}</td>
                 <td>{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
                 <td>{% if run.team %}{{ run.team.name }}{% else %}<span class="muted">Unassigned</span>{% endif %}</td>
@@ -89,25 +91,29 @@
                 <td>{{ run.adjustment }}%</td>
                 <td>{{ run.time_display }}</td>
                 <td><span class="pill mute">{{ run.get_status_display }}</span></td>
-                <td>
-                  {% if run.status != "signed" or can_edit_signed %}<a class="btn btn-sm" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>{% endif %}
-                  {% if stage.stage_type == "line" %}
-                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
-                  {% elif stage.stage_type == "maze" %}
-                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_maze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
-                  {% elif stage.stage_type == "simulation" %}
-                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_simulation' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
-                  {% endif %}
-                </td>
+                {% if "results.enter" in caps %}
+                  <td>
+                    {% if run.status != "signed" or can_edit_signed %}<a class="btn btn-sm" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>{% endif %}
+                    {% if stage.stage_type == "line" %}
+                      <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
+                    {% elif stage.stage_type == "maze" %}
+                      <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_maze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
+                    {% elif stage.stage_type == "simulation" %}
+                      <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_simulation' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
+                    {% endif %}
+                  </td>
+                {% endif %}
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      <div class="panel-body">
-        <button type="submit" class="btn btn-outline-danger btn-sm">Delete selected</button>
-      </div>
-    </form>
+      {% if "schedule.edit" in caps %}
+        <div class="panel-body">
+          <button type="submit" class="btn btn-outline-danger btn-sm">Delete selected</button>
+        </div>
+      </form>
+      {% endif %}
     {% if page.paginator.num_pages > 1 %}
       <div class="panel-body d-flex gap-2">
         {% if page.has_previous %}<a class="btn btn-sm" href="?page={{ page.previous_page_number }}">&larr; Prev</a>{% endif %}

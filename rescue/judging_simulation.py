@@ -43,7 +43,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.models import RescueRun
@@ -81,7 +82,7 @@ class SimulationJudgeForm(forms.Form):
         return self.cleaned_data.get("seconds") or 0
 
 
-class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
+class RescueSimulationJudgeView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Judge scoring page for one Rescue Simulation run.
 
     Same permission as the manual ``RescueRunEditView``
@@ -94,6 +95,8 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
     judge UI (this view is the *alternative* richer entry point, not a
     replacement).
     """
+
+    required_caps = Cap.RESULTS_ENTER
 
     template_name = "rescue/judge_simulation.html"
 

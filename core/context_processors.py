@@ -13,7 +13,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
-from core.scopes import tournaments_visible_to
+from core.roles import Cap
+from core.scopes import staff_snapshot, tournaments_visible_to
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ _EMPTY_NAV = {
     "nav_can_enter_results": False,
     "nav_can_edit_tournament": False,
     "nav_my_matches_url": None,
+    "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
 }
 
@@ -87,17 +89,37 @@ def _tournament_context(user, slug, is_region_admin):
     )
     can_enter_results = can_edit_tournament or membership_role == TournamentMembership.Role.EDITOR
 
-    is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
-    # Skip the grant lookup when the tournament has no Rescue league to review in.
+    # Skip the reviewer lookup when the tournament has no Rescue league to review in.
     rescue_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.RESCUE]
-    is_reviewer = bool(rescue_league_ids) and (
-        RescueDocumentReviewer.objects.filter(user=user, league__in=rescue_league_ids).exists()
+    snapshot = staff_snapshot(
+        user,
+        slug=slug,
+        is_admin=user.is_superuser or is_tournament_region_admin,
+        membership_role=membership_role,
+        with_reviews=bool(rescue_league_ids),
     )
+    for league in leagues:
+        league.nav_caps = snapshot.caps(league)
+    soccer_results = any(
+        Cap.RESULTS_ENTER in lg.nav_caps for lg in leagues if lg.league_type == League.Type.SOCCER
+    )
+
+    is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    if snapshot.everything:
+        # A host's snapshot skips grants, but a host may still hold a reviewer grant.
+        is_reviewer = bool(rescue_league_ids) and (
+            RescueDocumentReviewer.objects.filter(user=user, league__in=rescue_league_ids).exists()
+        )
+    else:
+        is_reviewer = bool(snapshot.reviewed)
+    staff_labels = snapshot.role_labels()
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
-        "nav_can_enter_results": can_enter_results,
+        "nav_can_enter_results": can_enter_results or soccer_results,
         "nav_can_edit_tournament": can_edit_tournament,
+        "nav_can_manage_staff": any(Cap.STAFF_GRANT in lg.nav_caps for lg in leagues)
+        or can_edit_tournament,
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
@@ -107,6 +129,8 @@ def _tournament_context(user, slug, is_region_admin):
     }
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
+    elif staff_labels:
+        ctx["role_label"] = ", ".join(staff_labels)
     return ctx
 
 

@@ -1,0 +1,148 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-1">Users &amp; roles</h2>
+<p class="text-muted mb-3">
+  Roles are fixed. Each one belongs to a sport and is granted for every league of that sport or for one league.
+  {% if not is_host %}As a committee member you can grant your sport's other roles within your own scope.{% endif %}
+</p>
+
+<section class="card mb-4">
+  <div class="card-body">
+    <h3 class="h6">Give someone a role</h3>
+    {% if option_groups %}
+      <form method="post" class="row g-2 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="grant">
+        <div class="col-md-5">
+          <label class="form-label" for="staff-email">Email</label>
+          <input class="form-control" type="email" id="staff-email" name="email" value="{{ email }}" required
+                 placeholder="name@example.org" autocomplete="off">
+        </div>
+        <div class="col-md-5">
+          <label class="form-label" for="staff-assignment">Role and scope</label>
+          <select class="form-select" id="staff-assignment" name="assignment" required>
+            <option value="">Choose…</option>
+            {% for group, options in option_groups %}
+              <optgroup label="{{ group }}">
+                {% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <button class="btn btn-primary w-100" type="submit">Grant</button>
+        </div>
+        <p class="form-text mb-0">A new email gets a passwordless account; they sign in with a login link.</p>
+      </form>
+    {% else %}
+      <p class="text-muted mb-0">There are no roles you can grant here.</p>
+    {% endif %}
+  </div>
+</section>
+
+<h3 class="h6">Staff roles</h3>
+{% if grant_rows %}
+  <div class="table-wrap mb-4">
+  <table class="table table-sm align-middle stack" data-testid="staff-grants">
+    <thead>
+      <tr>
+        <th scope="col">Person</th>
+        <th scope="col">Role</th>
+        <th scope="col">Sport</th>
+        <th scope="col">Scope</th>
+        <th scope="col">Granted by</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in grant_rows %}
+        <tr>
+          <td class="stack-title">{{ row.user.get_full_name|default:row.user.email }}{% if row.user.get_full_name %}<div class="small text-muted">{{ row.user.email }}</div>{% endif %}</td>
+          <td data-label="Role">{{ row.role.label }}{% if row.role.committee %} <span class="pill">committee</span>{% endif %}</td>
+          <td data-label="Sport">{{ row.role.sport|title }}</td>
+          <td data-label="Scope">{{ row.scope }}</td>
+          <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td class="text-end stack-actions" data-label="">
+            {% if row.can_revoke %}
+              <form method="post" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="revoke">
+                <input type="hidden" name="kind" value="{{ row.kind }}">
+                <input type="hidden" name="pk" value="{{ row.pk }}">
+                <button class="btn btn-sm btn-outline-danger" type="submit">Revoke</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  <p class="text-muted">No staff roles granted yet.</p>
+{% endif %}
+
+<h3 class="h6">Tournament access</h3>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle stack">
+  <thead>
+    <tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
+  </thead>
+  <tbody>
+    {% for m in memberships %}
+      <tr>
+        <td class="stack-title">{{ m.user.email }}</td>
+        <td data-label="Access">{% if m.role == "host" %}Host — everything{% else %}Editor (legacy) — scores, maps, inspection in every sport{% endif %}</td>
+        <td data-label="Source">Direct</td>
+        <td class="text-end stack-actions" data-label="">
+          {% if is_host and m.user_id != request.user.pk %}
+            <form method="post" class="d-inline">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="revoke">
+              <input type="hidden" name="kind" value="membership">
+              <input type="hidden" name="pk" value="{{ m.pk }}">
+              <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    {% for ra in inherited_admins %}
+      <tr>
+        <td class="stack-title">{{ ra.user.email }}</td>
+        <td data-label="Access">Everything</td>
+        <td data-label="Source"><span class="pill mute">Inherited: region admin</span></td>
+        <td></td>
+      </tr>
+    {% endfor %}
+    <tr>
+      <td class="stack-title text-muted" colspan="4">Site admins can open every tournament (inherited).</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h3 class="h6">What each role can do</h3>
+<div class="row g-3">
+  {% for sport in catalogue %}
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-body">
+          <h4 class="h6">{{ sport.sport }}</h4>
+          <dl class="mb-0">
+            {% for entry in sport.roles %}
+              <dt>{{ entry.role.label }}{% if entry.role.committee %} <span class="pill">committee</span>{% endif %}{% if entry.role.league_only %} <span class="pill mute">per league</span>{% endif %}</dt>
+              <dd class="mb-2">
+                <div>{{ entry.role.summary }}</div>
+                <div class="small text-muted">{{ entry.caps|join:" · " }}</div>
+              </dd>
+            {% endfor %}
+          </dl>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -408,10 +408,13 @@ def test_portal_home_shows_cabinet_card_with_team_file(client):
 # ---------------------------------------------------------------------------
 
 
-def test_landing_page_links_to_cabinet_browse(client):
+def test_landing_page_links_to_cabinet_browse_for_hosts_only(client):
     tournament = TournamentFactory(is_public=False)
+    landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
+
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    assert _browse_url(tournament).encode() in client.get(landing).content
+
+    # The cabinet is host-only, so an editor must not get a link that 403s (#241).
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
-
-    assert _browse_url(tournament).encode() in resp.content
+    assert _browse_url(tournament).encode() not in client.get(landing).content

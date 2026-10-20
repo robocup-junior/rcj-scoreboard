@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "league.configure" in caps %}
     <a class="btn btn-outline-secondary btn-sm me-2"
        href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
@@ -25,7 +25,7 @@
           <th scope="col">Mentor</th>
           <th scope="col">Members</th>
         {% endif %}
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -48,7 +48,7 @@
               {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
             </td>
           {% endif %}
-          {% if can_edit %}
+          {% if "league.configure" in caps %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
@@ -66,7 +66,7 @@
 {% else %}
   <p class="text-muted">
     No teams yet.
-    {% if can_edit %}
+    {% if "league.configure" in caps %}
       <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">Add one manually</a>
       or
       <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.

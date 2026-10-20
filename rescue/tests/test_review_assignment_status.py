@@ -1021,7 +1021,8 @@ def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, 
     other_league = _rescue_league(tournament, abbrev="OTHR")
     RescueDocumentReviewerFactory(league=other_league, user=other_reviewer)
     client.force_login(other_reviewer)
-    assert client.get(url).status_code == 404  # no membership, no grant here -> invisible
+    # A reviewer grant elsewhere in the tournament makes it visible, but not this file.
+    assert client.get(url).status_code == 403
 
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
     assert client.get(url).status_code == 403

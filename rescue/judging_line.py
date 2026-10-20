@@ -28,7 +28,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.forms import normalize_line_map_definition
 from rescue.judging import calculate_line_score
@@ -206,7 +207,7 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
+class RescueRunJudgeLineView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Tile-by-tile judge scoring for one Rescue Line run.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
@@ -214,6 +215,8 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
     """
+
+    required_caps = Cap.RESULTS_ENTER
 
     template_name = "rescue/judge_line.html"
 

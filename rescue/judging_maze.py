@@ -27,7 +27,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import normalize_maze_map_definition
 from rescue.judging import calculate_maze_score
@@ -127,11 +128,13 @@ def _build_tiles_payload(ordered_cells, judge_events_by_key):
     return tiles
 
 
-class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
+class RescueRunJudgeMazeView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Tile-by-tile judge scoring for one Rescue Maze run.
 
     Same permission/scoping as :class:`rescue.judging_line.RescueRunJudgeLineView`.
     """
+
+    required_caps = Cap.RESULTS_ENTER
 
     template_name = "rescue/judge_maze.html"
 

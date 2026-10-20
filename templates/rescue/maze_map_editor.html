@@ -19,7 +19,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-<div data-maze-editor>
+<div data-maze-editor {% if not can_edit_map %}data-readonly{% endif %}>
   {{ map_definition|json_script:"maze-definition-data" }}
 
   <form method="post" data-maze-form novalidate>
@@ -36,13 +36,17 @@
           <label class="map-editor-check">{{ form.is_finished }} Finished</label>
         </div>
         <div class="map-editor-actions">
-          <button type="button" class="btn btn-sm" data-maze-undo>Undo</button>
-          <button type="button" class="btn btn-sm" data-maze-redo>Redo</button>
+          {% if can_edit_map %}
+            <button type="button" class="btn btn-sm" data-maze-undo>Undo</button>
+            <button type="button" class="btn btn-sm" data-maze-redo>Redo</button>
+          {% endif %}
           <button type="button" class="btn btn-sm" data-maze-maxscore>Max score</button>
           <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
-          <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+          {% if can_edit_map %}
+            <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
+            {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+            <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+          {% endif %}
         </div>
       </div>
 
@@ -60,22 +64,24 @@
           <div class="maze-editor-grid" data-maze-grid></div>
         </section>
 
-        <aside class="map-editor-palette maze-editor-legend">
-          <div class="panel-title mb-2">Legend</div>
-          <ul class="maze-editor-legend-list">
-            <li><span class="maze-legend-swatch maze-legend-wall"></span> Wall (click to toggle)</li>
-            <li><span class="maze-legend-swatch maze-legend-tile"></span> Tile (click to edit)</li>
-            <li><span class="maze-legend-swatch maze-legend-start"></span> Start tile</li>
-            <li><span class="maze-legend-swatch maze-legend-unreachable"></span> Not reachable from start</li>
-          </ul>
-          <p class="map-editor-hint">
-            Click a wall spot (the thin gap between two tiles) to toggle a wall.
-            Click a tile to edit checkpoints, obstacles, floor transitions, and
-            (Standard league only) victim placement: PHI/PSI/OMEGA letter
-            victims or a 5-ring Cognitive target. Reachability updates
-            automatically from the start tile.
-          </p>
-        </aside>
+        {% if can_edit_map %}
+          <aside class="map-editor-palette maze-editor-legend">
+            <div class="panel-title mb-2">Legend</div>
+            <ul class="maze-editor-legend-list">
+              <li><span class="maze-legend-swatch maze-legend-wall"></span> Wall (click to toggle)</li>
+              <li><span class="maze-legend-swatch maze-legend-tile"></span> Tile (click to edit)</li>
+              <li><span class="maze-legend-swatch maze-legend-start"></span> Start tile</li>
+              <li><span class="maze-legend-swatch maze-legend-unreachable"></span> Not reachable from start</li>
+            </ul>
+            <p class="map-editor-hint">
+              Click a wall spot (the thin gap between two tiles) to toggle a wall.
+              Click a tile to edit checkpoints, obstacles, floor transitions, and
+              (Standard league only) victim placement: PHI/PSI/OMEGA letter
+              victims or a 5-ring Cognitive target. Reachability updates
+              automatically from the start tile.
+            </p>
+          </aside>
+        {% endif %}
       </div>
     </div>
 
@@ -83,14 +89,16 @@
   </form>
 </div>
 
-<div class="panel mt-3">
-  <div class="panel-head"><div class="panel-title">Import JSON</div></div>
-  <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
-    {% csrf_token %}
-    {{ import_form.file }}
-    <button type="submit" class="btn">Import &amp; overwrite</button>
-  </form>
-</div>
+{% if can_edit_map %}
+  <div class="panel mt-3">
+    <div class="panel-head"><div class="panel-title">Import JSON</div></div>
+    <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+      {% csrf_token %}
+      {{ import_form.file }}
+      <button type="submit" class="btn">Import &amp; overwrite</button>
+    </form>
+  </div>
+{% endif %}
 
 {% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>

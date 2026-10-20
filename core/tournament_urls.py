@@ -8,6 +8,7 @@ from core.views import (
     field,
     league,
     referee,
+    staff,
     stage,
     stage_entry,
     team,
@@ -149,6 +150,7 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("referees/", include(referee_patterns)),
+    path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
         "mail/",

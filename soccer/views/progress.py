@@ -2,8 +2,8 @@
 
 from django.views.generic import TemplateView
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
-from core.scopes import can_edit_tournament
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.views.swiss import build_next_round_plan
@@ -83,8 +83,9 @@ def _row(match):
     }
 
 
-class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
+class StageProgressView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
+    required_caps = Cap.SCHEDULE_VIEW
 
     def get_context_data(self, **kwargs):
         stage = self.stage
@@ -95,7 +96,7 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             .prefetch_related("match_referees__referee")
             .order_by("sequence", "id")
         )
-        is_host = can_edit_tournament(self.request.user, self.tournament)
+        is_host = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         return super().get_context_data(
             run_state=state,
             reported_count=state.total - state.blocking_count,

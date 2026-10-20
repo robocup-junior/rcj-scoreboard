@@ -6,9 +6,10 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Team
-from core.scopes import can_enter_results
+from core.roles import Cap
+from core.scopes import can, leagues_with
 from soccer.models import Match
 
 
@@ -18,8 +19,8 @@ class _RosterMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
-        ctx["can_see_member_fields"] = user.is_authenticated and can_enter_results(
-            user, self.tournament
+        ctx["can_see_member_fields"] = user.is_authenticated and can(
+            user, self.tournament, Cap.TEAMS_PII_VIEW, league=getattr(self, "league", None)
         )
         return ctx
 
@@ -44,15 +45,28 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             .select_related("league")
             .order_by("league__order", "league__abbrev", "name", "id")
         )
+        pii_league_ids = set(
+            leagues_with(self.request.user, self.tournament, Cap.TEAMS_PII_VIEW).values_list(
+                "pk", flat=True
+            )
+        )
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
+        for league, league_teams in groups.items():
+            can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+            can_see_members = league.pk in pii_league_ids
+            for team in league_teams:
+                team.can_configure = can_configure
+                team.can_see_member_fields = can_see_members
         ctx["teams_by_league"] = list(groups.items())
         ctx["total_count"] = len(teams)
         return ctx
 
 
-class _TeamMixin(HostRequiredMixin, LeagueScopedMixin):
+class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_queryset(self):
         # Scoped to the URL league so a pk from another league 404s.
         return self.league.teams.all()
