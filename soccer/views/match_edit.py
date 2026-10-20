@@ -286,7 +286,9 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             messages.error(request, "Choose a referee to assign.")
             return
         try:
-            assign_referee(match, referee, request.POST.get("role", MatchReferee.Role.MAIN))
+            assign_referee(
+                match, referee, request.POST.get("role", MatchReferee.Role.MAIN), actor=request.user
+            )
         except AssignmentError as exc:
             messages.error(request, str(exc))
             return

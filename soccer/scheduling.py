@@ -13,7 +13,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import Q
 
-from core.audit import log_bulk, updated_changes
+from core.audit import created_changes, log_bulk, updated_changes
 from core.models import Field, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.models import (
@@ -301,9 +301,10 @@ def _place_match(placement: PlannedPlacement) -> None:
     match.scheduled_start = placement.start
     match.field = placement.field
     match.save(update_fields=["scheduled_start", "field"])
-    MatchReferee.objects.bulk_create(
+    rows = MatchReferee.objects.bulk_create(
         [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
     )
+    log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
 def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unplaced:

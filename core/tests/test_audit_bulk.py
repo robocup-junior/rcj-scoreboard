@@ -23,11 +23,16 @@ from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueR
 from rescue.tests.test_views import _run_stage
 from soccer import scheduling
 from soccer.fixtures import generate_round_robin
-from soccer.models import Match
+from soccer.models import Match, MatchReferee
 from soccer.services.match_reopen import reopen_match
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.factories import MatchFactory, make_soccer_stage
-from soccer.tests.scheduling_helpers import open_field, scheduled_match
+from soccer.tests.factories import MatchFactory, RefereeFactory, make_soccer_stage
+from soccer.tests.scheduling_helpers import (
+    eligible_referee,
+    open_field,
+    pending_match,
+    scheduled_match,
+)
 from soccer.tests.test_catigoal_committer import _import, _republish
 
 pytestmark = pytest.mark.django_db
@@ -231,3 +236,72 @@ def test_reopen_entry_is_scoped(stage):
         "event": "match_reopen",
         "tournament_id": stage.league.tournament_id,
     }
+
+
+def _match_referee_entries(before, action):
+    return new_entries(before, MatchReferee, action)
+
+
+def test_manual_referee_assignment_logs_create(host_client, stage, tournament, host):
+    match = MatchFactory(stage=stage)
+    referee = RefereeFactory(tournament=tournament)
+    before = snapshot()
+    url = reverse(
+        "soccer:match_referee_assign",
+        kwargs={"slug": tournament.slug, "code": match.code},
+    )
+
+    host_client.post(url, {"referee": referee.pk, "role": "main"})
+
+    mr = MatchReferee.objects.get(match=match, referee=referee)
+    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    assert entry.object_pk == str(mr.pk)
+    assert entry.changes_dict["role"] == ["None", "main"]
+    assert entry.changes_dict["referee"] == ["None", str(referee.pk)]
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    assert entry.actor == host
+
+
+def test_autoplace_placement_logs_referee_create(tournament, league, stage):
+    open_field(tournament)
+    ref = eligible_referee(league)
+    pending_match(stage)
+    before = snapshot()
+    actor = UserFactory()
+
+    scheduling.autoplace_stage(stage, actor=actor)
+
+    mr = MatchReferee.objects.get()
+    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    assert entry.object_pk == str(mr.pk)
+    assert entry.changes_dict["referee"] == ["None", str(ref.pk)]
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    assert entry.actor == actor
+
+
+def test_catigoal_referee_sync_logs_create_and_role_change():
+    RegionFactory(slug="europe")
+    actor = UserFactory()
+    _import(actor, "RCJI25")
+    match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")
+    paulo = MatchReferee.objects.get(match=match, referee__first_name="Paulo")
+    assert paulo.role == MatchReferee.Role.ASSISTANT
+    before = snapshot()
+    officials = [
+        {"first_name": "Paulo", "last_name": "Torda"},
+        {"first_name": "Nora", "last_name": "Newby"},
+    ]
+
+    _import(actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials)))
+
+    tournament_id = match.stage.league.tournament_id
+    (created,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    nora = MatchReferee.objects.get(match=match, referee__first_name="Nora")
+    assert created.object_pk == str(nora.pk)
+    assert created.changes_dict["role"] == ["None", "assistant"]
+    (updated,) = _match_referee_entries(before, LogEntry.Action.UPDATE)
+    assert updated.object_pk == str(paulo.pk)
+    assert updated.changes_dict == {"role": ["assistant", "main"]}
+    for entry in (created, updated):
+        assert entry.additional_data["tournament_id"] == tournament_id
+        assert entry.actor == actor
