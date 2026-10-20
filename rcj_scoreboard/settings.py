@@ -120,6 +120,10 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.l
 
 TIME_ZONE = "UTC"
 
+# Fixture loads save with raw=True; don't audit them (the scope hook would walk FKs
+# that may not be loaded yet).
+AUDITLOG_DISABLE_ON_RAW_SAVE = True
+
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]

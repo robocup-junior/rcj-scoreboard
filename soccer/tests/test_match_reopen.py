@@ -139,7 +139,7 @@ def test_reopen_audit_entry_is_tagged(match, actor):
     }
     assert "__action__" not in entry.changes_dict
     assert entry.changes_dict["status"][1] == Match.Status.SCHEDULED
-    assert entry.changes_dict["version"][1] == str(pre_version + 1)
+    assert "version" not in entry.changes_dict  # excluded from the audit diff
 
 
 def test_stale_feeder_skips_propagation(match, actor, caplog):

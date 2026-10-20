@@ -183,7 +183,8 @@ def test_completed_submit_persists_result_and_audits(editor_client, editor, matc
     )
     assert entry.action == LogEntry.Action.UPDATE
     assert entry.actor == editor
-    assert {"version", "updated_at", "status"} <= set(entry.changes_dict)
+    assert {"updated_at", "status"} <= set(entry.changes_dict)
+    assert "version" not in entry.changes_dict
 
 
 def test_amend_clears_referee_confirmations(editor_client, editor, match):

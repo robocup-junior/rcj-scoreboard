@@ -76,7 +76,9 @@ for model, path in (
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
 ):
-    audit_register(model, tournament=path)
+    # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
+    extra = {"exclude_fields": ["version"]} if model is Match else {}
+    audit_register(model, tournament=path, **extra)
 
 # Not auditlog-registered (revokes are bulk updates logged by hand), but scoped for log_change.
 audit_scope(MatchCapabilityToken, tournament="match__stage__league__tournament")

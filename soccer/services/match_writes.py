@@ -31,7 +31,7 @@ MATCH_RESULT_AUDIT_FIELDS = (
     "away_confirmed",
     "reported_by_id",
     "reported_at",
-    "version",
+    # Not ``version``: Match is audit-registered with exclude_fields=["version"].
     "updated_at",
 )
 
