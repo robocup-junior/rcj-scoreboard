@@ -147,6 +147,10 @@ def change_rows(
     for label, values in _datetime_changes(entry):
         if label in display:
             display[label] = [_local_datetime(value, tz) for value in values]
+    # Auto-updated timestamps move on every save and only bury the real change.
+    for field, label, _ in _labelled_fields(entry):
+        if getattr(field, "auto_now", False):
+            display.pop(label, None)
     return [(field, _blank(old), _blank(new)) for field, (old, new) in display.items()]
 
 

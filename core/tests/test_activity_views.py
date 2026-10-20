@@ -431,3 +431,18 @@ def test_created_referee_summary_skips_tournament(host_client, tournament):
 
     (row,) = host_client.get(activity_url(tournament)).context["rows"]
     assert row["summary"] == [("first name", "Mia"), ("last name", "Schulz"), ("active", "True")]
+
+
+def test_update_rows_leave_out_auto_timestamps(host_client, tournament, league, stage):
+    match = MatchFactory(stage=stage)
+    log_change(
+        match,
+        action=LogEntry.Action.UPDATE,
+        changes={
+            "home_goals": ["1", "2"],
+            "updated_at": ["2026-06-27 18:49:00+00:00", "2026-10-21 00:17:00+00:00"],
+        },
+    )
+    html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
+    assert b"home goals" in html
+    assert b"updated at" not in html
