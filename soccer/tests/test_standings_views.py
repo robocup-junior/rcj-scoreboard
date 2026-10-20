@@ -223,3 +223,10 @@ class TestEmptyStandingsExplanation:
         html = body(client, stage)
         assert "No results recorded yet" not in html
         assert "No fixtures yet" not in html
+
+    def test_teams_without_fixtures_show_no_ranked_table(self, client, public_tournament, stage):
+        entered_teams(stage, "Alpha", "Bravo")
+        html = body(client, stage)
+        assert "No fixtures yet" in html
+        assert "Alpha" not in html
+        assert 'class="table standings"' not in html
