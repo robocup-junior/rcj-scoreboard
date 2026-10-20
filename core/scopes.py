@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
 
-from core.models import Region, RegionAdmin, Tournament, TournamentMembership, User
+from core.models import RegionAdmin, Tournament, TournamentMembership, User
 
 _EDIT_ROLES = [TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR]
 
@@ -48,16 +48,15 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
     return Tournament.objects.filter(Q(region__in=_admin_regions(user)) | Q(pk__in=member_of))
 
 
-def _is_admin_of(user: User, region_id) -> bool:
-    return user.is_superuser or RegionAdmin.objects.filter(user=user, region_id=region_id).exists()
+def _is_admin_of(user: User, region: str) -> bool:
+    return user.is_superuser or RegionAdmin.objects.filter(user=user, region=region).exists()
 
 
 def _has_role(user_or_token, tournament: Tournament, roles: Iterable[str]) -> bool:
     user = _resolve_principal(user_or_token)
     if user is None:
         return False
-    # region_id avoids the lazy FK fetch; this runs on every request.
-    if _is_admin_of(user, tournament.region_id):
+    if _is_admin_of(user, tournament.region):
         return True
     memberships = TournamentMembership.objects.filter(user=user, tournament=tournament)
     return memberships.filter(role__in=roles).exists()
@@ -77,6 +76,7 @@ def can_manage_members(user_or_token, tournament: Tournament) -> bool:
     return can_edit_tournament(user_or_token, tournament)
 
 
-def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
+def can_create_tournament_in_region(user_or_token, region: str) -> bool:
+    """``region`` is a slug from ``core.regions``."""
     user = _resolve_principal(user_or_token)
-    return user is not None and _is_admin_of(user, region.pk)
+    return user is not None and _is_admin_of(user, region)

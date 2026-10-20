@@ -17,7 +17,6 @@ from django.utils import timezone as djtz
 from core.models import (
     Field,
     League,
-    Region,
     Stage,
     StageEntry,
     StageRound,
@@ -107,7 +106,6 @@ def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
 def _resolve_tournament(plan, params, actor, cat_slug):
     """Find by CatiGoal identity or create; refuse a foreign slug owner or another region."""
     pt = plan.tournament
-    region = Region.objects.get(slug=params.region_slug)
     # Persisted so a one-click refresh reproduces the host's import choices.
     cat_ref = {
         "slug": cat_slug,
@@ -126,7 +124,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
         tournament = Tournament.objects.create(
             slug=pt.slug,
             name=pt.name,
-            region=region,
+            region=params.region_slug,
             timezone=pt.timezone,
             start_date=plan.tournament_start_date,
             end_date=plan.tournament_end_date,
@@ -141,7 +139,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             TournamentMembership.objects.get_or_create(
                 user=actor, tournament=tournament, defaults={"role": TournamentMembership.Role.HOST}
             )
-    elif tournament.region_id != region.id:
+    elif tournament.region != params.region_slug:
         raise ImportConflict(
             f"CatiGoal tournament {cat_slug!r} already exists in a different "
             f"region; re-import it from that region."

@@ -1,18 +1,14 @@
-"""Region, RegionAdmin, Tournament and TournamentMembership models."""
+"""RegionAdmin, Tournament and TournamentMembership models."""
 
 import datetime
-import importlib
 
 import pytest
-from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.db.models import ProtectedError
 
-from core.models import Region, RegionAdmin, Tournament, TournamentMembership
+from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.tests.factories import (
     RegionAdminFactory,
-    RegionFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
@@ -27,12 +23,10 @@ STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 
 def test_str_representations():
     user = UserFactory(email="alice@example.test")
-    region = RegionFactory(name="Europe")
-    tournament = TournamentFactory(name="World Cup", region=region)
+    tournament = TournamentFactory(name="World Cup")
     membership = TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    assert str(region) == "Europe"
     assert str(tournament) == "World Cup"
-    assert str(RegionAdminFactory(user=user, region=region)) == "alice@example.test — Europe"
+    assert str(RegionAdminFactory(user=user, region="germany")) == "alice@example.test — Germany"
     assert str(membership) == "alice@example.test — World Cup (Editor)"
 
 
@@ -47,34 +41,12 @@ def test_tournament_defaults():
     assert tournament.external_ref == {}
 
 
-@pytest.mark.parametrize(
-    "factory, model", [(TournamentFactory, Tournament), (RegionFactory, Region)]
-)
-def test_default_ordering_is_by_name(factory, model):
+def test_default_ordering_is_by_name():
     created = ["Zebra", "Alpha", "Middle"]
     for name in created:
-        factory(name=name)
-    names = model.objects.values_list("name", flat=True)
+        TournamentFactory(name=name)
+    names = Tournament.objects.values_list("name", flat=True)
     assert [name for name in names if name in created] == ["Alpha", "Middle", "Zebra"]
-
-
-def test_region_country_codes_round_trip_and_validate():
-    region = RegionFactory(country_codes=["DE", "AT"])
-    region.refresh_from_db()
-    assert sorted(str(code) for code in region.country_codes) == ["AT", "DE"]
-    assert list(RegionFactory().country_codes) == []
-    with pytest.raises(ValidationError) as exc:
-        RegionFactory.build(country_codes=["XX"]).full_clean()
-    assert "country_codes" in exc.value.message_dict
-
-
-def test_seed_default_region_is_idempotent_and_guarded():
-    migration = importlib.import_module("core.migrations.0016_seed_default_region")
-    Region.objects.all().delete()
-    migration.seed_default_region(apps, None)
-    assert Region.objects.filter(slug="global").exists()
-    migration.seed_default_region(apps, None)
-    assert list(Region.objects.values_list("slug", flat=True)) == ["global"]
 
 
 @pytest.mark.parametrize(
@@ -85,10 +57,11 @@ def test_seed_default_region_is_idempotent_and_guarded():
         ("timezone", {"timezone": ""}),
         ("timezone", {"timezone": "../etc/passwd"}),
         ("slug", {"slug": "NOT VALID!!!"}),
+        ("region", {"region": "atlantis"}),
     ],
 )
 def test_tournament_full_clean_rejects(field, overrides):
-    tournament = TournamentFactory.build(region=RegionFactory(), **overrides)
+    tournament = TournamentFactory.build(**overrides)
     with pytest.raises(ValidationError) as exc:
         tournament.full_clean()
     assert field in exc.value.message_dict
@@ -156,10 +129,8 @@ VIOLATIONS = {
     "membership_unique": lambda: TournamentMembershipFactory.create_batch(
         2, user=UserFactory(), tournament=TournamentFactory()
     ),
-    "region_name_unique": lambda: RegionFactory.create_batch(2, name="Europe"),
-    "region_slug_unique": lambda: RegionFactory.create_batch(2, slug="europe"),
     "region_admin_unique": lambda: RegionAdminFactory.create_batch(
-        2, user=UserFactory(), region=RegionFactory()
+        2, user=UserFactory(), region="germany"
     ),
 }
 
@@ -171,17 +142,11 @@ def test_db_constraints(violation):
 
 
 def test_membership_and_region_admin_uniqueness_is_per_pair():
-    user, region, tournament = UserFactory(), RegionFactory(), TournamentFactory()
+    user, tournament = UserFactory(), TournamentFactory()
     TournamentMembershipFactory.create_batch(2, user=user)
     TournamentMembershipFactory.create_batch(2, tournament=tournament)
     RegionAdminFactory.create_batch(2, user=user)
-    RegionAdminFactory.create_batch(2, region=region)
-
-
-def test_region_is_protected_while_referenced():
-    for dependant in (TournamentFactory(), RegionAdminFactory()):
-        with pytest.raises(ProtectedError):
-            dependant.region.delete()
+    RegionAdminFactory.create_batch(2, region="germany")
 
 
 def test_user_and_tournament_deletes_cascade_to_roles():

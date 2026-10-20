@@ -11,7 +11,6 @@ from django.urls import reverse
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
-    RegionFactory,
     StageEntryFactory,
     TeamFactory,
     TournamentFactory,
@@ -122,7 +121,7 @@ def _create_payload(home_region, **overrides):
     return {
         "name": "My Tournament",
         "slug": "my-tournament",
-        "region": home_region.pk,
+        "region": home_region,
         "start_date": "2026-06-01",
         "end_date": "2026-06-03",
         "timezone": "Europe/Bratislava",
@@ -157,7 +156,7 @@ class TestTournamentCreateView:
     @pytest.mark.parametrize("case", ["foreign_region", "invalid_slug", "duplicate_slug"])
     def test_invalid_submission_re_renders(self, client, region_admin, tournament, case):
         overrides = {
-            "foreign_region": {"region": RegionFactory().pk},
+            "foreign_region": {"region": "usa"},
             "invalid_slug": {"slug": "Invalid Slug!"},
             "duplicate_slug": {"slug": tournament.slug},
         }[case]
@@ -218,7 +217,7 @@ class TestTournamentUpdateView:
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region
-        payload = _update_payload(tournament, region=RegionFactory().pk)
+        payload = _update_payload(tournament, region="usa")
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.region == original_region

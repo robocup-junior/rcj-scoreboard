@@ -13,7 +13,6 @@ pytestmark = pytest.mark.django_db
     "model, factory",
     [
         ("user", factories.UserFactory),
-        ("region", factories.RegionFactory),
         ("regionadmin", factories.RegionAdminFactory),
         ("tournament", factories.TournamentFactory),
         ("tournamentmembership", factories.TournamentMembershipFactory),
