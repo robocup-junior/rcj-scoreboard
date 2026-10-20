@@ -484,6 +484,28 @@ def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks
     assert html.unescape(textarea) == "\n" + blocks_json
 
 
+def test_invalid_post_with_blank_blocks_stays_in_visual_builder(client):
+    """Blank ``blocks_json`` is a valid ``[]`` to the form, so a save that
+    fails on another field seeds an empty builder, not the raw editor."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {"enabled": "on", "max_length": "not-a-number", "blocks_json": "  \n "},
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == []
+    assert b"data-start-json" not in resp.content
+
+
 def test_editor_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

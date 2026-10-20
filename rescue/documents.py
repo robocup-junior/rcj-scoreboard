@@ -665,9 +665,10 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
         builder_blocks = config.blocks
         raw_blocks_json = None
         if form.is_bound:
-            raw = form.data.get("blocks_json") or "[]"
+            raw = form.data.get("blocks_json") or ""
             try:
-                submitted = json.loads(raw)
+                # Parse like ``clean_blocks_json``: blank means no blocks.
+                submitted = json.loads(raw.strip() or "[]")
             except json.JSONDecodeError:
                 submitted = None
             if _builder_can_load(submitted):
