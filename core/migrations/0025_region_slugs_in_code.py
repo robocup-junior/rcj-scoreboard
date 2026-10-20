@@ -1,6 +1,9 @@
 """Store region slugs from ``core.regions`` instead of FKs to a Region table (issue #222).
 
 There is no deployment with data yet, so nothing is converted: existing rows get "global".
+The reverse is schema-only too: it restores the old non-null region foreign keys without
+values, so rolling back works only while ``core_tournament`` and ``core_regionadmin`` are
+empty.
 """
 
 from django.db import migrations, models
