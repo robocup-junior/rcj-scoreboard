@@ -157,3 +157,11 @@ def test_typed_name_is_kept():
 def test_name_input_carries_the_per_type_defaults_for_js():
     attrs = StageForm().fields["name"].widget.attrs
     assert '"swiss": "Swiss"' in attrs["data-stage-name-defaults"]
+
+
+def test_edit_form_keeps_the_name_required_and_unsuggested():
+    stage = StageFactory(stage_type=SWISS, name="Swiss")
+    form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=stage)
+    assert not form.is_valid()
+    assert "name" in form.errors
+    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs

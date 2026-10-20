@@ -252,8 +252,8 @@ class StageForm(forms.ModelForm):
 
     ``league`` / ``order`` / ``league_app`` are set by the view and ``status`` by
     the fixture pipeline. Only the config field matching ``stage_type`` is
-    required; ``save()`` writes it and nulls the other two. A blank ``name``
-    falls back to the type's suggested name.
+    required; ``save()`` writes it and nulls the other two. On create, a blank
+    ``name`` falls back to the type's suggested name.
     """
 
     stage_type = forms.ChoiceField(
@@ -290,14 +290,15 @@ class StageForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         name = self.fields["name"]
-        name.required = False
         name.help_text = (
             "A stage is one phase of the league, such as Swiss or knockout; "
             "its rounds are created inside it."
         )
-        # stage_config_toggle.js swaps the suggestion while the name is untouched.
-        name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
         if self.instance.pk is None:
+            # Suggest a name on create only; an edit keeps the stored name required.
+            name.required = False
+            # stage_config_toggle.js swaps the suggestion while the name is untouched.
+            name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
             stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
             self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
         if self.is_bound:
@@ -316,7 +317,11 @@ class StageForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if not cleaned.get("name") and cleaned.get("stage_type") in _STAGE_DEFAULT_NAMES:
+        if (
+            self.instance.pk is None
+            and not cleaned.get("name")
+            and cleaned.get("stage_type") in _STAGE_DEFAULT_NAMES
+        ):
             cleaned["name"] = _STAGE_DEFAULT_NAMES[cleaned["stage_type"]]
         field = _STAGE_TYPE_CONFIG_FIELD.get(cleaned.get("stage_type"))
         # A field that failed its own validation is absent from cleaned_data;
