@@ -113,6 +113,13 @@ class TestRoundRobinPlan:
         assert _statuses(plan)["At least one active entry"] == "fail"
         assert not plan.can_run
 
+    @pytest.mark.parametrize("groups", [[None], [1, 2]])
+    def test_fewer_than_two_playing_entries_fails(self, make_stage, groups):
+        plan = build_plan(make_stage(groups=groups, rr_legs=1))
+        assert _statuses(plan)["At least 2 active entries in a group"] == "fail"
+        assert plan.predicted_match_count == 0
+        assert not plan.can_run
+
     def test_existing_matches_fail(self, make_stage):
         stage = make_stage(rr_legs=1)
         MatchFactory(stage=stage)
@@ -239,6 +246,25 @@ class TestPost:
         assert b"Generation failed." in resp.content
         assert resp.context["plan"] is not None
         assert not Match.objects.filter(stage=stage).exists()
+
+    def test_single_round_robin_entry_shows_error_and_freezes_nothing(
+        self, host_client, make_stage
+    ):
+        stage = make_stage(n=1, rr_legs=1)
+        resp = host_client.post(_url(stage))
+        assert resp.status_code == 200
+        assert "at least 2 active entries" in resp.context["error_message"]
+        assert b"Generation failed." in resp.content
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+    def test_two_round_robin_entries_generate(self, host_client, make_stage):
+        stage = make_stage(n=2, rr_legs=1)
+        assert build_plan(stage).can_run
+        resp = host_client.post(_url(stage), follow=True)
+        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list")
+        assert Match.objects.filter(stage=stage).count() == 1
+        assert not stage.entries.filter(frozen_at__isnull=True).exists()
 
 
 class TestGeneratedMatchCount:
