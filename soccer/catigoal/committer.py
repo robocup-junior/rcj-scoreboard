@@ -11,9 +11,11 @@ import zoneinfo
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
@@ -370,6 +372,12 @@ def commit_plan(plan, params, *, actor):
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.
             if obj.external_ref != ext:
                 Match.objects.filter(pk=obj.pk).update(external_ref=ext)
+                log_change(
+                    obj,
+                    action=LogEntry.Action.UPDATE,
+                    actor=actor,
+                    changes=updated_changes(obj, external_ref=ext),
+                )
             counts[Action.SKIP] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
@@ -389,6 +397,7 @@ def commit_plan(plan, params, *, actor):
         )
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
+    log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
     _sync_match_referees(plan, stage_by_key, referee_by_name)
 

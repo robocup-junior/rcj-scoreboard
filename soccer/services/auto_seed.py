@@ -4,9 +4,11 @@ import logging
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
@@ -207,7 +209,7 @@ def _lock_source(source):
 
 
 def _replace_target_entries(target, top_rows):
-    """Wholesale delete + ``bulk_create`` (no per-row audit); re-checks the league invariant."""
+    """Wholesale delete + ``bulk_create`` (logged per row); re-checks the league invariant."""
     leagues = dict(
         Team.objects.filter(pk__in=[row.team.pk for row in top_rows]).values_list("pk", "league_id")
     )
@@ -225,4 +227,6 @@ def _replace_target_entries(target, top_rows):
             for i, row in enumerate(top_rows, start=1)
         ]
     )
-    return list(target.entries.select_related("team").order_by("seed", "id"))
+    entries = list(target.entries.select_related("team").order_by("seed", "id"))
+    log_bulk(entries, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    return entries

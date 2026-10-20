@@ -5,6 +5,10 @@ installed ``get_additional_data`` hook stamps signal-written entries; ``log_chan
 stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything else.
 """
 
+import copy
+from collections.abc import Callable, Iterable
+
+from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
 from django.core.exceptions import ImproperlyConfigured
@@ -96,6 +100,42 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         changes=changes,
         additional_data={**extra, "tournament_id": tournament_id_for(obj)},
     )
+
+
+def created_changes(obj) -> dict:
+    """What auditlog would record for a fresh row: every field moving from ``"None"``."""
+    return model_instance_diff(None, obj)
+
+
+def updated_changes(obj, **new_values) -> dict:
+    """auditlog's diff for ``obj`` as if ``new_values`` had been saved (``update()`` skips signals)."""
+    new = copy.copy(obj)
+    for name, value in new_values.items():
+        setattr(new, name, value)
+    return model_instance_diff(obj, new, fields_to_check=list(new_values)) or {}
+
+
+def log_bulk(
+    objs: Iterable[Model],
+    *,
+    action: int,
+    actor=None,
+    changes_for: Callable[[Model], dict],
+    extra: dict | None = None,
+) -> list[LogEntry]:
+    """One ``log_change`` entry per row for ``update()``/``bulk_create()`` writes.
+
+    Per-row entries keep per-object filters working. ``objs`` need primary keys; after a
+    ``bulk_create(ignore_conflicts=True)`` the pks are unset, so re-fetch the rows first.
+    """
+    entries = []
+    for obj in objs:
+        if obj.pk is None:
+            raise ValueError(f"{type(obj).__name__} has no primary key to log against")
+        entries.append(
+            log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
+        )
+    return entries
 
 
 @receiver(pre_save, sender=LogEntry, dispatch_uid="audit_require_tournament")

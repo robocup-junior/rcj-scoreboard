@@ -7,6 +7,7 @@ import json
 import zoneinfo
 from datetime import datetime
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -18,6 +19,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.audit import created_changes, log_bulk
 from core.mixins import (
     EditorRequiredMixin,
     HostRequiredMixin,
@@ -958,6 +960,12 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 
         with transaction.atomic():
             RescueRun.objects.bulk_create(to_create)
+            log_bulk(
+                to_create,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
             del request.session[key]
 
         if skipped:

@@ -3,9 +3,11 @@
 from contextlib import nullcontext
 
 from auditlog.context import set_actor
+from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
+from core.audit import log_bulk, updated_changes
 from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
@@ -81,8 +83,15 @@ def active_entries_by_seed(stage, *, group_first=False, for_update=False):
 
 
 def freeze_active_entries(stage):
-    stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True).update(
-        frozen_at=timezone.now()
+    """Stamp ``frozen_at`` on the stage's active entries; the audit actor comes from the context."""
+    entries = stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True)
+    to_freeze = list(entries)
+    now = timezone.now()
+    entries.update(frozen_at=now)
+    log_bulk(
+        to_freeze,
+        action=LogEntry.Action.UPDATE,
+        changes_for=lambda entry: updated_changes(entry, frozen_at=now),
     )
 
 

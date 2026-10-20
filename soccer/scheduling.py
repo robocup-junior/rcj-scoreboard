@@ -9,8 +9,11 @@ import zoneinfo
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
+from auditlog.models import LogEntry
 from django.db import transaction
+from django.db.models import Q
 
+from core.audit import log_bulk, updated_changes
 from core.models import Field, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.models import (
@@ -329,8 +332,13 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         MatchReferee.objects.filter(
             match__stage=stage, match__status=Match.Status.SCHEDULED
         ).delete()
-        Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
-            scheduled_start=None, field=None
+        scheduled = Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED)
+        cleared = list(scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False)))
+        scheduled.update(scheduled_start=None, field=None)
+        log_bulk(
+            cleared,
+            action=LogEntry.Action.UPDATE,
+            changes_for=lambda match: updated_changes(match, scheduled_start=None, field=None),
         )
     state = _build_preload(stage)
     pending = (
