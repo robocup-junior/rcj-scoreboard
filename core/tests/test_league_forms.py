@@ -98,14 +98,21 @@ def test_edit_ignores_a_submitted_league_type_change():
     assert [form.cleaned_data[f] for f in SCORING[:3]] == [3, 1, 0]
 
 
-def test_scoring_hints_drop_the_soccer_only_prefix():
+def test_scoring_fields_use_short_labels_and_no_soccer_only_hints():
     form = LeagueForm()
+    assert [form.fields[f].label for f in SCORING[:3]] == [
+        "Win points",
+        "Draw points",
+        "Loss points",
+    ]
     assert not any(form.fields[f].help_text for f in SCORING[:3])
-    assert form.fields["bye_home_goals"].label == "Goals awarded for a bye"
-    assert "Soccer only" not in form.fields["bye_home_goals"].help_text
+    bye = form.fields["bye_home_goals"]
+    assert (bye.label, bye.help_text) == (
+        "Goals awarded for a bye",
+        "Credited to the team that gets a bye.",
+    )
 
 
-def test_edit_form_league_type_hint_does_not_ask_to_choose():
-    assert "Choose" in LeagueForm().fields["league_type"].help_text
+def test_edit_form_league_type_hint_says_it_is_fixed():
     hint = LeagueForm(instance=LeagueFactory()).fields["league_type"].help_text
-    assert "Choose" not in hint
+    assert hint == "Fixed when the league was created."
