@@ -80,9 +80,12 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         if "league" in values:
             referees = referees.filter(league_eligibilities__league=values["league"])
         if "q" in values:
-            referees = referees.filter(
-                Q(first_name__icontains=values["q"]) | Q(last_name__icontains=values["q"])
-            )
+            # Every word must appear in the first or last name, so "Mia Schulz" and
+            # "Schulz, Mia" both find her.
+            for term in values["q"].replace(",", " ").split():
+                referees = referees.filter(
+                    Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                )
         if "status" in values:
             referees = referees.filter(active=values["status"] == "active")
         return referees

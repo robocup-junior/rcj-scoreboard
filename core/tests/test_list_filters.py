@@ -66,6 +66,17 @@ def test_referee_filters_narrow_list(client_for, tournament, league, referees):
     assert referee_names(client.get(url, combined)) == ["Ann"]
 
 
+def test_referee_search_matches_a_full_name(client_for, tournament, referees):
+    client = client_for("host")
+    url = referees_url(tournament)
+
+    assert referee_names(client.get(url, {"q": "Ann Archer"})) == ["Ann"]
+    assert referee_names(client.get(url, {"q": "archer ann"})) == ["Ann"]
+    assert referee_names(client.get(url, {"q": "Archer, Ann"})) == ["Ann"]
+    assert referee_names(client.get(url, {"q": "an ban"})) == ["Bob"]
+    assert referee_names(client.get(url, {"q": "Ann Carter"})) == []
+
+
 def test_referee_filter_ignores_invalid_values(client_for, tournament, referees):
     client = client_for("host")
     foreign = LeagueFactory()

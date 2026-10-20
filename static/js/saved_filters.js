@@ -1,13 +1,12 @@
 // Progressive enhancement for the saved filter bar (templates/_saved_filter_bar.html).
 //
-// A <select> change submits the form at once; typing in the name box submits 400 ms after the
-// last keystroke. The edited field's name travels as ?focus=, which the page renders back as the
-// `autofocus` attribute, and the caret is put at the end of the text. Without this script the
-// visible "Filter" button still submits the form.
+// A <select> change submits the form at once. The name box submits on Enter, or when it loses
+// focus after an edit (its "change" event): submitting while the user is still typing reloads
+// the page and drops the keys typed during the reload. The edited field's name travels as
+// ?focus=, which the page renders back as the `autofocus` attribute, and the caret is put at
+// the end of the text. Without this script the visible "Filter" button submits the form.
 (function () {
   "use strict";
-
-  var DEBOUNCE_MS = 400;
 
   var form = document.querySelector("form[data-saved-filter]");
   if (!form) return;
@@ -15,7 +14,10 @@
   var button = form.querySelector("[data-filter-submit]");
   if (button) button.hidden = true;
 
+  var submitting = false;
   function submit(field) {
+    if (submitting) return; // Enter can also fire "change"; submit once
+    submitting = true;
     var focus = form.querySelector('input[name="focus"]');
     if (!focus) {
       focus = document.createElement("input");
@@ -27,17 +29,19 @@
     form.submit();
   }
 
-  var timer = null;
+  function isSearch(field) {
+    return field.tagName === "INPUT" && field.type === "search";
+  }
+
   form.addEventListener("change", function (event) {
-    if (event.target.tagName === "SELECT") submit(event.target);
-  });
-  form.addEventListener("input", function (event) {
     var field = event.target;
-    if (field.tagName !== "INPUT" || field.type !== "search") return;
-    clearTimeout(timer);
-    timer = setTimeout(function () {
-      submit(field);
-    }, DEBOUNCE_MS);
+    if (field.tagName === "SELECT" || isSearch(field)) submit(field);
+  });
+  form.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && isSearch(event.target)) {
+      event.preventDefault();
+      submit(event.target);
+    }
   });
 
   var focused = form.querySelector("[autofocus]");
