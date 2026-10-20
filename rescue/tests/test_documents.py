@@ -413,6 +413,30 @@ def test_host_gets_clear_error_for_invalid_question_type(client):
     assert b"invalid &#x27;type&#x27;" in resp.content or b"invalid 'type'" in resp.content
 
 
+def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
+    """A failed save must not throw away the host's unsaved edits: the
+    builder seeds from `blocks-data`, so on an invalid POST that must
+    carry the submitted blocks, not the last saved `config.blocks`."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["title"] = "Unsaved block title"
+    blocks[0]["questions"][1]["type"] = "run"
+
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
+    )
+    assert resp.status_code == 200
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == blocks
+
+
 def test_editor_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

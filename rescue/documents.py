@@ -40,6 +40,7 @@ contract is unchanged: ``blocks`` is still one JSON field validated by
 produced it.
 """
 
+import json
 import logging
 import secrets
 from uuid import uuid4
@@ -636,11 +637,23 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
         return render(request, self.template_name, self._context(league, config, form))
 
     def _context(self, league, config, form):
+        # Seed the builder from the submitted blocks on an invalid POST so a
+        # failed save does not discard the host's unsaved edits. Unparseable
+        # or non-list JSON cannot seed the builder; fall back to the saved one.
+        builder_blocks = config.blocks
+        if form.is_bound:
+            try:
+                submitted = json.loads(form.data.get("blocks_json") or "[]")
+            except json.JSONDecodeError:
+                submitted = None
+            if isinstance(submitted, list):
+                builder_blocks = submitted
         return {
             "tournament": self.tournament,
             "league": league,
             "config": config,
             "form": form,
+            "builder_blocks": builder_blocks,
         }
 
 
