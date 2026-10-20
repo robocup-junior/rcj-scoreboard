@@ -125,6 +125,29 @@ def test_team_scoped_assignment_limits_rows_to_assigned_teams(client):
     assert _rows(client.get(_my_reviews_url(tournament))) == [("RSC", "Alpha", "not_started")]
 
 
+def test_all_teams_assignment_lists_every_team(client):
+    """An "all teams" assignment (``team=None``) next to a team-scoped one
+    still covers every team in the league."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    alpha, _doc = _team_with_document(league, "Alpha")
+    _team_with_document(league, "Beta")
+    user = _reviewer(league)
+    reviewer = user.rescue_document_reviewer_grants.get()
+    RescueReviewAssignmentFactory(
+        review_block=RescueReviewBlockFactory(league=league), reviewer=reviewer, team=alpha
+    )
+    RescueReviewAssignmentFactory(
+        review_block=RescueReviewBlockFactory(league=league), reviewer=reviewer, team=None
+    )
+    client.force_login(user)
+
+    assert _rows(client.get(_my_reviews_url(tournament))) == [
+        ("RSC", "Alpha", "not_started"),
+        ("RSC", "Beta", "not_started"),
+    ]
+
+
 def test_unassigned_reviewer_sees_no_rows_and_no_host_only_link(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
