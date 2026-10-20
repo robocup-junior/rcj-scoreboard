@@ -416,6 +416,18 @@ class Field(models.Model):
     def __str__(self):
         return self.name
 
+    @classmethod
+    def usable_by(cls, league) -> models.QuerySet[Field]:
+        """Fields of ``league``'s tournament it may use: listing it, or listing no league.
+
+        The one rule for the league's Fields page, the scheduler and auto-place.
+        A field matches at most one ``leagues`` join row, so rows never repeat.
+        """
+        return cls.objects.filter(
+            models.Q(leagues=league) | models.Q(leagues__isnull=True),
+            tournament_id=league.tournament_id,
+        )
+
     def clean(self):
         # Catches links written past the m2m_changed guard (raw SQL, old data).
         super().clean()
