@@ -237,9 +237,9 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
     changed = set()
     for match_pk, want in desired.items():
         current = existing.get(match_pk, {})
-        stale = [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
-        to_delete += stale
-        writes = len(to_create) + len(to_update)
+        if {ref_pk: mr.role for ref_pk, mr in current.items()} != want:
+            changed.add(match_pk)
+        to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
         for ref_pk, role in want.items():
             mr = current.get(ref_pk)
             if mr is None:
@@ -247,8 +247,6 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
             elif mr.role != role:
                 mr.role = role
                 to_update.append(mr)
-        if stale or len(to_create) + len(to_update) != writes:
-            changed.add(match_pk)
 
     if to_delete:
         MatchReferee.objects.filter(pk__in=to_delete).delete()
