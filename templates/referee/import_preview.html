@@ -1,0 +1,105 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Preview referee import</h2>
+
+<div class="mb-3">
+  <span class="badge bg-success me-1">{{ summary.create }} new</span>
+  <span class="badge bg-warning text-dark me-1">{{ summary.update }} will be overwritten</span>
+  <span class="badge {% if summary.error %}bg-danger{% else %}bg-secondary{% endif %}">{{ summary.error }} error{{ summary.error|pluralize }}</span>
+</div>
+
+{% if has_errors %}
+  <div class="alert alert-danger" role="alert">
+    Fix the errors in your file and re-upload. You cannot confirm an import with errors.
+  </div>
+{% endif %}
+{% if confirm_error %}
+  <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+{% endif %}
+
+<form method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
+  {% csrf_token %}
+  {% if overwrites %}
+    <div class="confirm-box">
+      <h3>&#9888; {{ overwrites|length }} referee{{ overwrites|length|pluralize }} already exist{{ overwrites|length|pluralize:"s," }} and will be overwritten</h3>
+      <ul>
+        {% for row in overwrites %}
+          <li><strong>{{ row.name }}</strong>:
+            {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}no changes{% endfor %}
+          </li>
+        {% endfor %}
+      </ul>
+      <div class="lost mb-2">
+        Anything added to {% if overwrites|length == 1 %}this referee{% else %}these referees{% endif %} by hand in the app and
+        missing from the file will be removed. Columns not in the file are left unchanged.
+      </div>
+      {% if not has_errors %}
+        <label class="d-flex gap-2 align-items-center small">
+          <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite"> Yes, overwrite {% if overwrites|length == 1 %}this referee{% else %}these {{ overwrites|length }} referees{% endif %}
+        </label>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <div class="table-wrap">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th scope="col">Row</th>
+        <th scope="col">Action</th>
+        <th scope="col">Name</th>
+        <th scope="col">Leagues</th>
+        <th scope="col">Available</th>
+        <th scope="col">Can't referee</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr class="{% if row.action == 'error' %}table-danger{% elif row.action == 'update' %}table-warning{% else %}table-success{% endif %}">
+          <td>{{ row.row_number }}</td>
+          <td>
+            {% if row.action == 'create' %}<span class="badge bg-success">New</span>
+            {% elif row.action == 'update' %}<span class="badge bg-warning text-dark">Overwrite</span>
+            {% else %}<span class="badge bg-danger">Error</span>{% endif %}
+          </td>
+          <td>{{ row.name|default:"—" }}</td>
+          <td>{% for code in row.leagues %}<code>{{ code }}</code> {% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+          <td>{% for window in row.windows %}{{ window }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+          <td>{% for team in row.teams %}{{ team }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+        </tr>
+        {% if row.errors %}
+          <tr class="table-danger">
+            <td colspan="6">
+              <small>
+                {% for label, msg in row.errors %}
+                  <strong>{{ label }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
+                {% endfor %}
+              </small>
+            </td>
+          </tr>
+        {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <div class="form-actions">
+    {% if not has_errors and importable %}
+      <button type="submit" class="btn btn-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_list' slug=tournament.slug %}">Cancel</a>
+  </div>
+</form>
+
+<script>
+  (function () {
+    var box = document.getElementById("confirm-overwrite");
+    var go = document.getElementById("import-go");
+    if (box && go) {
+      box.addEventListener("change", function () { go.disabled = !box.checked; });
+    }
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,264 @@
+"""Referee bulk import: upload + preview, then the transactional confirm."""
+
+import csv
+import datetime
+import io
+import json
+import zoneinfo
+
+import pytest
+from auditlog.models import LogEntry
+from django.contrib.staticfiles import finders
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+from core.referee_import import COLUMNS
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from soccer.models import Referee
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
+)
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+HEADER = ",".join(COLUMNS)
+
+
+def _url(name, tournament):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
+
+
+def _day(tournament) -> str:
+    return tournament.start_date.isoformat()
+
+
+def _file(*rows: str, header: str = HEADER, name: str = "refs.csv", body: bytes | None = None):
+    if body is None:
+        body = (header + "\n" + "".join(f"{row}\n" for row in rows)).encode()
+    return SimpleUploadedFile(name, body)
+
+
+def _upload(client, tournament, *rows, **kwargs):
+    return client.post(_url("referee_import", tournament), {"file": _file(*rows, **kwargs)})
+
+
+def _confirm(client, tournament, **data):
+    return client.post(_url("referee_import_confirm", tournament), data, follow=True)
+
+
+def _flash(response):
+    return [m.message for m in response.context["messages"]]
+
+
+def _stash_key(tournament):
+    return f"referee_import:{tournament.pk}"
+
+
+@pytest.fixture
+def vis(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
+
+
+def test_upload_page_guides_without_raw_columns(host_client, tournament):
+    response = host_client.get(_url("referee_import", tournament))
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "Download a ready-made template" in html
+    assert "What goes in each column" in html
+    assert "<details" in html
+    assert "eligible_leagues" not in html
+    assert "available_windows" not in html
+
+
+def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis):
+    team = TeamFactory(league=league, name="Robonauts")
+    day = _day(tournament)
+    response = _upload(
+        host_client,
+        tournament,
+        f'Mia,Schulz,yes,2,IR; VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
+        "Tim,Roth,,,IR,,",
+    )
+    assert response.status_code == 200
+    assert b"2 new" in response.content
+    assert b"Yes, overwrite" not in response.content
+    stash = host_client.session[_stash_key(tournament)]
+    assert stash["overwrite_count"] == 0
+    assert stash["summary"] == {"create": 2, "update": 0, "error": 0}
+
+    response = _confirm(host_client, tournament)
+    assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
+    assert "Import complete: 2 created, 0 overwritten." in _flash(response)
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    assert (mia.last_name, mia.active, mia.position) == ("Schulz", True, 2)
+    assert set(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == {"IR", "VIS"}
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    assert [
+        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
+        for a in mia.availability.order_by("starts_at")
+    ] == [("09:00", "12:00"), ("13:00", "17:00")]
+    assert list(mia.conflicts.values_list("team_id", flat=True)) == [team.pk]
+    assert Referee.objects.filter(tournament=tournament, first_name="Tim").exists()
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_json_upload_creates(host_client, tournament, league):
+    body = json.dumps([{"first_name": "Mia", "last_name": "Schulz", "eligible_leagues": "IR"}])
+    response = host_client.post(
+        _url("referee_import", tournament),
+        {"file": _file(name="refs.json", body=body.encode())},
+    )
+    assert b"1 new" in response.content
+    _confirm(host_client, tournament)
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({"body": b"first_name\nMia\n"}, b"Missing columns"),
+        ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
+        ({"name": "refs.txt", "body": b"first_name,last_name\n"}, b"CSV or JSON"),
+    ],
+)
+def test_upload_file_errors_rerender_form(host_client, tournament, kwargs, expected):
+    response = _upload(host_client, tournament, **kwargs)
+    assert response.status_code == 200
+    assert expected in response.content
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_errors_block_confirm(host_client, tournament, league):
+    response = _upload(host_client, tournament, "Mia,Schulz,,,NOPE,,", "Tim,Roth,,,IR,,")
+    assert b"1 error" in response.content
+    assert b"unknown league" in response.content
+    assert b"<strong>Leagues:</strong>" in response.content
+    assert b"eligible_leagues" not in response.content
+    assert b"Import 2 referees" not in response.content
+    assert _stash_key(tournament) not in host_client.session
+
+    response = _confirm(host_client, tournament)
+    assert response.redirect_chain == [(_url("referee_import", tournament), 302)]
+    assert any("expired" in m for m in _flash(response))
+    assert not Referee.objects.filter(tournament=tournament).exists()
+
+
+def _existing_mia(tournament, league, vis):
+    mia = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", notes="keep me", position=5
+    )
+    RefereeLeagueEligibilityFactory(referee=mia, league=league)
+    RefereeLeagueEligibilityFactory(referee=mia, league=vis)
+    RefereeAvailabilityFactory(referee=mia)
+    RefereeTeamConflictFactory(referee=mia, team=TeamFactory(league=league, name="Kickbots"))
+    return mia
+
+
+def test_overwrite_requires_tick(host_client, tournament, league, vis):
+    mia = _existing_mia(tournament, league, vis)
+    day = _day(tournament)
+    row = f'Mia,Schulz,yes,3,IR,"{day} 14:00-16:00",'
+    response = _upload(host_client, tournament, row)
+    html = response.content.decode()
+    assert "1 will be overwritten" in html
+    assert "confirm-box" in html
+    assert "Yes, overwrite this referee" in html
+    assert "Kickbots" in html  # the diff shows what is lost
+    assert "Columns not in the file are left unchanged" in html
+
+    response = _confirm(host_client, tournament)
+    assert response.status_code == 200
+    assert b"confirm the overwrite" in response.content
+    assert _stash_key(tournament) in host_client.session  # still there to tick and retry
+    mia.refresh_from_db()
+    assert mia.position == 5
+    assert mia.league_eligibilities.count() == 2
+    assert mia.conflicts.count() == 1
+
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert "Import complete: 0 created, 1 overwritten." in _flash(response)
+    mia.refresh_from_db()
+    assert (mia.position, mia.notes) == (3, "keep me")
+    assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
+    assert mia.conflicts.count() == 0
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    assert [
+        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
+        for a in mia.availability.all()
+    ] == [("14:00", "16:00")]
+
+
+def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
+    mia = _existing_mia(tournament, league, vis)
+    mia.user = UserFactory()
+    mia.save()
+    # Only names + position: leagues, windows and conflicts are not in the file.
+    _upload(host_client, tournament, "Mia,Schulz,7", header="first_name,last_name,position")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.position == 7
+    assert mia.user is not None
+    assert mia.league_eligibilities.count() == 2
+    assert mia.availability.count() == 1
+    assert mia.conflicts.count() == 1
+
+
+def test_assignment_conflict_detected_at_confirm(host_client, tournament, league, stage):
+    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    day = _day(tournament)
+    _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
+    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    match = MatchFactory(
+        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=30)
+    )
+    MatchRefereeFactory(match=match, referee=mia)  # outside the uploaded 09:00-12:00 window
+
+    availability_before = mia.availability.count()
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert any("Mia Schulz is assigned to" in m for m in _flash(response)), _flash(response)
+    assert mia.availability.count() == availability_before
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_host_only(client_for, tournament):
+    assert_access(client_for, _url("referee_import", tournament), anon=404, editor=403, host=200)
+    assert_access(client_for, _url("referee_import_confirm", tournament), method="post", editor=403)
+
+
+def test_import_is_audited(host_client, tournament, league):
+    _upload(host_client, tournament, "Mia,Schulz,,,IR,,")
+    _confirm(host_client, tournament)
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    entries = LogEntry.objects.get_for_object(mia)
+    assert entries.filter(action=LogEntry.Action.CREATE).exists()
+    assert all(e.additional_data["tournament_id"] == tournament.pk for e in entries)
+    eligibility = LogEntry.objects.filter(content_type__model="refereeleagueeligibility")
+    assert eligibility.exists()
+    assert {e.additional_data["tournament_id"] for e in eligibility} == {tournament.pk}
+
+
+def test_list_shows_import_button_to_hosts_only(client_for, tournament):
+    url = _url("referee_list", tournament)
+    assert b"Import CSV" in client_for("host").get(url).content
+    assert b"Import CSV" not in client_for("editor").get(url).content
+
+
+def test_template_download():
+    path = finders.find("referee_import_template.csv")
+    assert path
+    with open(path, newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(io.StringIO(handle.read())))
+    assert tuple(rows[0]) == COLUMNS
+    assert len(rows) == 3
+    assert all(len(row) == len(COLUMNS) for row in rows)

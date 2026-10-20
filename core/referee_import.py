@@ -103,7 +103,7 @@ def parse_windows(
     return windows
 
 
-def _format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
     start, end = start.astimezone(tz), end.astimezone(tz)
     if start.date() == end.date():
         return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
@@ -275,7 +275,7 @@ def _parse_windows_cell(text: str, tournament, tz, errors: dict, data: dict) -> 
             try:
                 check_window_in_tournament(tournament, start, end)
             except ValidationError as exc:
-                raise ValueError(f"{_format_window(start, end, tz)}: {exc.messages[0]}") from None
+                raise ValueError(f"{format_window(start, end, tz)}: {exc.messages[0]}") from None
     except ValueError as exc:
         errors["available_windows"] = str(exc)
         return
@@ -475,7 +475,7 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
 
 def _show(items: set, tz) -> str:
     """Leagues / teams are strings, windows are ``(start, end)`` pairs."""
-    shown = sorted(_format_window(*item, tz) if isinstance(item, tuple) else item for item in items)
+    shown = sorted(format_window(*item, tz) if isinstance(item, tuple) else item for item in items)
     return ", ".join(shown) or "(none)"
 
 
@@ -521,7 +521,7 @@ def _problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> 
             end = start + effective_match_duration(match)
             if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
                 tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
-                problems.append(f"{prefix} available {_format_window(start, end, tz)}")
+                problems.append(f"{prefix} available {format_window(start, end, tz)}")
         league = match.stage.league
         if league.pk not in league_ids:
             problems.append(f"{prefix} eligible for {league.abbrev}")

@@ -2143,3 +2143,15 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   color: #9ca3af;
   font-style: normal;
 }
+
+/* Bulk-import overwrite confirmation */
+.confirm-box {
+  border: 1px solid #e3c46a;
+  background: #fff8e1;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.confirm-box h3 { font-size: 14px; margin: 0 0 6px; }
+.confirm-box ul { margin: 6px 0 10px; font-size: 13px; }
+.confirm-box .lost { color: #8a5a00; font-size: 12px; }
