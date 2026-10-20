@@ -269,12 +269,25 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .kbar button:hover { color: var(--ink); }
+.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 0; }
+.topbar-account-email {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+/* Narrow screens keep the avatar; the sidebar account row still names the account. */
+@media (max-width: 520px) {
+  .topbar-account-email { display: none; }
+}
 .avatar {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), #f47d47);
-  margin-left: 12px;
   color: #fff;
   font-size: 11px;
   display: grid;

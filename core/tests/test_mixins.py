@@ -13,6 +13,7 @@ from core.mixins import (
     PublicOrMemberMixin,
 )
 from core.tests.factories import LeagueFactory, TournamentFactory
+from rcj_scoreboard.urls import urlpatterns as root_urlpatterns
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -107,9 +108,11 @@ def test_visibility_gate_applies_to_every_method(method):
         _call(PublicProbe, tournament.slug, AnonymousUser(), method=method)
 
 
+# The real routes too: the 403 page renders base.html, which reverses app URLs.
 urlpatterns = [
     path("pm/<slug:slug>/", PublicProbe.as_view()),
     path("hr/<slug:slug>/", HostProbe.as_view()),
+    *root_urlpatterns,
 ]
 
 
