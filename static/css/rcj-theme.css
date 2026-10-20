@@ -200,9 +200,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
   overflow: hidden;
 }
-/* Wide bars also carry the email and shortcut hint (below). Keep the trail and the
-   jump box whole and on one line there; if the trail still does not fit, clip its
-   start so the current page shows. Narrower bars behave as before. */
+/* Wide bars also carry the email (below). Keep the trail on one line there; if it
+   still does not fit, clip its start so the current page shows. Narrower bars wrap
+   the trail as before. */
 @media (min-width: 1200px) {
   .crumbs {
     flex-wrap: nowrap;
@@ -210,6 +210,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
     margin-right: 12px;
     white-space: nowrap;
   }
+}
+/* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
+@media (min-width: 1024px) {
   .kbar { flex: none; }
   .kbar .kbar-prefix { white-space: nowrap; }
 }
@@ -312,10 +315,14 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink-2);
   font-size: 12px;
 }
-/* Below 1200px the bar has no room for the email or the shortcut hint; the avatar
-   stays and the sidebar account row still names the account. */
+/* Below 1200px the bar has no room for the email; the avatar stays and the sidebar
+   account row still names the account. */
 @media (max-width: 1199.98px) {
-  .topbar-account-email, .kbar .kbar-hint { display: none; }
+  .topbar-account-email { display: none; }
+}
+/* Below laptop width the jump box itself is squeezed, so drop the shortcut hint. */
+@media (max-width: 1023.98px) {
+  .kbar .kbar-hint { display: none; }
 }
 .avatar {
   flex: none;

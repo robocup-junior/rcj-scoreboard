@@ -42,7 +42,8 @@ def test_editor_role_is_named(client, public_tournament):
     assert "only for editors and hosts of" in response.content.decode()
 
 
-def test_top_bar_shows_full_email(client, tournament):
+def test_top_bar_names_the_signed_in_account(client, tournament):
+    """The email is rendered in full; CSS may truncate or hide it, so the title names it too."""
     host = make_caller("host", tournament)
     client.force_login(host)
     body = client.get(reverse("core:home")).content.decode()
