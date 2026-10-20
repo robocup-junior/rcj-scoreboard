@@ -176,8 +176,12 @@ class MatchEditView(MatchEditAccessMixin, View):
         return self._commit(request, match, form)
 
     def _render_form(self, request, match, form):
+        """Re-render a rejected result (form or shadow-validation errors) with 400."""
         return render(
-            request, "soccer/match_edit.html", self.get_context_data(match=match, form=form)
+            request,
+            "soccer/match_edit.html",
+            self.get_context_data(match=match, form=form),
+            status=400,
         )
 
     def _render_conflict(self, request, match, user_submission):

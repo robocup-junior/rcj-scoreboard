@@ -118,5 +118,5 @@ def test_revoke_button_survives_a_form_error_rerender(editor_client, match):
         _url("match_edit", match),
         {"version": match.version, "status": Match.Status.COMPLETED, "home_goals": ""},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert _url("match_referee_app_revoke", match).encode() in resp.content
