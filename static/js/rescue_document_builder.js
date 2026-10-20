@@ -286,17 +286,15 @@
         return;
       }
       // The visual editor would crash on a null block or question and drop
-      // a non-list `questions`; keep such JSON in the raw editor instead.
+      // a missing or non-list `questions`; keep such JSON in the raw editor
+      // instead. Same rule as `_builder_can_load` in rescue/documents.py.
       const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
       const loadable = parsed.every(
-        (b) =>
-          isObject(b) &&
-          (b.questions === undefined ||
-            (Array.isArray(b.questions) && b.questions.every(isObject)))
+        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
       );
       if (!loadable) {
         alert(
-          "Every block and question must be a JSON object, and questions must be a list. Fix it in the JSON editor."
+          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."
         );
         return;
       }
@@ -304,17 +302,15 @@
         block_id: b.block_id || uid(),
         title: b.title || "",
         weight: b.weight === undefined || b.weight === null ? 1 : b.weight,
-        questions: Array.isArray(b.questions)
-          ? b.questions.map((q) => ({
-              question_id: q.question_id || uid(),
-              type: q.type || "input",
-              title: q.title || "",
-              required: !!q.required,
-              max_length: q.max_length ?? null,
-              scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
-              options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
-            }))
-          : [],
+        questions: b.questions.map((q) => ({
+          question_id: q.question_id || uid(),
+          type: q.type || "input",
+          title: q.title || "",
+          required: !!q.required,
+          max_length: q.max_length ?? null,
+          scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
+          options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
+        })),
       }));
       blocksListEl.style.display = "";
       root.querySelector("[data-add-block]").style.display = "";
