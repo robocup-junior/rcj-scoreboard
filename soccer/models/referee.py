@@ -85,7 +85,13 @@ class RefereeAvailability(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.referee} {self.starts_at:%Y-%m-%d %H:%M}-{self.ends_at:%H:%M}"
+        # Rows read from the database carry UTC; show the tournament's wall clock, as the
+        # import and the Activity log do.
+        tz = zoneinfo.ZoneInfo(self.referee.tournament.timezone)
+        start, end = self.starts_at.astimezone(tz), self.ends_at.astimezone(tz)
+        if start.date() == end.date():
+            return f"{self.referee} {start:%Y-%m-%d %H:%M}-{end:%H:%M}"
+        return f"{self.referee} {start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
     def clean(self):
         super().clean()
