@@ -5,9 +5,12 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry
+from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import FieldDoesNotExist
 from django.db.models import QuerySet
+from django.utils import dateformat
 
 from core.models import Tournament
 
@@ -17,6 +20,11 @@ ACTIONS = {
     LogEntry.Action.UPDATE: ("updated", "mute"),
     LogEntry.Action.DELETE: ("deleted", "warn"),
 }
+
+#: How an unset value (``None``, stored as ``"None"``, or blank) reads in a diff.
+BLANK = "—"
+#: Same format as the When column on the Activity page.
+DATETIME_FORMAT = "D j M H:i"
 
 
 def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
@@ -73,6 +81,16 @@ class ActivityFilter:
         return {key: str(value) for key, value in params.items() if value is not None}
 
 
+def _midnight(day: datetime.date, tz, *, days_after: int = 0) -> datetime.datetime | None:
+    """Start of ``day`` (+ ``days_after``) in ``tz`` as UTC; ``None`` (no bound) when that
+    falls outside what ``datetime`` can hold, e.g. ``?to=9999-12-31``."""
+    try:
+        day += datetime.timedelta(days=days_after)
+        return datetime.datetime.combine(day, datetime.time(), tz).astimezone(datetime.UTC)
+    except OverflowError:
+        return None
+
+
 def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[LogEntry]:
     qs = tournament_entries(tournament)
     if flt.actor_id is not None:
@@ -80,25 +98,28 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
     if flt.kind is not None:
         qs = qs.filter(content_type_id=flt.kind)
     tz = ZoneInfo(tournament.timezone)
-    if flt.date_from is not None:
-        qs = qs.filter(timestamp__gte=datetime.datetime.combine(flt.date_from, datetime.time(), tz))
-    if flt.date_to is not None:
-        end = flt.date_to + datetime.timedelta(days=1)
-        qs = qs.filter(timestamp__lt=datetime.datetime.combine(end, datetime.time(), tz))
+    if flt.date_from is not None and (start := _midnight(flt.date_from, tz)) is not None:
+        qs = qs.filter(timestamp__gte=start)
+    if flt.date_to is not None and (end := _midnight(flt.date_to, tz, days_after=1)) is not None:
+        qs = qs.filter(timestamp__lt=end)
     return qs.select_related("actor", "content_type").order_by("-timestamp", "-pk")
 
 
 def who_label(entry: LogEntry) -> str:
-    if entry.actor is None:
+    """The actor's email; if the account is gone, the email auditlog stored with the entry."""
+    email = entry.actor.email if entry.actor is not None else entry.actor_email
+    if not email:
         return "System"
     via = (entry.additional_data or {}).get("via_token")
     if via:
-        return f"Referee app link for {via['match']} (issued by {entry.actor.email})"
-    return entry.actor.email
+        return f"Referee app link for {via['match']} (issued by {email})"
+    return email
 
 
-def change_rows(entry: LogEntry, fk_names: dict | None = None) -> list[tuple[str, str, str]]:
-    """(field label, old, new) per changed field.
+def change_rows(
+    entry: LogEntry, fk_names: dict | None = None, *, tz: datetime.tzinfo
+) -> list[tuple[str, str, str]]:
+    """(field label, old, new) per changed field; times in ``tz``, unset values as ``BLANK``.
 
     auditlog resolves every foreign-key value with its own query. Pass one shared
     ``fk_names`` dict across entries to resolve each (model, pk) only once.
@@ -113,7 +134,43 @@ def change_rows(entry: LogEntry, fk_names: dict | None = None) -> list[tuple[str
             return fk_names[key]
 
         entry._get_changes_display_for_fk_field = cached
-    return [(field, old, new) for field, (old, new) in entry.changes_display_dict.items()]
+    display = entry.changes_display_dict
+    # auditlog renders datetimes in settings.TIME_ZONE (UTC); redo them from the raw values.
+    for label, values in _datetime_changes(entry):
+        if label in display:
+            display[label] = [_local_datetime(value, tz) for value in values]
+    return [(field, _blank(old), _blank(new)) for field, (old, new) in display.items()]
+
+
+def _datetime_changes(entry: LogEntry):
+    """(display label, raw values) for each DateTimeField in the entry, labelled as auditlog
+    labels it in ``changes_display_dict``."""
+    model = entry.content_type.model_class()
+    if model is None:
+        return
+    mapping = auditlog.get_model_fields(model)["mapping_fields"] if auditlog.contains(model) else {}
+    for name, values in entry.changes_dict.items():
+        try:
+            field = model._meta.get_field(name)
+        except FieldDoesNotExist:
+            continue
+        if getattr(field, "choices", None) or field.get_internal_type() != "DateTimeField":
+            continue
+        yield mapping.get(field.name, getattr(field, "verbose_name", field.name)), values
+
+
+def _local_datetime(value, tz) -> str:
+    try:
+        moment = datetime.datetime.fromisoformat(value)
+    except TypeError, ValueError:
+        return value  # "None", blank, or not a timestamp: shown as stored
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=datetime.UTC)
+    return dateformat.format(moment.astimezone(tz), DATETIME_FORMAT)
+
+
+def _blank(value):
+    return BLANK if value is None or value in ("None", "") else value
 
 
 def filter_choices(tournament: Tournament) -> dict:

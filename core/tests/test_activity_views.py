@@ -294,3 +294,86 @@ def test_list_and_csv_query_counts_are_bounded(
     assert len(page.context["page_obj"]) == 30
     assert len(body.splitlines()) == 31
     assert "Match" in body
+
+
+def _csv_rows(response):
+    return list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
+
+
+def test_datetime_diffs_render_in_tournament_time_zone(host_client, tournament, team):
+    tournament.timezone = "America/New_York"
+    tournament.save(update_fields=["timezone"])
+    match = MatchFactory(
+        stage__league=team.league,
+        scheduled_start=datetime.datetime(2027, 3, 20, 15, 0, tzinfo=datetime.UTC),
+    )
+    LogEntry.objects.all().delete()
+    match.scheduled_start = datetime.datetime(2027, 3, 20, 16, 0, tzinfo=datetime.UTC)
+    match.save()  # EDT is UTC-4
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+    assert '<span class="diff-old">Sat 20 Mar 11:00</span>' in html
+    assert '<span class="diff-new">Sat 20 Mar 12:00</span>' in html
+
+    (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
+    assert "Sat 20 Mar 11:00 → Sat 20 Mar 12:00" in row[5]
+
+
+def test_blank_values_show_as_dashes(host_client, tournament, team):
+    match = MatchFactory(stage__league=team.league)
+    LogEntry.objects.all().delete()
+    log_change(match, action=UPDATE, changes={"home_goals": ["None", "3"], "notes": ["", "x"]})
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+    assert '<span class="diff-old">—</span> → <span class="diff-new">3</span>' in html
+    assert "None" not in html.split("<tbody>")[1]
+
+    (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
+    assert ": — → 3" in row[5]
+    assert "None" not in row[5]
+
+
+@pytest.mark.parametrize(
+    "query", [{"to": "9999-12-31"}, {"from": "0001-01-01"}, {"from": "9999-12-31"}]
+)
+def test_extreme_dates_are_no_bound(host_client, tournament, team, query):
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save(update_fields=["timezone"])
+    LogEntry.objects.all().delete()
+    log_team(team)
+    for name in ("activity", "activity_csv"):
+        response = host_client.get(activity_url(tournament, name), query)
+        assert response.status_code == 200
+    page = host_client.get(activity_url(tournament), query)
+    expected = 0 if query == {"from": "9999-12-31"} else 1
+    assert page.context["page_obj"].paginator.count == expected
+
+
+@pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
+def test_csv_safe_guards_formula_prefixes(prefix):
+    from core.views.activity import _csv_safe
+
+    assert _csv_safe(f"{prefix}cmd") == f"'{prefix}cmd"
+    assert _csv_safe("plain") == "plain"
+
+
+def test_deleted_actor_falls_back_to_stored_email(host_client, tournament, team):
+    gone = UserFactory(email="gone@example.test")
+    match = MatchFactory(stage__league=team.league)
+    LogEntry.objects.all().delete()
+    log_team(team, actor=gone)
+    log_change(
+        match,
+        action=UPDATE,
+        actor=gone,
+        changes={"home_goals": ["1", "2"]},
+        extra={"via_token": {"id": 7, "match": "IR#1:3"}},
+    )
+    LogEntry.objects.update(actor_email=gone.email)
+    gone.delete()
+    assert not LogEntry.objects.filter(actor__isnull=False).exists()
+
+    html = host_client.get(activity_url(tournament)).content.decode()
+    assert "Referee app link for IR#1:3 (issued by gone@example.test)" in html
+    assert '<td data-label="Who">gone@example.test</td>' in html
+    assert "System" not in html.split("<tbody>")[1]

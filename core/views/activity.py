@@ -30,7 +30,7 @@ def _action(entry) -> tuple[str, str]:
 
 def _csv_safe(value: str) -> str:
     """Stop spreadsheets from running user-typed names that start like formulas."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@") else value
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 class Echo:
@@ -57,6 +57,7 @@ class ActivityListView(_ActivityMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         flt = self.activity_filter
         fk_names = {}
+        tz = ZoneInfo(self.tournament.timezone)
         ctx["rows"] = [
             {
                 "entry": entry,
@@ -64,7 +65,7 @@ class ActivityListView(_ActivityMixin, ListView):
                 "action": _action(entry),
                 "kind": entry.content_type.name,
                 # Only updates show a diff; skip the per-FK lookups for the rest.
-                "changes": change_rows(entry, fk_names) if entry.action == UPDATE else [],
+                "changes": change_rows(entry, fk_names, tz=tz) if entry.action == UPDATE else [],
             }
             for entry in ctx["page_obj"]
         ]
@@ -84,7 +85,7 @@ class ActivityCsvView(_ActivityMixin, View):
             yield writer.writerow(CSV_COLUMNS)
             for entry in self.get_queryset().iterator(chunk_size=500):
                 changes = "; ".join(
-                    f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names)
+                    f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
                 )
                 yield writer.writerow(
                     [
