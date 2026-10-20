@@ -215,6 +215,20 @@
         alert("Top level must be a JSON array of blocks.");
         return;
       }
+      // normalizeBlocks would crash on a null block or question and turn a
+      // missing or non-list `questions` into [], so the next save would drop
+      // those questions; keep such JSON in the raw editor instead. Same rule
+      // as `_builder_can_load` in rescue/documents.py.
+      const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const loadable = parsed.every(
+        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
+      );
+      if (!loadable) {
+        alert(
+          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."
+        );
+        return;
+      }
       blocks = normalizeBlocks(parsed);
       blocksListEl.style.display = "";
       root.querySelector("[data-add-block]").style.display = "";
