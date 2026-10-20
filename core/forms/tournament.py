@@ -1,4 +1,5 @@
 import datetime
+import json
 import re
 
 from django import forms
@@ -237,13 +238,21 @@ _STAGE_TYPE_CHOICES = [
     (STAGE_TYPE_SINGLE_ELIM, "Single elimination"),
 ]
 
+# Suggested stage names, used while the host hasn't typed one.
+_STAGE_DEFAULT_NAMES = {
+    STAGE_TYPE_ROUND_ROBIN: "Group stage",
+    STAGE_TYPE_SWISS: "Swiss",
+    STAGE_TYPE_SINGLE_ELIM: "Knockout",
+}
+
 
 class StageForm(forms.ModelForm):
     """Stage name + type, plus the type's value on the one-to-one ``SoccerStageConfig``.
 
     ``league`` / ``order`` / ``league_app`` are set by the view and ``status`` by
     the fixture pipeline. Only the config field matching ``stage_type`` is
-    required; ``save()`` writes it and nulls the other two.
+    required; ``save()`` writes it and nulls the other two. On create, a blank
+    ``name`` falls back to the type's suggested name.
     """
 
     stage_type = forms.ChoiceField(
@@ -279,6 +288,20 @@ class StageForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        name = self.fields["name"]
+        name.help_text = (
+            "A stage is one phase of the league, such as Swiss or knockout; "
+            "its rounds are created inside it."
+        )
+        if self.instance.pk is None:
+            # Suggest a name on create only; an edit keeps the stored name required.
+            name.required = False
+            # stage_config_toggle.js swaps the suggestion while the name is untouched;
+            # a re-rendered (bound) form shows the host's submitted name, so no swap.
+            if not self.is_bound:
+                name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
+            stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
+            self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
         if self.is_bound:
             # Drop the other types' values (stale JS-hidden inputs) before field
             # validation, or an invalid one would block a submit on a hidden field.
@@ -295,6 +318,12 @@ class StageForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        if (
+            self.instance.pk is None
+            and not cleaned.get("name")
+            and cleaned.get("stage_type") in _STAGE_DEFAULT_NAMES
+        ):
+            cleaned["name"] = _STAGE_DEFAULT_NAMES[cleaned["stage_type"]]
         field = _STAGE_TYPE_CONFIG_FIELD.get(cleaned.get("stage_type"))
         # A field that failed its own validation is absent from cleaned_data;
         # don't stack a misleading "required" error on top.
@@ -306,12 +335,25 @@ class StageForm(forms.ModelForm):
             self._check_swiss_rounds_feasible(cleaned[field])
         return cleaned
 
-    def _check_swiss_rounds_feasible(self, swiss_rounds):
+    def check_entry_count(self, entry_count):
+        """Check Swiss rounds for a new stage the view fills with ``entry_count`` teams.
+
+        Called by the view under its lock, after ``is_valid()``; returns whether the
+        form is still valid.
+        """
+        rounds = self.cleaned_data.get("swiss_rounds")
+        if self.cleaned_data.get("stage_type") == STAGE_TYPE_SWISS and rounds is not None:
+            self._check_swiss_rounds_feasible(rounds, entry_count)
+        return not self.errors
+
+    def _check_swiss_rounds_feasible(self, swiss_rounds, n=None):
         # Only checkable once the stage has >= 2 active entries; before that the
-        # fixture generator is the gate, as in SoccerStageConfig.clean().
-        if self.instance.pk is None:
-            return
-        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+        # fixture generator is the gate, as in SoccerStageConfig.clean(). A new
+        # stage has none unless the view passes the count it will enter.
+        if n is None:
+            if self.instance.pk is None:
+                return
+            n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n >= 2 and swiss_rounds > max_rounds_for(n):
             self.add_error(
                 "swiss_rounds",
