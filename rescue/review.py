@@ -981,6 +981,15 @@ def _review_questions(league, allowed_block_ids=None):
     ]
 
 
+def _with_has_files(documents):
+    """Annotate ``has_files``: file questions are stored as
+    ``RescueDocumentFile`` rows, not in ``answers``, so an upload-only
+    submission still counts as a submission in the review lists."""
+    return documents.annotate(
+        has_files=models.Exists(RescueDocumentFile.objects.filter(document=models.OuterRef("pk")))
+    )
+
+
 class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
     """Every team in the league with a document submission, plus this
     reviewer's own progress on each. Every reviewer sees every team's
@@ -995,7 +1004,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
     def get(self, request, *args, **kwargs):
         league = _require_rescue_league(self.league)
         documents = (
-            RescueTeamDocument.objects.filter(profile__team__league=league)
+            _with_has_files(RescueTeamDocument.objects.filter(profile__team__league=league))
             .select_related("profile__team")
             .order_by("profile__team__name")
         )
@@ -1096,7 +1105,9 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
         groups = []
         for league in leagues:
             team_ids = _covered_team_ids(user, league)
-            documents = RescueTeamDocument.objects.filter(profile__team__league=league)
+            documents = _with_has_files(
+                RescueTeamDocument.objects.filter(profile__team__league=league)
+            )
             if team_ids is not None:
                 documents = documents.filter(profile__team_id__in=team_ids)
             rows = []

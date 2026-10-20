@@ -27,7 +27,7 @@
               <tr>
                 <td>{{ row.team.name }}</td>
                 <td>
-                  {% if row.document.answers %}<span class="pill accent">Has answers</span>
+                  {% if row.document.answers or row.document.has_files %}<span class="pill accent">Has answers</span>
                   {% else %}<span class="pill mute">No submission</span>{% endif %}
                 </td>
                 <td>

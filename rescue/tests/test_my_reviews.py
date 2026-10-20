@@ -9,6 +9,7 @@ from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
+    RescueDocumentFileFactory,
     RescueDocumentReviewerFactory,
     RescueDocumentReviewFactory,
     RescueReviewAssignmentFactory,
@@ -88,6 +89,26 @@ def test_draft_review_shows_as_draft(client):
     client.force_login(user)
 
     assert _rows(client.get(_my_reviews_url(tournament))) == [("RSC", "Alpha", "draft")]
+
+
+def test_file_only_submission_is_not_shown_as_missing(client, settings, tmp_path):
+    """File questions are stored as ``RescueDocumentFile`` rows, not in
+    ``answers``: an upload-only submission still counts, on this page and on
+    the per-league queue it links to."""
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    _team, document = _team_with_document(league, "Alpha")
+    RescueDocumentFileFactory(document=document)
+    client.force_login(_reviewer(league))
+    queue_url = reverse(
+        "rescue:document_review_queue", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+
+    for url in (_my_reviews_url(tournament), queue_url):
+        response = client.get(url)
+        assert b"Has answers" in response.content, url
+        assert b"No submission" not in response.content, url
 
 
 def test_team_scoped_assignment_limits_rows_to_assigned_teams(client):
