@@ -502,6 +502,14 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 200
     assert resp.context["assigned_block_titles"] == []
+    # The Assignments screen is host-only: point the reviewer at a host
+    # instead of linking them to a page that would 403.
+    assert b"ask a host to assign you" in resp.content
+    assignments = reverse(
+        "rescue:document_review_assignments",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+    assert assignments.encode() not in resp.content
 
 
 def test_form_assignment_exists_elsewhere_unassigned_true_zero_questions_status_200(client):

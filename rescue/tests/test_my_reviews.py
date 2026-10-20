@@ -170,8 +170,13 @@ def test_landing_documents_card_points_reviewers_at_my_reviews(client):
     content = client.get(landing).content
     assert admin.encode() not in content
     assert content.count(mine) == 2  # sidebar entry + Documents card
+    # The card's text matches where it leads: reviewing, not configuring.
+    assert b"Review the team documents assigned to you" in content
+    assert b"assign reviewers" not in content
 
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     content = client.get(landing).content
     assert admin.encode() in content
     assert mine not in content
+    assert b"assign reviewers" in content
+    assert b"Review the team documents assigned to you" not in content
