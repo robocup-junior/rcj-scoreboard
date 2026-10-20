@@ -210,6 +210,34 @@ def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, l
     assert mia.conflicts.count() == 1
 
 
+def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, league, vis):
+    mia = _existing_mia(tournament, league, vis)
+    # The file has no active, leagues, windows or cannot_host columns.
+    _upload(host_client, tournament, "Mia,Schulz,7", header="first_name,last_name,position")
+    assert host_client.session[_stash_key(tournament)]["columns"] == [
+        "first_name",
+        "last_name",
+        "position",
+    ]
+
+    # Hand edits between preview and confirm, on fields the file never had.
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    extra = datetime.datetime.combine(tournament.start_date, datetime.time(18, 0), tzinfo=tz)
+    mia.availability.create(starts_at=extra, ends_at=extra + datetime.timedelta(hours=1))
+    mia.league_eligibilities.filter(league=vis).delete()
+    mia.conflicts.all().delete()
+    mia.active = False
+    mia.save()
+
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.position == 7
+    assert mia.active is False
+    assert mia.availability.count() == 2
+    assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
+    assert mia.conflicts.count() == 0
+
+
 def test_assignment_conflict_detected_at_confirm(host_client, tournament, league, stage):
     mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     day = _day(tournament)

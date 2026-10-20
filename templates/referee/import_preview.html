@@ -98,6 +98,7 @@
     var box = document.getElementById("confirm-overwrite");
     var go = document.getElementById("import-go");
     if (box && go) {
+      go.disabled = !box.checked;  // a browser may restore the box ticked
       box.addEventListener("change", function () { go.disabled = !box.checked; });
     }
   })();

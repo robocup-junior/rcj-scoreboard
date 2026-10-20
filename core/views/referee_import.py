@@ -3,7 +3,6 @@
 import datetime
 import logging
 import zoneinfo
-from datetime import UTC
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -48,6 +47,14 @@ _ERROR_LABELS = {
     "name": "Name",
     "assignments": "Match assignments",
     "__all__": "Row",
+}
+# ``ParsedRow.data`` key -> the file column that supplies it.
+_COLUMN_OF = {
+    "active": "active",
+    "position": "position",
+    "league_ids": "eligible_leagues",
+    "windows": "available_windows",
+    "conflict_team_ids": "cannot_host",
 }
 _MAX_PROBLEMS_SHOWN = 3
 
@@ -131,8 +138,6 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
         context = _preview_context(self, display_rows, parsed.summary)
         if not context["has_errors"]:
             self.request.session[_session_key_for(self.tournament)] = {
-                "tournament_pk": self.tournament.pk,
-                "uploaded_at": datetime.datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -143,6 +148,7 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
                     for row in parsed.rows
                 ],
                 "summary": parsed.summary,
+                "columns": sorted(parsed.columns),
                 "overwrite_count": parsed.summary["update"],
                 "preview_rows": display_rows,
             }
@@ -181,7 +187,7 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         request.session.pop(key)
         try:
             with transaction.atomic():
-                self.apply(stash["rows"])
+                self.apply(stash["rows"], set(stash["columns"]))
         except _ImportAborted as exc:
             return self.fail(f"Import aborted: {exc} No rows were committed.")
         except IntegrityError:
@@ -206,7 +212,7 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
         )
         return redirect(self.url("tournament:referee_list"))
 
-    def apply(self, rows):
+    def apply(self, rows, columns):
         # Serialise concurrent confirms on this tournament, then re-check everything
         # that could have changed since the preview before writing a single row.
         Tournament.objects.select_for_update().get(pk=self.tournament.pk)
@@ -222,7 +228,8 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             referee = referees.get(row["existing_pk"])
             if referee is None:
                 raise _ImportAborted(f"{_full_name(row['data'])} was deleted after the preview.")
-            problems.extend(assignment_problems(referee, row["data"]))
+            data = self.effective_data(referee, row["data"], columns)
+            problems.extend(assignment_problems(referee, data))
         if problems:
             shown = "; ".join(problems[:_MAX_PROBLEMS_SHOWN])
             more = len(problems) - _MAX_PROBLEMS_SHOWN
@@ -251,28 +258,51 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             # An overwrite keeps ``notes`` and ``user``; everything else comes from the file.
             referee.first_name = data["first_name"]
             referee.last_name = data["last_name"]
-            referee.active = data["active"]
-            referee.position = data["position"]
             is_new = referee.pk is None
+            # A column the file lacks leaves that field as it is now, not as it was at preview.
+            if is_new or "active" in columns:
+                referee.active = data["active"]
+            if is_new or "position" in columns:
+                referee.position = data["position"]
             referee.save()
-            self.replace_children(referee, data, is_new=is_new)
+            self.replace_children(referee, data, columns, is_new=is_new)
 
     @staticmethod
-    def replace_children(referee, data, *, is_new):
-        if not is_new:
+    def effective_data(referee, data, columns):
+        """``data`` with every absent column read from the locked referee, as it is now."""
+        current = {
+            "active": referee.active,
+            "position": referee.position,
+            "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
+            "windows": [
+                [start.isoformat(), end.isoformat()]
+                for start, end in referee.availability.values_list("starts_at", "ends_at")
+            ],
+            "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
+        }
+        return {
+            **data,
+            **{key: value for key, value in current.items() if _COLUMN_OF[key] not in columns},
+        }
+
+    @staticmethod
+    def replace_children(referee, data, columns, *, is_new):
+        if is_new or "eligible_leagues" in columns:
             referee.league_eligibilities.all().delete()
+            for league_id in data["league_ids"]:
+                RefereeLeagueEligibility.objects.create(referee=referee, league_id=league_id)
+        if is_new or "available_windows" in columns:
             referee.availability.all().delete()
+            for start, end in data["windows"]:
+                RefereeAvailability.objects.create(
+                    referee=referee,
+                    starts_at=datetime.datetime.fromisoformat(start),
+                    ends_at=datetime.datetime.fromisoformat(end),
+                )
+        if is_new or "cannot_host" in columns:
             referee.conflicts.all().delete()
-        for league_id in data["league_ids"]:
-            RefereeLeagueEligibility.objects.create(referee=referee, league_id=league_id)
-        for start, end in data["windows"]:
-            RefereeAvailability.objects.create(
-                referee=referee,
-                starts_at=datetime.datetime.fromisoformat(start),
-                ends_at=datetime.datetime.fromisoformat(end),
-            )
-        for team_id in data["conflict_team_ids"]:
-            RefereeTeamConflict.objects.create(referee=referee, team_id=team_id)
+            for team_id in data["conflict_team_ids"]:
+                RefereeTeamConflict.objects.create(referee=referee, team_id=team_id)
 
     def fail(self, message):
         logger.warning(

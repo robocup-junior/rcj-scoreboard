@@ -55,6 +55,8 @@ class ParsedImport:
     rows: list[ParsedRow]
     file_errors: list[str]
     summary: dict
+    # Referee import: the columns the file has, so absent ones can be left unchanged.
+    columns: frozenset[str] = frozenset()
 
 
 def _file_error(*messages: str) -> ParsedImport:

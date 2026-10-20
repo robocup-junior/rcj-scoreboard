@@ -148,7 +148,7 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     rows = _validate_and_classify(records, set(header), tournament, tz)
     counts = Counter(row.action for row in rows)
     summary = {action: counts[action] for action in ("create", "update", "error")}
-    return ParsedImport(rows=rows, file_errors=[], summary=summary)
+    return ParsedImport(rows=rows, file_errors=[], summary=summary, columns=frozenset(header))
 
 
 def _load_json(text: str):
