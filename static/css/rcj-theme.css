@@ -720,6 +720,7 @@ textarea.form-control { line-height: 1.5; }
 .setup-step-body { flex: 1; min-width: 0; }
 .setup-step-title { font-weight: 500; color: var(--ink); display: flex; gap: 8px; align-items: center; }
 .setup-step-hint { color: var(--mute); margin-top: 2px; }
+.setup-step-hint strong { color: var(--ink-2); font-weight: 600; }
 .setup-step-count { color: var(--mute); font-size: 12px; }
 
 /* Start grid: a row of action panels (landing page) */

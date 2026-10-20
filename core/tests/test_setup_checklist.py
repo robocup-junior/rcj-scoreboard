@@ -21,6 +21,8 @@ def test_new_tournament_has_nothing_done_and_blocked_league_steps(tournament):
     assert not any(step.done for step in steps.values())
     assert steps["fields"].url is None
     assert steps["stages"].url is None
+    assert steps["fields"].blocked_by == steps["stages"].blocked_by == "Add a league first."
+    assert steps["leagues"].blocked_by == ""
     assert not steps["referees"].required
     assert not is_complete(list(steps.values()))
 
@@ -59,6 +61,14 @@ class TestDashboard:
     def test_only_hosts_see_it(self, client_for, tournament, role, shown):
         body = client_for(role).get(self._url(tournament)).content
         assert (b"Get set up" in body) is shown
+
+    def test_blocked_steps_say_what_unlocks_them(self, client_for, tournament):
+        body = client_for("host").get(self._url(tournament)).content.decode()
+        assert body.count("Add a league first.") == 2
+
+    def test_unblocked_steps_drop_the_hint(self, client_for, tournament, league):
+        body = client_for("host").get(self._url(tournament)).content.decode()
+        assert "Add a league first." not in body
 
     def test_hidden_once_complete(self, client_for, tournament, league):
         FieldFactory(tournament=tournament)
