@@ -228,7 +228,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
     def post(self, request, *args, **kwargs):
         form = MailComposeForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
-            return render(request, self.template_name, self._context(form))
+            return render(request, self.template_name, self._context(form), status=400)
 
         teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
@@ -377,7 +377,7 @@ class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
             template.save()
             messages.success(request, "Template created.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(form))
+        return render(request, self.template_name, self._context(form), status=400)
 
 
 class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
@@ -413,7 +413,7 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Template saved.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(template, form))
+        return render(request, self.template_name, self._context(template, form), status=400)
 
 
 class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):

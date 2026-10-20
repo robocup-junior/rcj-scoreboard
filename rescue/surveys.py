@@ -381,7 +381,7 @@ class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateVie
             survey = form.save()
             return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
         ctx = self.get_context_data(create_form=form)
-        return self.render_to_response(ctx)
+        return self.render_to_response(ctx, status=400)
 
 
 # ---------------------------------------------------------------------------

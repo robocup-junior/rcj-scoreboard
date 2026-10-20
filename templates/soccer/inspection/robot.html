@@ -10,9 +10,7 @@
     </div>
     <form method="post" novalidate class="panel-body">
       {% csrf_token %}
-      {% if form.non_field_errors %}
-        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-      {% endif %}
+      {% include "_error_summary.html" %}
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}

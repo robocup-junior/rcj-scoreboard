@@ -114,7 +114,7 @@ class TestPreviewConfirm:
 
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "no resolvable country" in resp.content.decode()
         assert SESSION_KEY not in client.session
 

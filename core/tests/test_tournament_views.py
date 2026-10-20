@@ -187,7 +187,7 @@ class TestTournamentCreateView:
         before = Tournament.objects.count()
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region, **overrides))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert Tournament.objects.count() == before
 
     def test_slug_race_re_renders_instead_of_500(
@@ -196,7 +196,7 @@ class TestTournamentCreateView:
         monkeypatch.setattr(TournamentCreateForm, "save", _raise_integrity_error)
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
 

@@ -24,6 +24,7 @@
 
   {% if tab == "csv" %}
     <div class="panel-body">
+      {% include "_error_summary.html" with form=csv_form %}
       <h3 class="h5">Step 1: valid names</h3>
       <p class="muted">Fill a CSV with columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as ISO <code>YYYY-MM-DDTHH:MM</code>). Valid names for this stage:</p>
       <div class="meta-row" style="flex-wrap:wrap;">
@@ -59,6 +60,7 @@
       <form method="post" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="generate">
+        {% include "_error_summary.html" with form=generator_form %}
         <div class="row g-3">
           <div class="col-md-6">
             <label class="form-label">Teams</label>
@@ -105,12 +107,6 @@
             {{ generator_form.schedule_mode }}
           </div>
         </div>
-        {% if generator_form.non_field_errors or generator_form.errors %}
-          <div class="alert alert-danger mt-3">
-            {% for error in generator_form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
-            {% for field in generator_form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
-          </div>
-        {% endif %}
         <button type="submit" class="btn btn-primary mt-3">Generate schedule</button>
       </form>
     </div>

@@ -6,7 +6,16 @@ from django.shortcuts import get_object_or_404
 from django.views.generic.edit import DeleteView
 
 
-class FormPageMixin:
+class FailedSaveStatusMixin:
+    """``form_invalid`` re-renders with 400 so a failed save is not mistaken for success."""
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        response.status_code = 400
+        return response
+
+
+class FormPageMixin(FailedSaveStatusMixin):
     """Context for ``crud/form.html``: ``form_title``, ``submit_label``, ``cancel_url``.
 
     Subclasses set ``submit_label`` and implement ``get_form_title()`` (and
@@ -33,12 +42,6 @@ class FormPageMixin:
         ctx["cancel_url"] = self.get_cancel_url()
         ctx["breadcrumbs"] = self.get_breadcrumbs()
         return ctx
-
-    def form_invalid(self, form):
-        """Re-render with 400 so a failed save is not mistaken for success."""
-        response = super().form_invalid(form)
-        response.status_code = 400
-        return response
 
 
 class UniqueRaceMixin:

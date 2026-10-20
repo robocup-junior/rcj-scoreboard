@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import FormView
 
+from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
 from core.models import League, Region
@@ -77,7 +78,7 @@ def _build_params(data, raw_slug, region_slug):
     )
 
 
-class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
+class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     template_name = "catigoal/import_form.html"
     form_class = CatigoalImportForm
 

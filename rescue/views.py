@@ -515,7 +515,9 @@ class RescueMapEditorView(EditorRequiredMixin, StageScopedMixin, View):
                 pk=stage.pk,
                 map_pk=map_.pk,
             )
-        return render(request, self._template_name(stage), self._context(stage, map_, form))
+        return render(
+            request, self._template_name(stage), self._context(stage, map_, form), status=400
+        )
 
     def _context(self, stage, map_, form):
         is_maze = _is_maze_stage(stage)
@@ -806,7 +808,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         form = RescueScheduleGeneratorForm(request.POST, stage=stage)
         if not form.is_valid():
             ctx = self.get_context_data(generator_form=form, tab="generator")
-            return self.render_to_response(ctx)
+            return self.render_to_response(ctx, status=400)
         data = form.cleaned_data
         tz = _tournament_tz(self.tournament)
         start_time = data["start_time"]
@@ -829,7 +831,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         except ValueError as exc:
             form.add_error(None, str(exc))
             ctx = self.get_context_data(generator_form=form, tab="generator")
-            return self.render_to_response(ctx)
+            return self.render_to_response(ctx, status=400)
 
         preview = [
             {
@@ -855,7 +857,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         form = RescueCsvImportForm(request.POST, request.FILES)
         if not form.is_valid():
             ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx)
+            return self.render_to_response(ctx, status=400)
         raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
         reader = csv.DictReader(io.StringIO(raw))
         base_columns = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
@@ -866,7 +868,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 "CSV must have columns: " + ", ".join(sorted(expected)),
             )
             ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx)
+            return self.render_to_response(ctx, status=400)
 
         tz = _tournament_tz(self.tournament)
         preview = []
@@ -893,7 +895,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         if errors:
             form.add_error("file", " ".join(errors[:5]))
             ctx = self.get_context_data(csv_form=form, tab="csv")
-            return self.render_to_response(ctx)
+            return self.render_to_response(ctx, status=400)
 
         request.session[self._session_key(stage)] = preview
         messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")

@@ -416,13 +416,16 @@ class TestRecording:
             assert inspection.result == result
             assert inspection.measurements.get(criterion_key=crit).passed is False
         else:
-            assert resp.status_code == 200
+            assert resp.status_code == 400
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
 
     def test_missing_result_rerenders(self, editor_client, profile, team):
         resp = editor_client.post(robot_url(team), {"crit_weight_g": "1400"})
-        assert resp.status_code == 200
+        assert resp.status_code == 400
+        page = html(resp)
+        assert "data-error-summary" in page
+        assert '<a href="#id_result" class="alert-link">' in page
         assert not Inspection.objects.exists()
 
     def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):

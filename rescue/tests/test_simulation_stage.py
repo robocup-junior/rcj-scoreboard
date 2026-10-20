@@ -285,7 +285,7 @@ def test_csv_import_missing_map_column_still_required_for_line_stage(client):
         _url("stage_schedule", tournament, stage.league, pk=stage.pk),
         {"action": "import_csv", "file": upload},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must have columns" in resp.content
 
 

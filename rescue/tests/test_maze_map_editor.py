@@ -290,7 +290,7 @@ def test_maze_map_editor_blocks_save_without_start_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200  # re-rendered with a validation error, not redirected
+    assert resp.status_code == 400  # re-rendered with a validation error, not redirected
     assert b"starting tile" in resp.content.lower()
     map_.refresh_from_db()
     assert map_.name != "Maze Final"  # nothing was persisted
@@ -307,7 +307,7 @@ def test_maze_map_editor_rejects_victim_sharing_a_black_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"can&#x27;t share a cell" in resp.content or b"can't share a cell" in resp.content
 
 
@@ -322,7 +322,7 @@ def test_maze_map_editor_rejects_black_and_checkpoint_on_same_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"black and a checkpoint" in resp.content
 
 
@@ -396,7 +396,7 @@ def test_maze_map_editor_rejects_victim_on_tile_with_active_elevator(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"floor transition" in resp.content
 
 

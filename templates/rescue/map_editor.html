@@ -55,12 +55,7 @@
         </div>
       </div>
 
-      {% if form.non_field_errors or form.errors %}
-        <div class="alert alert-danger">
-          {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
-          {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
-        </div>
-      {% endif %}
+      {% include "_error_summary.html" %}
 
       <div class="map-editor-workbench">
         <aside class="map-editor-side map-editor-floors-panel">

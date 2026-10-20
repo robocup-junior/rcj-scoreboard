@@ -813,7 +813,7 @@ def test_generator_rejects_mismatched_rounds_and_maps(client):
             "schedule_mode": "scrambled",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must match" in resp.content
     assert RescueRun.objects.filter(stage=stage).count() == 0
 
@@ -871,7 +871,7 @@ def test_csv_import_rejects_missing_columns(client):
         _schedule_url(tournament, stage.league, stage),
         {"action": "import_csv", "file": upload},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must have columns" in resp.content
 
 

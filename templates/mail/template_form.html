@@ -16,9 +16,7 @@
 <div class="panel">
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-    {% endif %}
+    {% include "_error_summary.html" %}
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}

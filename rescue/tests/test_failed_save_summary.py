@@ -1,0 +1,113 @@
+"""#257: rescue forms show the "Not saved" summary and return 400 on a failed save."""
+
+import io
+import json
+
+import pytest
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import TournamentFactory
+from rescue.constants import RESCUE_STAGE_TYPE_MAZE
+from rescue.models import RescueRun
+from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
+from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_post_data
+from rescue.tests.test_views import (
+    _cms_map_definition,
+    _map_editor_url,
+    _member,
+    _run_stage,
+    _schedule_url,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def _assert_not_saved(response, field_id):
+    html = response.content.decode()
+    assert response.status_code == 400
+    assert "data-error-summary" in html
+    assert "Not saved" in html
+    if field_id:
+        assert f'<a href="#{field_id}" class="alert-link">' in html
+
+
+def _login(client, tournament, role=TournamentMembership.Role.HOST):
+    client.force_login(_member(tournament, role))
+
+
+def test_line_map_editor_save(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, width=4, length=4)
+    _login(client, tournament)
+    definition = _cms_map_definition()
+    response = client.post(
+        _map_editor_url(tournament, stage.league, stage, map_),
+        {
+            "action": "save",
+            "name": "",
+            "width": definition["width"],
+            "length": definition["length"],
+            "height": definition["height"],
+            "duration_seconds": definition["duration"],
+            "live_victims": 0,
+            "dead_victims": 0,
+            "definition_json": json.dumps(definition),
+        },
+    )
+    _assert_not_saved(response, "id_name")
+
+
+def test_maze_map_editor_save(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE)
+    map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
+    _login(client, tournament)
+    response = client.post(
+        _map_editor_url(tournament, stage.league, stage, map_),
+        _editor_post_data(_cms_maze_map_definition(), name=""),
+    )
+    _assert_not_saved(response, "id_name")
+
+
+def test_schedule_generator(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    response = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
+    _assert_not_saved(response, "id_teams")
+
+
+def test_schedule_csv_import(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    upload = io.BytesIO(b"Round,Team\nR1,TeamA\n")
+    upload.name = "bad.csv"
+    response = client.post(
+        _schedule_url(tournament, stage.league, stage), {"action": "import_csv", "file": upload}
+    )
+    _assert_not_saved(response, "id_file")
+
+
+def test_simulation_judge(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _simulation_stage(tournament)
+    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    response = client.post(
+        _judge_url(tournament, stage.league, stage, run),
+        {"score": "", "minutes": 1, "seconds": 0},
+    )
+    _assert_not_saved(response, "id_score")
+
+
+def test_survey_list_create(client):
+    tournament = TournamentFactory(is_public=False)
+    _login(client, tournament)
+    response = client.post(
+        reverse("rescue:survey_list", kwargs={"slug": tournament.slug}), {"name": ""}
+    )
+    _assert_not_saved(response, "id_name")

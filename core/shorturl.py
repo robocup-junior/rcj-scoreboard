@@ -140,7 +140,7 @@ class ShortLinkCreateView(SiteAdminRequiredMixin, View):
             link.save()
             messages.success(request, "Short link created.")
             return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(form))
+        return render(request, self.template_name, self._context(form), status=400)
 
 
 class ShortLinkEditView(SiteAdminRequiredMixin, View):
@@ -161,7 +161,7 @@ class ShortLinkEditView(SiteAdminRequiredMixin, View):
             form.save()
             messages.success(request, "Short link saved.")
             return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(link, form))
+        return render(request, self.template_name, self._context(link, form), status=400)
 
 
 class ShortLinkDeleteView(SiteAdminRequiredMixin, View):
