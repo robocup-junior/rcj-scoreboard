@@ -165,7 +165,7 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             teams_by_league=list(groups.items()),
             total_count=total,
             state=state,
-            chips=filter_chips(self.filter_spec, active, ctx.get("next_url")),
+            chips=filter_chips(self.filter_spec, active),
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             country_choices=[(code, countries.name(code)) for code in self.country_codes],
             inspection_choices=list(INSPECTION_LABELS.items()),

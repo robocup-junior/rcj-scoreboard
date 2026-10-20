@@ -13,7 +13,7 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 
-from core.csv_import import MAX_ROWS, ParsedImport, ParsedRow, _file_error
+from core.csv_import import _EXTRA_CELLS_KEY, MAX_ROWS, ParsedImport, ParsedRow, _file_error
 from core.models import League, Team
 from soccer.models import (
     Match,
@@ -36,9 +36,6 @@ COLUMNS = (
     "cannot_host",
 )
 REQUIRED_COLUMNS = ("first_name", "last_name")
-
-# ``csv.DictReader`` restkey equivalent: cells beyond the header width land here.
-_EXTRA_CELLS_KEY = "__extra__"
 
 _NAME_MAX_LENGTH = 100
 _POSITION_MAX = 2_147_483_647  # PostgreSQL integer ceiling
