@@ -673,7 +673,8 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
             .exists()
         ):
             raise PermissionDenied(
-                "Only editors and hosts of the target tournament can save maps there."
+                "Only editors and hosts of the target tournament, its region admins "
+                "and site admins can save maps there."
             )
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)

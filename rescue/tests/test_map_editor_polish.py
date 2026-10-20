@@ -11,7 +11,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
+from core.tests.factories import RegionAdminFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
@@ -96,6 +96,26 @@ def test_save_as_copies_across_tournaments_when_caller_can_edit_target(client):
     assert RescueMap.objects.filter(stage=target_stage, name="Cross-tournament copy").exists()
 
 
+def test_save_as_lets_target_region_admin_copy_in(client):
+    # The 403 message names region admins, so a region admin of the target
+    # (with no membership there) must get through.
+    source_tournament = TournamentFactory(is_public=False)
+    target_tournament = TournamentFactory(is_public=False)
+    source_stage = _run_stage(source_tournament)
+    target_stage = _run_stage(target_tournament)
+    map_ = RescueMapFactory(stage=source_stage, definition=_cms_map_definition())
+    user = _member(source_tournament, TournamentMembership.Role.HOST)
+    RegionAdminFactory(user=user, region=target_tournament.region)
+    client.force_login(user)
+
+    resp = client.post(
+        _save_as_url(source_tournament, source_stage.league, source_stage, map_),
+        {"name": "Region admin copy", "target_stage": target_stage.pk},
+    )
+    assert resp.status_code in (302, 303)
+    assert RescueMap.objects.filter(stage=target_stage, name="Region admin copy").exists()
+
+
 def test_save_as_rejects_when_caller_cannot_edit_target_tournament(client):
     source_tournament = TournamentFactory(is_public=False)
     target_tournament = TournamentFactory(is_public=False)
@@ -111,7 +131,10 @@ def test_save_as_rejects_when_caller_cannot_edit_target_tournament(client):
     )
     assert resp.status_code == 403
     body = resp.content.decode()
-    assert "Only editors and hosts of the target tournament can save maps there." in body
+    assert (
+        "Only editors and hosts of the target tournament, its region admins "
+        "and site admins can save maps there."
+    ) in body
     assert target_tournament.name not in body
     assert not RescueMap.objects.filter(stage=target_stage).exists()
 
