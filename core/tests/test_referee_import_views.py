@@ -290,3 +290,23 @@ def test_template_download():
     assert tuple(rows[0]) == COLUMNS
     assert len(rows) == 3
     assert all(len(row) == len(COLUMNS) for row in rows)
+
+
+def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tournament, stage):
+    from soccer.assignments import assign_referee
+
+    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    match = MatchFactory(
+        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=30)
+    )
+    assign_referee(match, mia)  # no window, no eligibility: invalid before the import
+
+    response = _upload(
+        host_client, tournament, "Mia,Schulz,", header="first_name,last_name,cannot_host"
+    )
+    assert b"Match assignments" not in response.content
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert "Import complete: 0 created, 1 overwritten." in _flash(response), _flash(response)

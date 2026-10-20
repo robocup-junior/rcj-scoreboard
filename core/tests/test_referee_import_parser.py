@@ -574,3 +574,40 @@ def test_cannot_host_unknown_part_of_comma_list_is_named(tournament, league):
     TeamFactory(league=league, name="Robonauts")
     (row,) = _parse(tournament, 'Mia,Schulz,,,,,"Robonauts, Nope"').rows
     assert row.errors["cannot_host"] == 'unknown team "Nope"'
+
+
+# --- only problems the file introduces block ---------------------------------------
+
+
+@pytest.fixture
+def assigned_without_checks(tournament, league, stage):
+    """Mia is assigned to IR#1:5 by the Assign button, which skips the availability and
+    eligibility checks: she has no windows and no leagues, so the assignment is already
+    "invalid" before any import."""
+    from soccer.assignments import assign_referee
+
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
+    )
+    match = MatchFactory(
+        stage=stage, code="IR#1:5", scheduled_start=start, duration=datetime.timedelta(minutes=30)
+    )
+    assign_referee(match, ref)
+    return ref, match
+
+
+def test_preexisting_assignment_problems_do_not_block(tournament, assigned_without_checks):
+    (row,) = _parse(tournament, "Mia,Schulz,", header="first_name,last_name,eligible_leagues").rows
+    assert (row.action, row.errors) == ("update", {})
+
+
+def test_only_the_problem_the_file_introduces_blocks(tournament, league, assigned_without_checks):
+    ref, _ = assigned_without_checks
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    # She still has no window (pre-existing); the file now also drops IR (new).
+    (row,) = _parse(tournament, "Mia,Schulz,", header="first_name,last_name,eligible_leagues").rows
+    assert row.action == "error"
+    assert row.errors["assignments"] == (
+        "Mia Schulz is assigned to IR#1:5 but would no longer be eligible for IR"
+    )

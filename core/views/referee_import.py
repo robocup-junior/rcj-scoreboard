@@ -16,6 +16,7 @@ from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import League, Team, Tournament
 from core.referee_import import (
     assignment_problems,
+    current_data,
     format_window,
     normalize_name,
     parse_referee_file,
@@ -228,8 +229,9 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             referee = referees.get(row["existing_pk"])
             if referee is None:
                 raise _ImportAborted(f"{_full_name(row['data'])} was deleted after the preview.")
-            data = self.effective_data(referee, row["data"], columns)
-            problems.extend(assignment_problems(referee, data))
+            current = current_data(referee)
+            data = self.effective_data(row["data"], current, columns)
+            problems.extend(assignment_problems(referee, data, current))
         if problems:
             shown = "; ".join(problems[:_MAX_PROBLEMS_SHOWN])
             more = len(problems) - _MAX_PROBLEMS_SHOWN
@@ -268,18 +270,8 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             self.replace_children(referee, data, columns, is_new=is_new)
 
     @staticmethod
-    def effective_data(referee, data, columns):
+    def effective_data(data, current, columns):
         """``data`` with every absent column read from the locked referee, as it is now."""
-        current = {
-            "active": referee.active,
-            "position": referee.position,
-            "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
-            "windows": [
-                [start.isoformat(), end.isoformat()]
-                for start, end in referee.availability.values_list("starts_at", "ends_at")
-            ],
-            "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
-        }
         return {
             **data,
             **{key: value for key, value in current.items() if _COLUMN_OF[key] not in columns},

@@ -392,7 +392,9 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     assignments = _scheduled_assignments([r.existing_pk for r in updates])
     for row in updates:
         referee = existing[row.existing_pk]
-        problems = _problems(referee, assignments.get(referee.pk, []), row.data)
+        problems = _problems(
+            referee, assignments.get(referee.pk, []), row.data, state.current(referee)
+        )
         if problems:
             row.errors["assignments"] = "; ".join(problems)
             row.action = "error"
@@ -434,6 +436,15 @@ class _ExistingState:
             referee_id__in=referee_pks
         ).values_list("referee_id", "team_id"):
             self.team_ids[referee_id].append(team_id)
+
+    def current(self, referee: Referee) -> dict:
+        """The referee as stored today, in the shape of ``ParsedRow.data``."""
+        return {
+            "active": referee.active,
+            "league_ids": list(self.league_ids[referee.pk]),
+            "windows": [[s.isoformat(), e.isoformat()] for s, e in self.windows[referee.pk]],
+            "conflict_team_ids": list(self.team_ids[referee.pk]),
+        }
 
 
 def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Lookups, tz) -> None:
@@ -496,13 +507,42 @@ def _scheduled_assignments(referee_pks: list[int]) -> dict[int, list[MatchRefere
     return grouped
 
 
-def assignment_problems(referee: Referee, data: dict) -> list[str]:
-    """Why ``data`` would break the referee's scheduled match assignments (same rules as
-    ``MatchReferee._first_problem``); empty when the overwrite is safe."""
-    return _problems(referee, _scheduled_assignments([referee.pk]).get(referee.pk, []), data)
+def current_data(referee: Referee) -> dict:
+    """The referee as stored now (read from the database), in the shape of ``ParsedRow.data``."""
+    return {
+        "active": referee.active,
+        "position": referee.position,
+        "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
+        "windows": [
+            [start.isoformat(), end.isoformat()]
+            for start, end in referee.availability.values_list("starts_at", "ends_at")
+        ],
+        "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
+    }
 
 
-def _problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> list[str]:
+def assignment_problems(referee: Referee, data: dict, current: dict | None = None) -> list[str]:
+    """How ``data`` would break the referee's scheduled match assignments (same rules as
+    ``MatchReferee._first_problem``); empty when the overwrite is safe.
+
+    Only problems the overwrite introduces count: the Assign button and the catigoal
+    import skip these checks, so an assignment may already break them today.
+    """
+    if current is None:
+        current = current_data(referee)
+    assignments = _scheduled_assignments([referee.pk]).get(referee.pk, [])
+    return _problems(referee, assignments, data, current)
+
+
+def _problems(
+    referee: Referee, assignments: list[MatchReferee], data: dict, current: dict
+) -> list[str]:
+    """Problems under ``data`` minus those that already hold under ``current``."""
+    existing = set(_all_problems(referee, assignments, current))
+    return [p for p in _all_problems(referee, assignments, data) if p not in existing]
+
+
+def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> list[str]:
     name = f"{referee.first_name} {referee.last_name}"
     windows = [
         (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
