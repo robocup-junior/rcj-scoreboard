@@ -386,7 +386,12 @@ class _ModuleFormView(EditorRequiredMixin, TournamentScopedMixin, View):
                 messages.success(self.request, self.success_message(module))
                 return redirect(self.get_success_url())
             form.add_error("mac_address", ModuleForm.DUPLICATE_MAC_ERROR)
-        return render(self.request, self.template_name, self.get_context_data(form=form))
+        return render(
+            self.request,
+            self.template_name,
+            self.get_context_data(form=form),
+            status=200 if data is None else 400,
+        )
 
     def get(self, request, *args, **kwargs):
         return self.render_form()

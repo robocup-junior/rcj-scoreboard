@@ -159,7 +159,7 @@ def test_edit_refuses_to_strand_an_assigned_referee(
         data.update(leagues=[assigned_league.pk])
         del data["active"]
     response = host_client.post(_url("referee_edit", tour, pk=referee.pk), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     referee.refresh_from_db()
     assert referee.active is True
     assert RefereeLeagueEligibility.objects.filter(referee=referee, league=assigned_league).exists()
@@ -234,7 +234,7 @@ def test_availability_create_outside_range_rerenders(host_client, tour, referee)
     response = host_client.post(
         _url("referee_availability_create", tour, pk=referee.pk), _window_data(tour, date=outside)
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert referee.availability.count() == 0
     errors = response.context["form"].errors.values()
     assert any("date range" in " ".join(errs) for errs in errors)

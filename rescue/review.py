@@ -373,12 +373,17 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
             return render(
-                request, self.template_name, self._context(league, errors=[f"Invalid JSON: {exc}"])
+                request,
+                self.template_name,
+                self._context(league, errors=[f"Invalid JSON: {exc}"]),
+                status=400,
             )
 
         errors = validate_review_blocks_payload(payload)
         if errors:
-            return render(request, self.template_name, self._context(league, errors=errors))
+            return render(
+                request, self.template_name, self._context(league, errors=errors), status=400
+            )
 
         sync_review_blocks(league, payload)
         messages.success(request, "Review configuration saved.")

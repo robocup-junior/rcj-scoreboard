@@ -34,6 +34,12 @@ class FormPageMixin:
         ctx["breadcrumbs"] = self.get_breadcrumbs()
         return ctx
 
+    def form_invalid(self, form):
+        """Re-render with 400 so a failed save is not mistaken for success."""
+        response = super().form_invalid(form)
+        response.status_code = 400
+        return response
+
 
 class UniqueRaceMixin:
     """Turn a concurrent-insert ``IntegrityError`` into a form error instead of a 500.

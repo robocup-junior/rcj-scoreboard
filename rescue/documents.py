@@ -633,7 +633,7 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
             return redirect(
                 "rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev
             )
-        return render(request, self.template_name, self._context(league, config, form))
+        return render(request, self.template_name, self._context(league, config, form), status=400)
 
     def _context(self, league, config, form):
         return {

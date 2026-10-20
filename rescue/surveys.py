@@ -414,7 +414,7 @@ class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Survey saved.")
             return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
-        return render(request, self.template_name, self._context(survey, form))
+        return render(request, self.template_name, self._context(survey, form), status=400)
 
     def _context(self, survey, form):
         return {"tournament": self.tournament, "survey": survey, "form": form}

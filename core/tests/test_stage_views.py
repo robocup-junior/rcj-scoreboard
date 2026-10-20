@@ -85,7 +85,7 @@ def test_create_writes_stage_and_soccer_config(host_client, league):
 def test_create_without_config_value_re_renders(host_client, league):
     url = _url("stage_create", league)
     response = host_client.post(url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert not league.stages.exists()
     assert not SoccerStageConfig.objects.exists()
 
@@ -211,7 +211,7 @@ def test_next_stage_round_robin_is_an_unseeded_draft(host_client, played):
 
 def test_next_stage_invalid_form_re_renders_without_creating(host_client, played):
     response = host_client.post(_next_url(played), {"name": "Finals", "stage_type": "single_elim"})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert played.league.stages.count() == 1
 
 

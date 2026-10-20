@@ -425,10 +425,33 @@ def test_host_gets_clear_error_for_malformed_questions_json(client):
             "questions_json": "{not valid",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
     survey.refresh_from_db()
     assert survey.questions == []
+
+
+def test_failed_survey_save_shows_summary_and_keeps_typed_json(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament, questions=[])
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    typed = '[{"type": "nonsense"'
+
+    resp = client.post(
+        _edit_url(tournament, survey),
+        {
+            "name": "X",
+            "opens_at": "2026-01-01T00:00",
+            "deadline": "2026-02-01T00:00",
+            "questions_json": typed,
+        },
+    )
+    html = resp.content.decode()
+
+    assert resp.status_code == 400
+    assert "data-error-summary" in html
+    assert '<a href="#id_questions_json" class="alert-link">Questions (JSON)</a>' in html
+    assert "[{&quot;type&quot;: &quot;nonsense&quot;</textarea>" in html
 
 
 def test_host_gets_clear_error_for_invalid_question_shape(client):
@@ -447,7 +470,7 @@ def test_host_gets_clear_error_for_invalid_question_shape(client):
             "questions_json": json.dumps(questions),
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"question_id" in resp.content
     survey.refresh_from_db()
     assert survey.questions == []
@@ -467,7 +490,7 @@ def test_host_gets_clear_error_for_deadline_before_opens_at(client):
             "questions_json": "[]",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Deadline must be after" in resp.content
 
 
