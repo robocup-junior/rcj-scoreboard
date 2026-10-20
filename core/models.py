@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from auditlog.registry import auditlog
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
@@ -14,6 +13,8 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
+
+from core.audit import audit_register
 
 
 def validate_timezone(value):
@@ -558,8 +559,15 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
-    auditlog.register(_model)
+for _model, _path in (
+    (Tournament, "self"),
+    (League, "tournament"),
+    (Stage, "league__tournament"),
+    (Team, "league__tournament"),
+    (StageEntry, "stage__league__tournament"),
+    (StageRound, "stage__league__tournament"),
+):
+    audit_register(_model, tournament=_path)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401

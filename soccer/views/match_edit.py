@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.audit import log_change
 from core.mixins import EditorRequiredMixin, HostRequiredMixin
 from core.models import League
 from core.scopes import can_edit_tournament
@@ -412,7 +413,7 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             )
             for token in tokens:
                 # The token model is not auditlog-registered and update() skips signals.
-                LogEntry.objects.log_create(
+                log_change(
                     token,
                     action=LogEntry.Action.UPDATE,
                     actor=request.user,

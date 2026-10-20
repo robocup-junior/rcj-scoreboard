@@ -133,7 +133,10 @@ def test_reopen_audit_entry_is_tagged(match, actor):
     reopen_match(match=match, actor=actor, submitted_version=pre_version)
 
     entry = LogEntry.objects.get(actor=actor)
-    assert entry.additional_data == {"event": "match_reopen"}
+    assert entry.additional_data == {
+        "event": "match_reopen",
+        "tournament_id": match.stage.league.tournament_id,
+    }
     assert "__action__" not in entry.changes_dict
     assert entry.changes_dict["status"][1] == Match.Status.SCHEDULED
     assert entry.changes_dict["version"][1] == str(pre_version + 1)

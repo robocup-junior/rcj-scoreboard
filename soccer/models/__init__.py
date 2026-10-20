@@ -1,7 +1,6 @@
 """Soccer models. Submodules group the tables by concern; import from here."""
 
-from auditlog.registry import auditlog
-
+from core.audit import audit_register, audit_scope
 from soccer.models.config import (
     _SOCCER_TYPE_FIELD,
     SOCCER_LEAGUE_APP,
@@ -62,14 +61,22 @@ __all__ = [
     "robot_photo_path",
 ]
 
-for model in (
-    Match,
-    ScheduleTemplate,
-    LeagueInspectionProfile,
-    Robot,
-    Module,
-    Inspection,
-    InspectionMeasurement,
-    RobotPhoto,
+for model, path in (
+    (Match, "stage__league__tournament"),
+    (ScheduleTemplate, "tournament"),
+    (LeagueInspectionProfile, "league__tournament"),
+    (Robot, "team__league__tournament"),
+    (Module, "tournament"),
+    (Inspection, "robot__team__league__tournament"),
+    (InspectionMeasurement, "inspection__robot__team__league__tournament"),
+    (RobotPhoto, "robot__team__league__tournament"),
+    (Referee, "tournament"),
+    (RefereeAvailability, "referee__tournament"),
+    (RefereeLeagueEligibility, "referee__tournament"),
+    (RefereeTeamConflict, "referee__tournament"),
+    (MatchReferee, "match__stage__league__tournament"),
 ):
-    auditlog.register(model)
+    audit_register(model, tournament=path)
+
+# Not auditlog-registered (revokes are bulk updates logged by hand), but scoped for log_change.
+audit_scope(MatchCapabilityToken, tournament="match__stage__league__tournament")
