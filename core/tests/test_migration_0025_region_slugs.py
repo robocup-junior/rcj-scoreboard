@@ -38,7 +38,6 @@ def test_copies_region_slugs_and_merges_duplicate_grants(old_apps):
     Region = old_apps.get_model("core", "Region")
     User = old_apps.get_model("core", "User")
     RegionAdmin = old_apps.get_model("core", "RegionAdmin")
-    Region.objects.filter(slug="global").delete()
     slovakia = Region.objects.create(name="Slovakia", slug="slovakia")
     # Not a slug in core.regions, but its name matches "Republic of Korea".
     korea = Region.objects.create(name="Republic of Korea", slug="korea")
@@ -48,7 +47,7 @@ def test_copies_region_slugs_and_merges_duplicate_grants(old_apps):
     other = User.objects.create(email="other@example.com")
     _tournament(old_apps, "sk-open", slovakia)
     _tournament(old_apps, "kr-open", korea)
-    RegionAdmin.objects.create(user=user, region=slovakia)
+    kept = RegionAdmin.objects.create(user=user, region=slovakia)
     RegionAdmin.objects.create(user=user, region=korea)
     RegionAdmin.objects.create(user=user, region=slovakia_by_name)
     RegionAdmin.objects.create(user=other, region=korea)
@@ -60,12 +59,16 @@ def test_copies_region_slugs_and_merges_duplicate_grants(old_apps):
         "sk-open": "slovakia",
         "kr-open": "republic-of-korea",
     }
-    grants = new_apps.get_model("core", "RegionAdmin").objects.values_list("user__email", "region")
+    NewRegionAdmin = new_apps.get_model("core", "RegionAdmin")
+    grants = NewRegionAdmin.objects.values_list("user__email", "region")
     assert sorted(grants) == [
         ("admin@example.com", "republic-of-korea"),
         ("admin@example.com", "slovakia"),
         ("other@example.com", "republic-of-korea"),
     ]
+    # The earliest of the two merged Slovakia grants is the one kept.
+    kept_after = NewRegionAdmin.objects.get(user__email="admin@example.com", region="slovakia")
+    assert kept_after.pk == kept.pk
 
 
 def test_unknown_region_stops_the_migration(old_apps):
