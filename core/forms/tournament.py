@@ -55,6 +55,11 @@ class TournamentCreateForm(forms.ModelForm):
             self.fields["region"].queryset = (
                 Region.objects.filter(admins__user=user).order_by("name").distinct()
             )
+        # Hooks for js/tournament_create.js. The browser-timezone default is
+        # fresh-form only, so a re-render keeps the zone the user picked.
+        self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
+        if not self.is_bound and not self.initial.get("timezone"):
+            self.fields["timezone"].widget.attrs["data-browser-timezone-default"] = ""
 
     def clean_region(self):
         region = self.cleaned_data["region"]

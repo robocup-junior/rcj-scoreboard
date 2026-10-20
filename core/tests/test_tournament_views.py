@@ -177,6 +177,28 @@ class TestTournamentCreateView:
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
 
+    def test_fresh_form_wires_slug_suggestion_and_browser_timezone(self, client, region_admin):
+        client.force_login(region_admin)
+        body = client.get(CREATE_URL).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" in body
+        assert b"js/tournament_create.js" in body
+
+    def test_re_render_keeps_slug_suggestion_but_not_timezone_default(
+        self, client, region_admin, tournament
+    ):
+        # The user already picked a timezone; the script must not overwrite it.
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, slug=tournament.slug)
+        body = client.post(CREATE_URL, payload).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" not in body
+
+    def test_update_form_has_no_create_hints(self):
+        form = TournamentUpdateForm(instance=TournamentFactory())
+        assert "data-slugify-from" not in form.fields["slug"].widget.attrs
+        assert "data-browser-timezone-default" not in form.fields["timezone"].widget.attrs
+
 
 def _update_payload(tournament, **overrides):
     fields = [
