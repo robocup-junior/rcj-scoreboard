@@ -1,7 +1,10 @@
 """Report (and with --repair create) ScheduleTemplates missing after bulk/raw writes."""
 
+from auditlog.models import LogEntry
 from django.core.management.base import BaseCommand
+from django.db import transaction
 
+from core.audit import created_changes, log_bulk
 from core.models import Tournament
 from soccer.models import ScheduleTemplate
 
@@ -27,14 +30,18 @@ class Command(BaseCommand):
         if not orphan_ids:
             self.stdout.write(self.style.SUCCESS("No orphans — all tournaments have a template."))
         elif repair:
-            # ignore_conflicts: a concurrent signal-path insert must not raise; the post-run
-            # count is the authoritative answer.
-            ScheduleTemplate.objects.bulk_create(
-                [ScheduleTemplate(tournament_id=pk) for pk in orphan_ids],
-                batch_size=500,
-                ignore_conflicts=True,
-            )
-            repaired = ScheduleTemplate.objects.filter(tournament_id__in=orphan_ids).count()
+            with transaction.atomic():
+                # ignore_conflicts: a concurrent signal-path insert must not raise; the
+                # post-run count is the authoritative answer.
+                ScheduleTemplate.objects.bulk_create(
+                    [ScheduleTemplate(tournament_id=pk) for pk in orphan_ids],
+                    batch_size=500,
+                    ignore_conflicts=True,
+                )
+                # ignore_conflicts leaves pks unset, so re-read the rows to log them.
+                created = list(ScheduleTemplate.objects.filter(tournament_id__in=orphan_ids))
+                log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
+            repaired = len(created)
             self.stdout.write(
                 self.style.SUCCESS(
                     f"Attempted {len(orphan_ids)} insert(s); "
