@@ -10,9 +10,12 @@ name: assign-linked-issues
 # code, which is what keeps that safe. It also runs on a GitHub-hosted runner,
 # not the persistent self-hosted one that executes PR code in ci.yml, so that
 # code can't wait around for this job's token.
+#
+# Linking an issue in the sidebar sends no event, so also rerun on every push
+# (synchronize); a sidebar link is picked up on the next push or edit.
 on:
   pull_request_target:
-    types: [opened, reopened, ready_for_review, edited]
+    types: [opened, reopened, ready_for_review, edited, synchronize]
 
 permissions:
   issues: write
