@@ -207,7 +207,8 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
     Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
-    rows the import never creates. Byes get no officials.
+    rows the import never creates. Byes get no officials. Returns the pks of the
+    matches whose officials changed.
     """
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
@@ -231,8 +232,11 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         existing[mr.match_id][mr.referee_id] = mr
 
     to_create, to_update, to_delete = [], [], []
+    changed = set()
     for match_pk, want in desired.items():
         current = existing.get(match_pk, {})
+        if {ref_pk: mr.role for ref_pk, mr in current.items()} != want:
+            changed.add(match_pk)
         to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
         for ref_pk, role in want.items():
             mr = current.get(ref_pk)
@@ -248,6 +252,7 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         MatchReferee.objects.bulk_create(to_create, batch_size=500)
     if to_update:
         MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
+    return changed
 
 
 @transaction.atomic
@@ -318,6 +323,7 @@ def commit_plan(plan, params, *, actor):
         )
 
     new_objs = []
+    bookkeeping_only = set()  # pks counted as SKIP that a referee change may promote
     counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
     now = djtz.now()
     for pm in plan.matches:
@@ -368,6 +374,7 @@ def commit_plan(plan, params, *, actor):
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.
             if obj.external_ref != ext:
                 Match.objects.filter(pk=obj.pk).update(external_ref=ext)
+            bookkeeping_only.add(obj.pk)
             counts[Action.SKIP] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
@@ -388,7 +395,11 @@ def commit_plan(plan, params, *, actor):
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
 
-    _sync_match_referees(plan, stage_by_key, referee_by_name)
+    # Officials live in MatchReferee, so a referee-only change updates the row
+    # without touching Match.version.
+    promoted = len(bookkeeping_only & _sync_match_referees(plan, stage_by_key, referee_by_name))
+    counts[Action.UPDATE] += promoted
+    counts[Action.SKIP] -= promoted
 
     return ImportResult(
         created={"matches": counts[Action.CREATE]},
