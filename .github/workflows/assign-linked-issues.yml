@@ -74,9 +74,14 @@ jobs:
               }
               if (issue.pull_request || issue.state !== 'open') continue;
               if (issue.assignees.some((a) => a.login === pr.user.login)) continue;
-              // GitHub silently skips users who cannot be assigned (e.g. no repo access).
-              await github.rest.issues.addAssignees({
+              // GitHub silently skips users who cannot be assigned (e.g. no repo
+              // access), so check the result instead of assuming it worked.
+              const { data: updated } = await github.rest.issues.addAssignees({
                 owner, repo, issue_number: number, assignees: [pr.user.login],
               });
-              core.info(`Assigned #${number} to ${pr.user.login}`);
+              if (updated.assignees.some((a) => a.login === pr.user.login)) {
+                core.info(`Assigned #${number} to ${pr.user.login}`);
+              } else {
+                core.warning(`GitHub did not assign #${number} to ${pr.user.login}; assign it by hand`);
+              }
             }
