@@ -144,10 +144,21 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
     assert gaps == {30}
 
 
-def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap():
-    """Day two starts at 01:30 + 1h wall clock = 02:30 on the spring-forward
-    day, which does not exist in Berlin. The preview (``isoformat``) and the
-    stored instant must agree on the local time."""
+@pytest.mark.parametrize(
+    ("first_day_start", "expected_day_two"),
+    [
+        # 01:30 + 1h lands on 02:30, which Berlin skips: move to 03:30.
+        ((1, 30), (3, 30)),
+        # 02:30 + 1h is 03:30, a real time: keep it.
+        ((2, 30), (3, 30)),
+    ],
+)
+def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap(
+    first_day_start, expected_day_two
+):
+    """Day two starts one hour after day one's clock time. On the
+    spring-forward day that target can be skipped; the preview
+    (``isoformat``) and the stored instant must agree on the local time."""
     berlin = ZoneInfo("Europe/Berlin")
     runs = generate_schedule(
         **_base_kwargs(
@@ -156,10 +167,10 @@ def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap():
             fields=["F1"],
             maps=["M1", "M2"],
             days=2,
-            start_time=datetime(2027, 3, 27, 1, 30, tzinfo=berlin),
+            start_time=datetime(2027, 3, 27, *first_day_start, tzinfo=berlin),
         )
     )
     day_two = next(r.start_time for r in runs if r.round_name == "R2")
     stored = datetime.fromisoformat(day_two.isoformat()).astimezone(berlin)
     assert stored.replace(tzinfo=None) == day_two.replace(tzinfo=None)
-    assert (stored.hour, stored.minute) == (3, 30)
+    assert (stored.hour, stored.minute) == expected_day_two

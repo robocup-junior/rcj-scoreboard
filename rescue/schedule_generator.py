@@ -163,9 +163,12 @@ def generate_schedule(
             next_day = next_day.replace(
                 hour=original_hour, minute=original_minute, second=0, microsecond=0
             )
-            # Wall-clock replace() can land in a spring-forward gap; stepping
-            # the last hour in elapsed time resolves it to a real instant.
-            start = _after(next_day, timedelta(hours=1))
+            start = next_day + timedelta(hours=1)
+            if start.tzinfo is not None:
+                # The wall-clock target can fall in a spring-forward gap; a
+                # UTC round trip moves it to the real instant the stored run
+                # will have, so the preview and the saved run agree.
+                start = start.astimezone(UTC).astimezone(start.tzinfo)
             day_count += 1
 
     return runs
