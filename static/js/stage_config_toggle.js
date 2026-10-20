@@ -16,6 +16,20 @@
     });
   }
 
+  // Swap the suggested name ([data-stage-name-defaults]) with the type, but
+  // only while the name is blank or still one of the suggestions.
+  const nameInput = document.querySelector("[data-stage-name-defaults]");
+  const defaults = nameInput ? JSON.parse(nameInput.dataset.stageNameDefaults) : {};
+  const suggestions = Object.values(defaults);
+
+  function syncName() {
+    const value = nameInput.value.trim();
+    if ((value === "" || suggestions.includes(value)) && defaults[select.value]) {
+      nameInput.value = defaults[select.value];
+    }
+  }
+
   select.addEventListener("change", sync);
+  if (nameInput) select.addEventListener("change", syncName);
   sync();
 })();
