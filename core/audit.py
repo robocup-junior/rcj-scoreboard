@@ -101,6 +101,9 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         obj,
         action=action,
         actor=actor,
+        # auditlog fills ``actor_email`` only for the request-bound actor, not an explicit
+        # one; without it Activity reads "System" once the account is deleted.
+        actor_email=getattr(actor, "email", None),
         changes=changes,
         additional_data={**extra, "tournament_id": tournament_id_for(obj)},
     )

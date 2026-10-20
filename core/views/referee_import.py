@@ -5,6 +5,7 @@ import logging
 import zoneinfo
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.views import View
@@ -27,6 +28,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
+from soccer.models.referee import check_window_in_tournament
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +221,8 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
     def apply(self, rows, columns):
         # Serialise concurrent confirms on this tournament, then re-check everything
         # that could have changed since the preview before writing a single row.
-        Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+        tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+        self.check_windows(tournament, rows, columns)
         updates = [row for row in rows if row["action"] == "update"]
         referees = {
             referee.pk: referee
@@ -275,6 +278,26 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             if changed:
                 referee.save()
             self.sync_children(referee, data, columns, is_new=is_new)
+
+    @staticmethod
+    def check_windows(tournament, rows, columns):
+        """Windows were checked against the dates at preview; ``objects.create()`` skips
+        ``RefereeAvailability.clean()``, so check them again against the locked dates."""
+        for row in rows:
+            if row["action"] != "create" and "available_windows" not in columns:
+                continue
+            for start, end in row["data"]["windows"]:
+                try:
+                    check_window_in_tournament(
+                        tournament,
+                        datetime.datetime.fromisoformat(start),
+                        datetime.datetime.fromisoformat(end),
+                    )
+                except ValidationError:
+                    raise _ImportAborted(
+                        "Tournament dates changed since preview; an availability window for "
+                        f"{_full_name(row['data'])} is now outside them. Please re-upload."
+                    ) from None
 
     @staticmethod
     def effective_data(data, current, columns):

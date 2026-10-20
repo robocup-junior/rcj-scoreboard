@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from core.referee_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from soccer.models import Referee
+from soccer.models import Referee, RefereeAvailability
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -256,6 +256,26 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert any("Mia Schulz is assigned to" in m for m in _flash(response)), _flash(response)
     assert mia.availability.count() == availability_before
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, tournament, league):
+    day = _day(tournament)
+    _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
+    assert _stash_key(tournament) in host_client.session
+
+    # The tournament moves a month on between preview and confirm.
+    shift = datetime.timedelta(days=30)
+    tournament.start_date += shift
+    tournament.end_date += shift
+    tournament.save()
+
+    response = _confirm(host_client, tournament)
+    assert any(
+        "Tournament dates changed since preview" in m and "re-upload" in m for m in _flash(response)
+    ), _flash(response)
+    assert not Referee.objects.filter(tournament=tournament).exists()
+    assert not RefereeAvailability.objects.exists()
     assert _stash_key(tournament) not in host_client.session
 
 

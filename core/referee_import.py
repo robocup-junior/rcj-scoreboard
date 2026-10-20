@@ -68,11 +68,23 @@ def normalize_name(s: str) -> str:
     return " ".join(s.split()).casefold()
 
 
+class _NonexistentTime(ValueError):
+    """A wall-clock time the zone skips (the spring-forward gap)."""
+
+
 def _moment(date_text: str, time_text: str, tz: zoneinfo.ZoneInfo) -> datetime.datetime:
     hour, minute = time_text.split(":")
-    return datetime.datetime.combine(
-        datetime.date.fromisoformat(date_text), datetime.time(int(hour), int(minute)), tzinfo=tz
+    wall = datetime.datetime.combine(
+        datetime.date.fromisoformat(date_text), datetime.time(int(hour), int(minute))
     )
+    aware = wall.replace(tzinfo=tz)
+    # A skipped time does not survive the trip through UTC: it comes back an hour later.
+    # An ambiguous one (clocks go back) does survive and reads as its first occurrence.
+    if aware.astimezone(datetime.UTC).astimezone(tz).replace(tzinfo=None) != wall:
+        raise _NonexistentTime(
+            f'"{date_text} {wall:%H:%M}" doesn\'t exist in {tz.key} (clocks change)'
+        )
+    return aware
 
 
 def parse_windows(
@@ -93,11 +105,15 @@ def parse_windows(
                 start, end = _moment(start_day, start_time, tz), _moment(end_day, end_time, tz)
             else:
                 raise ValueError(item)
+        except _NonexistentTime as exc:
+            raise ValueError(f'Window "{item}": {exc}.') from None
         except ValueError:
             raise ValueError(f'Cannot read window "{item}". {_WINDOW_FORMAT}.') from None
-        if end < start:
+        # Aware datetimes sharing one tzinfo compare by wall clock; compare real instants.
+        start_utc, end_utc = start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)
+        if end_utc < start_utc:
             raise ValueError(f'Window "{item}" ends before it starts.')
-        if end == start:
+        if end_utc == start_utc:
             raise ValueError(f'Window "{item}" starts and ends at the same time.')
         windows.append((start, end))
     return windows

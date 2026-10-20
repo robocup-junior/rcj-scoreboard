@@ -119,6 +119,31 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
     assert entry.actor == actor
 
 
+def test_explicit_actor_email_outlives_the_account(tournament):
+    from core.activity import who_label
+    from core.audit import log_bulk, log_change
+
+    leagues = [LeagueFactory(tournament=tournament) for _ in range(2)]
+    actor = UserFactory(email="gone@example.test")
+    single = log_change(
+        leagues[0], action=LogEntry.Action.UPDATE, actor=actor, changes={"name": ["a", "b"]}
+    )
+    bulk = log_bulk(
+        leagues,
+        action=LogEntry.Action.UPDATE,
+        actor=actor,
+        changes_for=lambda _: {"name": ["a", "b"]},
+    )
+    assert LogEntry.objects.filter(pk__in=[single.pk, *(e.pk for e in bulk)]).count() == 3
+
+    actor.delete()
+
+    for entry in LogEntry.objects.filter(pk__in=[single.pk, *(e.pk for e in bulk)]):
+        assert entry.actor is None
+        assert entry.actor_email == "gone@example.test"
+        assert who_label(entry) == "gone@example.test"
+
+
 def test_freeze_logs_frozen_at(league):
     stage, entries = make_soccer_stage(entries=2, league=league, rr_legs=1)
     before = snapshot()

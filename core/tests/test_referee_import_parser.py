@@ -196,6 +196,40 @@ def test_windows_grammar(tournament):
             parse_windows(garbage, tz)
 
 
+def test_nonexistent_local_time_is_rejected():
+    tz = zoneinfo.ZoneInfo("Europe/Bratislava")  # 2026-03-29 02:00 jumps to 03:00
+    with pytest.raises(ValueError, match=r'"2026-03-29 02:30" doesn\'t exist in Europe/Bratislava'):
+        parse_windows("2026-03-29 02:30-04:00", tz)
+    with pytest.raises(ValueError, match=r'"2026-03-29 02:30" doesn\'t exist'):
+        parse_windows("2026-03-29 01:00 - 2026-03-29 02:30", tz)
+    # The edges of the gap are real times.
+    ((start, end),) = parse_windows("2026-03-29 01:59-03:00", tz)
+    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
+        minutes=1
+    )
+
+
+def test_overnight_window_across_dst_is_measured_in_real_time():
+    tz = zoneinfo.ZoneInfo("Europe/Bratislava")
+    ((start, end),) = parse_windows("2026-03-28 22:00 - 2026-03-29 06:00", tz)
+    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
+        hours=7
+    )
+    ((start, end),) = parse_windows("2026-10-24 22:00 - 2026-10-25 06:00", tz)
+    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
+        hours=9
+    )
+
+
+def test_nonexistent_time_surfaces_on_the_row(tournament):
+    tournament.timezone = "Europe/Bratislava"
+    tournament.start_date = datetime.date(2026, 3, 28)
+    tournament.end_date = datetime.date(2026, 3, 30)
+    (row,) = _parse(tournament, 'Mia,Schulz,,,,"2026-03-29 02:30-04:00",').rows
+    assert row.action == "error"
+    assert "doesn't exist in Europe/Bratislava" in row.errors["available_windows"]
+
+
 def test_window_errors_surface_on_the_row(tournament):
     day = _day(tournament)
     result = _parse(
