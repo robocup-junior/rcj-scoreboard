@@ -1,0 +1,78 @@
+name: assign-linked-issues
+
+# Opening a PR (draft included) is how someone starts work on an issue, so
+# assign every issue the PR links to the PR's author. "Linked" means GitHub's
+# closing references ("Closes #N" and friends, or a manual link in the PR
+# sidebar) plus "Refs #N" in the body.
+#
+# pull_request_target runs this file from the base branch with a token that
+# can write issues, also for PRs from forks. It never checks out or runs PR
+# code, which is what keeps that safe. It also runs on a GitHub-hosted runner,
+# not the persistent self-hosted one that executes PR code in ci.yml, so that
+# code can't wait around for this job's token.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, edited]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  assign:
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+
+            const numbers = new Set();
+            let after = null;
+            do {
+              const { repository } = await github.graphql(
+                `query($owner: String!, $repo: String!, $number: Int!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      closingIssuesReferences(first: 50, after: $after) {
+                        nodes { number repository { nameWithOwner } }
+                        pageInfo { hasNextPage endCursor }
+                      }
+                    }
+                  }
+                }`,
+                { owner, repo, number: pr.number, after },
+              );
+              const refs = repository.pullRequest.closingIssuesReferences;
+              for (const n of refs.nodes) {
+                if (n.repository.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
+              }
+              after = refs.pageInfo.hasNextPage ? refs.pageInfo.endCursor : null;
+            } while (after);
+            for (const m of (pr.body || '').matchAll(/\brefs?\s+#(\d+)/gi)) {
+              const n = Number(m[1]);
+              if (Number.isSafeInteger(n) && n > 0) numbers.add(n);
+            }
+
+            for (const number of numbers) {
+              let issue;
+              try {
+                ({ data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number }));
+              } catch (err) {
+                // A typo'd or deleted "Refs #N" shouldn't stop the other assignments.
+                if (err.status === 404 || err.status === 410) {
+                  core.warning(`#${number} not found, skipped`);
+                  continue;
+                }
+                throw err;
+              }
+              if (issue.pull_request || issue.state !== 'open') continue;
+              if (issue.assignees.some((a) => a.login === pr.user.login)) continue;
+              // GitHub silently skips users who cannot be assigned (e.g. no repo access).
+              await github.rest.issues.addAssignees({
+                owner, repo, issue_number: number, assignees: [pr.user.login],
+              });
+              core.info(`Assigned #${number} to ${pr.user.login}`);
+            }
