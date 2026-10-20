@@ -41,12 +41,29 @@
     </div>
 
     {% if run_state %}
-      {% for group_num, group_rows in run_state.standings_by_group.items %}
-        <div class="panel-subhead">Group {{ group_num }}</div>
-        {% include "soccer/standings/_table.html" with rows=group_rows cut=None only %}
-        {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
-      {% endfor %}
-      {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
+      {% if not run_state.total %}
+        <div class="panel-empty">
+          No fixtures yet for this stage, so there is nothing to rank.
+          {% if can_edit %}
+            <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+          {% endif %}
+        </div>
+      {% elif not has_results %}
+        <div class="panel-empty">
+          No results recorded yet. Standings fill in as matches are reported.
+          {% if can_enter_results %}
+            <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+          {% endif %}
+        </div>
+      {% endif %}
+      {% if has_results or run_state.standings_overall %}
+        {% for group_num, group_rows in run_state.standings_by_group.items %}
+          <div class="panel-subhead">Group {{ group_num }}</div>
+          {% include "soccer/standings/_table.html" with rows=group_rows cut=None only %}
+          {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
+        {% endfor %}
+        {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
+      {% endif %}
     {% else %}
       <div class="panel-empty">
         Nothing to show yet. Stages with completed or scheduled matches
