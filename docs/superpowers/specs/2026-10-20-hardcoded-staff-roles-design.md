@@ -28,9 +28,9 @@ Any staff grant or reviewer grant makes a private tournament visible; internal p
 | Role | Can |
 |---|---|
 | Rescue committee | everything in rescue: league setup, schedules, maps, documents and reviews, results incl. signed runs, undisclosed rankings; grants the other rescue roles |
-| Rescue judge | score runs (run edit, Line/Maze/Simulation judge, technical challenge); see the schedule and run list, rounds and fields, **finished** maps |
+| Rescue judge | score runs (run edit, Line/Maze/Simulation judge, technical challenge); see the run list. No map or field pages: the judge screen shows the run's map |
 | Field builder | **read-only finished maps** (list, map view, JSON, PDF without drafts); drafts 404; rounds, fields and schedule read |
-| Map designer | create, edit, import, delete maps incl. drafts; rounds and fields read |
+| Map designer | create, edit, import, delete maps incl. drafts |
 | Document reviewer | the review queue and form of one league (My reviews) |
 
 ### Soccer
@@ -40,7 +40,7 @@ Any staff grant or reviewer grant makes a private tournament visible; internal p
 | Soccer committee | everything in soccer: league setup, fixtures/Swiss/auto-place/advance, referees, inspection, results incl. reopening matches; grants the other soccer roles |
 | Scorekeeper | results desk: enter unsigned results for every match of the scope; stage progress |
 | Referee coordinator | referee roster and availability; assign/remove referees on matches |
-| Robot inspector | inspection desk: dashboard, scan, robot checks, modules, photos |
+| Robot inspector | inspection desk only: dashboard, scan, robot checks, modules, photos |
 
 Host-only stays: tournament settings, visibility and delete, league create/reorder, mail, cabinet, reservations, surveys, shared fields (venues), map Save-As into another tournament.
 

@@ -123,15 +123,9 @@ ROLES: dict[str, Role] = {
             "rescue.judge",
             Sport.RESCUE,
             "Rescue judge",
-            "Scores runs on the judge screen; sees the schedule and finished maps.",
-            frozenset(
-                {
-                    Cap.RESULTS_ENTER,
-                    Cap.SCHEDULE_VIEW,
-                    Cap.RESCUE_FIELDS_VIEW,
-                    Cap.RESCUE_MAPS_VIEW_READY,
-                }
-            ),
+            "Scores runs on the judge screen (it shows the run's map); sees the run list.",
+            # No map or field pages: the judge screen renders the run's map itself.
+            frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW}),
         ),
         Role(
             "rescue.field_builder",
@@ -147,7 +141,6 @@ ROLES: dict[str, Role] = {
             "Creates and edits maps, drafts included; marks them ready for the field builders.",
             frozenset(
                 {
-                    Cap.RESCUE_FIELDS_VIEW,
                     Cap.RESCUE_MAPS_VIEW_READY,
                     Cap.RESCUE_MAPS_VIEW_DRAFTS,
                     Cap.RESCUE_MAPS_EDIT,
@@ -189,7 +182,8 @@ ROLES: dict[str, Role] = {
             Sport.SOCCER,
             "Robot inspector",
             "Runs the inspection desk: scans robots, records checks, modules and photos.",
-            frozenset({Cap.SOCCER_INSPECT, Cap.SCHEDULE_VIEW}),
+            # The inspection desk is its own page; no stage progress needed.
+            frozenset({Cap.SOCCER_INSPECT}),
         ),
     ]
 }

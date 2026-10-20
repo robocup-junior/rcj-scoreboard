@@ -92,3 +92,21 @@ def test_league_committee_cannot_change_documents_of_another_league(client, stag
     assert listing.status_code == 200
     assert foreign_team.name not in listing.content.decode()
     assert client.post(url, {"team_pk": foreign_team.pk}).status_code == 403
+
+
+def test_judge_has_no_map_or_field_pages(client, stage):
+    RescueMapFactory(stage=stage, is_finished=True)
+    _login(client, stage, "rescue.judge")
+    slug = stage.league.tournament.slug
+
+    assert client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage))).status_code == 403
+    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
+    assert client.get(reverse("rescue:stage_runs", kwargs=_kwargs(stage))).status_code == 200
+
+
+def test_stage_map_count_hides_drafts_from_field_builders(client, stage):
+    RescueMapFactory(stage=stage, is_finished=True)
+    RescueMapFactory(stage=stage, is_finished=False)
+    _login(client, stage, "rescue.field_builder")
+    response = client.get(reverse("rescue:stage", kwargs=_kwargs(stage)))
+    assert response.context["map_count"] == 1

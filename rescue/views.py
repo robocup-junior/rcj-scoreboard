@@ -307,7 +307,11 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
-                ctx["map_count"] = stage.rescue_maps.count()
+                maps = stage.rescue_maps.all()
+                # Match the maps list: drafts are hidden from those who cannot see them.
+                if Cap.RESCUE_MAPS_VIEW_DRAFTS not in self.staff.caps(league):
+                    maps = maps.filter(is_finished=True)
+                ctx["map_count"] = maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         return ctx
