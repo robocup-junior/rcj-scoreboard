@@ -92,6 +92,14 @@ class TestSubmit:
         assert _review_url(req) in message.body
         assert other_admin.email not in message.to
 
+    @pytest.mark.parametrize("zone", ["UTC", "Europe/Berlin"])
+    def test_time_zone_starts_on_the_site_time_zone(self, client, settings, zone):
+        settings.TIME_ZONE = zone
+        client.force_login(UserFactory())
+        body = client.get(REQUEST_URL).content.decode()
+        assert f'<option value="{zone}" selected>' in body
+        assert '<option value="Africa/Abidjan" selected>' not in body
+
     def test_region_without_admins_notifies_site_admins(self, client, region, admin_user):
         client.force_login(UserFactory())
         client.post(REQUEST_URL, _request_payload(region))

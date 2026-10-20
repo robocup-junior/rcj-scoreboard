@@ -2,6 +2,7 @@ import datetime
 import re
 
 from django import forms
+from django.conf import settings
 from django.db import transaction
 
 from core.forms import TIMEZONE_CHOICES
@@ -93,6 +94,8 @@ class OrganizerRequestForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["region"].queryset = Region.objects.order_by("name")
+        # Without this the select opens on the alphabetically first zone (Africa/Abidjan).
+        self.fields["timezone"].initial = settings.TIME_ZONE
 
     def clean_slug(self):
         # Re-checked on approval; this catches the common clash early.
