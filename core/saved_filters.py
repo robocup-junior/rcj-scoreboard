@@ -14,6 +14,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 
 from core.models import League, UserPreference
+from core.nav import safe_next_url
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,12 @@ def _save(user, tournament, spec: FilterSpec, raws: dict) -> None:
 def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
     user = request.user
     authenticated = user.is_authenticated
-    state = FilterState(clear_url=f"{request.path}?clear=1")
+    # ``next`` is the Back link's round-trip, not a filter field: it is carried, never saved.
+    clear_params = {
+        "clear": 1,
+        **({"next": next_url} if (next_url := safe_next_url(request)) else {}),
+    }
+    state = FilterState(clear_url=f"{request.path}?{urlencode(clear_params)}")
 
     if request.GET.get("clear"):
         if authenticated:
@@ -108,11 +114,12 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     return clean
 
 
-def filter_chips(spec: FilterSpec, active: dict) -> list[dict]:
+def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
     """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
 
     A chip's remove link carries every other active value and the emptied field, so the request
     still names all of the spec's fields (a request carrying any of them is a full choice).
+    ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
     """
     chips = []
     for name, (label, text, _) in active.items():
@@ -120,6 +127,8 @@ def filter_chips(spec: FilterSpec, active: dict) -> list[dict]:
             other: "" if other == name else active[other][2] if other in active else ""
             for other in spec.fields
         }
+        if next_url:
+            params["next"] = next_url
         chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
     return chips
 

@@ -1,4 +1,4 @@
-{% load saved_filter_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name). #}
+{% load saved_filter_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name); next_url is optional. #}
 {# The form submits every field, so an emptied control reads as cleared; chip links do the same. #}
 <div class="fbar{% if state.restored %} restored{% endif %}">
   {% if state.restored or chips %}
@@ -14,6 +14,7 @@
     </div>
   {% endif %}
   <form class="fbar-row" method="get" data-saved-filter>
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
     {% include controls %}
     <button type="submit" class="btn btn-outline-secondary btn-sm" data-filter-submit>Filter</button>
     <span class="fbar-count">{{ count_label }}</span>

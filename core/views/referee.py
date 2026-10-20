@@ -101,7 +101,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             active["status"] = ("Status", STATUS_LABELS[values["status"]], values["status"])
         ctx.update(
             state=state,
-            chips=filter_chips(self.filter_spec, active),
+            chips=filter_chips(self.filter_spec, active, ctx.get("next_url")),
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             status_choices=list(STATUS_LABELS.items()),
             count_label=count_label(

@@ -288,3 +288,46 @@ def test_team_count_label(client_for, tournament, league):
     client = client_for("viewer")
     assert client.get(teams_url(tournament)).context["count_label"] == "2 teams"
     assert client.get(teams_url(tournament), {"q": "one"}).context["count_label"] == "1 of 2 teams"
+
+
+def _filter_bar(html):
+    """The filter bar alone: the page chrome also repeats the current URL."""
+    return html[
+        html.index('<div class="fbar') : html.index("</form>", html.index('<div class="fbar'))
+    ]
+
+
+def test_next_survives_filtering_on_the_referee_list(client_for, tournament, league, referees):
+    client = client_for("host")
+    url = referees_url(tournament)
+    back = "/t/somewhere/matches/"
+    client.get(url, {"league": league.pk, "q": "an", "status": "active", "next": back})
+
+    html = client.get(
+        url, {"league": league.pk, "q": "an", "status": "active", "next": back}
+    ).content.decode()
+    assert f'href="{back}">&larr; Back' in html
+    assert f'<input type="hidden" name="next" value="{back}">' in _filter_bar(html)
+    quoted = "next=%2Ft%2Fsomewhere%2Fmatches%2F"
+    bar = _filter_bar(html)
+    assert bar.count(quoted) == 4  # three chips and the clear link
+    assert f'href="?clear=1&amp;{quoted}"' in bar or f'href="{url}?clear=1&amp;{quoted}"' in bar
+
+    # ``next`` is a carried value, never a saved filter field.
+    (pref,) = UserPreference.objects.all()
+    assert set(pref.value) == {"league", "q", "status"}
+
+    # A bare restore with only ``next`` keeps the saved filter and the Back link.
+    restored = client.get(url, {"next": back})
+    assert referee_names(restored) == ["Ann"]
+    assert "Showing your saved filter" in restored.content.decode()
+    assert f'href="{back}">&larr; Back' in restored.content.decode()
+
+
+def test_unsafe_next_is_not_carried_by_the_filter_bar(client_for, tournament, league, referees):
+    html = (
+        client_for("host")
+        .get(referees_url(tournament), {"q": "an", "next": "https://evil.example/"})
+        .content.decode()
+    )
+    assert "evil.example" not in _filter_bar(html)
