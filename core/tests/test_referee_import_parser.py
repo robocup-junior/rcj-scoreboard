@@ -1,0 +1,544 @@
+import datetime
+import io
+import json
+import zoneinfo
+
+import pytest
+
+from core.referee_import import (
+    COLUMNS,
+    normalize_name,
+    parse_referee_file,
+    parse_windows,
+)
+from core.tests.factories import LeagueFactory, TeamFactory
+from soccer.models import Match
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
+    RefereeTeamConflictFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+HEADER = ",".join(COLUMNS)
+EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
+
+
+def _csv(*rows: str, header: str = HEADER) -> io.BytesIO:
+    return io.BytesIO((header + "\n" + "".join(f"{row}\n" for row in rows)).encode())
+
+
+def _parse(tournament, *rows: str, header: str = HEADER, filename: str = "refs.csv"):
+    return parse_referee_file(_csv(*rows, header=header), filename, tournament)
+
+
+def _day(tournament, offset=0) -> str:
+    return (tournament.start_date + datetime.timedelta(days=offset)).isoformat()
+
+
+def _tz(tournament):
+    return zoneinfo.ZoneInfo(tournament.timezone)
+
+
+@pytest.fixture
+def vis(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
+
+
+def test_valid_row_creates(tournament, league, vis):
+    team = TeamFactory(league=league, name="Robonauts")
+    day = _day(tournament)
+    result = _parse(
+        tournament,
+        f'Mia,Schulz,yes,2,IR; VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
+    )
+    assert result.file_errors == []
+    assert result.summary == {"create": 1, "update": 0, "error": 0}
+    (row,) = result.rows
+    assert (row.row_number, row.action, row.existing_pk, row.errors) == (2, "create", None, {})
+    tz = _tz(tournament)
+    d = tournament.start_date
+    expected_windows = [
+        [
+            datetime.datetime.combine(d, datetime.time(9), tzinfo=tz).isoformat(),
+            datetime.datetime.combine(d, datetime.time(12), tzinfo=tz).isoformat(),
+        ],
+        [
+            datetime.datetime.combine(d, datetime.time(13), tzinfo=tz).isoformat(),
+            datetime.datetime.combine(d, datetime.time(17), tzinfo=tz).isoformat(),
+        ],
+    ]
+    assert row.data == {
+        "first_name": "Mia",
+        "last_name": "Schulz",
+        "active": True,
+        "position": 2,
+        "league_ids": [league.pk, vis.pk],
+        "windows": expected_windows,
+        "conflict_team_ids": [team.pk],
+    }
+    json.dumps(row.data)  # the confirm step stashes it in the session
+
+
+def test_existing_name_is_update_case_and_space_insensitive(tournament):
+    jonas = RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
+    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Wéber")
+    result = _parse(tournament, "jonas,  weber,,,,,", "Jonas,Weber2,,,,,")
+    first, second = result.rows
+    assert (first.action, first.existing_pk) == ("update", jonas.pk)
+    assert (second.action, second.existing_pk) == ("create", None)
+    assert result.summary == {"create": 1, "update": 1, "error": 0}
+
+
+def test_accented_name_is_not_the_same_person(tournament):
+    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
+    (row,) = _parse(tournament, "Jonas,Wéber,,,,,").rows
+    assert (row.action, row.existing_pk) == ("create", None)
+
+
+def test_referee_of_another_tournament_is_not_matched(tournament):
+    RefereeFactory(first_name="Jonas", last_name="Weber")
+    (row,) = _parse(tournament, "Jonas,Weber,,,,,").rows
+    assert row.action == "create"
+
+
+def test_two_existing_matches_is_error(tournament):
+    RefereeFactory(tournament=tournament, first_name="Jonas", last_name="Weber")
+    RefereeFactory(tournament=tournament, first_name="jonas", last_name="weber")
+    (row,) = _parse(tournament, "Jonas,Weber,,,,,").rows
+    assert row.action == "error"
+    assert "2 referees" in row.errors["name"]
+
+
+def test_duplicate_name_in_file_is_error(tournament):
+    result = _parse(tournament, "Mia,Schulz,,,,,", "mia,  schulz,,,,,", "Other,Person,,,,,")
+    assert [r.action for r in result.rows] == ["error", "error", "create"]
+    assert result.rows[0].errors["name"] == "Duplicate of row(s) 3 in this file."
+    assert result.summary == {"create": 1, "update": 0, "error": 2}
+
+
+def test_required_names_and_lengths(tournament):
+    result = _parse(tournament, ",Ok,,,,,", "Mia,,,,,,", f"{'x' * 101},Ok,,,,,")
+    assert result.rows[0].errors == {"first_name": "Required."}
+    assert result.rows[1].errors == {"last_name": "Required."}
+    assert "Too long" in result.rows[2].errors["first_name"]
+
+
+def test_unknown_league_lists_valid_codes(tournament, league, vis):
+    (row,) = _parse(tournament, "Mia,Schulz,,,IR; XYZ,,").rows
+    assert row.action == "error"
+    assert row.errors["eligible_leagues"] == 'unknown league "XYZ". This tournament has IR, VIS'
+
+
+def test_league_codes_are_case_insensitive_and_deduplicated(tournament, league):
+    (row,) = _parse(tournament, "Mia,Schulz,,,ir; IR,,").rows
+    assert row.data["league_ids"] == [league.pk]
+
+
+def test_unknown_or_ambiguous_team(tournament, league, vis):
+    TeamFactory(league=league, name="Robonauts")
+    TeamFactory(league=league, name="Twins")
+    TeamFactory(league=vis, name="Twins")
+    TeamFactory(league=LeagueFactory(), name="Elsewhere")
+    result = _parse(
+        tournament,
+        "Mia,Schulz,,,,,Nope",
+        "Jon,Doe,,,,,Twins",
+        "Eve,Roe,,,,,Elsewhere",
+        "Ann,Poe,,,,,robonauts ; Twins x",
+    )
+    assert result.rows[0].errors["cannot_host"] == 'unknown team "Nope"'
+    assert result.rows[1].errors["cannot_host"] == 'ambiguous team "Twins": found in IR, VIS'
+    assert result.rows[2].errors["cannot_host"] == 'unknown team "Elsewhere"'
+    assert result.rows[3].errors["cannot_host"] == 'unknown team "Twins x"'
+
+
+def test_team_name_matching_ignores_case_and_spacing(tournament, league):
+    team = TeamFactory(league=league, name="Team  Alpha")
+    (row,) = _parse(tournament, "Mia,Schulz,,,,,team alpha").rows
+    assert row.data["conflict_team_ids"] == [team.pk]
+
+
+def test_windows_grammar(tournament):
+    tz = _tz(tournament)
+    day, next_day = _day(tournament), _day(tournament, 1)
+    d = tournament.start_date
+
+    def at(offset, hour, minute=0):
+        return datetime.datetime.combine(
+            d + datetime.timedelta(days=offset), datetime.time(hour, minute), tzinfo=tz
+        )
+
+    assert parse_windows(f"{day} 09:00-12:00", tz) == [(at(0, 9), at(0, 12))]
+    assert parse_windows(f"{day} 09:00 - 12:00 ;{day} 13:30-17:00;", tz) == [
+        (at(0, 9), at(0, 12)),
+        (at(0, 13, 30), at(0, 17)),
+    ]
+    assert parse_windows(f"{day} 22:00 - {next_day} 06:00", tz) == [(at(0, 22), at(1, 6))]
+    assert parse_windows(f"{day} 22:00-{next_day} 06:00", tz) == [(at(0, 22), at(1, 6))]
+    assert parse_windows("", tz) == []
+
+    with pytest.raises(ValueError, match="ends before it starts"):
+        parse_windows(f"{day} 17:00-09:00", tz)
+    with pytest.raises(ValueError, match="starts and ends at the same time"):
+        parse_windows(f"{day} 09:00-09:00", tz)
+    for garbage in (
+        "tomorrow morning",
+        f"{day} 9am-noon",
+        f"{day} 25:00-26:00",
+        "2026-02-30 09:00-10:00",
+    ):
+        with pytest.raises(ValueError, match=r"YYYY-MM-DD HH:MM-HH:MM"):
+            parse_windows(garbage, tz)
+
+
+def test_window_errors_surface_on_the_row(tournament):
+    day = _day(tournament)
+    result = _parse(
+        tournament,
+        f'Mia,Schulz,,,,"{day} 17:00-09:00",',
+        "Jon,Doe,,,,garbage,",
+        'Eve,Roe,,,,"2000-01-01 09:00-12:00",',
+        f'Ann,Poe,,,,"{day} 09:00-12:00",',
+    )
+    assert "ends before it starts" in result.rows[0].errors["available_windows"]
+    assert "YYYY-MM-DD HH:MM-HH:MM" in result.rows[1].errors["available_windows"]
+    assert "outside the tournament" in result.rows[2].errors["available_windows"]
+    assert result.rows[3].errors == {}
+
+
+def test_overnight_window_on_last_day_is_allowed(tournament):
+    last, after = _day(tournament, 2), _day(tournament, 3)
+    (row,) = _parse(tournament, f'Mia,Schulz,,,,"{last} 22:00 - {after} 06:00",').rows
+    assert row.errors == {}
+
+
+def test_blank_active_is_true_and_blank_position_is_none(tournament):
+    (row,) = _parse(tournament, "Mia,Schulz,,,,,").rows
+    assert row.data["active"] is True
+    assert row.data["position"] is None
+    assert row.data["league_ids"] == row.data["windows"] == row.data["conflict_team_ids"] == []
+
+
+@pytest.mark.parametrize(
+    "cell, expected",
+    [("yes", True), ("TRUE", True), ("1", True), ("no", False), ("False", False), ("0", False)],
+)
+def test_active_values(tournament, cell, expected):
+    (row,) = _parse(tournament, f"Mia,Schulz,{cell},,,,").rows
+    assert row.data["active"] is expected
+
+
+def test_bad_active_and_position(tournament):
+    result = _parse(tournament, "Mia,Schulz,maybe,,,,", "Jon,Doe,,0,,,", "Eve,Roe,,x,,,")
+    assert "yes/no" in result.rows[0].errors["active"]
+    assert "positive integer" in result.rows[1].errors["position"]
+    assert "positive integer" in result.rows[2].errors["position"]
+
+
+def test_bom_and_trailing_spaces_tolerated(tournament):
+    raw = ("﻿" + HEADER.replace(",", " , ") + "\n" + "  Mia , Schulz ,yes, 3 ,,,\n").encode()
+    result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
+    assert result.file_errors == []
+    (row,) = result.rows
+    assert (row.data["first_name"], row.data["last_name"], row.data["position"]) == (
+        "Mia",
+        "Schulz",
+        3,
+    )
+
+
+def test_only_required_columns_needed(tournament, league):
+    result = parse_referee_file(
+        io.BytesIO(b"first_name,last_name\nMia,Schulz\n"), "refs.csv", tournament
+    )
+    (row,) = result.rows
+    assert (row.action, row.errors) == ("create", {})
+
+
+def test_missing_columns_leave_existing_values_alone_on_update(tournament, league):
+    ref = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", active=False, position=4
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    avail = RefereeAvailabilityFactory(referee=ref)
+    conflict = RefereeTeamConflictFactory(referee=ref, team=TeamFactory(league=league))
+    result = parse_referee_file(
+        io.BytesIO(b"first_name,last_name\nMia,Schulz\n"), "r.csv", tournament
+    )
+    (row,) = result.rows
+    assert row.action == "update"
+    assert row.data["active"] is False
+    assert row.data["position"] == 4
+    assert row.data["league_ids"] == [league.pk]
+    assert row.data["conflict_team_ids"] == [conflict.team_id]
+    assert row.data["windows"] == [
+        [
+            avail.starts_at.astimezone(_tz(tournament)).isoformat(),
+            avail.ends_at.astimezone(_tz(tournament)).isoformat(),
+        ]
+    ]
+    assert row.diff == {}
+
+
+def test_update_diff_is_human_readable(tournament, league, vis):
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
+    old_team = TeamFactory(league=league, name="Robonauts")
+    TeamFactory(league=vis, name="Zed")
+    RefereeTeamConflictFactory(referee=ref, team=old_team)
+    day = _day(tournament)
+    result = _parse(
+        tournament,
+        f'Mia,Schulz,,,VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Zed',
+    )
+    (row,) = result.rows
+    assert row.action == "update"
+    assert row.diff == {
+        "eligible_leagues": "IR → VIS",
+        "available_windows": f"{day} 09:00-12:00 → {day} 09:00-12:00, {day} 13:00-17:00",
+        "cannot_host": "Robonauts (IR) → Zed (VIS)",
+    }
+
+
+def test_diff_omits_unchanged_and_shows_none(tournament, league):
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    (row,) = _parse(tournament, "Mia,Schulz,,,IR,,").rows
+    assert row.diff == {}
+    ref2 = RefereeFactory(tournament=tournament, first_name="Jon", last_name="Doe")
+    RefereeLeagueEligibilityFactory(referee=ref2, league=league)
+    (row,) = _parse(tournament, "Jon,Doe,,,,,").rows
+    assert row.diff == {"eligible_leagues": "IR → (none)"}
+
+
+def test_semicolon_separated_file_gives_one_file_error(tournament):
+    raw = b"first_name;last_name;active;position\nMia;Schulz;yes;1\n"
+    result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
+    assert result.file_errors == ["File looks semicolon-separated; save it as comma-separated CSV."]
+    assert (result.rows, result.summary) == ([], EMPTY_SUMMARY)
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
+        (b"first_name,active\nMia,yes\n", "Missing columns: last_name"),
+        (b"first_name,last_name,shoe_size\nMia,Schulz,42\n", "Unexpected columns: shoe_size"),
+        (b"first_name,last_name,first_name\nMia,Schulz,Mia\n", "Duplicate column(s): first_name"),
+    ],
+)
+def test_file_level_errors(tournament, raw, expected):
+    result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
+    assert result.rows == []
+    assert any(expected in e for e in result.file_errors)
+
+
+def test_too_many_rows_is_file_error(tournament):
+    rows = [f"A{i},B{i},,,,," for i in range(501)]
+    result = _parse(tournament, *rows)
+    assert result.file_errors == ["Too many rows (501). Max 500 per import."]
+
+
+def test_extra_cells_and_blank_rows(tournament):
+    result = _parse(tournament, "Mia,Schulz,,,,,,oops", ",,,,,,", "Jon,Doe,,,,,")
+    assert "extra cells" in result.rows[0].errors["__all__"]
+    assert [(r.row_number, r.data["first_name"]) for r in result.rows] == [(2, "Mia"), (4, "Jon")]
+
+
+def test_json_array_parsed_like_csv(tournament, league):
+    team = TeamFactory(league=league, name="Robonauts")
+    day = _day(tournament)
+    payload = [
+        {
+            "first_name": "Mia",
+            "last_name": "Schulz",
+            "active": False,
+            "position": 2,
+            "eligible_leagues": ["IR"],
+            "available_windows": [f"{day} 09:00-12:00"],
+            "cannot_host": ["Robonauts"],
+        },
+        {"first_name": "Jon", "last_name": "Doe"},
+    ]
+    result = parse_referee_file(io.BytesIO(json.dumps(payload).encode()), "refs.JSON", tournament)
+    assert result.file_errors == []
+    first, second = result.rows
+    assert first.action == "create"
+    assert first.data["active"] is False
+    assert first.data["position"] == 2
+    assert first.data["league_ids"] == [league.pk]
+    assert first.data["conflict_team_ids"] == [team.pk]
+    assert len(first.data["windows"]) == 1
+    assert (second.row_number, second.data["active"], second.data["position"]) == (3, True, None)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b'{"first_name": "Mia"}', b"[1, 2]", b"not json", b'"text"'],
+)
+def test_json_not_array_is_file_error(tournament, raw):
+    result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
+    assert len(result.file_errors) == 1
+    assert result.rows == []
+
+
+def test_json_unknown_key_is_file_error(tournament):
+    raw = json.dumps([{"first_name": "Mia", "last_name": "S", "shoe": 1}]).encode()
+    result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
+    assert result.file_errors == ["Unexpected columns: shoe"]
+
+
+def test_parser_writes_nothing(tournament, league):
+    from soccer.models import Referee
+
+    _parse(tournament, "Mia,Schulz,,,IR,,")
+    assert Referee.objects.count() == 0
+
+
+# --- assignment_problems -------------------------------------------------------------
+
+
+@pytest.fixture
+def assigned(tournament, league, stage):
+    """Mia is assigned to scheduled IR#1:3 and is valid for it in every respect."""
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
+    )
+    match = MatchFactory(
+        stage=stage, code="IR#1:3", scheduled_start=start, duration=datetime.timedelta(minutes=30)
+    )
+    MatchRefereeFactory(match=match, referee=ref)  # adds eligibility and a covering window
+    return ref, match
+
+
+def _file_row(tournament, window="09:00-12:00", leagues="IR", active="yes", teams=""):
+    day = _day(tournament)
+    return _parse(tournament, f'Mia,Schulz,{active},,{leagues},"{day} {window}",{teams}').rows[0]
+
+
+def test_assignment_problems_block_overwrite(tournament, assigned):
+    row = _file_row(tournament, leagues="")
+    assert row.action == "error"
+    assert row.errors["assignments"] == (
+        "Mia Schulz is assigned to IR#1:3 but would no longer be eligible for IR"
+    )
+
+
+def test_assignment_ok_when_file_keeps_everything(tournament, assigned):
+    row = _file_row(tournament)
+    assert (row.action, row.errors) == ("update", {})
+
+
+def test_assignment_problem_inactive(tournament, assigned):
+    row = _file_row(tournament, active="no")
+    assert row.action == "error"
+    assert row.errors["assignments"] == (
+        "Mia Schulz is assigned to IR#1:3 but would no longer be active"
+    )
+
+
+def test_assignment_problem_window_not_covering(tournament, assigned):
+    row = _file_row(tournament, window="13:00-17:00")
+    assert row.action == "error"
+    assert row.errors["assignments"] == (
+        f"Mia Schulz is assigned to IR#1:3 but would no longer be available "
+        f"{_day(tournament)} 10:00-10:30"
+    )
+
+
+def test_assignment_problem_window_must_cover_whole_match(tournament, assigned):
+    row = _file_row(tournament, window="09:00-10:20")
+    assert "no longer be available" in row.errors["assignments"]
+
+
+def test_assignment_problem_team_conflict(tournament, league, assigned):
+    _, match = assigned
+    row = _file_row(tournament, teams=match.home_team.name)
+    assert row.action == "error"
+    assert row.errors["assignments"] == (
+        f"Mia Schulz is assigned to IR#1:3 but would no longer be allowed to referee "
+        f"{match.home_team.name}"
+    )
+
+
+def test_completed_match_is_not_reported(tournament, assigned):
+    _, match = assigned
+    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    row = _file_row(tournament, leagues="", active="no")
+    assert (row.action, row.errors) == ("update", {})
+
+
+def test_assignment_problems_function_direct(tournament, league, assigned):
+    from core.referee_import import assignment_problems
+
+    ref, match = assigned
+    ok = {
+        "active": True,
+        "league_ids": [league.pk],
+        "windows": [
+            [
+                (match.scheduled_start - datetime.timedelta(hours=1)).isoformat(),
+                (match.scheduled_start + datetime.timedelta(hours=1)).isoformat(),
+            ]
+        ],
+        "conflict_team_ids": [],
+    }
+    assert assignment_problems(ref, ok) == []
+    bad = {**ok, "active": False, "league_ids": []}
+    assert assignment_problems(ref, bad) == [
+        "Mia Schulz is assigned to IR#1:3 but would no longer be active",
+        "Mia Schulz is assigned to IR#1:3 but would no longer be eligible for IR",
+    ]
+
+
+def test_assignment_check_uses_template_duration_when_match_has_none(tournament, league, stage):
+    from core.referee_import import assignment_problems
+
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(10, 0), tzinfo=_tz(tournament)
+    )
+    match = MatchFactory(stage=stage, code="IR#1:4", scheduled_start=start, duration=None)
+    RefereeAvailabilityFactory(
+        referee=ref,
+        starts_at=start - datetime.timedelta(hours=1),
+        ends_at=start + datetime.timedelta(hours=3),
+    )
+    RefereeLeagueEligibilityFactory(referee=ref, league=league)
+    from soccer.models import MatchReferee
+
+    MatchReferee.objects.create(match=match, referee=ref)
+    duration = tournament.schedule_template.default_match_duration
+    data = {
+        "active": True,
+        "league_ids": [league.pk],
+        "windows": [
+            [start.isoformat(), (start + duration - datetime.timedelta(minutes=1)).isoformat()]
+        ],
+        "conflict_team_ids": [],
+    }
+    assert len(assignment_problems(ref, data)) == 1
+    data["windows"][0][1] = (start + duration).isoformat()
+    assert assignment_problems(ref, data) == []
+
+
+def test_normalize_name():
+    assert normalize_name("  Jonas   WEBER ") == "jonas weber"
+    assert normalize_name("Wéber") == "wéber"
+
+
+def test_lookups_are_batched(tournament, league, django_assert_num_queries):
+    for i in range(10):
+        RefereeFactory(tournament=tournament, first_name=f"Ref{i}", last_name="Old")
+    rows = [f"Ref{i},Old,,,IR,," for i in range(10)] + [f"New{i},Ref,,,IR,," for i in range(10)]
+    # leagues, teams, referees, 3 existing-state tables, scheduled assignments
+    with django_assert_num_queries(7):
+        result = _parse(tournament, *rows)
+    assert result.summary == {"create": 10, "update": 10, "error": 0}

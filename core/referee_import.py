@@ -1,0 +1,518 @@
+"""Pure (no writes, no request) parser for the bulk referee-import CSV / JSON file."""
+
+from __future__ import annotations
+
+import csv
+import datetime
+import io
+import json
+import re
+import zoneinfo
+from collections import Counter, defaultdict
+from typing import IO
+
+from django.core.exceptions import ValidationError
+
+from core.csv_import import MAX_ROWS, ParsedImport, ParsedRow, _file_error
+from core.models import League, Team
+from soccer.models import (
+    Match,
+    MatchReferee,
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
+from soccer.models.referee import check_window_in_tournament
+from soccer.scheduling import effective_match_duration
+
+COLUMNS = (
+    "first_name",
+    "last_name",
+    "active",
+    "position",
+    "eligible_leagues",
+    "available_windows",
+    "cannot_host",
+)
+REQUIRED_COLUMNS = ("first_name", "last_name")
+
+# ``csv.DictReader`` restkey equivalent: cells beyond the header width land here.
+_EXTRA_CELLS_KEY = "__extra__"
+
+_NAME_MAX_LENGTH = 100
+_POSITION_MAX = 2_147_483_647  # PostgreSQL integer ceiling
+_TRUE = frozenset({"true", "yes", "y", "1"})
+_FALSE = frozenset({"false", "no", "n", "0"})
+
+_WINDOW_FORMAT = (
+    'Expected "YYYY-MM-DD HH:MM-HH:MM" or "YYYY-MM-DD HH:MM - YYYY-MM-DD HH:MM", separated by ";"'
+)
+_DATE = r"(\d{4}-\d{2}-\d{2})"
+_TIME = r"(\d{1,2}:\d{2})"
+_SAME_DAY_WINDOW = re.compile(rf"{_DATE}\s+{_TIME}\s*-\s*{_TIME}")
+_SPAN_WINDOW = re.compile(rf"{_DATE}\s+{_TIME}\s*-\s*{_DATE}\s+{_TIME}")
+
+# Values for a create row whose file has no such column; all JSON-safe for the session.
+_DEFAULTS = {
+    "active": True,
+    "position": None,
+    "league_ids": [],
+    "windows": [],
+    "conflict_team_ids": [],
+}
+
+
+def normalize_name(s: str) -> str:
+    """Case- and whitespace-insensitive key; accents are kept (Wéber is not Weber)."""
+    return " ".join(s.split()).casefold()
+
+
+def _moment(date_text: str, time_text: str, tz: zoneinfo.ZoneInfo) -> datetime.datetime:
+    hour, minute = time_text.split(":")
+    return datetime.datetime.combine(
+        datetime.date.fromisoformat(date_text), datetime.time(int(hour), int(minute)), tzinfo=tz
+    )
+
+
+def parse_windows(
+    text: str, tz: zoneinfo.ZoneInfo
+) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """``;``-separated availability windows as aware ``(start, end)`` pairs; ``ValueError`` if bad."""
+    windows = []
+    for item in text.split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            if m := _SAME_DAY_WINDOW.fullmatch(item):
+                day, start_time, end_time = m.groups()
+                start, end = _moment(day, start_time, tz), _moment(day, end_time, tz)
+            elif m := _SPAN_WINDOW.fullmatch(item):
+                start_day, start_time, end_day, end_time = m.groups()
+                start, end = _moment(start_day, start_time, tz), _moment(end_day, end_time, tz)
+            else:
+                raise ValueError(item)
+        except ValueError:
+            raise ValueError(f'Cannot read window "{item}". {_WINDOW_FORMAT}.') from None
+        if end < start:
+            raise ValueError(f'Window "{item}" ends before it starts.')
+        if end == start:
+            raise ValueError(f'Window "{item}" starts and ends at the same time.')
+        windows.append((start, end))
+    return windows
+
+
+def _format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    if start.date() == end.date():
+        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
+    return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
+
+
+def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> ParsedImport:
+    """``.json`` is an array of objects keyed like the CSV header; anything else is CSV."""
+    try:
+        # utf-8-sig strips the BOM Excel puts in front of the first header.
+        text = file_like.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return _file_error("File is not valid UTF-8.")
+
+    try:
+        tz = zoneinfo.ZoneInfo(tournament.timezone)
+    except zoneinfo.ZoneInfoNotFoundError, ValueError:
+        return _file_error(f"Tournament timezone {tournament.timezone!r} is not a valid IANA zone.")
+
+    is_json = filename.lower().endswith(".json")
+    loaded = _load_json(text) if is_json else _load_csv(text)
+    if isinstance(loaded, ParsedImport):
+        return loaded
+    header, records = loaded
+
+    file_errors = []
+    dupes = sorted(name for name, count in Counter(header).items() if count > 1)
+    if dupes:
+        file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
+    missing = [c for c in REQUIRED_COLUMNS if c not in header]
+    extra = sorted({h or "(blank)" for h in header} - set(COLUMNS))
+    if missing:
+        file_errors.append(f"Missing columns: {', '.join(missing)}")
+    if extra:
+        file_errors.append(f"Unexpected columns: {', '.join(extra)}")
+    if file_errors:
+        return _file_error(*file_errors)
+
+    if len(records) > MAX_ROWS:
+        return _file_error(f"Too many rows ({len(records)}). Max {MAX_ROWS} per import.")
+
+    rows = _validate_and_classify(records, set(header), tournament, tz)
+    counts = Counter(row.action for row in rows)
+    summary = {action: counts[action] for action in ("create", "update", "error")}
+    return ParsedImport(rows=rows, file_errors=[], summary=summary)
+
+
+def _load_json(text: str):
+    """``(header, [(row_number, raw)])`` or a file-level ``ParsedImport`` error."""
+    try:
+        items = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return _file_error(f"File is not valid JSON: {exc}")
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return _file_error("JSON file must be an array of objects.")
+    header = list(dict.fromkeys(key for item in items for key in item))
+    return header, list(enumerate(items, start=2))
+
+
+def _load_csv(text: str):
+    try:
+        raw_rows = list(csv.reader(io.StringIO(text)))
+    except csv.Error as exc:
+        return _file_error(f"File is not valid CSV: {exc}")
+    header = [h.strip() for h in raw_rows[0]] if raw_rows else []
+    # Excel exports Europe's CSV with ``;``; the whole header then lands in one cell.
+    if len(header) == 1 and ";" in header[0]:
+        return _file_error("File looks semicolon-separated; save it as comma-separated CSV.")
+    records = []
+    # Row numbers count the header as row 1 and blank rows, as a spreadsheet does.
+    for row_number, cells in enumerate(raw_rows[1:], start=2):
+        if not any(cell.strip() for cell in cells):
+            continue
+        raw = dict(zip(header, cells, strict=False))
+        raw[_EXTRA_CELLS_KEY] = cells[len(header) :]
+        records.append((row_number, raw))
+    return header, records
+
+
+def _text(value) -> str:
+    """One cell as stripped text; JSON lists and booleans read like their CSV spellings."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return "; ".join(_text(v) for v in value)
+    return str(value).strip()
+
+
+def _split(text: str, separators: str) -> list[str]:
+    return [part.strip() for part in re.split(f"[{separators}]", text) if part.strip()]
+
+
+class _Lookups:
+    """Tournament-wide league / team tables, each loaded with a single query."""
+
+    def __init__(self, tournament):
+        self.leagues = dict(
+            League.objects.filter(tournament=tournament).values_list("abbrev", "pk")
+        )
+        self.league_codes = sorted(self.leagues)
+        self.by_code = {code.casefold(): pk for code, pk in self.leagues.items()}
+        self.abbrev_by_id = {pk: code for code, pk in self.leagues.items()}
+        self.team_label: dict[int, str] = {}
+        self.teams_by_name: dict[str, list[tuple[int, str]]] = defaultdict(list)
+        for pk, name, abbrev in Team.objects.filter(league__tournament=tournament).values_list(
+            "pk", "name", "league__abbrev"
+        ):
+            self.team_label[pk] = f"{name} ({abbrev})"
+            self.teams_by_name[normalize_name(name)].append((pk, abbrev))
+
+
+def _parse_leagues(text: str, lookups: _Lookups, errors: dict, data: dict) -> None:
+    ids, unknown = [], []
+    for code in _split(text, ";,"):
+        pk = lookups.by_code.get(code.casefold())
+        if pk is None:
+            unknown.append(code)
+        elif pk not in ids:
+            ids.append(pk)
+    if unknown:
+        valid = ", ".join(lookups.league_codes) or "no leagues yet"
+        errors["eligible_leagues"] = "; ".join(
+            f'unknown league "{code}". This tournament has {valid}' for code in unknown
+        )
+    else:
+        data["league_ids"] = ids
+
+
+def _parse_teams(text: str, lookups: _Lookups, errors: dict, data: dict) -> None:
+    ids, problems = [], []
+    for name in _split(text, ";"):
+        matches = lookups.teams_by_name.get(normalize_name(name), [])
+        if not matches:
+            problems.append(f'unknown team "{name}"')
+        elif len(matches) > 1:
+            where = ", ".join(sorted(abbrev for _, abbrev in matches))
+            problems.append(f'ambiguous team "{name}": found in {where}')
+        elif matches[0][0] not in ids:
+            ids.append(matches[0][0])
+    if problems:
+        errors["cannot_host"] = "; ".join(problems)
+    else:
+        data["conflict_team_ids"] = ids
+
+
+def _parse_windows_cell(text: str, tournament, tz, errors: dict, data: dict) -> None:
+    try:
+        windows = parse_windows(text, tz)
+        for start, end in windows:
+            try:
+                check_window_in_tournament(tournament, start, end)
+            except ValidationError as exc:
+                raise ValueError(f"{_format_window(start, end, tz)}: {exc.messages[0]}") from None
+    except ValueError as exc:
+        errors["available_windows"] = str(exc)
+        return
+    pairs = dict.fromkeys((start.isoformat(), end.isoformat()) for start, end in windows)
+    data["windows"] = [list(pair) for pair in pairs]
+
+
+def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tournament, tz):
+    """Shape checks shared by create and update rows. Absent columns set no ``data`` key."""
+    errors: dict[str, str] = {}
+
+    def cell(key: str) -> str:
+        return _text(raw.get(key))
+
+    if any(_text(extra) for extra in raw.get(_EXTRA_CELLS_KEY) or []):
+        errors["__all__"] = "Row has extra cells beyond the header columns."
+
+    data: dict = {}
+    for key in REQUIRED_COLUMNS:
+        value = " ".join(cell(key).split())
+        data[key] = value
+        if not value:
+            errors[key] = "Required."
+        elif len(value) > _NAME_MAX_LENGTH:
+            errors[key] = f"Too long (max {_NAME_MAX_LENGTH} characters)."
+
+    if "active" in present:
+        active = cell("active").casefold()
+        if not active or active in _TRUE:
+            data["active"] = True
+        elif active in _FALSE:
+            data["active"] = False
+        else:
+            errors["active"] = f"Not a yes/no value: {cell('active')!r}"
+
+    if "position" in present:
+        position = cell("position")
+        if not position:
+            data["position"] = None
+        else:
+            try:
+                value = int(position)
+                if not 1 <= value <= _POSITION_MAX:
+                    raise ValueError
+            except ValueError:
+                errors["position"] = f"Not a positive integer: {position!r}"
+            else:
+                data["position"] = value
+
+    if "eligible_leagues" in present:
+        _parse_leagues(cell("eligible_leagues"), lookups, errors, data)
+    if "available_windows" in present:
+        _parse_windows_cell(cell("available_windows"), tournament, tz, errors, data)
+    if "cannot_host" in present:
+        _parse_teams(cell("cannot_host"), lookups, errors, data)
+
+    return ParsedRow(
+        row_number=row_number,
+        action="error" if errors else "create",
+        data=data,
+        errors=errors,
+    )
+
+
+def _full_name(data: dict) -> str:
+    return f"{data['first_name']} {data['last_name']}"
+
+
+def _name_key(data: dict) -> str:
+    return normalize_name(_full_name(data))
+
+
+def _validate_and_classify(records, present: set, tournament, tz) -> list[ParsedRow]:
+    """Order matters: classify, flag duplicates, then fill in defaults / carried values."""
+    lookups = _Lookups(tournament)
+    rows = [
+        _parse_row(raw, row_number, present, lookups, tournament, tz) for row_number, raw in records
+    ]
+
+    named = [r for r in rows if not ({"first_name", "last_name"} & r.errors.keys())]
+    existing_by_name: dict[str, list[Referee]] = defaultdict(list)
+    if named:
+        for referee in Referee.objects.filter(tournament=tournament):
+            existing_by_name[normalize_name(f"{referee.first_name} {referee.last_name}")].append(
+                referee
+            )
+    existing: dict[int, Referee] = {}
+    for row in named:
+        matches = existing_by_name.get(_name_key(row.data), [])
+        if len(matches) > 1:
+            row.errors["name"] = (
+                f"{len(matches)} referees in this tournament are already named "
+                f"{_full_name(row.data)}; rename or delete the extras first."
+            )
+            row.action = "error"
+        elif matches:
+            row.existing_pk = matches[0].pk
+            existing[matches[0].pk] = matches[0]
+            if row.action == "create":
+                row.action = "update"
+
+    _flag_duplicate_names(named)
+
+    updates = [r for r in rows if r.action == "update"]
+    state = _ExistingState([r.existing_pk for r in updates], tz)
+    for row in rows:
+        if row.action == "create":
+            for key, default in _DEFAULTS.items():
+                row.data.setdefault(key, list(default) if isinstance(default, list) else default)
+        elif row.action == "update":
+            _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
+
+    updates = [r for r in updates if r.action == "update"]
+    assignments = _scheduled_assignments([r.existing_pk for r in updates])
+    for row in updates:
+        referee = existing[row.existing_pk]
+        problems = _problems(referee, assignments.get(referee.pk, []), row.data)
+        if problems:
+            row.errors["assignments"] = "; ".join(problems)
+            row.action = "error"
+    return rows
+
+
+def _flag_duplicate_names(rows: list[ParsedRow]) -> None:
+    groups: dict[str, list[ParsedRow]] = defaultdict(list)
+    for row in rows:
+        if row.action != "error":
+            groups[_name_key(row.data)].append(row)
+    for dup_rows in groups.values():
+        if len(dup_rows) < 2:
+            continue
+        for row in dup_rows:
+            others = ", ".join(str(r.row_number) for r in dup_rows if r is not row)
+            row.action = "error"
+            row.errors["name"] = f"Duplicate of row(s) {others} in this file."
+
+
+class _ExistingState:
+    """What the referees being updated hold today, loaded in three batched queries."""
+
+    def __init__(self, referee_pks: list[int], tz):
+        self.league_ids: dict[int, list[int]] = defaultdict(list)
+        self.windows: dict[int, list[tuple]] = defaultdict(list)
+        self.team_ids: dict[int, list[int]] = defaultdict(list)
+        if not referee_pks:
+            return
+        for referee_id, league_id in RefereeLeagueEligibility.objects.filter(
+            referee_id__in=referee_pks
+        ).values_list("referee_id", "league_id"):
+            self.league_ids[referee_id].append(league_id)
+        for referee_id, starts_at, ends_at in RefereeAvailability.objects.filter(
+            referee_id__in=referee_pks
+        ).values_list("referee_id", "starts_at", "ends_at"):
+            self.windows[referee_id].append((starts_at.astimezone(tz), ends_at.astimezone(tz)))
+        for referee_id, team_id in RefereeTeamConflict.objects.filter(
+            referee_id__in=referee_pks
+        ).values_list("referee_id", "team_id"):
+            self.team_ids[referee_id].append(team_id)
+
+
+def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Lookups, tz) -> None:
+    """Carry over values for columns the file lacks; diff the ones it replaces."""
+    pk = referee.pk
+    data = row.data
+    data.setdefault("active", referee.active)
+    data.setdefault("position", referee.position)
+
+    old_league_ids = state.league_ids[pk]
+    data.setdefault("league_ids", sorted(old_league_ids))
+    old_windows = sorted(state.windows[pk])
+    data.setdefault("windows", [[s.isoformat(), e.isoformat()] for s, e in old_windows])
+    old_team_ids = state.team_ids[pk]
+    data.setdefault("conflict_team_ids", sorted(old_team_ids))
+
+    new_windows = sorted(
+        (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
+        for s, e in data["windows"]
+    )
+    changes = {
+        "eligible_leagues": (
+            {lookups.abbrev_by_id[i] for i in old_league_ids},
+            {lookups.abbrev_by_id[i] for i in data["league_ids"]},
+        ),
+        "available_windows": (
+            set(old_windows),
+            set(new_windows),
+        ),
+        "cannot_host": (
+            {lookups.team_label.get(i, f"team #{i}") for i in old_team_ids},
+            {lookups.team_label.get(i, f"team #{i}") for i in data["conflict_team_ids"]},
+        ),
+    }
+    for key, (before, after) in changes.items():
+        if before != after:
+            row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+
+
+def _show(items: set, tz) -> str:
+    """Leagues / teams are strings, windows are ``(start, end)`` pairs."""
+    shown = sorted(_format_window(*item, tz) if isinstance(item, tuple) else item for item in items)
+    return ", ".join(shown) or "(none)"
+
+
+def _scheduled_assignments(referee_pks: list[int]) -> dict[int, list[MatchReferee]]:
+    """Scheduled matches only: completed / forfeited ones are history."""
+    grouped: dict[int, list[MatchReferee]] = defaultdict(list)
+    if not referee_pks:
+        return grouped
+    queryset = MatchReferee.objects.filter(
+        referee_id__in=referee_pks, match__status=Match.Status.SCHEDULED
+    ).select_related(
+        "match__stage__league__tournament__schedule_template",
+        "match__home_team",
+        "match__away_team",
+    )
+    for assignment in queryset:
+        grouped[assignment.referee_id].append(assignment)
+    return grouped
+
+
+def assignment_problems(referee: Referee, data: dict) -> list[str]:
+    """Why ``data`` would break the referee's scheduled match assignments (same rules as
+    ``MatchReferee._first_problem``); empty when the overwrite is safe."""
+    return _problems(referee, _scheduled_assignments([referee.pk]).get(referee.pk, []), data)
+
+
+def _problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> list[str]:
+    name = f"{referee.first_name} {referee.last_name}"
+    windows = [
+        (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
+        for s, e in data["windows"]
+    ]
+    league_ids = set(data["league_ids"])
+    conflict_team_ids = set(data["conflict_team_ids"])
+    problems = []
+    for assignment in assignments:
+        match = assignment.match
+        prefix = f"{name} is assigned to {match.code} but would no longer be"
+        if not data["active"]:
+            problems.append(f"{prefix} active")
+        start = match.scheduled_start
+        if start is not None:
+            end = start + effective_match_duration(match)
+            if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
+                tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
+                problems.append(f"{prefix} available {_format_window(start, end, tz)}")
+        league = match.stage.league
+        if league.pk not in league_ids:
+            problems.append(f"{prefix} eligible for {league.abbrev}")
+        conflicted = [
+            team.name
+            for team in (match.home_team, match.away_team)
+            if team is not None and team.pk in conflict_team_ids
+        ]
+        if conflicted:
+            problems.append(f"{prefix} allowed to referee {' and '.join(conflicted)}")
+    return problems

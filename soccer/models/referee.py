@@ -99,25 +99,30 @@ class RefereeAvailability(models.Model):
         if naive:
             raise ValidationError(naive)
 
-        t = self.referee.tournament
-        try:
-            tz = zoneinfo.ZoneInfo(t.timezone)
-        except zoneinfo.ZoneInfoNotFoundError as exc:
-            raise ValidationError(
-                f"Tournament timezone {t.timezone!r} is not a valid "
-                "IANA zone; cannot evaluate availability window."
-            ) from exc
-        window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
-        window_end = datetime.datetime.combine(
-            t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        check_window_in_tournament(self.referee.tournament, self.starts_at, self.ends_at)
+
+
+def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
+    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+    t = tournament
+    try:
+        tz = zoneinfo.ZoneInfo(t.timezone)
+    except zoneinfo.ZoneInfoNotFoundError as exc:
+        raise ValidationError(
+            f"Tournament timezone {t.timezone!r} is not a valid "
+            "IANA zone; cannot evaluate availability window."
+        ) from exc
+    window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
+    window_end = datetime.datetime.combine(
+        t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+    )
+    if ends_at <= window_start or starts_at >= window_end:
+        raise ValidationError(
+            {
+                "starts_at": "Availability window is fully outside the tournament's "
+                f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
+            }
         )
-        if self.ends_at <= window_start or self.starts_at >= window_end:
-            raise ValidationError(
-                {
-                    "starts_at": "Availability window is fully outside the tournament's "
-                    f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
-                }
-            )
 
 
 class RefereeLeagueEligibility(models.Model):

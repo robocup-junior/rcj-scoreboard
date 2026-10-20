@@ -44,6 +44,8 @@ class ParsedRow:
     data: dict
     existing_pk: int | None = None
     errors: dict[str, str] = field(default_factory=dict)
+    # Update rows only: human-readable "before → after" per changed field.
+    diff: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
