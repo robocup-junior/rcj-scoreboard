@@ -12,15 +12,18 @@ from django.views.generic import ListView, View
 
 from core.activity import (
     ACTIONS,
+    SUMMARY_FIELDS,
     ActivityFilter,
     activity_queryset,
     change_rows,
     filter_choices,
+    snapshot_rows,
     who_label,
 )
 from core.mixins import HostRequiredMixin
 
 UPDATE = LogEntry.Action.UPDATE
+CREATE = LogEntry.Action.CREATE
 CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes"]
 
 
@@ -58,17 +61,23 @@ class ActivityListView(_ActivityMixin, ListView):
         flt = self.activity_filter
         fk_names = {}
         tz = ZoneInfo(self.tournament.timezone)
-        ctx["rows"] = [
-            {
-                "entry": entry,
-                "who": who_label(entry),
-                "action": _action(entry),
-                "kind": entry.content_type.name,
-                # Only updates show a diff; skip the per-FK lookups for the rest.
-                "changes": change_rows(entry, fk_names, tz=tz) if entry.action == UPDATE else [],
-            }
-            for entry in ctx["page_obj"]
-        ]
+        rows = []
+        for entry in ctx["page_obj"]:
+            # Updates show a diff, created rows a few of their values, deleted rows nothing.
+            changes = change_rows(entry, fk_names, tz=tz) if entry.action == UPDATE else []
+            values = snapshot_rows(entry, fk_names, tz=tz) if entry.action == CREATE else []
+            rows.append(
+                {
+                    "entry": entry,
+                    "who": who_label(entry),
+                    "action": _action(entry),
+                    "kind": entry.content_type.name,
+                    "changes": changes,
+                    "summary": values[:SUMMARY_FIELDS],
+                    "more": max(len(values) - SUMMARY_FIELDS, 0),
+                }
+            )
+        ctx["rows"] = rows
         ctx["filter"] = flt
         ctx["choices"] = filter_choices(self.tournament)
         ctx["query"] = urlencode(flt.query_params())
@@ -84,9 +93,14 @@ class ActivityCsvView(_ActivityMixin, View):
             writer = csv.writer(Echo())
             yield writer.writerow(CSV_COLUMNS)
             for entry in self.get_queryset().iterator(chunk_size=500):
-                changes = "; ".join(
-                    f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
-                )
+                if entry.action == UPDATE:
+                    changes = "; ".join(
+                        f"{f}: {old} → {new}" for f, old, new in change_rows(entry, fk_names, tz=tz)
+                    )
+                else:
+                    changes = "; ".join(
+                        f"{f}: {value}" for f, value in snapshot_rows(entry, fk_names, tz=tz)
+                    )
                 yield writer.writerow(
                     [
                         timezone.localtime(entry.timestamp, tz).isoformat(),

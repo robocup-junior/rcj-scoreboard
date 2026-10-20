@@ -283,9 +283,9 @@ def test_list_and_csv_query_counts_are_bounded(
 ):
     _created_match_entries(team, 30)
 
-    # The page's fixed chrome (session, sidebar, ...) is ~21 queries; 30 unmemoised FK
-    # lookups per column would add 60+.
-    with django_assert_max_num_queries(25):
+    # The page's fixed chrome (session, sidebar, ...) is ~21 queries, plus one per distinct
+    # FK value in the created rows' summaries; 30 unmemoised FK lookups per column would add 60+.
+    with django_assert_max_num_queries(28):
         page = host_client.get(activity_url(tournament))
     with django_assert_max_num_queries(15):
         response = host_client.get(activity_url(tournament, "activity_csv"))
@@ -293,7 +293,7 @@ def test_list_and_csv_query_counts_are_bounded(
 
     assert len(page.context["page_obj"]) == 30
     assert len(body.splitlines()) == 31
-    assert "Match" in body
+    assert "home team: Robo Raptors" in body  # FK values resolved (once, memoised)
 
 
 def _csv_rows(response):
@@ -383,3 +383,51 @@ def test_oversized_ids_in_filter_are_ignored(host_client, tournament):
     huge = str(2**63)
     url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
     assert host_client.get(url, {"who": huge, "what": huge}).status_code == 200
+
+
+def _created_and_deleted_team(tournament):
+    """A team created then deleted through the ORM, so auditlog records both full rows."""
+    league = LeagueFactory(tournament=tournament, abbrev="VIS")
+    LogEntry.objects.all().delete()
+    doomed = Team.objects.create(league=league, name="Doomed Team", country="SK", mentor_name="Ann")
+    doomed.delete()
+
+
+def test_csv_lists_readable_values_for_created_and_deleted_rows(host_client, tournament):
+    _created_and_deleted_team(tournament)
+
+    rows = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))[1:]
+    changes = {row[2]: row[5] for row in rows}
+    for action in ("created", "deleted"):
+        text = changes[action]
+        assert "name: Doomed Team" in text
+        assert "country: Slovakia" in text
+        assert "league: " in text
+        assert ".None" not in text
+        assert "ID" not in text.split(": ")[0::2]
+        assert "created at" not in text
+        assert "—" not in text
+        assert "{}" not in text
+
+
+def test_created_row_summarises_values_and_deleted_row_shows_dash(host_client, tournament):
+    _created_and_deleted_team(tournament)
+
+    response = host_client.get(activity_url(tournament))
+    rows = {row["action"][0]: row for row in response.context["rows"]}
+    created = rows["created"]
+    assert [label for label, _ in created["summary"]] == ["league", "name", "country"]
+    assert created["more"] == 1  # mentor name
+    assert rows["deleted"]["summary"] == []
+    html = response.content.decode()
+    assert 'name <span class="diff-new">Doomed Team</span>' in html
+
+
+def test_created_referee_summary_skips_tournament(host_client, tournament):
+    from soccer.models import Referee
+
+    LogEntry.objects.all().delete()
+    Referee.objects.create(tournament=tournament, first_name="Mia", last_name="Schulz")
+
+    (row,) = host_client.get(activity_url(tournament)).context["rows"]
+    assert row["summary"] == [("first name", "Mia"), ("last name", "Schulz"), ("active", "True")]

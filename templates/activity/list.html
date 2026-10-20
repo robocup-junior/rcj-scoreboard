@@ -67,6 +67,8 @@
           <td data-label="Change">
             {% if row.entry.action == 1 and row.changes %}
               {% for field, old, new in row.changes %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+            {% elif row.summary %}
+              {% for field, value in row.summary %}{{ field }} <span class="diff-new">{{ value }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
             {% else %}
               <span class="text-muted">&mdash;</span>
             {% endif %}

@@ -25,6 +25,10 @@ ACTIONS = {
 BLANK = "—"
 #: Same format as the When column on the Activity page.
 DATETIME_FORMAT = "D j M H:i"
+#: How many of a created object's values the Change column shows.
+SUMMARY_FIELDS = 3
+#: Values that say nothing about a created / deleted object (empty JSON included).
+_EMPTY_VALUES = frozenset({BLANK, "{}", "[]"})
 
 
 def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
@@ -146,9 +150,41 @@ def change_rows(
     return [(field, _blank(old), _blank(new)) for field, (old, new) in display.items()]
 
 
-def _datetime_changes(entry: LogEntry):
-    """(display label, raw values) for each DateTimeField in the entry, labelled as auditlog
-    labels it in ``changes_display_dict``."""
+def snapshot_rows(
+    entry: LogEntry, fk_names: dict | None = None, *, tz: datetime.tzinfo
+) -> list[tuple[str, str]]:
+    """(field label, value) for a created or deleted entry: the object's own values, in model
+    field order, humanised like ``change_rows``.
+
+    Leaves out what says nothing about the object: the primary key, auto timestamps, reverse
+    relations (auditlog records them as e.g. ``core.StageEntry.None``), the tournament the
+    page is already scoped to, and blank values.
+    """
+    side = 2 if entry.action == LogEntry.Action.CREATE else 1  # the value that exists
+    fields = {label: field for field, label, _ in _labelled_fields(entry)}
+    model = entry.content_type.model_class()
+    order = {f: i for i, f in enumerate(model._meta.get_fields())} if model is not None else {}
+    kept = []
+    for row in change_rows(entry, fk_names, tz=tz):
+        label, value = row[0], row[side]
+        field = fields.get(label)
+        if value in _EMPTY_VALUES or (field is not None and _says_nothing(field)):
+            continue
+        kept.append((order.get(field, len(order)), label, value))
+    return [(label, value) for _, label, value in sorted(kept, key=lambda item: item[0])]
+
+
+def _says_nothing(field) -> bool:
+    if not field.concrete or field.primary_key:
+        return True
+    if getattr(field, "auto_now", False) or getattr(field, "auto_now_add", False):
+        return True
+    return field.is_relation and field.related_model is Tournament
+
+
+def _labelled_fields(entry: LogEntry):
+    """(model field, display label, raw values) per field in the entry, labelled as
+    auditlog labels it in ``changes_display_dict``; fields the model no longer has are skipped."""
     model = entry.content_type.model_class()
     if model is None:
         return
@@ -158,9 +194,15 @@ def _datetime_changes(entry: LogEntry):
             field = model._meta.get_field(name)
         except FieldDoesNotExist:
             continue
+        yield field, mapping.get(field.name, getattr(field, "verbose_name", field.name)), values
+
+
+def _datetime_changes(entry: LogEntry):
+    """(display label, raw values) for each DateTimeField in the entry."""
+    for field, label, values in _labelled_fields(entry):
         if getattr(field, "choices", None) or field.get_internal_type() != "DateTimeField":
             continue
-        yield mapping.get(field.name, getattr(field, "verbose_name", field.name)), values
+        yield label, values
 
 
 def _local_datetime(value, tz) -> str:
