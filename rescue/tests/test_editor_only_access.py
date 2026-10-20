@@ -186,7 +186,7 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
 # ---------------------------------------------------------------------------
 
 
-def _editor_links(tournament, stage, map_):
+def _editor_links(tournament, stage):
     return [
         _maps_url(tournament, stage.league, stage),
         _schedule_url(tournament, stage.league, stage),
@@ -196,7 +196,7 @@ def _editor_links(tournament, stage, map_):
 
 @pytest.mark.parametrize("page", ["landing", "stage"])
 def test_hub_pages_hide_editor_links_from_visitors(client, page):
-    tournament, stage, map_ = _setup()
+    tournament, stage, _ = _setup()
     url = (
         _landing_url(tournament)
         if page == "landing"
@@ -204,17 +204,17 @@ def test_hub_pages_hide_editor_links_from_visitors(client, page):
     )
 
     html = client.get(url).content.decode()
-    for link in _editor_links(tournament, stage, map_):
+    for link in _editor_links(tournament, stage):
         assert f'href="{link}"' not in html
 
     client.force_login(UserFactory())
     html = client.get(url).content.decode()
-    for link in _editor_links(tournament, stage, map_):
+    for link in _editor_links(tournament, stage):
         assert f'href="{link}"' not in html
 
 
 def test_hub_pages_show_editor_links_to_editors(client):
-    tournament, stage, map_ = _setup()
+    tournament, stage, _ = _setup()
     client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
 
     landing = client.get(_landing_url(tournament)).content.decode()
@@ -222,5 +222,5 @@ def test_hub_pages_show_editor_links_to_editors(client):
     assert f'href="{_runs_url(tournament, stage.league, stage)}"' in landing
 
     hub = client.get(_stage_url(tournament, stage.league, stage)).content.decode()
-    for link in _editor_links(tournament, stage, map_):
+    for link in _editor_links(tournament, stage):
         assert f'href="{link}"' in hub
