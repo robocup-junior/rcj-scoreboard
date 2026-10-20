@@ -10,15 +10,18 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
+from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_post_data
 from rescue.tests.test_views import (
     _cms_map_definition,
+    _edit_version,
     _map_editor_url,
     _maps_url,
     _member,
     _rescue_league,
+    _run_edit_data,
+    _run_edit_url,
     _run_stage,
     _schedule_url,
     _stage_create_url,
@@ -133,3 +136,16 @@ def test_map_list_create(client):
     response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
     _assert_not_saved(response, "id_name")
     assert "This field is required." in response.content.decode()
+
+
+def test_run_edit(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    run = RescueRunFactory(stage=stage)
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    version = _edit_version(client, tournament, stage, run)
+    response = client.post(
+        _run_edit_url(tournament, stage.league, stage, run),
+        _run_edit_data(run, version, status="bogus"),
+    )
+    _assert_not_saved(response, "id_status")

@@ -426,7 +426,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
         },
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "status" in resp.context["form"].errors
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED

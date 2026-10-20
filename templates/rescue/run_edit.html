@@ -21,6 +21,7 @@
     {% csrf_token %}
     {# Exact version of the run this form was filled from; a stale form is refused. #}
     <input type="hidden" name="version" value="{{ run_version }}">
+    {% include "_error_summary.html" %}
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}

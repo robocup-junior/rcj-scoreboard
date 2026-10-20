@@ -1129,7 +1129,7 @@ class RescueRunEditView(EditorRequiredMixin, StageScopedMixin, View):
                 form.save()
                 messages.success(request, "Run updated.")
                 return self._runs_redirect(stage)
-        return render(request, self.template_name, self._context(stage, run, form))
+        return render(request, self.template_name, self._context(stage, run, form), status=400)
 
     def _context(self, stage, run, form):
         return {
