@@ -65,6 +65,10 @@ def _initials(person):
     return (first + last).upper()
 
 
+def _is_unplaced(match) -> bool:
+    return match.status == Match.Status.SCHEDULED and match.scheduled_start is None
+
+
 def _row(match):
     initials = (_initials(mr.referee) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
@@ -76,11 +80,27 @@ def _row(match):
         "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
+        "is_unplaced": _is_unplaced(match),
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": (
             f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}" if has_result else ""
         ),
     }
+
+
+def stage_match_sections(stage):
+    """``(matches, [(title, rows)])`` for the stage's non-bye matches, in sequence order."""
+    matches = list(
+        Match.objects.filter(stage=stage, is_bye=False)
+        .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees__referee")
+        .order_by("sequence", "id")
+    )
+    return matches, [(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)]
+
+
+def unplaced_count(matches) -> int:
+    return sum(1 for m in matches if _is_unplaced(m))
 
 
 class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
@@ -89,22 +109,13 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
-        matches = list(
-            Match.objects.filter(stage=stage, is_bye=False)
-            .select_related("stage_round", "home_team", "away_team", "field")
-            .prefetch_related("match_referees__referee")
-            .order_by("sequence", "id")
-        )
+        matches, sections = stage_match_sections(stage)
         is_host = can_edit_tournament(self.request.user, self.tournament)
         return super().get_context_data(
             run_state=state,
             reported_count=state.total - state.blocking_count,
-            sections=[(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)],
-            unscheduled_count=sum(
-                1
-                for m in matches
-                if m.status == Match.Status.SCHEDULED and m.scheduled_start is None
-            ),
+            sections=sections,
+            unscheduled_count=unplaced_count(matches),
             is_host=is_host,
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(

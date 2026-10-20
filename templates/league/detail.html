@@ -114,6 +114,10 @@
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
               <span class="row-actions">
+                {% if not stage.fixture_summary %}
+                  <a class="btn btn-sm"
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                {% endif %}
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
                      href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Rescue</a>
@@ -134,11 +138,15 @@
                   {% endif %}
                 {% endif %}
               </span>
+              {# "More" holds the fixtures link once fixtures exist, plus host-only soccer actions. #}
+              {% if stage.fixture_summary or can_edit and stage.league_app != "rescue" %}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                  {% if stage.fixture_summary %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                  {% endif %}
                   {% if can_edit and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.reason == "source_incomplete" %}
                       <a class="btn btn-sm btn-outline-muted"
@@ -165,6 +173,7 @@
                   {% endif %}
                 </div>
               </details>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}

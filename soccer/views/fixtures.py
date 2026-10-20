@@ -240,8 +240,10 @@ class StageGenerateFixturesView(StageActionView):
             result = generate_fixtures(self.stage, actor=request.user)
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
+        fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}.",
             "Auto-place the schedule.",
+            fixtures_url=fixtures_url,
         )
-        return redirect(self.url("tournament:entry_list"))
+        return redirect(fixtures_url)
