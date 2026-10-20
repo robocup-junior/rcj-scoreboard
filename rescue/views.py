@@ -18,6 +18,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.crud import FailedSaveStatusMixin
 from core.mixins import (
     EditorRequiredMixin,
     HostRequiredMixin,
@@ -288,7 +289,9 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
         return ctx
 
 
-class RescueStageCreateView(HostRequiredMixin, LeagueScopedMixin, CreateView):
+class RescueStageCreateView(
+    HostRequiredMixin, LeagueScopedMixin, FailedSaveStatusMixin, CreateView
+):
     """Host-only Rescue Stage creation.
 
     Core's StageForm remains soccer-owned because it writes SoccerStageConfig.

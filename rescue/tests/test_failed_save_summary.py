@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
@@ -17,8 +17,10 @@ from rescue.tests.test_views import (
     _cms_map_definition,
     _map_editor_url,
     _member,
+    _rescue_league,
     _run_stage,
     _schedule_url,
+    _stage_create_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -109,5 +111,15 @@ def test_survey_list_create(client):
     _login(client, tournament)
     response = client.post(
         reverse("rescue:survey_list", kwargs={"slug": tournament.slug}), {"name": ""}
+    )
+    _assert_not_saved(response, "id_name")
+
+
+def test_stage_create(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    _login(client, tournament)
+    response = client.post(
+        _stage_create_url(tournament, league), {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE}
     )
     _assert_not_saved(response, "id_name")
