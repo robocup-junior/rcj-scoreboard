@@ -264,7 +264,7 @@ class TestPost:
         stage = make_stage(n=2, rr_legs=1)
         assert build_plan(stage).can_run
         resp = host_client.post(_url(stage), follow=True)
-        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list")
+        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
         assert Match.objects.filter(stage=stage).count() == 1
         assert not stage.entries.filter(frozen_at__isnull=True).exists()
 
