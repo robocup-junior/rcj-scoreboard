@@ -214,7 +214,6 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 /* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
 @media (min-width: 1024px) {
   .kbar { flex: none; }
-  .kbar .kbar-prefix { white-space: nowrap; }
 }
 .crumbs a { color: var(--mute); }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
