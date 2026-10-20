@@ -60,7 +60,13 @@ jobs:
               if (Number.isSafeInteger(n) && n > 0) numbers.add(n);
             }
 
-            for (const number of numbers) {
+            // Anyone can open a PR, so cap the lookups one body can trigger
+            // against the repo's shared API budget.
+            const limit = 50;
+            if (numbers.size > limit) {
+              core.warning(`${numbers.size} linked issues, only the first ${limit} are handled`);
+            }
+            for (const number of [...numbers].slice(0, limit)) {
               let issue;
               try {
                 ({ data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number }));
