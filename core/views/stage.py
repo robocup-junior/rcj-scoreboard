@@ -72,7 +72,9 @@ class _FirstStageEntriesMixin:
         if self.league.stages.exists():
             return super().form_valid(form)
         # Lock the roster so the Swiss check and the entries use the same teams.
-        teams = list(self.league.teams.select_for_update())
+        # of=("self",): Team's default ordering joins League/Tournament, which
+        # must not be row-locked here (Tournament delete locks them first).
+        teams = list(self.league.teams.select_for_update(of=("self",)))
         if not form.check_entry_count(len(teams)):
             return self.form_invalid(form)
         response = super().form_valid(form)
