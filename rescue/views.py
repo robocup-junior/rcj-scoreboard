@@ -24,6 +24,7 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    role_denied_message,
 )
 from core.models import League, Stage, TournamentMembership
 from core.scopes import can_edit_tournament, tournaments_editable_by
@@ -669,7 +670,9 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
             .filter(pk=target_stage.league.tournament_id)
             .exists()
         ):
-            raise PermissionDenied
+            raise PermissionDenied(
+                "Only editors and hosts of the target tournament can save maps there."
+            )
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
             .filter(pk=target_stage.pk)
@@ -1186,7 +1189,7 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if not can_edit_tournament(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("hosts", self.tournament))
         config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
         form = RescueRankingConfigForm(request.POST, instance=config)
         if form.is_valid():

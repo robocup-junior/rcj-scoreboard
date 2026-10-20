@@ -1160,6 +1160,29 @@ def test_public_anonymous_cannot_view_or_delete_runs(client):
     assert RescueRun.objects.filter(pk=run.pk).exists()
 
 
+@pytest.mark.parametrize("page", ["maps", "map_editor", "schedule", "runs"])
+def test_rescue_write_denial_names_the_role(client, page):
+    tournament = TournamentFactory(is_public=True)
+    stage = _run_stage(tournament)
+    league = stage.league
+    url = {
+        "maps": lambda: _maps_url(tournament, league, stage),
+        "map_editor": lambda: _map_editor_url(
+            tournament, league, stage, RescueMapFactory(stage=stage)
+        ),
+        "schedule": lambda: _schedule_url(tournament, league, stage),
+        "runs": lambda: _runs_url(tournament, league, stage),
+    }[page]()
+    # Anonymous visitors are sent to login by EditorRequiredMixin; a
+    # signed-in user without a role gets the explained 403.
+    client.force_login(UserFactory())
+    resp = client.post(url, {})
+    assert resp.status_code == 403
+    assert f"This page is only for editors and hosts of {tournament.name}." in (
+        resp.content.decode()
+    )
+
+
 # ---------------------------------------------------------------------------
 # Pre-existing shell tests (stage create, sidebar/league-detail routing)
 # ---------------------------------------------------------------------------

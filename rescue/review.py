@@ -901,6 +901,8 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
     bases list -- MRO resolves ``self.league`` from there
     regardless of position."""
 
+    required_role = "hosts and document reviewers"
+
     def _is_visible(self, user) -> bool:
         if tournaments_visible_to(user).filter(pk=self.tournament.pk).exists():
             return True
@@ -919,7 +921,7 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(self.permission_denied_message())
         return super(RoleRequiredMixin, self).dispatch(request, *args, **kwargs)
 
 

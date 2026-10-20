@@ -84,6 +84,8 @@ class MatchMixin:
 class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
     """Tournament editors OR a referee assigned to *this* match (``can_edit_match``)."""
 
+    required_role = "editors, hosts and this match's referees"
+
     def ensure_visible(self, request):
         # An assigned referee usually has no membership, so a private tournament would
         # 404 before the role check; they may see the one match they officiate.
@@ -257,6 +259,8 @@ class MatchEditView(MatchEditAccessMixin, View):
 
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
     """Host-only referee assignment change on a scheduled match; always redirects to /edit/."""
+
+    required_role = "hosts"
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)

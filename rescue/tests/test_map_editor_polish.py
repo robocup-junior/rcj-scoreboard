@@ -110,6 +110,9 @@ def test_save_as_rejects_when_caller_cannot_edit_target_tournament(client):
         {"name": "Should not land", "target_stage": target_stage.pk},
     )
     assert resp.status_code == 403
+    body = resp.content.decode()
+    assert "Only editors and hosts of the target tournament can save maps there." in body
+    assert target_tournament.name not in body
     assert not RescueMap.objects.filter(stage=target_stage).exists()
 
 

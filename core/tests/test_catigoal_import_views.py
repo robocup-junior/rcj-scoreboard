@@ -138,11 +138,13 @@ class TestPreviewConfirm:
 
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
-        RegionFactory(slug="europe")
+        europe = RegionFactory(slug="europe")
         RegionAdmin.objects.create(user=user, region=RegionFactory(slug="other"))
         client.force_login(user)
         _stash(client)  # a stash for a region the user does not administer
-        assert client.post(CONFIRM_URL).status_code == 403
+        resp = client.post(CONFIRM_URL)
+        assert resp.status_code == 403
+        assert f"Only region admins of {europe.name} can import there." in resp.content.decode()
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)
