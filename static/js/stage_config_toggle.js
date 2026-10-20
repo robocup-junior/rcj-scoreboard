@@ -17,19 +17,23 @@
   }
 
   // Swap the suggested name ([data-stage-name-defaults]) with the type, but
-  // only while the name is blank or still one of the suggestions.
+  // only until the host types in the name field, and only while it is blank or
+  // still one of the suggestions (a re-rendered form keeps the submitted name).
   const nameInput = document.querySelector("[data-stage-name-defaults]");
   const defaults = nameInput ? JSON.parse(nameInput.dataset.stageNameDefaults) : {};
   const suggestions = Object.values(defaults);
+  let nameTyped = false;
 
   function syncName() {
     const value = nameInput.value.trim();
-    if ((value === "" || suggestions.includes(value)) && defaults[select.value]) {
-      nameInput.value = defaults[select.value];
-    }
+    if (nameTyped || !defaults[select.value]) return;
+    if (value === "" || suggestions.includes(value)) nameInput.value = defaults[select.value];
   }
 
   select.addEventListener("change", sync);
-  if (nameInput) select.addEventListener("change", syncName);
+  if (nameInput) {
+    nameInput.addEventListener("input", () => { nameTyped = true; });
+    select.addEventListener("change", syncName);
+  }
   sync();
 })();
