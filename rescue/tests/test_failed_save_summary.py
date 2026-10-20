@@ -10,7 +10,12 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueRun
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
+from rescue.tests.factories import (
+    RescueMapFactory,
+    RescueMazeMapFactory,
+    RescueReservationFactory,
+    RescueRunFactory,
+)
 from rescue.tests.test_judging_simulation import _judge_url, _simulation_run, _simulation_stage
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_post_data
 from rescue.tests.test_views import (
@@ -149,3 +154,14 @@ def test_run_edit(client):
         _run_edit_data(run, version, status="bogus"),
     )
     _assert_not_saved(response, "id_status")
+
+
+def test_reservation_builder(client):
+    tournament = TournamentFactory(is_public=False)
+    reservation = RescueReservationFactory(tournament=tournament)
+    _login(client, tournament)
+    response = client.post(
+        reverse("rescue:reservation_edit", kwargs={"slug": tournament.slug, "pk": reservation.pk}),
+        {"name": "", "description": "", "enabled": "on", "deadline": "2026-06-01T10:00"},
+    )
+    _assert_not_saved(response, "id_name")

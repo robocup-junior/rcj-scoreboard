@@ -386,7 +386,7 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Reservation saved.")
             return redirect("rescue:reservation_edit", slug=self.tournament.slug, pk=reservation.pk)
-        return render(request, self.template_name, self._context(reservation, form))
+        return render(request, self.template_name, self._context(reservation, form), status=400)
 
     def _context(self, reservation, form):
         return {"tournament": self.tournament, "reservation": reservation, "form": form}
