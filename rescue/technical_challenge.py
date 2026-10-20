@@ -138,6 +138,7 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
         self.teams = list(teams)
         for team in self.teams:
             self.fields[f"score_{team.id}"] = forms.DecimalField(
+                label=team.name,
                 max_digits=10,
                 decimal_places=2,
                 min_value=Decimal(0),
@@ -195,7 +196,7 @@ class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, V
                 abbrev=stage.league.abbrev,
                 pk=stage.pk,
             )
-        return render(request, self.template_name, self._context(stage, teams, form))
+        return render(request, self.template_name, self._context(stage, teams, form), status=400)
 
     def _context(self, stage, teams, form):
         rows = [(team, form[f"score_{team.id}"]) for team in teams]

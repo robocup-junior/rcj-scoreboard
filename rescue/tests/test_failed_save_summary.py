@@ -7,8 +7,13 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
+from rescue.constants import (
+    RESCUE_APP_LABEL,
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_MAZE,
+    RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
+)
 from rescue.models import RescueRun
 from rescue.tests.factories import (
     RescueMapFactory,
@@ -165,3 +170,24 @@ def test_reservation_builder(client):
         {"name": "", "description": "", "enabled": "on", "deadline": "2026-06-01T10:00"},
     )
     _assert_not_saved(response, "id_name")
+
+
+def test_technical_challenge_scores(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    stage = StageFactory(
+        league=league,
+        league_app=RESCUE_APP_LABEL,
+        stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
+    )
+    team = TeamFactory(league=league, name="Alpha")
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    response = client.post(
+        reverse(
+            "rescue:stage_technical_challenge",
+            kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        ),
+        {f"score_{team.id}": "-1"},
+    )
+    _assert_not_saved(response, f"id_score_{team.id}")
+    assert "Alpha</a>" in response.content.decode()
