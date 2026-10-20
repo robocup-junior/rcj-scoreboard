@@ -300,8 +300,10 @@ class StageForm(forms.ModelForm):
         if self.instance.pk is None:
             # Suggest a name on create only; an edit keeps the stored name required.
             name.required = False
-            # stage_config_toggle.js swaps the suggestion while the name is untouched.
-            name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
+            # stage_config_toggle.js swaps the suggestion while the name is untouched;
+            # a re-rendered (bound) form shows the host's submitted name, so no swap.
+            if not self.is_bound:
+                name.widget.attrs["data-stage-name-defaults"] = json.dumps(_STAGE_DEFAULT_NAMES)
             stage_type = self.initial.get("stage_type", _STAGE_TYPE_CHOICES[0][0])
             self.initial.setdefault("name", _STAGE_DEFAULT_NAMES[stage_type])
         if self.is_bound:

@@ -165,3 +165,9 @@ def test_edit_form_keeps_the_name_required_and_unsuggested():
     assert not form.is_valid()
     assert "name" in form.errors
     assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
+
+
+def test_rerendered_create_form_does_not_offer_the_js_name_swap():
+    form = StageForm(data={"name": "Swiss", "stage_type": SWISS})
+    assert not form.is_valid()
+    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
