@@ -26,8 +26,7 @@
     {% if assigned_block_titles %}
       You are assigned to review: <strong>{{ assigned_block_titles|join:", " }}</strong>.
     {% else %}
-      You have not been assigned any blocks to review yet in this league -- ask a host to
-      assign you on the <a href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a> screen.
+      You have not been assigned any blocks to review yet in this league -- ask a host to assign you.
     {% endif %}
   </div>
 {% endif %}
@@ -46,7 +45,7 @@
             <tr>
               <td>{{ row.team.name }}</td>
               <td>
-                {% if row.document.answers %}<span class="pill accent">Has answers</span>
+                {% if row.document.answers or row.document.has_files %}<span class="pill accent">Has answers</span>
                 {% else %}<span class="pill mute">No submission</span>{% endif %}
               </td>
               <td>

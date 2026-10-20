@@ -814,10 +814,6 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             ctx = self.get_context_data(generator_form=form, tab="generator")
             return self.render_to_response(ctx, status=400)
         data = form.cleaned_data
-        tz = _tournament_tz(self.tournament)
-        start_time = data["start_time"]
-        if timezone.is_naive(start_time):
-            start_time = timezone.make_aware(start_time, tz)
         try:
             runs = generate_schedule(
                 teams=[t.name for t in data["teams"]],
@@ -828,7 +824,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 slot_minutes=data["slot_minutes"],
                 small_break_multiplier=data["small_break_multiplier"],
                 lunch_minutes=data["lunch_minutes"],
-                start_time=start_time,
+                start_time=data["start_time"],
                 schedule_mode=data["schedule_mode"],
                 require_maps=_is_map_stage(stage),
             )
