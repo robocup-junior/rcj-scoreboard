@@ -325,10 +325,15 @@
     }
   });
 
+  const editorModeInput = document.querySelector("[data-editor-mode]");
+
   document.getElementById("document-config-form").addEventListener("submit", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize());
     }
+    // Tells the server which editor wrote blocks_json, so a failed raw-JSON
+    // save reopens in the raw editor instead of the lossy visual builder.
+    editorModeInput.value = jsonModeActive ? "json" : "visual";
   });
 
   render();

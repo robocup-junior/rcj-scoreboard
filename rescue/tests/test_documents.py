@@ -506,6 +506,69 @@ def test_invalid_post_with_blank_blocks_stays_in_visual_builder(client):
     assert b"data-start-json" not in resp.content
 
 
+def test_invalid_raw_editor_post_stays_in_raw_editor(client):
+    """A failed save from the raw JSON editor reopens there even when the
+    builder could load it: the builder keeps only the keys it models, so
+    seeding it would drop the host's extra keys on the next save."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    saved = RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["custom_note"] = "kept only in raw JSON"
+    blocks[0]["questions"][0]["hint"] = "also not modelled by the builder"
+    blocks_json = json.dumps(blocks, indent=2)
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {
+            "enabled": "on",
+            "max_length": "not-a-number",
+            "blocks_json": blocks_json,
+            "blocks_editor": "json",
+        },
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == saved.blocks
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
+
+
+def test_invalid_visual_editor_post_reseeds_builder(client):
+    """``blocks_editor=visual`` keeps the builder-reseed path: its JSON came
+    from the builder, so loading it back is lossless."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["title"] = "Unsaved block title"
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {
+            "enabled": "on",
+            "max_length": "not-a-number",
+            "blocks_json": json.dumps(blocks),
+            "blocks_editor": "visual",
+        },
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == blocks
+    assert b"data-start-json" not in resp.content
+
+
 def test_editor_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

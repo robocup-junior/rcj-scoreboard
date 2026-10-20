@@ -33,6 +33,8 @@
       {% include "tournament/_form_field.html" with field=form.max_length %}
 
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
+      {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
+      <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       <div class="panel mt-3" id="{{ form.blocks_json.auto_id }}" data-block-builder{% if raw_blocks_json is not None %} data-start-json{% endif %}>
         <div class="panel-head">
           <div class="panel-title">Blocks &amp; questions</div>
