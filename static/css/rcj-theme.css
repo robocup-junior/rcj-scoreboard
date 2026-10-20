@@ -258,6 +258,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   outline: none;
 }
 .kbar input::placeholder { color: var(--mute); }
+/* Shortcut hint; kbar.js unhides it with the platform's keys. */
+.kbar .kbar-hint {
+  align-self: center;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--mute);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.kbar:focus-within .kbar-hint { visibility: hidden; }
 .kbar button {
   appearance: none;
   border: 0;
