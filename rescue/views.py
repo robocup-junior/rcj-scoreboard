@@ -24,6 +24,7 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    role_denied_message,
 )
 from core.models import League, Stage, TournamentMembership
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_editable_by
@@ -414,7 +415,7 @@ class RescueMapListView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("editors and hosts", self.tournament))
         form = RescueMapCreateForm(request.POST, stage=stage)
         if form.is_valid():
             # Map creation is bound directly to the editor (migration plan
@@ -483,7 +484,7 @@ class RescueMapEditorView(PublicOrMemberMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
         if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("editors and hosts", self.tournament))
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be edited after a run has started.")
             return redirect(
@@ -673,7 +674,9 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
             .filter(pk=target_stage.league.tournament_id)
             .exists()
         ):
-            raise PermissionDenied
+            raise PermissionDenied(
+                "Only editors and hosts of the target tournament can save maps there."
+            )
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
             .filter(pk=target_stage.pk)
@@ -790,7 +793,7 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("editors and hosts", self.tournament))
         action = request.POST.get("action")
         if action == "generate":
             return self._generate(request, stage)
@@ -1043,7 +1046,7 @@ class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView)
         counted in the message instead of being deleted."""
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("editors and hosts", self.tournament))
         ids = request.POST.getlist("run_id")
         with transaction.atomic():
             selected = RescueRun.objects.filter(stage=stage, pk__in=ids)
@@ -1190,7 +1193,7 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if not can_edit_tournament(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(role_denied_message("hosts", self.tournament))
         config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
         form = RescueRankingConfigForm(request.POST, instance=config)
         if form.is_valid():

@@ -19,6 +19,15 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
+def role_denied_message(role: str, tournament: Tournament) -> str:
+    """The 403 page's reason for a missing tournament role, e.g. ``role="hosts"``."""
+    return f"This page is only for {role} of {tournament.name}."
+
+
+class NotGrantableDenied(PermissionDenied):
+    """A 403 no role grant can lift (e.g. read-only system rows); the page skips that advice."""
+
+
 class TournamentScopedMixin:
     """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
@@ -110,7 +119,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     def permission_denied_message(self) -> str:
         if not self.required_role:
             return ""
-        return f"This page is only for {self.required_role} of {self.tournament.name}."
+        return role_denied_message(self.required_role, self.tournament)
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)

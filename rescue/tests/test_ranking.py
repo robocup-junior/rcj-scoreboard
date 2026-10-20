@@ -342,6 +342,7 @@ def test_ranking_view_non_host_cannot_save_settings(client):
         {"mode": RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, "best_n": 5},
     )
     assert resp.status_code == 403
+    assert f"This page is only for hosts of {tournament.name}." in resp.content.decode()
     assert not RescueRankingConfig.objects.filter(stage=stage).exists()
 
 

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{# Django's permission_denied handler; ``exception`` names the missing role (core.mixins). #}
+{# Rendered by core.views.errors.permission_denied; ``exception`` names the missing role (core.mixins). #}
 
 {% block title %}No access · RCJ Scoreboard{% endblock %}
 
@@ -27,15 +27,13 @@
           <p style="margin-top:0">You are signed in as <strong>{{ request.user.email }}</strong>.
              If that is the wrong account, log out and sign in with the right one.</p>
         {% endif %}
-        <p{% if not request.user.is_authenticated %} style="margin-top:0"{% endif %}>
-          To get access, ask a host of the tournament or your region admin to give
-          your account the role it needs. Site admins can grant any role.
-        </p>
-        {% if current_tournament_slug %}
-          <a class="btn btn-primary w-100" href="{% url 'tournament:dashboard' slug=current_tournament_slug %}">Back to the tournament</a>
-        {% else %}
-          <a class="btn btn-primary w-100" href="{% url 'core:home' %}">Back to the home page</a>
+        {% if role_can_help %}
+          <p{% if not request.user.is_authenticated %} style="margin-top:0"{% endif %}>
+            To get access, ask a host of the tournament or your region admin to give
+            your account the role it needs. Site admins can grant any role.
+          </p>
         {% endif %}
+        <a class="btn btn-primary w-100" href="{{ back_url }}">Back to the {{ back_label }}</a>
       </div>
     </div>
   </div>

@@ -1,8 +1,14 @@
 """``templates/403.html`` and the signed-in account in the top bar (#243)."""
 
+import datetime
+
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
+from core.models import MailTemplate
+from core.tests.factories import UserFactory
+from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -41,3 +47,40 @@ def test_top_bar_shows_full_email(client, tournament):
     client.force_login(host)
     body = client.get(reverse("core:home")).content.decode()
     assert f'<span class="topbar-account-email" title="{host.email}">{host.email}</span>' in body
+
+
+def test_403_for_assigned_referee_outside_private_tournament_links_home(client, stage):
+    """The referee may open their match but not the dashboard, so the way back goes home."""
+    match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
+    user = UserFactory()
+    referee = RefereeFactory(tournament=stage.league.tournament, user=user)
+    MatchRefereeFactory(match=match, referee=referee)
+    client.force_login(user)
+    url = reverse(
+        "soccer:match_referee_assign",
+        kwargs={"slug": stage.league.tournament.slug, "code": match.code},
+    )
+    response = client.post(url, {})
+    assert response.status_code == 403
+    body = response.content.decode()
+    assert "Back to the tournament" not in body
+    assert f'href="{reverse("core:home")}"' in body
+
+
+def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):
+    client.force_login(make_caller("editor", tournament))
+    url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    assert "ask a host of the tournament" in client.get(url).content.decode()
+
+
+def test_403_for_a_read_only_system_template_skips_role_advice(client, tournament):
+    client.force_login(make_caller("host", tournament))
+    template = MailTemplate.objects.filter(is_system=True).first()
+    url = reverse(
+        "tournament:mail_template_edit", kwargs={"slug": tournament.slug, "pk": template.pk}
+    )
+    response = client.get(url)
+    assert response.status_code == 403
+    body = response.content.decode()
+    assert "System templates are read-only." in body
+    assert "ask a host of the tournament" not in body

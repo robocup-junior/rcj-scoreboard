@@ -135,7 +135,7 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             )
         region = get_object_or_404(Region, slug=stash["region_slug"])
         if not can_create_tournament_in_region(request.user, region):
-            raise PermissionDenied
+            raise PermissionDenied(f"Only region admins of {region.name} can import there.")
 
         raw_slug = stash["raw_slug"]
         params = _build_params(stash, raw_slug, region.slug)
