@@ -163,7 +163,9 @@ def generate_schedule(
             next_day = next_day.replace(
                 hour=original_hour, minute=original_minute, second=0, microsecond=0
             )
-            start = next_day + timedelta(hours=1)
+            # Wall-clock replace() can land in a spring-forward gap; stepping
+            # the last hour in elapsed time resolves it to a real instant.
+            start = _after(next_day, timedelta(hours=1))
             day_count += 1
 
     return runs

@@ -142,3 +142,24 @@ def test_generate_schedule_keeps_slot_length_across_dst_change(start):
     instants = sorted(r.start_time.astimezone(UTC) for r in runs)
     gaps = {(b - a).total_seconds() / 60 for a, b in pairwise(instants)}
     assert gaps == {30}
+
+
+def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap():
+    """Day two starts at 01:30 + 1h wall clock = 02:30 on the spring-forward
+    day, which does not exist in Berlin. The preview (``isoformat``) and the
+    stored instant must agree on the local time."""
+    berlin = ZoneInfo("Europe/Berlin")
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=["A"],
+            rounds=["R1", "R2"],
+            fields=["F1"],
+            maps=["M1", "M2"],
+            days=2,
+            start_time=datetime(2027, 3, 27, 1, 30, tzinfo=berlin),
+        )
+    )
+    day_two = next(r.start_time for r in runs if r.round_name == "R2")
+    stored = datetime.fromisoformat(day_two.isoformat()).astimezone(berlin)
+    assert stored.replace(tzinfo=None) == day_two.replace(tzinfo=None)
+    assert (stored.hour, stored.minute) == (3, 30)
