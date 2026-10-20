@@ -287,7 +287,10 @@ class StageForm(forms.ModelForm):
         model = Stage
         fields = ["name", "stage_type"]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, entry_count=None, **kwargs):
+        # ``entry_count``: teams the view will enter into a new stage on save
+        # (a league's first stage), so the Swiss round check can run on create.
+        self.entry_count = entry_count
         super().__init__(*args, **kwargs)
         name = self.fields["name"]
         name.help_text = (
@@ -335,11 +338,12 @@ class StageForm(forms.ModelForm):
         return cleaned
 
     def _check_swiss_rounds_feasible(self, swiss_rounds):
-        # Only checkable once the stage has >= 2 active entries; before that the
-        # fixture generator is the gate, as in SoccerStageConfig.clean().
+        # Only checkable once the stage has (or will get) >= 2 active entries;
+        # before that the fixture generator is the gate, as in SoccerStageConfig.clean().
         if self.instance.pk is None:
-            return
-        n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
+            n = self.entry_count or 0
+        else:
+            n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n >= 2 and swiss_rounds > max_rounds_for(n):
             self.add_error(
                 "swiss_rounds",

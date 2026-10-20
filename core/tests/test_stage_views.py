@@ -285,3 +285,15 @@ def test_later_stage_starts_without_entries(host_client, stage):
     data = {"name": "Knockout", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4}
     host_client.post(_url("stage_create", stage.league), data)
     assert not stage.league.stages.get(name="Knockout").entries.exists()
+
+
+@pytest.mark.parametrize(("rounds", "created"), [(3, True), (4, False)])
+def test_first_swiss_stage_checks_rounds_against_the_league_teams(
+    host_client, league, rounds, created
+):
+    TeamFactory.create_batch(4, league=league)
+    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": rounds}
+    response = host_client.post(_url("stage_create", league), data)
+    assert league.stages.exists() is created
+    if not created:
+        assert "at most 3 rounds" in response.content.decode()
