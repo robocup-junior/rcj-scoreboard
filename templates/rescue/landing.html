@@ -35,7 +35,7 @@
     <div class="rescue-common-card-title">Reservations</div>
     <div class="rescue-common-card-desc">Slot-booking events (interviews, inspections) teams self-book from their portal.</div>
   </a>
-  <a class="rescue-common-card" href="{% url 'rescue:document_admin' slug=tournament.slug %}">
+  <a class="rescue-common-card" href="{% if nav_my_reviews_url and not can_edit %}{{ nav_my_reviews_url }}{% else %}{% url 'rescue:document_admin' slug=tournament.slug %}{% endif %}">
     <div class="rescue-common-card-icon">&#128196;</div>
     <div class="rescue-common-card-title">Documents</div>
     <div class="rescue-common-card-desc">Configure per-league document submissions, assign reviewers, and track status.</div>

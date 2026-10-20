@@ -30,6 +30,7 @@ _EMPTY_NAV = {
     "nav_can_enter_results": False,
     "nav_can_edit_tournament": False,
     "nav_my_matches_url": None,
+    "nav_my_reviews_url": None,
 }
 
 
@@ -53,6 +54,7 @@ def _account_context(user, is_region_admin):
 
 
 def _tournament_context(user, slug, is_region_admin):
+    from rescue.models import RescueDocumentReviewer
     from soccer.models import Referee
 
     membership_role = (
@@ -86,6 +88,11 @@ def _tournament_context(user, slug, is_region_admin):
     can_enter_results = can_edit_tournament or membership_role == TournamentMembership.Role.EDITOR
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    # Skip the grant lookup when the tournament has no Rescue league to review in.
+    rescue_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.RESCUE]
+    is_reviewer = bool(rescue_league_ids) and (
+        RescueDocumentReviewer.objects.filter(user=user, league__in=rescue_league_ids).exists()
+    )
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
@@ -93,6 +100,9 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_can_edit_tournament": can_edit_tournament,
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
+        ),
+        "nav_my_reviews_url": (
+            reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
     }
     if membership_role is not None:
