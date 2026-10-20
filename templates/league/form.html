@@ -6,16 +6,16 @@
   {% include "tournament/_form_field.html" with field=form.abbrev %}
   {% include "tournament/_form_field.html" with field=form.league_type %}
 
-  <div class="panel" data-league-type-soccer-config>
-    <div class="panel-head">
-      <div class="panel-title">Soccer scoring</div>
+  {# league_type_toggle.js hides this section for Rescue and OnStage. #}
+  <section data-league-type-soccer-config>
+    <h3 class="h6 mt-4 mb-2">Soccer scoring</h3>
+    <div class="row g-2">
+      <div class="col-4">{% include "tournament/_form_field.html" with field=form.points_win %}</div>
+      <div class="col-4">{% include "tournament/_form_field.html" with field=form.points_draw %}</div>
+      <div class="col-4">{% include "tournament/_form_field.html" with field=form.points_loss %}</div>
     </div>
-    <p class="muted">Only Soccer leagues use win/draw/loss points. Rescue and OnStage ignore this section.</p>
-    {% include "tournament/_form_field.html" with field=form.points_win %}
-    {% include "tournament/_form_field.html" with field=form.points_draw %}
-    {% include "tournament/_form_field.html" with field=form.points_loss %}
     {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
-  </div>
+  </section>
 
   <div class="panel" data-league-type-rescue-config>
     <div class="panel-head">

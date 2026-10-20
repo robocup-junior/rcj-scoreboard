@@ -175,25 +175,26 @@ class LeagueForm(forms.ModelForm):
         initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a win.",
+        label="Win points",
     )
     points_draw = forms.IntegerField(
         initial=SOCCER_POINTS_DRAW_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a draw.",
+        label="Draw points",
     )
     points_loss = forms.IntegerField(
         initial=SOCCER_POINTS_LOSS_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Soccer only: points awarded for a loss.",
+        label="Loss points",
     )
     bye_home_goals = forms.IntegerField(
         initial=10,
         required=False,
         min_value=0,
-        help_text="Soccer only: goals credited to the team that gets a bye.",
+        label="Goals awarded for a bye",
+        help_text="Credited to the team that gets a bye.",
     )
     rescue_subleague = rescue_subleague_field()
 
@@ -214,6 +215,7 @@ class LeagueForm(forms.ModelForm):
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
+            self.fields["league_type"].help_text = "Fixed when the league was created."
             del self.fields["rescue_subleague"]
             if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
