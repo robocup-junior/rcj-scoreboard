@@ -465,6 +465,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .btn-lg { padding: 9px 16px; font-size: 14px; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover, .btn-primary:focus { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+/* Bootstrap's .btn:disabled would paint it blue; keep the accent, faded by its opacity. */
+.btn-primary:disabled, .btn-primary.disabled { background-color: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-outline-primary { color: var(--accent); border-color: rgba(242,98,35,.45); background: var(--surface); }
 .btn-outline-primary:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
 .btn-secondary, .btn-outline-secondary { color: var(--ink-2); background: var(--surface); border-color: var(--line-2); }
