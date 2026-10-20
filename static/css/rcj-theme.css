@@ -300,11 +300,11 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .kbar button:hover { color: var(--ink); }
-.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 0; }
+.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
 /* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
    crumbs and the jump box stay on one line; it truncates and the title names it. */
 @media (min-width: 1200px) {
-  .topbar-account { flex: 0 1000 auto; min-width: 26px; }
+  .topbar-account { flex: 0 1000 auto; }
 }
 .topbar-account-email {
   min-width: 0;
@@ -315,8 +315,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink-2);
   font-size: 12px;
 }
-/* Below 1200px the bar has no room for the email; the avatar stays and the sidebar
-   account row still names the account. */
+/* Below 1200px the bar has no room for the email; the avatar stays and its title
+   names the account. */
 @media (max-width: 1199.98px) {
   .topbar-account-email { display: none; }
 }
