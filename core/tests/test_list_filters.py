@@ -1,7 +1,10 @@
 """Filter bar and saved per-user filters on the Referees and Teams lists (#263)."""
 
+import zoneinfo
+
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
@@ -122,6 +125,8 @@ def test_team_country_choices_are_those_present(client_for, tournament, league):
 def inspected(tournament, league):
     """Four teams on an inspected league: one ok, one failed, one unfinished, one untouched."""
     LeagueInspectionProfileFactory(league=league, robots_per_team=1)
+    # "Today" is the tournament's date, as the view computes it, not the process's UTC date.
+    today = timezone.now().astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
     teams = {}
     for name, result in (
         ("Ok", "pass"),
@@ -133,7 +138,7 @@ def inspected(tournament, league):
         if name != "Untouched":
             robot = RobotFactory(team=teams[name], number=1)
             if result:
-                InspectionFactory(robot=robot, result=result)
+                InspectionFactory(robot=robot, result=result, inspection_date=today)
     return teams
 
 
