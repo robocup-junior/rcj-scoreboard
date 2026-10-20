@@ -565,7 +565,8 @@ main .table:not(.table-borderless) {
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
 }
-.alert-info { background: var(--accent-soft); border-color: rgba(242, 98, 35, 0.3); color: var(--ink-2); }
+/* Neutral, not the accent tint: --accent-soft reads as the pink of --danger-soft. */
+.alert-info { background: var(--surface-2); border-color: var(--line-2); color: var(--ink-2); }
 .alert-success { background: var(--ok-soft); border-color: rgba(21, 128, 61, 0.35); color: var(--ink-2); }
 .alert-warning { background: var(--warn-soft); border-color: rgba(138, 90, 0, 0.35); color: var(--ink-2); }
 .alert-danger, .alert-error { background: var(--danger-soft); border-color: rgba(77, 11, 24, 0.35); color: var(--ink-2); }

@@ -100,6 +100,15 @@ class TestSubmit:
         assert f'<option value="{zone}" selected>' in body
         assert '<option value="Africa/Abidjan" selected>' not in body
 
+    def test_reviewer_toast_renders_as_info_not_error(self, client, region, reviewer):
+        client.force_login(UserFactory(email="orga@example.test"))
+        client.post(REQUEST_URL, _request_payload(region))
+        client.force_login(reviewer)
+        body = client.get(LIST_URL).content.decode()
+        assert 'class="alert alert-info"' in body
+        assert "orga@example.test asked to organize Hamburg Open." in body
+        assert "alert-danger" not in body
+
     def test_region_without_admins_notifies_site_admins(self, client, region, admin_user):
         client.force_login(UserFactory())
         client.post(REQUEST_URL, _request_payload(region))
