@@ -287,10 +287,7 @@ class StageForm(forms.ModelForm):
         model = Stage
         fields = ["name", "stage_type"]
 
-    def __init__(self, *args, entry_count=None, **kwargs):
-        # ``entry_count``: teams the view will enter into a new stage on save
-        # (a league's first stage), so the Swiss round check can run on create.
-        self.entry_count = entry_count
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         name = self.fields["name"]
         name.help_text = (
@@ -339,20 +336,24 @@ class StageForm(forms.ModelForm):
             self._check_swiss_rounds_feasible(cleaned[field])
         return cleaned
 
-    def recheck_entry_count(self, entry_count):
-        """Re-run the Swiss round check for ``entry_count`` teams; return whether it passes."""
-        self.entry_count = entry_count
+    def check_entry_count(self, entry_count):
+        """Check Swiss rounds for a new stage the view fills with ``entry_count`` teams.
+
+        Called by the view under its lock, after ``is_valid()``; returns whether the
+        form is still valid.
+        """
         rounds = self.cleaned_data.get("swiss_rounds")
         if self.cleaned_data.get("stage_type") == STAGE_TYPE_SWISS and rounds is not None:
-            self._check_swiss_rounds_feasible(rounds)
+            self._check_swiss_rounds_feasible(rounds, entry_count)
         return not self.errors
 
-    def _check_swiss_rounds_feasible(self, swiss_rounds):
-        # Only checkable once the stage has (or will get) >= 2 active entries;
-        # before that the fixture generator is the gate, as in SoccerStageConfig.clean().
-        if self.instance.pk is None:
-            n = self.entry_count or 0
-        else:
+    def _check_swiss_rounds_feasible(self, swiss_rounds, n=None):
+        # Only checkable once the stage has >= 2 active entries; before that the
+        # fixture generator is the gate, as in SoccerStageConfig.clean(). A new
+        # stage has none unless the view passes the count it will enter.
+        if n is None:
+            if self.instance.pk is None:
+                return
             n = self.instance.entries.filter(status=StageEntry.Status.ACTIVE).count()
         if n >= 2 and swiss_rounds > max_rounds_for(n):
             self.add_error(

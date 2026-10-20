@@ -67,20 +67,13 @@ class _FirstStageEntriesMixin:
     entered by hand. Like ``StageEntryBulkCopyView``, ``bulk_create`` skips auditlog.
     """
 
-    def get_form_kwargs(self):
-        # Lets StageForm check Swiss rounds against the teams about to be entered.
-        kwargs = super().get_form_kwargs()
-        if not self.league.stages.exists():
-            kwargs["entry_count"] = self.league.teams.count()
-        return kwargs
-
     def form_valid(self, form):
         # Runs under the league lock, so no other stage can appear meanwhile.
         if self.league.stages.exists():
             return super().form_valid(form)
         # Lock the roster so the Swiss check and the entries use the same teams.
         teams = list(self.league.teams.select_for_update())
-        if len(teams) != form.entry_count and not form.recheck_entry_count(len(teams)):
+        if not form.check_entry_count(len(teams)):
             return self.form_invalid(form)
         response = super().form_valid(form)
         stage = self.object

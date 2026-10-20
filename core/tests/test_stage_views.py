@@ -8,7 +8,6 @@ from django.urls import reverse
 from core.mixins import StageScopedMixin
 from core.models import Stage
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
-from core.views.stage import _FirstStageEntriesMixin
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -298,18 +297,3 @@ def test_first_swiss_stage_checks_rounds_against_the_league_teams(
     assert league.stages.exists() is created
     if not created:
         assert "at most 3 rounds" in response.content.decode()
-
-
-def test_first_swiss_stage_rechecks_rounds_when_the_roster_changed(host_client, league):
-    # The form saw 5 teams (5 rounds allowed); one is gone by the time the stage is saved.
-    TeamFactory.create_batch(4, league=league)
-    original = _FirstStageEntriesMixin.get_form_kwargs
-
-    def stale_count(view):
-        return {**original(view), "entry_count": 5}
-
-    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 5}
-    with mock.patch.object(_FirstStageEntriesMixin, "get_form_kwargs", stale_count):
-        response = host_client.post(_url("stage_create", league), data)
-    assert not league.stages.exists()
-    assert "at most 3 rounds" in response.content.decode()
