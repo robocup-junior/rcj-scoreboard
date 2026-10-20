@@ -20,6 +20,8 @@ from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixi
 from core.models import Field
 from core.nav import NextUrlMixin, safe_next_url
 
+SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
+
 
 class _FieldScopedMixin(LeagueScopedMixin):
     def league_fields(self):
@@ -103,17 +105,26 @@ class FieldDeleteView(HostRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        windows = self.object.availability.count()
+        field = self.object
+        parts = []
+        if not field.leagues.exists():
+            parts.append(f"{SHARED_FIELD_WARNING} Deleting it removes it for all of them.")
+        windows = field.availability.count()
         if windows:
-            warning = (
+            parts.append(
                 f"This field has {windows} availability window(s); "
                 "they will be removed along with the field."
             )
         else:
-            warning = "This field has no availability windows."
+            parts.append("This field has no availability windows.")
+        matches = field.matches.count()
+        if matches:
+            parts.append(f"{matches} match(es) on this field will lose their field.")
+        else:
+            parts.append("No matches are scheduled on this field.")
         ctx.update(
             confirm_heading=f"Delete field: {self.object.name}",
-            confirm_warning=warning,
+            confirm_warning=" ".join(parts),
             submit_label="Delete field",
         )
         return ctx
@@ -172,12 +183,15 @@ class AvailabilityDeleteView(_AvailabilityMixin, ConfirmDeleteView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         window = self.object
+        warning = "The field will lose this window of availability."
+        if not self.field.leagues.exists():
+            warning = f"{SHARED_FIELD_WARNING} Every league loses this window of availability."
         ctx.update(
             confirm_heading=(
                 f"Delete availability window on {window.date:%Y-%m-%d} "
                 f"({window.starts_at:%H:%M}-{window.ends_at:%H:%M})"
             ),
-            confirm_warning="The field will lose this window of availability.",
+            confirm_warning=warning,
             submit_label="Delete window",
         )
         return ctx

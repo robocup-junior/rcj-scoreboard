@@ -6,10 +6,10 @@ from django.urls import reverse
 
 from core.models import Field
 from core.nav import append_next
-from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
 from core.views import field as field_views
-from soccer.models import FieldAvailability
-from soccer.tests.factories import FieldAvailabilityFactory
+from soccer.models import FieldAvailability, Match
+from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -106,6 +106,36 @@ def test_shared_field_resolves_under_every_league(host_client, tournament, leagu
     window = FieldAvailabilityFactory(field=shared) if name == "availability_edit" else None
     for lg in (league, vis):
         assert host_client.get(_url(name, lg, shared, window)).status_code == 200
+
+
+def test_delete_confirmation_warns_shared_field_and_matches(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    MatchFactory.create_batch(2, stage=StageFactory(league=vis), field=shared)
+    warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
+    assert "shared by every league in this tournament" in warning
+    assert "removes it for all of them" in warning
+    assert "2 match(es) on this field will lose their field" in warning
+
+
+def test_delete_confirmation_for_league_field(host_client, league, field):
+    MatchFactory(stage=StageFactory(league=league), field=field)
+    warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
+    assert "shared" not in warning
+    assert "1 match(es) on this field will lose their field" in warning
+    Match.objects.update(field=None)
+    warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
+    assert "No matches are scheduled on this field." in warning
+
+
+def test_availability_delete_confirmation_warns_shared_field(host_client, tournament, league):
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    url = _url("availability_delete", league, shared, FieldAvailabilityFactory(field=shared))
+    warning = host_client.get(url).context["confirm_warning"]
+    assert "shared by every league in this tournament" in warning
+    pinned = _pinned_field(league, name="Pinned 1")
+    url = _url("availability_delete", league, pinned, FieldAvailabilityFactory(field=pinned))
+    assert "shared" not in host_client.get(url).context["confirm_warning"]
 
 
 def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
