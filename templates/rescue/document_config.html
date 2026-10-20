@@ -19,7 +19,7 @@
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
-{{ config.blocks|json_script:"blocks-data" }}
+{{ builder_blocks|json_script:"blocks-data" }}
 
 <div class="panel mb-3">
   <div class="panel-head">
