@@ -16,6 +16,7 @@ from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _editor_
 from rescue.tests.test_views import (
     _cms_map_definition,
     _map_editor_url,
+    _maps_url,
     _member,
     _rescue_league,
     _run_stage,
@@ -123,3 +124,12 @@ def test_stage_create(client):
         _stage_create_url(tournament, league), {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE}
     )
     _assert_not_saved(response, "id_name")
+
+
+def test_map_list_create(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
+    _assert_not_saved(response, "id_name")
+    assert "This field is required." in response.content.decode()

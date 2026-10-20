@@ -410,7 +410,7 @@ class RescueMapListView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 "stage": stage,
                 "maps": maps,
                 "ready_count": sum(map_.is_finished for map_ in maps),
-                "create_form": RescueMapCreateForm(stage=stage),
+                "create_form": kwargs.get("create_form") or RescueMapCreateForm(stage=stage),
             }
         )
         return ctx
@@ -431,7 +431,7 @@ class RescueMapListView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 map_pk=map_.pk,
             )
         ctx = self.get_context_data(create_form=form)
-        return self.render_to_response(ctx)
+        return self.render_to_response(ctx, status=400)
 
 
 class RescueMapDeleteView(EditorRequiredMixin, StageScopedMixin, View):
