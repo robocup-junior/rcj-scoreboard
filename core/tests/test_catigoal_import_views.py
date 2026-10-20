@@ -144,7 +144,10 @@ class TestPreviewConfirm:
         _stash(client)  # a stash for a region the user does not administer
         resp = client.post(CONFIRM_URL)
         assert resp.status_code == 403
-        assert f"Only region admins of {europe.name} can import there." in resp.content.decode()
+        body = resp.content.decode()
+        assert f"Only region admins of {europe.name} and site admins can import there." in body
+        assert "ask a site admin to make your account a region admin" in body
+        assert "ask a host of the tournament" not in body
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)

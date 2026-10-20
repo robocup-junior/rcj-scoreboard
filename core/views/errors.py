@@ -4,8 +4,22 @@ from django.shortcuts import render
 from django.urls import reverse
 
 from core.context_processors import scoped_slug
-from core.mixins import NotGrantableDenied
+from core.mixins import NotGrantableDenied, RegionAdminDenied, SiteAdminDenied
 from core.scopes import tournaments_visible_to
+
+
+def _grant_advice(exception) -> str:
+    """Who can lift ``exception``: tournament roles, region admin rights or site admin only."""
+    if isinstance(exception, NotGrantableDenied):
+        return ""
+    if isinstance(exception, SiteAdminDenied):
+        return "To get access, ask a site admin."
+    if isinstance(exception, RegionAdminDenied):
+        return "To get access, ask a site admin to make your account a region admin."
+    return (
+        "To get access, ask a host of the tournament or your region admin to give "
+        "your account the role it needs. Site admins can grant any role."
+    )
 
 
 def permission_denied(request, exception):
@@ -17,7 +31,7 @@ def permission_denied(request, exception):
         back_url, back_label = reverse("core:home"), "home page"
     context = {
         "exception": str(exception),
-        "role_can_help": not isinstance(exception, NotGrantableDenied),
+        "grant_advice": _grant_advice(exception),
         "back_url": back_url,
         "back_label": back_label,
     }

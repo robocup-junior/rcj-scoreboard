@@ -20,12 +20,23 @@ from core.scopes import can_edit_tournament, can_enter_results, tournaments_visi
 
 
 def role_denied_message(role: str, tournament: Tournament) -> str:
-    """The 403 page's reason for a missing tournament role, e.g. ``role="hosts"``."""
-    return f"This page is only for {role} of {tournament.name}."
+    """The 403 page's reason for a missing tournament role, e.g. ``role="hosts"``.
+
+    Every tournament role check also lets in the region's admins and site admins.
+    """
+    return f"This page is only for {role} of {tournament.name}, its region admins and site admins."
 
 
 class NotGrantableDenied(PermissionDenied):
     """A 403 no role grant can lift (e.g. read-only system rows); the page skips that advice."""
+
+
+class RegionAdminDenied(PermissionDenied):
+    """A 403 only region admin rights lift; the page says a site admin grants them."""
+
+
+class SiteAdminDenied(PermissionDenied):
+    """A 403 on a site-admin-only page; the page says only a site admin can help."""
 
 
 class TournamentScopedMixin:
@@ -159,5 +170,5 @@ class RegionAdminRequiredMixin(LoginRequiredMixin):
             and not user.is_superuser
             and not RegionAdmin.objects.filter(user=user).exists()
         ):
-            raise PermissionDenied("Only region admins can create tournaments.")
+            raise RegionAdminDenied("Only region admins and site admins can create tournaments.")
         return super().dispatch(request, *args, **kwargs)

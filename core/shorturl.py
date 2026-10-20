@@ -34,6 +34,8 @@ from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
+from core.mixins import SiteAdminDenied
+
 
 class ShortLink(models.Model):
     """One redirect rule: ``/s/<code>/`` -> ``target_url``.
@@ -107,6 +109,11 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def test_func(self):
         return self.request.user.is_superuser
+
+    def handle_no_permission(self):
+        if self.request.user.is_authenticated:
+            raise SiteAdminDenied("Only site admins can manage short links.")
+        return super().handle_no_permission()
 
 
 # ---------------------------------------------------------------------------

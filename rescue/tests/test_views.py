@@ -1178,8 +1178,9 @@ def test_rescue_write_denial_names_the_role(client, page):
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
-    assert f"This page is only for editors and hosts of {tournament.name}." in (
-        resp.content.decode()
+    assert (
+        f"This page is only for editors and hosts of {tournament.name}, "
+        "its region admins and site admins." in resp.content.decode()
     )
 
 
