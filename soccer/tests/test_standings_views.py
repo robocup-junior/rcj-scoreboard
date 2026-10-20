@@ -114,7 +114,7 @@ def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
     assert "data-cut=" not in html
 
 
-def test_stage_without_matches_renders_empty_table(client, public_tournament, stage):
+def test_stage_without_matches_explains_no_fixtures(client, public_tournament, stage):
     html = body(client, stage)
     assert "No fixtures yet" in html
     assert "No standings to show" not in html
@@ -204,6 +204,8 @@ class TestEmptyStandingsExplanation:
     def test_host_is_pointed_at_teams_and_fixtures(self, client_for, stage):
         html = body(client_for("host"), stage)
         assert stage_action_url("entry_list", stage) in html
+        # Editors keep scores but cannot edit entries, so the link stays host-only.
+        assert stage_action_url("entry_list", stage) not in body(client_for("editor"), stage)
 
     def test_unreported_fixtures_link_progress_for_editors(
         self, client_for, public_tournament, stage
