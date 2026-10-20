@@ -2155,3 +2155,36 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .confirm-box h3 { font-size: 14px; margin: 0 0 6px; }
 .confirm-box ul { margin: 6px 0 10px; font-size: 13px; }
 .confirm-box .lost { color: #8a5a00; font-size: 12px; }
+
+/* Saved filter bar (Referees, Teams) */
+.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
+.fbar-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
+  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
+}
+.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
+.fbar-note .ico {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
+}
+.fbar-note .when { color: var(--mute); }
+.fbar-note .clear {
+  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
+  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.fbar-note .clear:hover { background: var(--accent); color: #fff; }
+.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
+.fbar-row label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
+.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
+.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
+.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff;
+  border: 1px solid rgba(242, 98, 35, .35); padding: 0 8px; font-size: 12px; color: var(--ink); text-decoration: none;
+}
+.chip b { font-weight: 600; }
+.chip .x { color: var(--mute); }
+.chip:hover .x { color: var(--accent); }
+.side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
+.side-item .count + .dot { margin-left: 0; }

@@ -1,0 +1,21 @@
+{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name). #}
+{# The form submits every field, so an emptied control reads as cleared; chip links do the same. #}
+<div class="fbar{% if state.restored %} restored{% endif %}">
+  {% if state.restored or chips %}
+    <div class="fbar-note{% if not state.restored %} plain{% endif %}">
+      {% if state.restored %}
+        <span class="ico" aria-hidden="true">↺</span>
+        <span><strong>Showing your saved filter</strong> <span class="when">· from {{ state.saved_at|timesince }} ago</span></span>
+      {% endif %}
+      {% for chip in chips %}
+        <a class="chip" href="{{ chip.remove_url }}" aria-label="Remove {{ chip.label }} filter: {{ chip.text }}">{{ chip.label }} <b>{{ chip.text }}</b> <span class="x" aria-hidden="true">×</span></a>
+      {% endfor %}
+      <a class="clear" href="{{ state.clear_url }}">Clear filters</a>
+    </div>
+  {% endif %}
+  <form class="fbar-row" method="get" data-saved-filter>
+    {% include controls %}
+    <button type="submit" class="btn btn-outline-secondary btn-sm" data-filter-submit>Filter</button>
+    <span class="fbar-count">{{ count_label }}</span>
+  </form>
+</div>

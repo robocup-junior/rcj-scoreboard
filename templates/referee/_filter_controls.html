@@ -1,0 +1,23 @@
+<div>
+  <label for="fbar-league">League</label>
+  <select id="fbar-league" name="league" class="form-select form-select-sm{% if 'league' in state.values %} set{% endif %}"{% if request.GET.focus == "league" %} autofocus{% endif %}>
+    <option value="">All leagues</option>
+    {% for league in leagues %}
+      <option value="{{ league.pk }}"{% if state.values.league.pk == league.pk %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-q">Name</label>
+  <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
+         placeholder="Search names" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
+</div>
+<div>
+  <label for="fbar-status">Status</label>
+  <select id="fbar-status" name="status" class="form-select form-select-sm{% if 'status' in state.values %} set{% endif %}"{% if request.GET.focus == "status" %} autofocus{% endif %}>
+    <option value="">Any</option>
+    {% for value, label in status_choices %}
+      <option value="{{ value }}"{% if state.values.status == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>

@@ -11,8 +11,9 @@ cleaners and a value that stopped being valid (a deleted league, a hidden team) 
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from urllib.parse import urlencode
 
-from core.models import UserPreference
+from core.models import League, UserPreference
 
 
 @dataclass(frozen=True)
@@ -85,3 +86,45 @@ def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
         state.restored = True
         state.saved_at = row.updated_at
     return state
+
+
+def clean_text(raw: str) -> str | None:
+    """Cleaner for a free-text field: ``resolve_filters`` already stripped and dropped blanks."""
+    return raw
+
+
+def league_cleaner(tournament) -> Callable[[str], League | None]:
+    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
+
+    def clean(raw: str) -> League | None:
+        if not raw.isdigit():
+            return None
+        return (
+            League.objects.filter(tournament=tournament, pk=int(raw))
+            .select_related("inspection_profile")
+            .first()
+        )
+
+    return clean
+
+
+def filter_chips(spec: FilterSpec, active: dict) -> list[dict]:
+    """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
+
+    A chip's remove link carries every other active value and the emptied field, so the request
+    still names all of the spec's fields (a request carrying any of them is a full choice).
+    """
+    chips = []
+    for name, (label, text, _) in active.items():
+        params = {
+            other: "" if other == name else active[other][2] if other in active else ""
+            for other in spec.fields
+        }
+        chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
+    return chips
+
+
+def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active."""
+    unit = noun if total == 1 else f"{noun}s"
+    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"

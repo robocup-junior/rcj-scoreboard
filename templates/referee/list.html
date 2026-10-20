@@ -13,6 +13,8 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
 
+{% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
+
 {% if referees %}
   <div class="table-wrap">
   <table class="table table-sm align-middle stack">
@@ -51,6 +53,8 @@
     </tbody>
   </table>
   </div>
+{% elif chips %}
+  <p class="text-muted">No referees match these filters.</p>
 {% else %}
   <p class="text-muted">
     No referees yet.
