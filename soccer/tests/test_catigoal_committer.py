@@ -96,7 +96,7 @@ def test_first_import_creates_the_graph(actor, slug, leagues, stages, teams, mat
     assert Team.objects.filter(league__tournament=t).count() == teams
     assert Match.objects.filter(stage__league__tournament=t).count() == matches
     assert Referee.objects.filter(tournament=t).count() == referees
-    assert result.created["matches"] == matches
+    assert (result.created["matches"], result.updated["matches"]) == (matches, 0)
     assert not Match.objects.filter(code="").exists()
 
 
@@ -142,7 +142,8 @@ def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
     result = _import(actor, "RCJE26")
-    assert (result.created["matches"], result.skipped["matches"]) == (0, 140)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert result.created["matches"] == 0
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
@@ -286,6 +287,17 @@ class TestOfficials:
             ("Paulo", "Torda"): MatchReferee.Role.MAIN,
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
+
+    def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
+        _import(actor, "RCJI25")
+        before = _versions()
+        officials = [{"first_name": "Paulo", "last_name": "Torda"}]
+        result = _import(
+            actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials))
+        )
+        assert (result.updated["matches"], result.skipped["matches"]) == (1, 187)
+        assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
+        assert _versions() == before
 
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []
