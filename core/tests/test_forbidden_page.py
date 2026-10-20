@@ -46,7 +46,8 @@ def test_top_bar_shows_full_email(client, tournament):
     host = make_caller("host", tournament)
     client.force_login(host)
     body = client.get(reverse("core:home")).content.decode()
-    assert f'<span class="topbar-account-email" title="{host.email}">{host.email}</span>' in body
+    assert f'<div class="topbar-account" title="{host.email}">' in body
+    assert f'<span class="topbar-account-email">{host.email}</span>' in body
 
 
 def test_403_for_assigned_referee_outside_private_tournament_links_home(client, stage):

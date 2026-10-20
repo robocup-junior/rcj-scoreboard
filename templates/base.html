@@ -70,9 +70,10 @@
             {% endif %}
           {% endblock %}
           {# The full email, so a shared device shows which account is signed in (#243). #}
-          <div class="topbar-account">
+          {# The title names the account when the email is truncated or hidden (narrow bar). #}
+          <div class="topbar-account" title="{{ request.user.email }}">
             <span class="avatar" aria-hidden="true">{{ request.user.email.0|upper }}</span>
-            <span class="topbar-account-email" title="{{ request.user.email }}">{{ request.user.email }}</span>
+            <span class="topbar-account-email">{{ request.user.email }}</span>
           </div>
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">

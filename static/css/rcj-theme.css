@@ -200,6 +200,19 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
   overflow: hidden;
 }
+/* Wide bars also carry the email and shortcut hint (below). Keep the trail and the
+   jump box whole and on one line there; if the trail still does not fit, clip its
+   start so the current page shows. Narrower bars behave as before. */
+@media (min-width: 1200px) {
+  .crumbs {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-right: 12px;
+    white-space: nowrap;
+  }
+  .kbar { flex: none; }
+  .kbar .kbar-prefix { white-space: nowrap; }
+}
 .crumbs a { color: var(--mute); }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 .crumbs .sep { color: var(--line-2); }
@@ -285,7 +298,13 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .kbar button:hover { color: var(--ink); }
 .topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 0; }
+/* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
+   crumbs and the jump box stay on one line; it truncates and the title names it. */
+@media (min-width: 1200px) {
+  .topbar-account { flex: 0 1000 auto; min-width: 26px; }
+}
 .topbar-account-email {
+  min-width: 0;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -293,9 +312,10 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   color: var(--ink-2);
   font-size: 12px;
 }
-/* Narrow screens keep the avatar; the sidebar account row still names the account. */
-@media (max-width: 520px) {
-  .topbar-account-email { display: none; }
+/* Below 1200px the bar has no room for the email or the shortcut hint; the avatar
+   stays and the sidebar account row still names the account. */
+@media (max-width: 1199.98px) {
+  .topbar-account-email, .kbar .kbar-hint { display: none; }
 }
 .avatar {
   flex: none;
