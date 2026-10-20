@@ -47,6 +47,11 @@ class TournamentCreateForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self._user = user
         self.fields["region"].choices = admin_region_choices(user)
+        # Hooks for js/tournament_create.js. The browser-timezone default is
+        # fresh-form only, so a re-render keeps the zone the user picked.
+        self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
+        if not self.is_bound and not self.initial.get("timezone"):
+            self.fields["timezone"].widget.attrs["data-browser-timezone-default"] = ""
 
     def clean_region(self):
         region = self.cleaned_data["region"]
