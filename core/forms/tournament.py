@@ -337,6 +337,14 @@ class StageForm(forms.ModelForm):
             self._check_swiss_rounds_feasible(cleaned[field])
         return cleaned
 
+    def recheck_entry_count(self, entry_count):
+        """Re-run the Swiss round check for ``entry_count`` teams; return whether it passes."""
+        self.entry_count = entry_count
+        rounds = self.cleaned_data.get("swiss_rounds")
+        if self.cleaned_data.get("stage_type") == STAGE_TYPE_SWISS and rounds is not None:
+            self._check_swiss_rounds_feasible(rounds)
+        return not self.errors
+
     def _check_swiss_rounds_feasible(self, swiss_rounds):
         # Only checkable once the stage has (or will get) >= 2 active entries;
         # before that the fixture generator is the gate, as in SoccerStageConfig.clean().
