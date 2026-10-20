@@ -605,6 +605,9 @@ class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
 def _builder_can_load(blocks):
     """Whether ``rescue_document_builder.js`` can seed from ``blocks``.
 
+    ``rescue_review_builder.js`` reads blocks the same way, so the review
+    config page (``rescue.review``) uses this guard too.
+
     The builder reads ``block_id`` on every block and ``question_id`` on
     every entry of a ``questions`` list. A ``null`` there throws and the
     builder starts empty; other non-objects load as blank entries. A

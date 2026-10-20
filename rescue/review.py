@@ -59,6 +59,7 @@ from rescue.documents import (
     RescueDocumentReview,
     RescueDocumentReviewer,
     RescueTeamDocument,
+    _builder_can_load,
     _render_blocks,
     _require_rescue_league,
 )
@@ -372,24 +373,33 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
-            return render(
-                request,
-                self.template_name,
-                self._context(league, errors=[f"Invalid JSON: {exc}"]),
-                status=400,
-            )
+            return self._failed_save(request, league, [f"Invalid JSON: {exc}"], raw, None)
 
         errors = validate_review_blocks_payload(payload)
         if errors:
-            return render(
-                request, self.template_name, self._context(league, errors=errors), status=400
-            )
+            return self._failed_save(request, league, errors, raw, payload)
 
         sync_review_blocks(league, payload)
         messages.success(request, "Review configuration saved.")
         return redirect(
             "rescue:document_review_config", slug=self.tournament.slug, abbrev=league.abbrev
         )
+
+    def _failed_save(self, request, league, errors, raw, payload):
+        """Re-render with what the host submitted, not the saved rows.
+
+        Same rules as ``RescueDocumentConfigView._context``: the builder
+        seeds from the submitted blocks when it can load them; otherwise,
+        or when the save came from the raw editor (whose extra keys the
+        builder would drop), the text reopens in the raw JSON editor and
+        the builder keeps the saved blocks so saving it never writes ``[]``.
+        """
+        ctx = self._context(league, errors=errors)
+        if request.POST.get("blocks_editor") != "json" and _builder_can_load(payload):
+            ctx["seed"] = payload
+        else:
+            ctx["raw_blocks_json"] = raw
+        return render(request, self.template_name, ctx, status=400)
 
     def _context(self, league, errors=None):
         blocks = RescueReviewBlock.objects.filter(league=league).prefetch_related("questions")
@@ -417,6 +427,7 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
             "league": league,
             "seed": seed,
             "errors": errors or [],
+            "raw_blocks_json": None,
         }
 
 

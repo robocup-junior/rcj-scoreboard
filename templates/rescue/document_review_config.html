@@ -23,7 +23,7 @@
 {% include "_error_summary.html" with summary_errors=errors %}
 {{ seed|json_script:"review-blocks-data" }}
 
-<div class="panel" data-review-block-builder>
+<div class="panel" data-review-block-builder{% if raw_blocks_json is not None %} data-start-json{% endif %}>
   <div class="panel-head">
     <div class="panel-title">Review blocks &amp; rubrics</div>
     <div class="d-flex gap-2">
@@ -34,10 +34,13 @@
   <div class="panel-body">
     <form method="post" id="review-config-form" novalidate>
       {% csrf_token %}
+      {# Set on submit by rescue_review_builder.js: "json" when saved from the raw editor. #}
+      <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       <div data-blocks-list></div>
       <div data-json-fallback style="display:none;">
         <label class="form-label">Blocks (raw JSON)</label>
-        <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea></textarea>
+        <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
+{% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
         <div class="form-text">
           A JSON array of blocks: [{"client_key": "...", "title": "...", "weight": 1, "questions":
           [{"client_key": "...", "title": "...", "description": "...", "scale_least": 1, "scale_most": 6, "required": true}]}].
