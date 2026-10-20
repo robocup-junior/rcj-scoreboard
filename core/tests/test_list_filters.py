@@ -331,3 +331,11 @@ def test_unsafe_next_is_not_carried_by_the_filter_bar(client_for, tournament, le
         .content.decode()
     )
     assert "evil.example" not in _filter_bar(html)
+
+
+def test_oversized_league_id_is_ignored(host_client, tournament, league):
+    response = host_client.get(
+        reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+        {"league": str(2**63), "q": "", "status": ""},
+    )
+    assert response.status_code == 200

@@ -377,3 +377,9 @@ def test_deleted_actor_falls_back_to_stored_email(host_client, tournament, team)
     assert "Referee app link for IR#1:3 (issued by gone@example.test)" in html
     assert '<td data-label="Who">gone@example.test</td>' in html
     assert "System" not in html.split("<tbody>")[1]
+
+
+def test_oversized_ids_in_filter_are_ignored(host_client, tournament):
+    huge = str(2**63)
+    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    assert host_client.get(url, {"who": huge, "what": huge}).status_code == 200

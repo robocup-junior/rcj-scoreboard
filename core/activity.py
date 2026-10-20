@@ -32,11 +32,15 @@ def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
     return LogEntry.objects.filter(additional_data__tournament_id=tournament.pk)
 
 
+_MAX_DB_INT = 2**63 - 1  # larger ids overflow the database's integer binding
+
+
 def _int_or_none(value) -> int | None:
     try:
-        return int(value)
+        number = int(value)
     except TypeError, ValueError:
         return None
+    return number if 0 < number <= _MAX_DB_INT else None
 
 
 def _date_or_none(value) -> datetime.date | None:
