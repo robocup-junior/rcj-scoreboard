@@ -318,6 +318,7 @@ class MatchResultAPIView(View):
                 submitted_version=version,
                 actor=token.created_by,
                 extra_filters=SCHEDULED_WITH_TEAMS,
+                extra={"via_token": {"id": token.pk, "match": match.code}},
             )
 
     def _finalize(self, token, match, sub):

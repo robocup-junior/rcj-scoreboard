@@ -108,8 +108,13 @@ def log_result_change(match, before, actor, *, additional_data=None):
     )
 
 
-def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
-    """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True."""
+def commit_match_result_cas(
+    *, match, payload, submitted_version, actor, extra_filters=None, extra=None
+):
+    """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
+
+    ``extra`` is merged into the log entry's ``additional_data``.
+    """
     before = snapshot(match)
     filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
     with transaction.atomic():
@@ -119,7 +124,7 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
         if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
-        log_result_change(match, before, actor)
+        log_result_change(match, before, actor, additional_data=extra)
     return True
 
 
