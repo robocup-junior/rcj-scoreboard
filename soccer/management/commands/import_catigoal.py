@@ -12,6 +12,7 @@ from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
 from soccer.catigoal.snapshot import load_snapshot
+from soccer.fixtures.common import actor_context
 
 
 class Command(BaseCommand):
@@ -87,7 +88,9 @@ class Command(BaseCommand):
 
         actor = self._resolve_actor(opts["actor_email"])
         try:
-            result = commit_plan(plan, params, actor=actor)
+            # Signal-written entries (new referees, removed assignments) need the actor too.
+            with actor_context(actor):
+                result = commit_plan(plan, params, actor=actor)
         except ImportConflict as exc:
             raise CommandError(str(exc)) from exc
         self.stdout.write(
