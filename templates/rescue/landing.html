@@ -56,7 +56,8 @@
         <div class="rescue-league-hero-actions">
           {% if league.rescue_stage_cards %}
             {% for card in league.rescue_stage_cards %}
-              {% if card.is_run_stage %}
+              {# Maps and Runs are editor-only; everyone else gets the stage hub. #}
+              {% if card.is_run_stage and can_enter_results %}
                 {% if card.has_maps %}
                   <a class="rescue-pill-btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=card.stage.pk %}">
                     {% if league.rescue_stage_cards|length > 1 %}{{ card.stage.name }} &middot; {% endif %}Maps

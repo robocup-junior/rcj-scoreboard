@@ -26,7 +26,7 @@ from core.mixins import (
     StageScopedMixin,
 )
 from core.models import League, Stage, TournamentMembership
-from core.scopes import can_edit_tournament, can_enter_results, tournaments_editable_by
+from core.scopes import can_edit_tournament, tournaments_editable_by
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -274,7 +274,6 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
                 "is_run_stage": is_run_stage,
                 "has_maps": has_maps,
                 "is_technical_challenge_stage": is_technical_challenge_stage,
-                "can_edit": can_edit_tournament(self.request.user, self.tournament),
             }
         )
         if is_run_stage:
@@ -392,20 +391,21 @@ def _eligible_save_as_stages(user, rescue_type):
     )
 
 
-class RescueMapListView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class RescueMapListView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     template_name = "rescue/maps_list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = _require_rescue_league(self.league)
+        maps = list(stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name"))
         ctx.update(
             {
                 "tournament": self.tournament,
                 "league": league,
                 "stage": stage,
-                "maps": stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name"),
-                "can_edit": can_enter_results(self.request.user, self.tournament),
+                "maps": maps,
+                "ready_count": sum(map_.is_finished for map_ in maps),
                 "create_form": RescueMapCreateForm(stage=stage),
             }
         )
@@ -413,8 +413,6 @@ class RescueMapListView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
-        if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
         form = RescueMapCreateForm(request.POST, stage=stage)
         if form.is_valid():
             # Map creation is bound directly to the editor (migration plan
@@ -455,7 +453,7 @@ class RescueMapDeleteView(EditorRequiredMixin, StageScopedMixin, View):
         )
 
 
-class RescueMapEditorView(PublicOrMemberMixin, StageScopedMixin, View):
+class RescueMapEditorView(EditorRequiredMixin, StageScopedMixin, View):
     """The tile grid editor. ``map_pk`` is optional: absent means editing
     the map just minted by :class:`RescueMapListView`'s create form (there
     is no separate "new map" blank state -- creation always lands here).
@@ -482,8 +480,6 @@ class RescueMapEditorView(PublicOrMemberMixin, StageScopedMixin, View):
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
-        if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be edited after a run has started.")
             return redirect(
@@ -542,7 +538,7 @@ class RescueMapEditorView(PublicOrMemberMixin, StageScopedMixin, View):
         }
 
 
-class RescueMapExportView(PublicOrMemberMixin, StageScopedMixin, View):
+class RescueMapExportView(EditorRequiredMixin, StageScopedMixin, View):
     """Download a map's tile/cell definition as JSON (mirrors the CMS
     editor's "Export JSON" toolbar button)."""
 
@@ -708,7 +704,7 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
         )
 
 
-class RescueStageMapsPdfView(PublicOrMemberMixin, StageScopedMixin, View):
+class RescueStageMapsPdfView(EditorRequiredMixin, StageScopedMixin, View):
     """One PDF page per map in the stage, each a rendered map image with a
     small header strip (map / league / tournament identity).
 
@@ -719,6 +715,9 @@ class RescueStageMapsPdfView(PublicOrMemberMixin, StageScopedMixin, View):
     scoresheet booklet (one page per *run*, with that richer header) needs
     a built schedule and is a separate, out-of-scope feature.
 
+    Draft maps (``is_finished`` unset) are left out unless ``?drafts=1``
+    asks for them, so a printed stack never carries an unfinished map.
+
     No new PDF dependency: Pillow (already used for robot photo
     processing, see soccer/inspection_photos.py) writes a list of Image
     objects as one multi-page PDF directly.
@@ -727,7 +726,10 @@ class RescueStageMapsPdfView(PublicOrMemberMixin, StageScopedMixin, View):
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = self.league
-        maps = list(RescueMap.objects.filter(stage=stage).order_by("name"))
+        maps = RescueMap.objects.filter(stage=stage).order_by("name")
+        if request.GET.get("drafts") != "1":
+            maps = maps.filter(is_finished=True)
+        maps = list(maps)
         if not maps:
             raise Http404
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
@@ -746,11 +748,10 @@ class RescueStageMapsPdfView(PublicOrMemberMixin, StageScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     """Bulk schedule creation: CSV Import + Generator tabs, both funnelling
     into the same preview -> execute commit step (migration plan Phase
-    3a-D1). Read (GET) is public/member-visible; mutations require
-    ``can_enter_results``, matching the Maps/Runs pages."""
+    3a-D1). Editors only: the preview lists every team, map and field."""
 
     template_name = "rescue/schedule.html"
 
@@ -789,8 +790,6 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
         action = request.POST.get("action")
         if action == "generate":
             return self._generate(request, stage)
@@ -978,7 +977,7 @@ class RescueScheduleView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 # ---------------------------------------------------------------------------
 
 
-class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class RescueRunOverviewView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     """Filterable run browser, replacing the source CMS's single giant
     list+add-form page (migration plan Phase 3a-D2)."""
 
@@ -1015,7 +1014,6 @@ class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView)
                 "has_maps": _is_map_stage(stage),
                 "page": page,
                 "runs": page.object_list,
-                "can_edit": can_enter_results(self.request.user, self.tournament),
                 "can_edit_signed": can_edit_tournament(self.request.user, self.tournament),
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
@@ -1042,8 +1040,6 @@ class RescueRunOverviewView(PublicOrMemberMixin, StageScopedMixin, TemplateView)
         (``PLAYED_RUN_STATUSES``) carry a result, so they are skipped and
         counted in the message instead of being deleted."""
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        if not can_enter_results(request.user, self.tournament):
-            raise PermissionDenied
         ids = request.POST.getlist("run_id")
         with transaction.atomic():
             selected = RescueRun.objects.filter(stage=stage, pk__in=ids)

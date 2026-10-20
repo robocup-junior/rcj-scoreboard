@@ -395,7 +395,7 @@ def test_public_anonymous_cannot_create_map(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
     assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
 
 
@@ -879,7 +879,7 @@ def test_public_anonymous_cannot_generate_schedule(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
 
 
 # ---------------------------------------------------------------------------
@@ -1147,16 +1147,16 @@ def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
     assert "Asia/Tokyo" in overview_html
 
 
-def test_public_anonymous_can_view_runs_but_not_delete(client):
+def test_public_anonymous_cannot_view_or_delete_runs(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage)
 
     resp = client.get(_runs_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
+    assert resp.status_code == 302
 
     resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
     assert RescueRun.objects.filter(pk=run.pk).exists()
 
 
