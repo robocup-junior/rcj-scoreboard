@@ -146,6 +146,41 @@ def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("finished", "show_plain", "show_drafts"),
+    [
+        ([], False, False),
+        ([False], False, True),
+        ([True], True, False),
+        ([True, False], True, True),
+    ],
+)
+def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plain, show_drafts):
+    tournament = TournamentFactory(is_public=True)
+    stage = _run_stage(tournament)
+    for i, is_finished in enumerate(finished):
+        RescueMapFactory(
+            stage=stage,
+            name=f"Map {i}",
+            definition=_cms_map_definition(name=f"Map {i}"),
+            is_finished=is_finished,
+        )
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    pdf_url = _maps_pdf_url(tournament, stage.league, stage)
+
+    html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()
+
+    assert (f'href="{pdf_url}"' in html) is show_plain
+    assert (f'href="{pdf_url}?drafts=1"' in html) is show_drafts
+    assert ("Download PDF" in html) is show_plain
+    assert ("PDF with drafts" in html) is show_drafts
+    # Every button shown must lead to a PDF, never the 404 for "no maps".
+    if show_plain:
+        assert client.get(pdf_url).status_code == 200
+    if show_drafts:
+        assert client.get(pdf_url, {"drafts": "1"}).status_code == 200
+
+
 # ---------------------------------------------------------------------------
 # Links to these pages are hidden from people who cannot open them
 # ---------------------------------------------------------------------------
