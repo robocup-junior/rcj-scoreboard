@@ -32,28 +32,25 @@ jobs:
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
 
+            // Anyone can open a PR, so cap the lookups one PR can trigger
+            // against the repo's shared API budget.
+            const limit = 50;
             const numbers = new Set();
-            let after = null;
-            do {
-              const { repository } = await github.graphql(
-                `query($owner: String!, $repo: String!, $number: Int!, $after: String) {
-                  repository(owner: $owner, name: $repo) {
-                    pullRequest(number: $number) {
-                      closingIssuesReferences(first: 50, after: $after) {
-                        nodes { number repository { nameWithOwner } }
-                        pageInfo { hasNextPage endCursor }
-                      }
+            const { repository } = await github.graphql(
+              `query($owner: String!, $repo: String!, $number: Int!, $limit: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    closingIssuesReferences(first: $limit) {
+                      nodes { number repository { nameWithOwner } }
                     }
                   }
-                }`,
-                { owner, repo, number: pr.number, after },
-              );
-              const refs = repository.pullRequest.closingIssuesReferences;
-              for (const n of refs.nodes) {
-                if (n.repository.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
-              }
-              after = refs.pageInfo.hasNextPage ? refs.pageInfo.endCursor : null;
-            } while (after);
+                }
+              }`,
+              { owner, repo, number: pr.number, limit },
+            );
+            for (const n of repository.pullRequest.closingIssuesReferences.nodes) {
+              if (n.repository.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
+            }
             // GitHub only turns "Closes #N" into a closing reference when the PR
             // targets the default branch, so read those keywords from the body
             // too; otherwise stacked PRs would assign nobody.
@@ -63,9 +60,6 @@ jobs:
               if (Number.isSafeInteger(n) && n > 0) numbers.add(n);
             }
 
-            // Anyone can open a PR, so cap the lookups one body can trigger
-            // against the repo's shared API budget.
-            const limit = 50;
             if (numbers.size > limit) {
               core.warning(`${numbers.size} linked issues, only the first ${limit} are handled`);
             }
