@@ -6,6 +6,15 @@ INDEX = "core_logentry_tournament_ts"
 def create_index(apps, schema_editor):
     # JSON expression indexes are Postgres-only; SQLite dev databases go without.
     if schema_editor.connection.vendor == "postgresql":
+        # A failed concurrent build leaves an invalid index that IF NOT EXISTS would keep.
+        with schema_editor.connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE c.relname = %s AND NOT i.indisvalid",
+                [INDEX],
+            )
+            if cursor.fetchone():
+                schema_editor.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {INDEX}")
         schema_editor.execute(
             f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {INDEX} ON auditlog_logentry "
             "((additional_data -> 'tournament_id'), \"timestamp\" DESC)"
