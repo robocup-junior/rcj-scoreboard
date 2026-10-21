@@ -50,6 +50,8 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 
 - Hosts and admins grant every role in any scope, and can add or remove hosts.
 - A committee member grants the **non-committee** roles of their own sport; sport-wide only if their own committee grant is sport-wide, else only in their league. They can revoke only what they could grant.
+- Tournament-wide objects (rescue rounds and fields, the soccer referee roster) are changed only with a **sport-wide** grant (`CapabilityRequiredMixin.tournament_wide_caps`); a one-league committee member reads them but cannot change what other leagues use.
+- The grant form picks from accounts already working in this tournament or another tournament of its region, or takes any email ("Someone else"). One account can hold several roles (e.g. judge and document reviewer); its capabilities are the union.
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
 - The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email.
 - The panel also lists every grant with its source and the role catalogue generated from `core/roles.py`.

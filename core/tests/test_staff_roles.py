@@ -191,6 +191,58 @@ def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, 
     assert stranger not in suggested
 
 
+def test_one_account_holds_several_roles(client, tournament, rl):
+    from rescue.models import RescueDocumentReviewer
+
+    person = UserFactory(email="judge.reviewer@example.org")
+    grant(person, tournament, "rescue.map_designer", rl)
+    client.force_login(UserFactory(is_superuser=True))
+    # Picked from the account list, then by email: both reach the same account.
+    client.post(
+        _panel(tournament),
+        {"action": "grant", "account": person.email, "assignment": "rescue.judge|*"},
+    )
+    client.post(
+        _panel(tournament),
+        {"action": "grant", "email": person.email, "assignment": f"rescue.reviewer|{rl.pk}"},
+    )
+
+    assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
+        "rescue.judge",
+        "rescue.map_designer",
+    }
+    assert RescueDocumentReviewer.objects.filter(user=person, league=rl).exists()
+    assert can(person, tournament, Cap.RESULTS_ENTER, league=rl)
+    assert can(person, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
+    assert can(person, tournament, Cap.RESCUE_DOCS_REVIEW, league=rl)
+
+    client.force_login(person)
+    page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    assert page.context["nav_show_rescue"]
+    assert "My reviews" in page.content.decode()
+
+
+def test_one_league_committee_cannot_change_tournament_wide_objects(client, tournament, rl, so):
+    """Rescue rounds/fields and the referee roster serve every league of the sport."""
+    rescue_chair = UserFactory()
+    grant(rescue_chair, tournament, "rescue.committee", rl)
+    soccer_chair = UserFactory()
+    grant(soccer_chair, tournament, "soccer.committee", so)
+    slug = {"slug": tournament.slug}
+
+    client.force_login(rescue_chair)
+    assert client.post(reverse("rescue:fields", kwargs=slug), {"name": "F9"}).status_code == 403
+    assert client.post(reverse("rescue:rounds", kwargs=slug), {"name": "R9"}).status_code == 403
+    assert client.get(reverse("rescue:fields", kwargs=slug)).status_code == 200  # still reads
+    client.force_login(soccer_chair)
+    assert client.get(reverse("tournament:referee_create", kwargs=slug)).status_code == 403
+
+    sport_wide = UserFactory()
+    grant(sport_wide, tournament, "rescue.committee")
+    client.force_login(sport_wide)
+    assert client.post(reverse("rescue:fields", kwargs=slug), {"name": "F9"}).status_code == 302
+
+
 def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tournament, rl):
     from soccer.tests.factories import RefereeFactory
 

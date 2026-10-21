@@ -85,7 +85,7 @@ class TournamentScopedMixin:
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
             "can_enter_results": SimpleLazyObject(lambda: can_enter_results(user, self.tournament)),
-            "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
+            "caps": SimpleLazyObject(lambda: self._template_caps(league, sport)),
         }
 
     def get_context_data(self, **kwargs):
@@ -94,6 +94,13 @@ class TournamentScopedMixin:
         for key, value in self.scope_context().items():
             ctx.setdefault(key, value)
         return ctx
+
+    def _template_caps(self, league, sport) -> frozenset:
+        caps = self.staff.caps(league, sport)
+        wide_only = getattr(self, "tournament_wide_caps", frozenset()) & caps
+        if wide_only and league is None:
+            caps -= wide_only - self.staff.caps(None, sport, sport_wide=True)
+        return caps
 
 
 class LeagueScopedMixin(TournamentScopedMixin):
@@ -191,6 +198,8 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
 
     required_caps: Cap | dict[str, Cap] | None = None
     capability_sport: str | None = None
+    # Caps that change tournament-wide objects: only sport-wide grants hold them here.
+    tournament_wide_caps: frozenset[Cap] = frozenset()
 
     def required_cap(self, method: str) -> Cap:
         caps = self.required_caps
@@ -206,7 +215,10 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         return self.league if isinstance(self, LeagueScopedMixin) else None
 
     def holds(self, cap: Cap) -> bool:
-        return cap in self.staff.caps(self.capability_league(), self.capability_sport)
+        league = self.capability_league()
+        if cap in self.tournament_wide_caps and league is None:
+            return cap in self.staff.caps(None, self.capability_sport, sport_wide=True)
+        return cap in self.staff.caps(league, self.capability_sport)
 
     def has_required_role(self, user, tournament) -> bool:
         return self.holds(self.required_cap(self.request.method))

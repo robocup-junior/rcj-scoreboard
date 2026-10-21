@@ -128,8 +128,15 @@ class StaffSnapshot:
     grants: tuple[tuple[str, int | None], ...] = ()  # (role key, league id or None)
     reviewed: frozenset[int] = frozenset()  # league ids with a RescueDocumentReviewer row
 
-    def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
-        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
+    def caps(
+        self, league: League | None = None, sport: str | None = None, *, sport_wide: bool = False
+    ) -> frozenset[Cap]:
+        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all).
+
+        ``sport_wide`` counts only grants covering every league of the sport: the rule for
+        tournament-wide objects (rescue rounds and fields, the referee roster), which a
+        one-league grant must not change for the other leagues.
+        """
         if self.everything:
             return frozenset(Cap)
         if league is not None:
@@ -138,6 +145,8 @@ class StaffSnapshot:
         for role_key, league_id in self.grants:
             role = ROLES.get(role_key)
             if role is None or (sport is not None and role.sport != sport):
+                continue
+            if league_id is not None and sport_wide:
                 continue
             if league is None or league_id is None or league_id == league.pk:
                 caps |= role.caps

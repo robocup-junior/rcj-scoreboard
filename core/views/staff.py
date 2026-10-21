@@ -173,9 +173,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 )
             )
 
+        known_accounts = _known_accounts(tournament)
         ctx.update(
             {
-                "known_accounts": _known_accounts(tournament),
+                "known_accounts": known_accounts,
+                "known_emails": {account.email for account in known_accounts},
                 "is_host": is_host,
                 "memberships": memberships,
                 "inherited_admins": inherited,
@@ -213,7 +215,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         from rescue.models import RescueDocumentReviewer
 
         tournament = self.tournament
-        email = (request.POST.get("email") or "").strip().lower()
+        # A typed email wins over the account list (both are sent when JavaScript is off).
+        account = request.POST.get("account", "")
+        if account == "other":
+            account = ""
+        email = (request.POST.get("email") or account).strip().lower()
         choice = request.POST.get("assignment", "")
         person = _get_or_create_user(email) if email else None
         if person is None:

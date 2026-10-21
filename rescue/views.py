@@ -177,6 +177,7 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
 
     required_caps = {"GET": Cap.RESCUE_FIELDS_VIEW, "POST": Cap.LEAGUE_CONFIGURE}
     capability_sport = Sport.RESCUE
+    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})  # rounds serve every league
 
     template_name = "rescue/rounds.html"
 
@@ -199,6 +200,7 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
 class RescueRoundDeleteView(CapabilityRequiredMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
+    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})
 
     def post(self, request, *args, **kwargs):
         round_ = get_object_or_404(RescueRound, pk=kwargs["pk"], tournament=self.tournament)
@@ -216,6 +218,7 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
 
     required_caps = {"GET": Cap.RESCUE_FIELDS_VIEW, "POST": Cap.LEAGUE_CONFIGURE}
     capability_sport = Sport.RESCUE
+    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})  # fields serve every league
 
     template_name = "rescue/fields.html"
 
@@ -238,6 +241,7 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
 class RescueFieldDeleteView(CapabilityRequiredMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
+    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})
 
     def post(self, request, *args, **kwargs):
         field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)

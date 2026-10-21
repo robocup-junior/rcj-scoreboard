@@ -16,14 +16,16 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="grant">
         <div class="col-md-5">
-          <label class="form-label" for="staff-email">Account</label>
-          <input class="form-control" type="email" id="staff-email" name="email" value="{{ email }}" required
-                 placeholder="Pick an account or type an email" autocomplete="off" list="staff-accounts">
-          <datalist id="staff-accounts">
+          <label class="form-label" for="staff-account">Account</label>
+          <select class="form-select" id="staff-account" name="account" required>
+            <option value="">Choose an account…</option>
             {% for account in known_accounts %}
-              <option value="{{ account.email }}"{% if account.get_full_name %} label="{{ account.get_full_name }}"{% endif %}></option>
+              <option value="{{ account.email }}"{% if account.email == email %} selected{% endif %}>{% if account.get_full_name %}{{ account.get_full_name }} · {% endif %}{{ account.email }}</option>
             {% endfor %}
-          </datalist>
+            <option value="other"{% if email and email not in known_emails %} selected{% endif %}>Someone else (enter email)…</option>
+          </select>
+          <input class="form-control mt-2" type="email" id="staff-email" name="email" value="{{ email }}"
+                 placeholder="name@example.org" autocomplete="off" aria-label="Email of someone else">
         </div>
         <div class="col-md-5">
           <label class="form-label" for="staff-assignment">Role and scope</label>
@@ -39,7 +41,21 @@
         <div class="col-md-2">
           <button class="btn btn-primary w-100" type="submit">Grant</button>
         </div>
-        <p class="form-text mb-0">Suggestions are accounts already working in this tournament or another one of its region. Any other email works too: a new email gets a passwordless account and signs in with a login link.</p>
+        <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a login link.</p>
+        <script>
+          (function () {
+            var account = document.getElementById("staff-account");
+            var email = document.getElementById("staff-email");
+            function sync() {
+              var other = account.value === "other";
+              email.hidden = !other;
+              email.required = other;
+              if (!other) email.value = "";
+            }
+            account.addEventListener("change", sync);
+            sync();
+          })();
+        </script>
       </form>
     {% else %}
       <p class="text-muted mb-0">There are no roles you can grant here.</p>
