@@ -698,3 +698,137 @@ def test_open_tracking_garbage_token_returns_pixel_not_500(client):
     resp = client.get(_open_url("does-not-exist"))
     assert resp.status_code == 200
     assert resp["Content-Type"] == "image/gif"
+
+
+# ---------------------------------------------------------------------------
+# Committees: mail reaches only the teams of their own sport
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_sports():
+    from core.tests.factories import OutboundEmailFactory
+
+    tournament = TournamentFactory(is_public=False)
+    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    soccer = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    rescue_team = TeamFactory(league=rescue, name="Rescuers", mentor_email="r@example.test")
+    soccer_team = TeamFactory(league=soccer, name="Kickers", mentor_email="k@example.test")
+    return {
+        "tournament": tournament,
+        "rescue_team": rescue_team,
+        "soccer_team": soccer_team,
+        "rescue_email": OutboundEmailFactory(
+            tournament=tournament, team=rescue_team, subject="To rescue"
+        ),
+        "soccer_email": OutboundEmailFactory(
+            tournament=tournament, team=soccer_team, subject="To soccer"
+        ),
+    }
+
+
+def _committee(tournament, role_key):
+    from core.models import StaffGrant
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role=role_key)
+    return user
+
+
+def _compose_post(tournament, team):
+    return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
+
+
+def test_rescue_committee_compose_lists_only_rescue_teams(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_committee(t, "rescue.committee"))
+
+    resp = client.get(_compose_url(t))
+
+    assert resp.status_code == 200
+    assert b"Rescuers" in resp.content
+    assert b"Kickers" not in resp.content
+
+
+def test_rescue_committee_cannot_mail_a_soccer_team(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_committee(t, "rescue.committee"))
+
+    resp = client.post(_compose_url(t), _compose_post(t, two_sports["soccer_team"]))
+
+    assert resp.status_code == 400
+    assert OutboundEmail.objects.filter(subject="Hello").count() == 0
+    assert len(mail.outbox) == 0
+
+
+def test_rescue_committee_mails_a_rescue_team(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_committee(t, "rescue.committee"))
+
+    resp = client.post(_compose_url(t), _compose_post(t, two_sports["rescue_team"]))
+
+    assert resp.status_code == 302
+    assert OutboundEmail.objects.filter(subject="Hello", team=two_sports["rescue_team"]).exists()
+
+
+def test_rescue_committee_sent_log_hides_soccer_emails(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_committee(t, "rescue.committee"))
+
+    resp = client.get(_sent_log_url(t))
+
+    assert resp.status_code == 200
+    assert b"To rescue" in resp.content
+    assert b"To soccer" not in resp.content
+    assert b"Kickers" not in resp.content
+
+
+def test_rescue_committee_detail_of_a_soccer_email_is_404(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_committee(t, "rescue.committee"))
+
+    assert client.get(_detail_url(t, two_sports["rescue_email"])).status_code == 200
+    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 404
+
+
+def test_host_sees_every_sport_in_compose_log_and_detail(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(_member(t, TournamentMembership.Role.HOST))
+
+    compose = client.get(_compose_url(t))
+    log = client.get(_sent_log_url(t))
+
+    assert b"Rescuers" in compose.content and b"Kickers" in compose.content
+    assert b"To rescue" in log.content and b"To soccer" in log.content
+    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 200
+
+
+def test_committee_manages_templates(client, two_sports):
+    t = two_sports["tournament"]
+    template = MailTemplateFactory(tournament=t, name="Old Name")
+    client.force_login(_committee(t, "soccer.committee"))
+
+    assert client.get(_template_list_url(t)).status_code == 200
+    created = client.post(
+        _template_create_url(t), {"name": "New", "subject": "S", "html_body": "<p>x</p>"}
+    )
+    assert created.status_code == 302
+    assert MailTemplate.objects.filter(tournament=t, name="New").exists()
+    edited = client.post(
+        _template_edit_url(t, template),
+        {"name": "Renamed", "subject": "S", "html_body": "<p>x</p>"},
+    )
+    assert edited.status_code == 302
+    assert client.post(_template_delete_url(t, template)).status_code == 302
+    assert not MailTemplate.objects.filter(pk=template.pk).exists()
+
+
+def test_mail_sidebar_link_shows_for_committee_not_for_judge(client, two_sports):
+    t = two_sports["tournament"]
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
+
+    client.force_login(_committee(t, "rescue.committee"))
+    assert _sent_log_url(t).encode() in client.get(dashboard).content
+
+    client.force_login(_committee(t, "rescue.judge"))
+    assert _sent_log_url(t).encode() not in client.get(dashboard).content

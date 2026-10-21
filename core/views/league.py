@@ -15,7 +15,6 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
 from core.mixins import (
     CapabilityRequiredMixin,
-    HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
 )
@@ -160,8 +159,9 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
 
 
 class LeagueCreateView(
-    HostRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
+    CapabilityRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
 ):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     submit_label = "Create"
 
     def get_form_title(self):
@@ -243,7 +243,8 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
 
@@ -283,5 +284,5 @@ class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
         return self.url("tournament:league_detail")
 
 
-class LeagueReorderView(HostRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
-    pass
+class LeagueReorderView(CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE

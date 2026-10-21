@@ -29,7 +29,8 @@ _EMPTY_NAV = {
     "nav_tournament_leagues": [],
     "nav_tournament_team_count": 0,
     "nav_can_enter_results": False,
-    "nav_can_edit_tournament": False,
+    "nav_can_send_mail": False,
+    "nav_can_manage_leagues": False,
     "nav_my_matches_url": None,
     "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
@@ -109,7 +110,8 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
         "nav_can_enter_results": Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER),
-        "nav_can_edit_tournament": snapshot.everything,
+        "nav_can_send_mail": Cap.MAIL_SEND in any_caps,
+        "nav_can_manage_leagues": Cap.TOURNAMENT_LEAGUES_MANAGE in any_caps,
         "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps,
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None

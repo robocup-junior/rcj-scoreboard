@@ -44,8 +44,8 @@ every stored value is trusted for ``|safe`` template rendering.
 Two allowlist tiers, matching the two current call sites' trust levels:
 
 - :func:`sanitize_host_html` -- Mail compose/template bodies. Authored
-  by a tournament HOST (already a privileged role gated by
-  ``HostRequiredMixin`` -- the source Mail feature already let hosts
+  by tournament staff (a privileged role gated by ``Cap.MAIL_SEND`` /
+  ``Cap.MAIL_TEMPLATES_MANAGE`` -- the source Mail feature already let hosts
   hand-type raw HTML into a plain textarea with zero sanitization, so
   this does not lower the existing trust boundary, it only tidies
   output the rich editor itself cannot avoid producing, e.g. stray

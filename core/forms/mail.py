@@ -41,12 +41,10 @@ class MailComposeForm(forms.Form):
         help_text="Leave blank to auto-derive from the HTML body.",
     )
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, teams, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["teams"].queryset = (
-            Team.objects.filter(league__tournament=tournament)
-            .select_related("league")
-            .order_by("league__abbrev", "name")
+        self.fields["teams"].queryset = teams.select_related("league").order_by(
+            "league__abbrev", "name"
         )
 
 

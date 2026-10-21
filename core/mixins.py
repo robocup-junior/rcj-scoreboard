@@ -176,13 +176,6 @@ class LoginRequiredVisibleMixin(RoleRequiredMixin):
         return True
 
 
-class HostRequiredMixin(RoleRequiredMixin):
-    required_role = "hosts"
-
-    def has_required_role(self, user, tournament) -> bool:
-        return can_edit_tournament(user, tournament)
-
-
 class CapabilityRequiredMixin(RoleRequiredMixin):
     """Gate on a hardcoded capability (``core.roles.Cap``) instead of a role.
 

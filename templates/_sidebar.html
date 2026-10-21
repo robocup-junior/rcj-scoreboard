@@ -28,7 +28,7 @@
   <a class="side-item{% if view_name == 'tournament:referee_list' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
     <span class="icon">⚑</span><span>Referees</span>
   </a>
-  {% if nav_can_edit_tournament %}
+  {% if nav_can_send_mail %}
     <a class="side-item{% if request.resolver_match.url_name|slice:':5' == 'mail_' %} active{% endif %}"
        href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
       <span class="icon">&#9993;</span>

@@ -24,27 +24,15 @@ Role holders need no extra membership row to reach their pages (D-ACCESS-03-1 op
 
 ## Roles
 
-Six roles exist; nothing narrower can be granted.
+Six roles exist; nothing narrower can be granted. Who holds which capability is not written down here: the Users & roles page (`/t/<slug>/staff/`, "What each role can do") renders the table from `ROLES` and `CAP_LABELS` in `core/roles.py`, with a Hosts column, so it cannot drift from the code.
 
-### Rescue
+Behaviour the table does not show:
 
-| Role | Can |
-|---|---|
-| Rescue committee | everything in rescue: league setup, rounds and fields, maps, schedules, run list and editing (incl. signed runs), judge screens, technical challenge, documents and reviews, cabinet, reservations, surveys (`rescue.team_services`), undisclosed rankings; grants the other rescue roles. Cabinet shows only rescue folders; surveys must target rescue leagues or teams (untargeted or soccer-targeted surveys stay host-only); team-portal previews skip the deadline gates like a host's |
-| Rescue judge | **no capabilities.** The grant carries no pages of its own: every rescue setup or run page answers 403, and the judge sees the same public navigation as any visitor. A dedicated "My runs" page is planned for a later PR |
-| Document reviewer | the review queue and form (My reviews) in every rescue league; the per-league Reviewers page can still add a reviewer for one league |
-
-### Soccer
-
-| Role | Can |
-|---|---|
-| Soccer committee | everything in soccer: league setup, fixtures/Swiss/auto-place/advance, referees, inspection, results incl. reopening matches; grants the other soccer roles |
-| Scorekeeper | results desk: enter unsigned results for every match; stage progress |
-| Robot inspector | inspection desk only: dashboard, scan, robot checks, modules, photos |
-
-Referee management stays with the soccer committee and hosts. Removed roles: Field builder, Map designer (rescue) and Referee coordinator (soccer); the finer map, field and draft capabilities went with them.
-
-Host-only stays: tournament settings, visibility and delete, league create/reorder, mail, shared fields (venues), map Save-As into another tournament, soccer cabinet folders, and surveys that are untargeted or target soccer teams.
+- The Rescue judge holds **no capabilities**: the grant carries no pages of its own and the judge sees the same public navigation as any visitor. A "My runs" page is planned.
+- The Rescue committee's cabinet shows only rescue folders; surveys must target rescue leagues or teams (untargeted or soccer-targeted surveys stay host-only); team-portal previews skip the deadline gates like a host's.
+- Referee management stays with the soccer committee and hosts. Removed roles: Field builder, Map designer (rescue) and Referee coordinator (soccer).
+- Host-only is a capability group, `TOURNAMENT_CAPS` (`tournament.*`): tournament settings and delete, league create/delete/reorder, fields and availability, CatiGoal refresh, map Save-As into another tournament, adding/removing hosts. No role holds them; hosts and admins hold every capability. Soccer cabinet folders and untargeted or soccer-targeted surveys also stay host-only.
+- Mail (`mail.send`, `mail.templates.manage`) belongs to both committees. A committee member mails, and reads the sent log and email details of, only the teams of their own sport; templates carry no sport and are shared.
 
 ## Granting (Users & roles panel)
 
