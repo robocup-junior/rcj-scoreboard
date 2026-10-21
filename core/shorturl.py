@@ -135,6 +135,8 @@ class _ShortLinkFormMixin(SiteAdminRequiredMixin, FailedSaveStatusMixin, Success
     template_name = "shorturl/form.html"
     context_object_name = "short_link"
     success_url = reverse_lazy("core:shortlink_list")
+    # CreateView/UpdateView also accept PUT; keep these pages GET/POST only.
+    http_method_names = ["get", "post", "head", "options"]
 
 
 class ShortLinkCreateView(_ShortLinkFormMixin, CreateView):

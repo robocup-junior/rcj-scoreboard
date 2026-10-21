@@ -414,7 +414,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         reservation = self._reservation()
-        slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
+        slots = list(reservation.slots.annotate(booked_count=Count("bookings")).order_by("start"))
         editing_pk = kwargs.get("editing_pk") or self.request.GET.get("edit_slot")
         editing_slot = (
             next((s for s in slots if str(s.pk) == str(editing_pk)), None) if editing_pk else None
@@ -592,7 +592,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
         )
 
     def _render(self, request, reservation, status=200):
-        slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
+        slots = list(reservation.slots.annotate(booked_count=Count("bookings")).order_by("start"))
         for slot in slots:
             slot.available = max(slot.capacity - slot.booked_count, 0)
         return render(
