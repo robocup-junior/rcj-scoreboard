@@ -128,13 +128,12 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(
                 request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
             )
-        can_correct = Cap.RESULTS_CORRECT in self.staff.caps(match.stage.league)
-        can_assign = Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league)
+        caps = self.staff.caps(match.stage.league)
         context = self.get_context_data(
             match=match,
             form=MatchResultForm(instance=match),
-            can_reopen=can_correct and match.status in REOPENABLE_STATUSES,
-            can_assign=can_assign and match.status == Match.Status.SCHEDULED,
+            can_reopen=Cap.RESULTS_CORRECT in caps and match.status in REOPENABLE_STATUSES,
+            can_assign=Cap.REFEREES_MANAGE in caps and match.status == Match.Status.SCHEDULED,
         )
         if context["can_assign"]:
             assignees = match.match_referees.select_related("referee").order_by(
@@ -277,8 +276,7 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
     required_role = "referee coordinators, soccer committee and hosts"
 
     def has_required_role(self, user, tournament) -> bool:
-        league = self.get_match().stage.league
-        return Cap.REFEREES_MANAGE in self.staff.caps(league)
+        return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()

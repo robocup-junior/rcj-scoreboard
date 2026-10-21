@@ -84,7 +84,6 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
-        ctx["can_configure"] = can_configure
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES

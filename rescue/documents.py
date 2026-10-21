@@ -59,10 +59,9 @@ from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
-from core.models import League, Team
+from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
-from core.roles import Cap, Sport
-from core.scopes import can
+from core.roles import REVIEWER_ROLE, Cap, Sport
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 logger = logging.getLogger(__name__)
@@ -479,9 +478,6 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     rows (and their review assignments) are deleted, unless another reviewer grant of
     the user remains. Rows added by hand on the Reviewers page are never touched.
     """
-    from core.models import League, StaffGrant
-    from core.roles import REVIEWER_ROLE
-
     granted_users = set(
         StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE).values_list(
             "user_id", flat=True
@@ -494,17 +490,11 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
             "pk", flat=True
         )
     )
-    existing = set(
-        RescueDocumentReviewer.objects.filter(league_id__in=rescue_leagues).values_list(
-            "user_id", "league_id"
-        )
-    )
     RescueDocumentReviewer.objects.bulk_create(
         [
             RescueDocumentReviewer(user_id=user_id, league_id=league_id, via_grant=True)
             for user_id in granted_users
             for league_id in rescue_leagues
-            if (user_id, league_id) not in existing
         ],
         ignore_conflicts=True,
     )
@@ -791,7 +781,6 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
         )
-
         # Lazily create the profile the first time a host touches this
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
@@ -1008,13 +997,6 @@ def _validate_answers(config, document, request):
     return answers, file_uploads, errors
 
 
-def _caller_configures_documents(request, tournament, team):
-    """Whether the caller may set up documents in ``team``'s league."""
-    return request.user.is_authenticated and can(
-        request.user, tournament, Cap.RESCUE_DOCS_CONFIGURE, league=team.league
-    )
-
-
 class RescueDocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
@@ -1037,25 +1019,16 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         document, _created = RescueTeamDocument.objects.get_or_create(profile=self.profile)
         return document
 
-    def _caller_is_host(self, request):
-        # Document staff (hosts and the rescue committee) revisiting a team's portal
-        # link (e.g. to fix a submission after the deadline) are not blocked by the
-        # deadline/enabled gates that apply to the team itself -- the acceptance
-        # contract for this slice calls this out explicitly ("... unless the caller
-        # is a host"). The portal itself stays token-gated for everyone else.
-        return _caller_configures_documents(request, self.tournament, self.team)
-
     def get(self, request, *args, **kwargs):
         config = self._config()
         document = self._document()
-        editable = self._caller_is_host(request) or document.is_editable(config)
+        editable = self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) or document.is_editable(config)
         return self._render(request, config, document, editable=editable)
 
     def post(self, request, *args, **kwargs):
         config = self._config()
         document = self._document()
-        is_host = self._caller_is_host(request)
-        if not is_host and not document.is_editable(config):
+        if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
             return HttpResponseForbidden("This document submission is not currently editable.")
 
         answers, file_uploads, errors = _validate_answers(config, document, request)
@@ -1120,9 +1093,6 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     ``RescueDocumentAnswerImageView`` capability path (keyed by the image's
     ``access_key``), never a MEDIA_URL path and never the portal token."""
 
-    def _caller_is_host(self, request):
-        return _caller_configures_documents(request, self.tournament, self.team)
-
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
@@ -1130,7 +1100,7 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=self.profile)
-        if not self._caller_is_host(request) and not document.is_editable(config):
+        if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
             return JsonResponse(
                 {"error": "This document submission is not currently editable."}, status=403
             )

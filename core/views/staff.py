@@ -7,6 +7,7 @@ member grants the non-committee roles of their own sport. The reviewer role is w
 
 import logging
 import smtplib
+from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -19,8 +20,8 @@ from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
-from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Sport, roles_for_sport
-from core.scopes import can_manage_members, can_revoke_role, grantable_roles
+from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Role, Sport
+from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 
 HOST_OPTION = "host"
@@ -94,17 +95,17 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     template_name = "staff/roles.html"
     required_caps = Cap.STAFF_GRANT
 
-    # -- context --------------------------------------------------------
+    @cached_property
+    def grantable(self) -> dict[str, Role]:
+        """The roles the caller may grant and revoke, by key."""
+        return {r.key: r for r in grantable_roles(self.request.user, self.tournament)}
 
     def get_context_data(self, **kwargs):
         from rescue.models import RescueDocumentReviewer
 
         ctx = super().get_context_data(**kwargs)
-        user = self.request.user
         tournament = self.tournament
-        grantable = grantable_roles(user, tournament)
-        grantable_keys = {role.key for role in grantable}
-        is_host = can_manage_members(user, tournament)
+        is_host = self.staff.everything
 
         grant_rows = []
         grants = StaffGrant.objects.filter(tournament=tournament).select_related(
@@ -122,7 +123,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "role": role,
                     "league": None,
                     "granted_by": grant.granted_by,
-                    "can_revoke": grant.role in grantable_keys,
+                    "can_revoke": grant.role in self.grantable,
                 }
             )
         # Per-league reviewer rows the host added on the league's Reviewers page; rows
@@ -158,7 +159,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         if is_host:
             option_groups.append(("Tournament", [(HOST_OPTION, "Host — whole tournament")]))
         for sport in Sport:
-            roles = [r for r in grantable if r.sport == sport]
+            roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
                 option_groups.append((sport.value.title(), [(r.key, r.label) for r in roles]))
 
@@ -177,11 +178,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     {
                         "sport": sport.value.title(),
                         "roles": [
-                            {
-                                "role": role,
-                                "caps": [CAP_LABELS[c] for c in Cap if c in role.caps],
-                            }
-                            for role in roles_for_sport(sport)
+                            {"role": role, "caps": [CAP_LABELS[c] for c in Cap if c in role.caps]}
+                            for role in ROLES.values()
+                            if role.sport == sport
                         ],
                     }
                     for sport in Sport
@@ -215,14 +214,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         # Authorise and validate everything before an account is created for the email.
         role_key = None
         if choice == HOST_OPTION:
-            if not can_manage_members(request.user, tournament):
+            if not self.staff.everything:
                 raise PermissionDenied("Only hosts can add hosts.")
         else:
             role_key = choice
             if role_key not in ROLES:
                 messages.error(request, "Pick a role.")
                 return self.render_to_response(self.get_context_data(email=email), status=400)
-            if role_key not in {role.key for role in grantable_roles(request.user, tournament)}:
+            if role_key not in self.grantable:
                 raise PermissionDenied("You cannot grant this role.")
 
         with transaction.atomic():
@@ -271,7 +270,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             raise Http404
         if kind == "grant":
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
-            if not can_revoke_role(request.user, tournament, grant.role):
+            if grant.role not in self.grantable:
                 raise PermissionDenied("You cannot revoke this role.")
             with transaction.atomic():
                 grant.delete()
@@ -286,7 +285,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             reviewer.delete()
         else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
-            if not can_manage_members(request.user, tournament):
+            if not self.staff.everything:
                 raise PermissionDenied("Only hosts can remove hosts.")
             if membership.user_id == request.user.pk:
                 messages.error(request, "You cannot remove your own host access.")

@@ -40,7 +40,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -56,8 +56,7 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.richtext import sanitize_host_html
-from core.roles import Cap
-from core.scopes import tournaments_visible_to
+from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from rescue.documents import (
     MINIMUM_REVIEWER,
     RescueDocumentConfig,
@@ -492,8 +491,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
         league = self._league()
         roster = self._roster(league)
         # Users covered by a rescue-wide reviewer grant are managed under Users & roles.
-        candidates = [row for row in roster if not row["via_grant"]]
-        candidate_ids = {row["user"].id for row in candidates}
+        candidate_ids = {row["user"].id for row in roster if not row["via_grant"]}
         checked_ids = {int(v) for v in request.POST.getlist("reviewer") if v.isdigit()}
         checked_ids &= candidate_ids
 
@@ -529,12 +527,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
         """Every (user, role_label, reviewer) candidate row -- see class
         docstring for the pool. Excludes referees without a linked
         account (see ``_context``'s ``unlinked_referees``)."""
-        from django.contrib.auth import get_user_model
-
-        from core.models import RegionAdmin, StaffGrant, TournamentMembership
-        from core.roles import REVIEWER_ROLE, ROLES, Sport
-
-        User = get_user_model()
+        from core.models import RegionAdmin, StaffGrant, TournamentMembership, User
 
         def add(user, label):
             row = roster.setdefault(
@@ -545,26 +538,15 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
             if label not in labels:
                 row["role_label"] = ", ".join([*labels, label])
 
-        grant_user_ids = set(
-            StaffGrant.objects.filter(tournament=self.tournament, role=REVIEWER_ROLE).values_list(
-                "user_id", flat=True
-            )
-        )
         reviewers_by_user = {
             r.user_id: r
             for r in RescueDocumentReviewer.objects.filter(league=league).select_related("user")
         }
         roster = {}
-        for membership in (
-            TournamentMembership.objects.filter(tournament=self.tournament)
-            .select_related("user")
-            .order_by("user__email")
-        ):
-            roster[membership.user_id] = {
-                "user": membership.user,
-                "role_label": membership.get_role_display(),
-                "reviewer": reviewers_by_user.get(membership.user_id),
-            }
+        for membership in TournamentMembership.objects.filter(
+            tournament=self.tournament
+        ).select_related("user"):
+            add(membership.user, membership.get_role_display())
 
         # Inherited admins (the tournament's creator is often one) and rescue role holders.
         for user in User.objects.filter(is_superuser=True, is_active=True).order_by("email"):
@@ -573,10 +555,11 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
             "user"
         ):
             add(admin.user, "Region admin")
-        for grant in StaffGrant.objects.filter(
+        grants = StaffGrant.objects.filter(
             tournament=self.tournament,
             role__in=[key for key, role in ROLES.items() if role.sport == Sport.RESCUE],
-        ).select_related("user"):
+        ).select_related("user")
+        for grant in grants:
             add(grant.user, ROLES[grant.role].label)
 
         for referee in Referee.objects.filter(
@@ -591,6 +574,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
             if user_id not in roster:
                 roster[user_id] = {"user": reviewer.user, "role_label": "", "reviewer": reviewer}
 
+        grant_user_ids = {grant.user_id for grant in grants if grant.role == REVIEWER_ROLE}
         for row in roster.values():
             row["via_grant"] = row["user"].pk in grant_user_ids
         return sorted(roster.values(), key=lambda row: row["user"].email)
@@ -940,19 +924,9 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
     ``RescueDocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
     standalone on the reviewer endpoints -- hosts and the rescue committee
-    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``.
-
-    Overrides ``dispatch`` (rather than just ``has_required_role``)
-    because the base ``RoleRequiredMixin`` gates on tournament
-    *visibility* (``tournaments_visible_to``, host/region-admin/staff
-    membership) before ever reaching the role check -- a reviewer with
-    an ``INTERVIEW``-equivalent grant but no ``TournamentMembership`` row
-    at all would 404 on a private tournament before this class's own
-    role check ever runs, silently making the lightweight reviewer grant
-    useless for exactly the "external reviewer, not a full host/committee"
-    case it exists for. This mirrors ``ensure_visible``'s check
-    but adds the reviewer-grant as a second, rescue-local way to be
-    "visible", scoped to this view family only.
+    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``. A reviewer
+    grant makes the tournament visible even when it is private
+    (``tournaments_visible_to``).
 
     Must combine with ``LeagueScopedMixin`` ahead of this class in the
     bases list -- MRO resolves ``self.league`` from there
@@ -960,30 +934,14 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
 
     required_role = "hosts and document reviewers"
 
-    def _is_visible(self, user) -> bool:
-        if tournaments_visible_to(user).filter(pk=self.tournament.pk).exists():
-            return True
-        if not user.is_authenticated:
-            return False
-        return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
-
     def can_configure_docs(self) -> bool:
         """Whether the caller may configure this league's documents (sees every block)."""
         return Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(self.league)
 
     def has_required_role(self, user, tournament) -> bool:
-        if self.can_configure_docs():
-            return True
-        return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
-
-    def dispatch(self, request, *args, **kwargs):
-        if not self._is_visible(request.user):
-            raise Http404
-        if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
-        if not self.has_required_role(request.user, self.tournament):
-            raise PermissionDenied(self.permission_denied_message())
-        return super(RoleRequiredMixin, self).dispatch(request, *args, **kwargs)
+        return bool(
+            self.staff.caps(self.league) & {Cap.RESCUE_DOCS_CONFIGURE, Cap.RESCUE_DOCS_REVIEW}
+        )
 
 
 # ---------------------------------------------------------------------------

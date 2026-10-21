@@ -49,6 +49,7 @@ class TournamentScopedMixin:
     """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
     tournament_url_kwarg = "slug"
+    capability_sport: str | None = None  # sport whose caps the page's ``caps`` / guard read
 
     @cached_property
     def tournament(self) -> Tournament:
@@ -79,7 +80,7 @@ class TournamentScopedMixin:
         """
         user = self.request.user
         league = self.league if isinstance(self, LeagueScopedMixin) else None
-        sport = getattr(self, "capability_sport", None)
+        sport = self.capability_sport
         return {
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
@@ -192,7 +193,6 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
     """
 
     required_caps: Cap | dict[str, Cap] | None = None
-    capability_sport: str | None = None
 
     def required_cap(self, method: str) -> Cap:
         caps = self.required_caps

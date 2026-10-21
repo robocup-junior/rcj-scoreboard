@@ -34,21 +34,10 @@ _EMPTY_NAV = {
     "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
     "nav_focus": False,
-    "nav_show_leagues": True,
-    "nav_show_teams": True,
+    "nav_show_setup": True,
     "nav_show_rescue": True,
-    "nav_show_referees": True,
     "nav_visible_leagues": [],
 }
-
-# A rescue stage page is worth linking for these (maps, runs, schedule, scoring, setup).
-_RESCUE_STAGE_CAPS = frozenset(
-    {
-        Cap.SCHEDULE_VIEW,
-        Cap.RESULTS_ENTER,
-        Cap.LEAGUE_CONFIGURE,
-    }
-)
 
 
 def scoped_slug(request):
@@ -108,8 +97,6 @@ def _tournament_context(user, slug, is_region_admin):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
-    # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
-    soccer_results = Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER)
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     if snapshot.everything:
@@ -119,40 +106,30 @@ def _tournament_context(user, slug, is_region_admin):
         )
     else:
         is_reviewer = bool(snapshot.reviewed)
-    staff_labels = snapshot.role_labels()
 
     # Focus mode: role holders (staff grants, reviewers, linked referees) without host
     # rights see only the pages their roles need; everyone else keeps the full
     # (public) navigation.
     focus = snapshot.scoped or (is_referee and not snapshot.everything)
-    # Sport-independent, so a committee without a league yet still gets its links.
-    any_caps = snapshot.caps()
+    visible = [lg for lg in leagues if not focus or lg.nav_caps & WORK_CAPS]
     for league in leagues:
-        league.nav_visible = not focus or bool(league.nav_caps & WORK_CAPS)
         # In focus mode the league page is a setup/schedule page, so link it only then.
         league.nav_linked = not focus or bool(
             league.nav_caps & {Cap.LEAGUE_CONFIGURE, Cap.SCHEDULE_VIEW}
         )
-        league.nav_rescue_stage_work = bool(league.nav_caps & _RESCUE_STAGE_CAPS)
-        # A technical challenge stage only has its score sheet.
-        league.nav_rescue_tc_work = bool(
-            league.nav_caps & {Cap.RESULTS_ENTER, Cap.LEAGUE_CONFIGURE}
-        )
-    rescue_work = any(
-        lg.nav_caps & WORK_CAPS for lg in leagues if lg.league_type == League.Type.RESCUE
-    )
+    any_caps = snapshot.caps()
     ctx = {
         "nav_tournament_leagues": leagues,
-        "nav_visible_leagues": [lg for lg in leagues if lg.nav_visible],
+        "nav_visible_leagues": visible,
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
-        "nav_can_enter_results": soccer_results,
+        # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
+        "nav_can_enter_results": Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER),
         "nav_can_edit_tournament": snapshot.everything,
         "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps,
         "nav_focus": focus,
-        "nav_show_leagues": not focus or Cap.LEAGUE_CONFIGURE in any_caps,
-        "nav_show_teams": not focus or bool(any_caps & {Cap.LEAGUE_CONFIGURE, Cap.TEAMS_PII_VIEW}),
-        "nav_show_rescue": not focus or rescue_work,
-        "nav_show_referees": not focus or Cap.REFEREES_MANAGE in any_caps,
+        # Only a committee holds the setup caps (any sport), so one stands for all of them.
+        "nav_show_setup": not focus or Cap.LEAGUE_CONFIGURE in any_caps,
+        "nav_show_rescue": not focus or any(lg.league_type == League.Type.RESCUE for lg in visible),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
@@ -162,8 +139,8 @@ def _tournament_context(user, slug, is_region_admin):
     }
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
-    elif staff_labels:
-        ctx["role_label"] = ", ".join(staff_labels)
+    elif labels := snapshot.role_labels():
+        ctx["role_label"] = ", ".join(labels)
     return ctx
 
 

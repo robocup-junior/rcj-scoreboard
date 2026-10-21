@@ -218,30 +218,9 @@ def can(
     sport: str | None = None,
 ) -> bool:
     """Whether the caller holds ``cap`` in ``league`` (or anywhere in ``sport``, or
-    anywhere in the tournament when neither is given).
-
-    Site/region admins and hosts hold everything; everyone else needs a matching
-    staff grant.
-    """
-    user = _resolve_principal(user_or_token)
-    if user is None:
-        return False
-    if _is_admin_of(user, tournament.region_id):
-        return True
-    role = (
-        TournamentMembership.objects.filter(user=user, tournament=tournament)
-        .values_list("role", flat=True)
-        .first()
-    )
-    if role == TournamentMembership.Role.HOST:
-        return True
-    # Only now pay for the grant lookups (the common host path stops above).
+    anywhere in the tournament when neither is given)."""
     snapshot = staff_snapshot(
-        user,
-        tournament,
-        is_admin=False,
-        membership_role=role,
-        with_reviews=cap in ROLES[REVIEWER_ROLE].caps,
+        user_or_token, tournament, with_reviews=cap in ROLES[REVIEWER_ROLE].caps
     )
     return cap in snapshot.caps(league, sport)
 
@@ -286,8 +265,3 @@ def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
         return list(ROLES.values())
     chair_sports = _chair_sports(user, tournament)
     return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
-
-
-def can_revoke_role(user_or_token, tournament: Tournament, role_key: str) -> bool:
-    """Whether the caller may remove a grant of ``role_key``."""
-    return any(r.key == role_key for r in grantable_roles(user_or_token, tournament))

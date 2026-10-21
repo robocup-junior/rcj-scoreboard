@@ -73,13 +73,12 @@ def _grant(role):
     return make
 
 
-def _membership(role):
-    def make(world):
-        user = UserFactory()
-        TournamentMembership.objects.create(user=user, tournament=world["tournament"], role=role)
-        return user
-
-    return make
+def _host(world):
+    user = UserFactory()
+    TournamentMembership.objects.create(
+        user=user, tournament=world["tournament"], role=TournamentMembership.Role.HOST
+    )
+    return user
 
 
 def _reviewer(world):
@@ -107,7 +106,7 @@ CALLERS = {
     "soccer.inspector": _grant("soccer.inspector"),
     "reviewer": _reviewer,
     "referee": _referee,
-    "host": _membership(TournamentMembership.Role.HOST),
+    "host": _host,
     "former editor (judge + scorekeeper)": lambda world: make_scorer(world["tournament"]),
     "signed-in, no role": lambda world: UserFactory(),
 }

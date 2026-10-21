@@ -97,7 +97,7 @@
         {% endif %}
           <span class="lg-code">{{ league.abbrev }}</span>
           <span class="league-name">{{ league.name }}</span>
-          <span class="league-meta">{% if nav_focus %}{{ league.get_league_type_display }}{% else %}order {{ league.order }}{% endif %}</span>
+          <span class="league-meta">{{ league.get_league_type_display }}</span>
         {% if league.nav_linked %}</a>{% else %}</div>{% endif %}
       {% endfor %}
     </div>

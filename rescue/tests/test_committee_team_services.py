@@ -54,6 +54,13 @@ def _committee(world, role="rescue.committee"):
     return _staff(world["tournament"], role)
 
 
+@pytest.mark.parametrize("role", ["rescue.judge", "soccer.committee"])
+@pytest.mark.parametrize("name", ["cabinet_browse", "reservation_list", "survey_list"])
+def test_roles_without_team_services_are_refused(client, world, role, name):
+    client.force_login(_staff(world["tournament"], role))
+    assert client.get(reverse(f"rescue:{name}", kwargs=_kw(world))).status_code == 403
+
+
 # ---------------------------------------------------------------------------
 # Cabinet
 # ---------------------------------------------------------------------------
@@ -127,13 +134,6 @@ def test_host_opens_soccer_cabinet_folder(client, world):
     assert client.get(url).status_code == 200
 
 
-def test_soccer_committee_and_judge_cannot_use_cabinet(client, world):
-    url = reverse("rescue:cabinet_browse", kwargs=_kw(world))
-    for role in ("soccer.committee", "rescue.judge"):
-        client.force_login(_staff(world["tournament"], role))
-        assert client.get(url).status_code == 403, role
-
-
 # ---------------------------------------------------------------------------
 # Reservations
 # ---------------------------------------------------------------------------
@@ -151,11 +151,6 @@ def test_committee_manages_reservations(client, world):
     assert client.get(reverse("rescue:reservation_list", kwargs=_kw(world))).status_code == 200
     resp = client.post(reverse("rescue:reservation_list", kwargs=_kw(world)), {"name": "New"})
     assert resp.status_code == 302
-
-
-def test_judge_cannot_manage_reservations(client, world):
-    client.force_login(_staff(world["tournament"], "rescue.judge"))
-    assert client.get(reverse("rescue:reservation_list", kwargs=_kw(world))).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -217,12 +212,6 @@ def test_committee_cannot_open_untargeted_or_soccer_surveys(client, world):
         )
 
 
-def test_host_opens_untargeted_survey(client, world):
-    survey = SurveyFactory(tournament=world["tournament"])
-    client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
-    assert client.get(_survey_url("survey_edit", world, survey)).status_code == 200
-
-
 def test_committee_edits_rescue_survey_and_must_keep_a_target(client, world):
     survey = SurveyFactory(tournament=world["tournament"], leagues=[world["rescue"]])
     client.force_login(_committee(world))
@@ -249,10 +238,12 @@ def test_builder_choices_never_offer_soccer(client, world):
     assert list(form.fields["teams"].queryset) == [world["rescue_team"]]
 
 
-def test_host_may_save_a_survey_without_targets(client, world):
+def test_host_edits_untargeted_survey(client, world):
     survey = SurveyFactory(tournament=world["tournament"])
     client.force_login(_member(world["tournament"], TournamentMembership.Role.HOST))
-    assert client.post(_survey_url("survey_edit", world, survey), _BUILDER_BASE).status_code == 302
+    url = _survey_url("survey_edit", world, survey)
+    assert client.get(url).status_code == 200
+    assert client.post(url, _BUILDER_BASE).status_code == 302
 
 
 def test_committee_created_survey_starts_on_rescue_leagues(client, world):
@@ -282,11 +273,6 @@ def test_committee_cannot_create_a_survey_without_rescue_leagues(client):
 
     assert resp.status_code == 400
     assert not Survey.objects.exists()
-
-
-def test_judge_cannot_use_surveys(client, world):
-    client.force_login(_staff(world["tournament"], "rescue.judge"))
-    assert client.get(reverse("rescue:survey_list", kwargs=_kw(world))).status_code == 403
 
 
 # ---------------------------------------------------------------------------

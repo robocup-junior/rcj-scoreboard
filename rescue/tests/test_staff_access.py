@@ -77,20 +77,10 @@ def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
     assert resp.status_code == 403
 
 
-@pytest.mark.parametrize(
-    ("route", "role"),
-    [
-        ("maps", "rescue.committee"),
-        ("map_editor", "rescue.committee"),
-        ("map_export", "rescue.committee"),
-        ("maps_pdf", "rescue.committee"),
-        ("schedule", "rescue.committee"),
-        ("runs", "rescue.committee"),
-    ],
-)
-def test_staff_with_required_capability_can_open(client, route, role):
+@pytest.mark.parametrize("route", ROUTES)
+def test_committee_can_open(client, route):
     tournament, stage, map_ = _setup()
-    client.force_login(_staff(tournament, role))
+    client.force_login(_staff(tournament, "rescue.committee"))
     assert client.get(ROUTES[route](tournament, stage, map_)).status_code == 200
 
 

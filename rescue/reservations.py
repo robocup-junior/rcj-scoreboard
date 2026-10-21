@@ -51,7 +51,6 @@ from django.views.generic import TemplateView, View
 
 from core.models import League, Team
 from core.roles import Cap
-from core.scopes import can
 from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 # ---------------------------------------------------------------------------
@@ -552,23 +551,12 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             .first()
         )
 
-    def _caller_is_staff(self, request):
-        # Staff who may manage reservations in the team's league keep their deadline
-        # bypass when revisiting a team's portal link -- mirrors
-        # RescueSurveyFormView._caller_is_staff exactly. Does NOT bypass the
-        # enabled/targeting 404s above (same as Survey: the bypass only relaxes the
-        # *write* gate on an otherwise-resolvable object).
-        return request.user.is_authenticated and can(
-            request.user, self.tournament, Cap.RESCUE_TEAM_SERVICES, league=self.team.league
-        )
-
     def get(self, request, *args, **kwargs):
         return self._render(request, self._reservation())
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
-        is_staff = self._caller_is_staff(request)
-        if not is_staff and reservation.deadline_passed():
+        if not self.staff_can(Cap.RESCUE_TEAM_SERVICES) and reservation.deadline_passed():
             return HttpResponseForbidden("The booking deadline for this reservation has passed.")
 
         if request.POST.get("action") == "cancel":

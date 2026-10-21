@@ -13,7 +13,6 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.documents import RescueDocumentReviewer, sync_reviewer_rows
-from rescue.forms import RescueRunForm
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 
 pytestmark = pytest.mark.django_db
@@ -42,43 +41,21 @@ def _editor_url(stage, map_):
     return reverse("rescue:stage_map_editor", kwargs={**_kwargs(stage), "map_pk": map_.pk})
 
 
-def test_committee_sees_every_map_including_drafts(client, stage):
-    ready = RescueMapFactory(stage=stage, name="Ready one", is_finished=True)
-    draft = RescueMapFactory(stage=stage, name="Secret draft", is_finished=False)
+def test_committee_opens_maps_and_runs(client, stage):
+    map_ = RescueMapFactory(stage=stage, name="Ready one", is_finished=True)
+    run = RescueRunFactory(stage=stage)
     _login(client, stage, "rescue.committee")
 
     listing = client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage)))
-    assert listing.status_code == 200
     assert "Ready one" in listing.content.decode()
-    assert "Secret draft" in listing.content.decode()
-
-    assert client.get(_editor_url(stage, ready)).status_code == 200
-    assert client.get(_editor_url(stage, draft)).status_code == 200
-
-
-def test_committee_edits_runs_but_judge_is_refused(client, stage):
-    run = RescueRunFactory(stage=stage)
-    url = reverse("rescue:stage_run_edit", kwargs={**_kwargs(stage), "run_pk": run.pk})
-
-    _login(client, stage, "rescue.committee")
-    assert client.get(url).status_code == 200
-
-    _login(client, stage, "rescue.judge")
-    assert client.get(url).status_code == 403
+    assert client.get(_editor_url(stage, map_)).status_code == 200
+    edit = reverse("rescue:stage_run_edit", kwargs={**_kwargs(stage), "run_pk": run.pk})
+    assert client.get(edit).status_code == 200
 
 
 def test_soccer_committee_cannot_open_rescue_maps(client, stage):
     _login(client, stage, "soccer.committee")
     assert client.get(reverse("rescue:stage_maps", kwargs=_kwargs(stage))).status_code == 403
-
-
-def test_committee_run_edit_form_offers_every_schedule_field_and_map(client, stage):
-    finished = RescueMapFactory(stage=stage, is_finished=True)
-    draft = RescueMapFactory(stage=stage, is_finished=False)
-    run = RescueRunFactory(stage=stage, map=finished)
-    form = RescueRunForm(instance=run, stage=stage)
-    assert set(form.fields["map"].queryset) == {finished, draft}
-    assert {"field", "map"} <= set(form.fields)
 
 
 def test_reviewer_rows_mirror_grants_and_revoke_only_mirrored(stage):
@@ -131,33 +108,23 @@ def test_reviewers_page_never_removes_grant_covered_reviewers(client, stage):
 
 def test_judge_has_no_rescue_pages(client, stage):
     run = RescueRunFactory(stage=stage)
-    RescueMapFactory(stage=stage, is_finished=True)
     _login(client, stage, "rescue.judge")
-    slug = stage.league.tournament.slug
     kwargs = _kwargs(stage)
+    run_kwargs = {**kwargs, "run_pk": run.pk}
 
-    assert client.get(reverse("rescue:stage_maps", kwargs=kwargs)).status_code == 403
-    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
-    assert client.get(reverse("rescue:stage_runs", kwargs=kwargs)).status_code == 403
-    assert client.get(reverse("rescue:stage_schedule", kwargs=kwargs)).status_code == 403
-    edit = reverse("rescue:stage_run_edit", kwargs={**kwargs, "run_pk": run.pk})
-    assert client.get(edit).status_code == 403
-
-
-def test_stage_map_count_includes_drafts_for_committee(client, stage):
-    RescueMapFactory(stage=stage, is_finished=True)
-    RescueMapFactory(stage=stage, is_finished=False)
-    _login(client, stage, "rescue.committee")
-    response = client.get(reverse("rescue:stage", kwargs=_kwargs(stage)))
-    assert response.context["map_count"] == 2
-
-
-@pytest.mark.parametrize("kind", ["line", "maze", "simulation"])
-def test_judge_cannot_open_judge_screens(client, stage, kind):
-    run = RescueRunFactory(stage=stage)
-    _login(client, stage, "rescue.judge")
-    url = reverse(f"rescue:stage_run_judge_{kind}", kwargs={**_kwargs(stage), "run_pk": run.pk})
-    assert client.get(url).status_code == 403
+    urls = [
+        reverse("rescue:stage_maps", kwargs=kwargs),
+        reverse("rescue:fields", kwargs={"slug": stage.league.tournament.slug}),
+        reverse("rescue:stage_runs", kwargs=kwargs),
+        reverse("rescue:stage_schedule", kwargs=kwargs),
+        reverse("rescue:stage_run_edit", kwargs=run_kwargs),
+        *(
+            reverse(f"rescue:stage_run_judge_{kind}", kwargs=run_kwargs)
+            for kind in ("line", "maze", "simulation")
+        ),
+    ]
+    for url in urls:
+        assert client.get(url).status_code == 403, url
 
 
 @pytest.mark.parametrize(

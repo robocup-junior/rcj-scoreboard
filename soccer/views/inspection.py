@@ -407,14 +407,7 @@ class _ModuleFormView(CapabilityRequiredMixin, TournamentScopedMixin, View):
 
 
 class ModuleRegistryView(_ModuleFormView):
-    """One-league inspectors may read the registry; adding modules needs a sport-wide grant."""
-
     template_name = "soccer/inspection/modules.html"
-
-    def holds(self, cap: Cap) -> bool:
-        if self.request.method in ("GET", "HEAD", "OPTIONS"):
-            return cap in self.staff.caps(None, self.capability_sport)
-        return super().holds(cap)
 
     def get_context_data(self, **kwargs):
         modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team")

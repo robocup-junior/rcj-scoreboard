@@ -44,19 +44,6 @@ class Cap(StrEnum):
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk
 
 
-GENERIC_CAPS = frozenset(
-    {
-        Cap.LEAGUE_CONFIGURE,
-        Cap.TEAMS_PII_VIEW,
-        Cap.SCHEDULE_VIEW,
-        Cap.SCHEDULE_EDIT,
-        Cap.RESULTS_ENTER,
-        Cap.RESULTS_CORRECT,
-        Cap.RANKING_VIEW_UNDISCLOSED,
-        Cap.REFEREES_MANAGE,
-        Cap.STAFF_GRANT,
-    }
-)
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
 # Capabilities that make a league part of someone's work. Reviewing alone does not:
@@ -95,8 +82,8 @@ class Role:
             raise ValueError(f"{self.key} holds another sport's capabilities: {sorted(foreign)}")
 
 
-_RESCUE_ALL = GENERIC_CAPS | RESCUE_CAPS
-_SOCCER_ALL = GENERIC_CAPS | SOCCER_CAPS
+_RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS
+_SOCCER_ALL = frozenset(Cap) - RESCUE_CAPS
 
 ROLES: dict[str, Role] = {
     r.key: r
@@ -152,7 +139,3 @@ ROLES: dict[str, Role] = {
 }
 
 REVIEWER_ROLE = "rescue.reviewer"
-
-
-def roles_for_sport(sport: str) -> list[Role]:
-    return [r for r in ROLES.values() if r.sport == sport]

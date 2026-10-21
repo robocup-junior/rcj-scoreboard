@@ -17,7 +17,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if can_configure and not is_frozen %}
+  {% if "league.configure" in caps and not is_frozen %}
     <a class="btn btn-primary"
        href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
   {% endif %}
@@ -27,7 +27,7 @@
       Generate fixtures
     </a>
   {% endif %}
-  {% if can_configure and is_frozen %}
+  {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
   {% endif %}
@@ -59,7 +59,7 @@
       <button type="submit" class="btn">Populate from {{ source_stage.name }} standings</button>
     </form>
   {% endif %}
-  {% if can_configure and not is_frozen %}
+  {% if "league.configure" in caps and not is_frozen %}
     <form method="post"
           action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">
@@ -84,14 +84,14 @@
           <th style="text-align:right;width:70px">Group</th>
           <th style="text-align:right;width:60px">Seed</th>
           <th style="width:110px">Status</th>
-          {% if can_configure %}<th style="text-align:right">Actions</th>{% endif %}
+          {% if "league.configure" in caps %}<th style="text-align:right">Actions</th>{% endif %}
         </tr>
       </thead>
       <tbody>
         {% for grp in group_list %}
           {% if grp.grouper or group_list|length > 1 %}
             <tr class="group-head">
-              <td colspan="{% if can_configure %}6{% else %}5{% endif %}">
+              <td colspan="{% if "league.configure" in caps %}6{% else %}5{% endif %}">
                 {% if grp.grouper %}
                   Group {{ grp.grouper }}
                 {% else %}
@@ -123,7 +123,7 @@
                   <span class="pill mute">{{ entry.get_status_display }}</span>
                 {% endif %}
               </td>
-              {% if can_configure %}
+              {% if "league.configure" in caps %}
                 <td style="text-align:right;white-space:nowrap">
                   {% if entry.status in pipeline_statuses %}
                     <span class="mono" style="color:var(--mute);font-size:11.5px"
@@ -164,7 +164,7 @@
   {% else %}
     <div class="panel-empty">
       No teams yet.
-      {% if can_configure and not is_frozen %}
+      {% if "league.configure" in caps and not is_frozen %}
         <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>
         or use <em>Copy all teams from {{ league.abbrev }}</em> above.
       {% endif %}

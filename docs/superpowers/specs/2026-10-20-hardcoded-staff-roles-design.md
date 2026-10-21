@@ -61,7 +61,7 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 
 Anyone with a staff role, a reviewer grant or a referee link, but no host rights, gets a **focused** navigation (`nav_focus` in `core/context_processors.py`): only the pages their roles need.
 
-- Sidebar: Dashboard, then Leagues (only with league setup), Teams (setup or team contacts), Rescue (any rescue work), Referees (referee managers), Users & roles, Enter results, My matches, My reviews, each only when the role needs it.
+- Sidebar: Dashboard, then Leagues, Teams and Referees (only with league setup, which only committees hold), Rescue (any rescue work), Users & roles, Enter results, My matches, My reviews, each only when the role needs it.
 - League tree and the dashboard's "Your leagues": only leagues the role works in (`core.roles.WORK_CAPS`; reviewing alone does not count, and a judge has no capability at all). The league page is linked only with setup or schedule rights; stages only when the role has a page there (rescue maps/runs/scoring, technical challenge scoring, soccer progress).
 - Pages: the rescue landing lists only the role's leagues and cards; public links such as Standings, Fields or Ranking are hidden unless the role needs them.
 
@@ -70,7 +70,7 @@ Hosts, admins and public visitors keep the full navigation. Focus mode hides lin
 ## Code map
 
 - `core/roles.py`: `Sport`, `Cap`, `CAP_LABELS`, `ROLES`.
-- `core/scopes.py`: `StaffSnapshot`/`staff_snapshot` (one load per request), `can`, `leagues_with`, `grantable_roles`, `can_revoke_role`.
+- `core/scopes.py`: `StaffSnapshot`/`staff_snapshot` (one load per request), `can`, `leagues_with`, `grantable_roles`.
 - `core/mixins.py`: `CapabilityRequiredMixin` (`required_caps = Cap.X` or `{"GET": …, "POST": …}`; checks in `self.league`, else `capability_sport`), `self.staff`, and `caps` in every scoped template context (`{% if "league.configure" in caps %}`); `SoccerStageMixin` (404 on non-soccer stages for soccer-only stage views).
 - `core/context_processors.py`: sidebar links from per-league capabilities.
 

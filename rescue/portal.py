@@ -12,6 +12,7 @@ from django.views.generic import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import Team, Tournament
 from core.roles import Cap, Sport
+from core.scopes import can
 from rescue.models import RescueTeamProfile
 
 
@@ -78,6 +79,12 @@ class TeamPortalMixin:
         except RescueTeamProfile.DoesNotExist:
             raise Http404 from None
         return super().dispatch(request, *args, **kwargs)
+
+    def staff_can(self, cap):
+        """Whether the signed-in caller holds ``cap`` in the team's league. Such staff
+        revisiting a team's portal link bypass the deadline/enabled gates that apply
+        to the team itself; everyone else stays token-gated."""
+        return can(self.request.user, self.tournament, cap, league=self.team.league)
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):

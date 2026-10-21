@@ -13,13 +13,9 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if "rescue.documents.configure" in caps %}
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_config' slug=tournament.slug abbrev=league.abbrev %}">Document submission</a>
-  {% endif %}
-  {% if "rescue.team_services" in caps %}
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:survey_list' slug=tournament.slug %}">Surveys</a>
-  {% endif %}
   {% if "league.configure" in caps %}
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_config' slug=tournament.slug abbrev=league.abbrev %}">Document submission</a>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:survey_list' slug=tournament.slug %}">Surveys</a>
     <a class="btn btn-primary" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New Rescue stage</a>
   {% endif %}
 {% endblock %}

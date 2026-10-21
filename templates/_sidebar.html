@@ -17,12 +17,10 @@
     <span class="icon">◈</span><span>Dashboard</span>
   </a>
   {# Focus mode (core.context_processors): role holders see only their roles' pages. #}
-  {% if nav_show_leagues %}
+  {% if nav_show_setup %}
     <a class="side-item{% if view_name == 'tournament:league_list' %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
       <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
     </a>
-  {% endif %}
-  {% if nav_show_teams %}
     <a class="side-item{% if view_name == 'tournament:team_list_all' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
       <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>
     </a>
@@ -32,7 +30,7 @@
       <span class="icon">△</span><span>Rescue</span>
     </a>
   {% endif %}
-  {% if nav_show_referees %}
+  {% if nav_show_setup %}
     <a class="side-item{% if view_name == 'tournament:referee_list' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
       <span class="icon">⚑</span><span>Referees</span>
     </a>
@@ -81,10 +79,8 @@
       {# Staff who see the schedule land on Progress (staff-only); viewers on Standings. #}
       {% for stage in league.nav_stages %}
         {% if stage.league_app == "rescue" %}
-          {% if not nav_focus or stage.stage_type == "technical_challenge" and league.nav_rescue_tc_work or stage.stage_type != "technical_challenge" and league.nav_rescue_stage_work %}
-            <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
-               href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-          {% endif %}
+          <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
+             href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% elif "schedule.view" in league.nav_caps %}
           <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
              href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>

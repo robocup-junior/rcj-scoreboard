@@ -38,16 +38,14 @@
           <span class="pill mute">Maps: {{ map_names|join:", " }}</span>
         </div>
       {% endif %}
-      {% if "schedule.edit" in caps %}
-        <h3 class="h5 mt-3">Step 2: upload</h3>
-        <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
-          {% csrf_token %}
-          <input type="hidden" name="action" value="import_csv">
-          {{ csv_form.file }}
-          <button type="submit" class="btn btn-primary">Upload &amp; preview</button>
-        </form>
-        {% for error in csv_form.file.errors %}<div class="alert alert-danger mt-2">{{ error }}</div>{% endfor %}
-      {% endif %}
+      <h3 class="h5 mt-3">Step 2: upload</h3>
+      <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="import_csv">
+        {{ csv_form.file }}
+        <button type="submit" class="btn btn-primary">Upload &amp; preview</button>
+      </form>
+      {% for error in csv_form.file.errors %}<div class="alert alert-danger mt-2">{{ error }}</div>{% endfor %}
     </div>
   {% else %}
     <div class="panel-body">
@@ -59,61 +57,59 @@
         selected maps, and be divisible by the number of selected fields.
         {% if not has_maps %}Simulation stages have no map concept -- runs are scored manually or via the judge stopwatch, so only rounds/fields/timing matter here.{% endif %}
       </div>
-      {% if "schedule.edit" in caps %}
-        <form method="post" novalidate>
-          {% csrf_token %}
-          <input type="hidden" name="action" value="generate">
-          {% include "_error_summary.html" with form=generator_form %}
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label">Teams</label>
-              {{ generator_form.teams }}
-            </div>
-            <div class="col-md-2">
-              <label class="form-label">Rounds</label>
-              {{ generator_form.rounds }}
-            </div>
-            <div class="col-md-2">
-              <label class="form-label">Fields</label>
-              {{ generator_form.fields_ }}
-            </div>
-            {% if has_maps %}
-              <div class="col-md-2">
-                <label class="form-label">Maps</label>
-                {{ generator_form.maps }}
-              </div>
-            {% endif %}
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="generate">
+        {% include "_error_summary.html" with form=generator_form %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Teams</label>
+            {{ generator_form.teams }}
           </div>
-          <div class="row g-3 mt-1">
-            <div class="col-md-1">
-              <label class="form-label">Days</label>
-              {{ generator_form.days }}
-            </div>
-            <div class="col-md-2">
-              <label class="form-label">Slot minutes</label>
-              {{ generator_form.slot_minutes }}
-            </div>
-            <div class="col-md-1">
-              <label class="form-label">Small break &times;</label>
-              {{ generator_form.small_break_multiplier }}
-            </div>
-            <div class="col-md-2">
-              <label class="form-label">Lunch minutes</label>
-              {{ generator_form.lunch_minutes }}
-            </div>
-            <div class="col-md-2">
-              <label class="form-label">Start time</label>
-              {{ generator_form.start_time }}
-              <div class="form-text">{{ generator_form.start_time.help_text }}</div>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label">Mode</label>
-              {{ generator_form.schedule_mode }}
-            </div>
+          <div class="col-md-2">
+            <label class="form-label">Rounds</label>
+            {{ generator_form.rounds }}
           </div>
-          <button type="submit" class="btn btn-primary mt-3">Generate schedule</button>
-        </form>
-      {% endif %}
+          <div class="col-md-2">
+            <label class="form-label">Fields</label>
+            {{ generator_form.fields_ }}
+          </div>
+          {% if has_maps %}
+            <div class="col-md-2">
+              <label class="form-label">Maps</label>
+              {{ generator_form.maps }}
+            </div>
+          {% endif %}
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-1">
+            <label class="form-label">Days</label>
+            {{ generator_form.days }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Slot minutes</label>
+            {{ generator_form.slot_minutes }}
+          </div>
+          <div class="col-md-1">
+            <label class="form-label">Small break &times;</label>
+            {{ generator_form.small_break_multiplier }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Lunch minutes</label>
+            {{ generator_form.lunch_minutes }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Start time</label>
+            {{ generator_form.start_time }}
+            <div class="form-text">{{ generator_form.start_time.help_text }}</div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Mode</label>
+            {{ generator_form.schedule_mode }}
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3">Generate schedule</button>
+      </form>
     </div>
   {% endif %}
 </div>
@@ -140,18 +136,16 @@
         </tbody>
       </table>
     </div>
-    {% if "schedule.edit" in caps %}
-      <div class="panel-body">
-        <div class="alert alert-warning">
-          Review teams/maps/fields/timing above before committing -- this writes runs into the stage.
-        </div>
-        <form method="post" style="display:inline">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="execute">
-          <button type="submit" class="btn btn-primary">Execute</button>
-        </form>
+    <div class="panel-body">
+      <div class="alert alert-warning">
+        Review teams/maps/fields/timing above before committing -- this writes runs into the stage.
       </div>
-    {% endif %}
+      <form method="post" style="display:inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="execute">
+        <button type="submit" class="btn btn-primary">Execute</button>
+      </form>
+    </div>
   </div>
 {% endif %}
 {% endblock %}

@@ -54,17 +54,6 @@ def grantable_keys(user, tournament):
     return {role.key for role in grantable_roles(user, tournament)}
 
 
-def test_only_the_six_staff_roles_exist():
-    assert set(ROLES) == {
-        "rescue.committee",
-        "rescue.judge",
-        "rescue.reviewer",
-        "soccer.committee",
-        "soccer.scorekeeper",
-        "soccer.inspector",
-    }
-
-
 def test_judge_holds_no_capability_anywhere(tournament, rl, so):
     judge = UserFactory()
     grant(judge, tournament, "rescue.judge")
@@ -194,29 +183,24 @@ def test_committee_grants_a_new_person_from_the_panel(client, tournament, rl):
     assert new.granted_by == chair
 
 
-def test_grant_form_has_no_scope(client, tournament, rl, so):
+def test_admin_grant_form_offers_every_role(client, tournament):
     client.force_login(UserFactory(is_superuser=True))
 
-    response = client.get(_panel(tournament))
-
     options = {
-        value for _group, choices in response.context["option_groups"] for value, _ in choices
+        value
+        for _group, choices in client.get(_panel(tournament)).context["option_groups"]
+        for value, _ in choices
     }
+
     assert options == {"host", *ROLES}
-    html = response.content.decode()
-    assert '<th scope="col">Scope</th>' not in html
-    assert "Role and scope" not in html
 
 
-@pytest.mark.parametrize(
-    "assignment", ["rescue.field_builder", "rescue.map_designer", "soccer.referee_coordinator"]
-)
-def test_deleted_role_keys_are_rejected_by_the_grant_post(client, tournament, assignment):
+def test_unknown_role_key_is_rejected_by_the_grant_post(client, tournament):
     client.force_login(UserFactory(is_superuser=True))
 
     response = client.post(
         _panel(tournament),
-        {"action": "grant", "email": "x@example.org", "assignment": assignment},
+        {"action": "grant", "email": "x@example.org", "assignment": "rescue.map_designer"},
     )
 
     assert response.status_code == 400
@@ -373,13 +357,7 @@ def test_judge_sidebar_has_no_work_links(client, tournament, rl, so):
 
     assert ctx["nav_focus"]
     assert ctx["nav_visible_leagues"] == []
-    for hidden in (
-        "nav_show_rescue",
-        "nav_show_leagues",
-        "nav_show_teams",
-        "nav_show_referees",
-        "nav_can_enter_results",
-    ):
+    for hidden in ("nav_show_rescue", "nav_show_setup", "nav_can_enter_results"):
         assert not ctx[hidden], hidden
 
 

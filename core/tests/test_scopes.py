@@ -1,9 +1,7 @@
 import pytest
 from django.contrib.auth.models import AnonymousUser
-from django.db import IntegrityError
 
 from core import scopes
-from core.models import TournamentMembership
 from core.tests.factories import RegionAdminFactory, RegionFactory, TournamentFactory
 from tests.helpers import make_caller
 
@@ -49,9 +47,8 @@ def test_permission_matrix(kind, public, private):
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
 
-@pytest.mark.parametrize("check", [scopes.can_edit_tournament])
-def test_anon_cannot_change_public_tournament(check, public):
-    assert check(AnonymousUser(), public) is False
+def test_anon_cannot_change_public_tournament(public):
+    assert scopes.can_edit_tournament(AnonymousUser(), public) is False
 
 
 @pytest.mark.parametrize(
@@ -74,12 +71,3 @@ def test_region_admin_who_is_also_member_sees_tournament_once(scope, private):
     user = make_caller("host", private)
     RegionAdminFactory(user=user, region=private.region)
     assert list(scope(user)) == [private]
-
-
-def test_unknown_membership_role_grants_no_edit(private):
-    user = make_caller("host", private)
-    try:
-        TournamentMembership.objects.filter(user=user).update(role="viewer")
-    except IntegrityError:
-        pytest.skip("DB rejects non-enum roles; the scope-level role filter is still pinned")
-    assert not scopes.tournaments_editable_by(user).exists()

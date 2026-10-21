@@ -1203,19 +1203,13 @@ def test_rescue_write_denial_names_the_role(client, page):
         "schedule": lambda: _schedule_url(tournament, league, stage),
         "runs": lambda: _runs_url(tournament, league, stage),
     }[page]()
-    holders = {
-        "maps": "Rescue committee and hosts",
-        "map_editor": "Rescue committee and hosts",
-        "schedule": "Rescue committee and hosts",
-        "runs": "Rescue committee and hosts",
-    }[page]
     # Anonymous visitors are sent to login; a signed-in user without a role gets the
     # explained 403 naming the roles that may write here.
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
     assert (
-        f"This page is only for {holders} of {tournament.name}, "
+        f"This page is only for Rescue committee and hosts of {tournament.name}, "
         "its region admins and site admins." in resp.content.decode()
     )
 

@@ -123,6 +123,7 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
     Fields) + "Leagues" card-grid dashboard from the CMS migration plan,
     Phase 3a-A."""
 
+    capability_sport = Sport.RESCUE  # the Common cards' ``caps`` link to Rescue-only pages
     template_name = "rescue/landing.html"
 
     def get_context_data(self, **kwargs):
@@ -142,8 +143,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
             {
                 "tournament": self.tournament,
                 "leagues": leagues,
-                # ``caps`` unions every sport; the Common cards link to Rescue-only pages.
-                "rescue_caps": self.staff.caps(sport=Sport.RESCUE),
             }
         )
         return ctx
@@ -153,7 +152,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
         Maps pill when the stage type actually owns maps -- Simulation is a
         run stage with no map concept, see ``MAP_STAGE_TYPES``), other stage
         types get a single Open pill."""
-        can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
         cards = []
         for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"):
             cards.append(
@@ -162,7 +160,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
                     "is_run_stage": _is_run_stage(stage),
                     "has_maps": _is_map_stage(stage),
                     "type_label": RESCUE_STAGE_TYPE_LABELS.get(stage.stage_type, stage.stage_type),
-                    "can_configure": can_configure,
                 }
             )
         return cards
@@ -426,8 +423,7 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         ctx = super().get_context_data(**kwargs)
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = _require_rescue_league(self.league)
-        maps = stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name")
-        maps = list(maps)
+        maps = list(stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name"))
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -773,6 +769,7 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         maps = RescueMap.objects.filter(stage=stage).order_by("name")
         if request.GET.get("drafts") != "1":
             maps = maps.filter(is_finished=True)
+        maps = list(maps)
         if not maps:
             raise Http404
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
@@ -800,12 +797,6 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
     template_name = "rescue/schedule.html"
 
-    def _generator_form(self, stage):
-        form = RescueScheduleGeneratorForm(stage=stage)
-        if "maps" in form.fields:
-            form.fields["maps"].queryset = stage.rescue_maps.order_by("name")
-        return form
-
     def _session_key(self, stage):
         return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
 
@@ -819,7 +810,8 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "stage": stage,
                 "has_maps": _is_map_stage(stage),
                 "tab": kwargs.get("tab") or self.request.GET.get("tab", "generator"),
-                "generator_form": kwargs.get("generator_form") or self._generator_form(stage),
+                "generator_form": kwargs.get("generator_form")
+                or RescueScheduleGeneratorForm(stage=stage),
                 "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": list(

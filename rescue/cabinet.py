@@ -225,10 +225,9 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
-        if not self.staff.everything:
-            allowed = {league.pk for league in leagues if self.can_use_league(league)}
-            leagues = [league for league in leagues if league.pk in allowed]
-            teams = [team for team in teams if team.league_id in allowed]
+        leagues = [league for league in leagues if self.can_use_league(league)]
+        allowed = {league.pk for league in leagues}
+        teams = [team for team in teams if team.league_id in allowed]
         ctx.update({"tournament": self.tournament, "leagues": leagues, "teams": teams})
         return ctx
 
