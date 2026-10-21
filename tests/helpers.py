@@ -1,5 +1,7 @@
 """Helpers shared by tests across apps."""
 
+from core.roles import REVIEWER_ROLE, ROLES
+
 ANON_REDIRECT = "login"
 
 
@@ -26,8 +28,11 @@ def make_scorer(tournament, user=None):
     return user
 
 
-def make_caller(kind, tournament):
-    """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``)."""
+def make_caller(kind, tournament, *, match=None):
+    """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``).
+
+    ``assigned_referee`` needs the ``match`` the referee is assigned to.
+    """
     from django.contrib.auth.models import AnonymousUser
 
     from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
@@ -50,7 +55,41 @@ def make_caller(kind, tournament):
         make_scorer(tournament, user)
     elif kind in ("host", "inactive_host"):
         Membership(user=user, tournament=tournament, role="host")
+    elif kind in ROLES:
+        _grant_role(user, tournament, kind)
+    elif kind == "reviewer_row":
+        _add_reviewer_rows(user, tournament)
+    elif kind in ("referee", "assigned_referee"):
+        _link_referee(user, tournament, match if kind == "assigned_referee" else None)
     return user
+
+
+def _grant_role(user, tournament, role):
+    from core.models import StaffGrant
+
+    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    if role == REVIEWER_ROLE:
+        # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
+        from rescue.documents import sync_reviewer_rows
+
+        sync_reviewer_rows(tournament)
+
+
+def _add_reviewer_rows(user, tournament):
+    """A reviewer row in every rescue league, added by hand: no ``rescue.reviewer`` grant."""
+    from core.models import League
+    from rescue.tests.factories import RescueDocumentReviewerFactory
+
+    for league in League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE):
+        RescueDocumentReviewerFactory(user=user, league=league)
+
+
+def _link_referee(user, tournament, match):
+    from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+
+    referee = RefereeFactory(tournament=tournament, user=user)
+    if match is not None:
+        MatchRefereeFactory(match=match, referee=referee)
 
 
 CALLER_KINDS = (
@@ -64,4 +103,8 @@ CALLER_KINDS = (
     "foreign_admin",  # admin of some other region
     "superuser",
     "inactive_superuser",
+    *ROLES,  # one StaffGrant of that role
+    "reviewer_row",  # hand-added RescueDocumentReviewer rows, no reviewer grant
+    "referee",  # linked to a Referee of the tournament, assigned to no match
+    "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )
