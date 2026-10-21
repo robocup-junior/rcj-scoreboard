@@ -82,26 +82,19 @@ class MatchMixin:
 
 
 class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
-    """Result staff or assigned referees; coordinators may open the assignment page."""
+    """Result staff or this match's assigned referees."""
 
-    required_role = "result staff, referee coordinators and this match's referees"
+    required_role = "result staff and this match's referees"
 
     def ensure_visible(self, request):
         # An assigned referee usually has no membership, so a private tournament would
         # 404 before the role check; they may see the one match they officiate.
-        if request.user.is_authenticated and (
-            can_edit_match(request.user, self.get_match())
-            or self.has_required_role(request.user, self.tournament)
-        ):
+        if request.user.is_authenticated and self.has_required_role(request.user, self.tournament):
             return
         super().ensure_visible(request)
 
     def has_required_role(self, user, tournament) -> bool:
-        match = self.get_match()
-        return can_edit_match(user, match) or (
-            self.request.method in ("GET", "HEAD", "OPTIONS")
-            and Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league)
-        )
+        return can_edit_match(user, self.get_match())
 
 
 class MatchEditView(MatchEditAccessMixin, View):
@@ -112,8 +105,6 @@ class MatchEditView(MatchEditAccessMixin, View):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         match = context["match"]
-        # A coordinator may open the page to assign referees without being able to score.
-        context["can_enter"] = can_edit_match(self.request.user, match)
         # Consumed tokens count: they can still serve same-key replays, which revoking cuts off.
         context["has_revocable_app_tokens"] = SimpleLazyObject(
             lambda: match.capability_tokens.filter(
@@ -248,7 +239,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             return entry.actor.email, entry.timestamp
         if match.reported_by and match.reported_by != current_user:
             return match.reported_by.email, match.updated_at
-        return "another editor", match.updated_at
+        return "another user", match.updated_at
 
     @staticmethod
     def _build_payload(cleaned, match, user):
@@ -271,9 +262,9 @@ class MatchEditView(MatchEditAccessMixin, View):
 
 
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
-    """Referee-coordinator assignment change on a scheduled match; always redirects to /edit/."""
+    """Referee assignment change on a scheduled match; always redirects to /edit/."""
 
-    required_role = "referee coordinators, soccer committee and hosts"
+    required_role = "soccer committee and hosts"
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)

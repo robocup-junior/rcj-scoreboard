@@ -322,8 +322,8 @@ def test_conflict_banner_never_names_the_viewer(scorer_client, scorer, match):
     assert response.status_code == 409
     content = response.content.decode()
     # The nav shows the viewer's email, so check the banner phrases only.
-    assert "updated by <strong>another editor</strong>" in content
-    assert "Current (from another editor)" in content
+    assert "updated by <strong>another user</strong>" in content
+    assert "Current (from another user)" in content
     assert "updated by <strong>" + scorer.email not in content
 
 
