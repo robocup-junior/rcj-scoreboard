@@ -494,13 +494,15 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
         candidate_ids = {row["user"].id for row in roster if not row["via_grant"]}
         checked_ids = {int(v) for v in request.POST.getlist("reviewer") if v.isdigit()}
         checked_ids &= candidate_ids
+        # Deactivated accounts can still be removed, but get no new reviewer row.
+        active_ids = {row["user"].id for row in roster if row["user"].is_active}
 
         existing_ids = set(
             RescueDocumentReviewer.objects.filter(
                 league=league, user_id__in=candidate_ids
             ).values_list("user_id", flat=True)
         )
-        to_grant = checked_ids - existing_ids
+        to_grant = (checked_ids - existing_ids) & active_ids
         to_revoke = candidate_ids - checked_ids
 
         with transaction.atomic():

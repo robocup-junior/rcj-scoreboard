@@ -326,6 +326,22 @@ def test_reviewer_roster_referee_can_be_toggled_to_reviewer(client):
     assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
 
 
+def test_reviewer_roster_adds_no_deactivated_account_but_still_removes_one(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    gone = UserFactory(is_active=False)
+    RefereeFactory(tournament=tournament, user=gone)
+    gone_reviewer = UserFactory(is_active=False)
+    RefereeFactory(tournament=tournament, user=gone_reviewer)
+    RescueDocumentReviewerFactory(league=league, user=gone_reviewer)
+    client.force_login(host_user)
+
+    client.post(_reviewers_url(tournament, league), {"reviewer": [str(gone.pk)]})
+
+    assert not RescueDocumentReviewer.objects.filter(league=league).exists()
+
+
 def test_reviewer_roster_offers_inherited_admins_and_rescue_role_holders(client):
     """The creator is often a region admin with no membership row (#247)."""
     tournament = TournamentFactory(is_public=False)
