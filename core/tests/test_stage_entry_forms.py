@@ -14,7 +14,7 @@ def _team_choices(form):
 
 
 def test_requires_stage_kwarg():
-    with pytest.raises(TypeError, match="requires stage="):
+    with pytest.raises(TypeError, match="stage"):
         StageEntryForm()
 
 

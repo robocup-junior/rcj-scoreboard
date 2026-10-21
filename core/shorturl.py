@@ -28,12 +28,15 @@ The source stores no usage stats for a short link at all.
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.messages.views import SuccessMessageMixin
 from django.core.validators import validate_slug
 from django.db import models
 from django.db.models import F
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.generic import TemplateView, View
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse_lazy
+from django.views.generic import CreateView, ListView, UpdateView, View
 
+from core.crud import FailedSaveStatusMixin
 from core.mixins import SiteAdminDenied
 
 
@@ -121,54 +124,30 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 # ---------------------------------------------------------------------------
 
 
-class ShortLinkListView(SiteAdminRequiredMixin, TemplateView):
+class ShortLinkListView(SiteAdminRequiredMixin, ListView):
     template_name = "shorturl/list.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["links"] = ShortLink.objects.select_related("created_by")
-        return ctx
+    context_object_name = "links"
+    queryset = ShortLink.objects.select_related("created_by")
 
 
-class ShortLinkCreateView(SiteAdminRequiredMixin, View):
+class _ShortLinkFormMixin(SiteAdminRequiredMixin, FailedSaveStatusMixin, SuccessMessageMixin):
+    form_class = ShortLinkForm
     template_name = "shorturl/form.html"
-
-    def _context(self, form):
-        return {"form": form, "short_link": None}
-
-    def get(self, request, *args, **kwargs):
-        return render(request, self.template_name, self._context(ShortLinkForm()))
-
-    def post(self, request, *args, **kwargs):
-        form = ShortLinkForm(request.POST)
-        if form.is_valid():
-            link = form.save(commit=False)
-            link.created_by = request.user
-            link.save()
-            messages.success(request, "Short link created.")
-            return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(form), status=400)
+    context_object_name = "short_link"
+    success_url = reverse_lazy("core:shortlink_list")
 
 
-class ShortLinkEditView(SiteAdminRequiredMixin, View):
-    template_name = "shorturl/form.html"
+class ShortLinkCreateView(_ShortLinkFormMixin, CreateView):
+    success_message = "Short link created."
 
-    def _context(self, link, form):
-        return {"form": form, "short_link": link}
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
 
-    def get(self, request, *args, **kwargs):
-        link = get_object_or_404(ShortLink, pk=kwargs["pk"])
-        form = ShortLinkForm(instance=link)
-        return render(request, self.template_name, self._context(link, form))
 
-    def post(self, request, *args, **kwargs):
-        link = get_object_or_404(ShortLink, pk=kwargs["pk"])
-        form = ShortLinkForm(request.POST, instance=link)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Short link saved.")
-            return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(link, form), status=400)
+class ShortLinkEditView(_ShortLinkFormMixin, UpdateView):
+    model = ShortLink
+    success_message = "Short link saved."
 
 
 class ShortLinkDeleteView(SiteAdminRequiredMixin, View):

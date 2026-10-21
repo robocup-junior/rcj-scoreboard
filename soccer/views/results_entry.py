@@ -10,12 +10,11 @@ from operator import attrgetter
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin
 from core.nav import safe_next_url
-from soccer.inspection import team_inspection_statuses, tournament_tz
+from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today, tournament_tz
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -117,9 +116,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         if field_id is not None:
             lookups["field_id"] = field_id
         if date is not None:
-            start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
-            lookups["scheduled_start__gte"] = start
-            lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
+            lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
         return {"league": league, "field_id": field_id, "date": date}, lookups
 
     def _annotate_rows(self, rows, tz):
@@ -132,7 +129,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             p.league_id: p
             for p in LeagueInspectionProfile.objects.filter(league__tournament=self.tournament)
         }
-        today = timezone.now().astimezone(tz).date()
+        today = tournament_today(self.tournament)
         pairs, profile_by_team = set(), {}
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)

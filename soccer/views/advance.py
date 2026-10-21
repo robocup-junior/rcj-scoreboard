@@ -38,8 +38,6 @@ class _AdvanceState:
     """Preview state for advancing into ``target``; the league-detail CTA reads it too."""
 
     source: Stage | None
-    target: Stage
-    bracket_size: int | None
     rows: list = field(default_factory=list)
     cut: CutInfo | None = None
     under_supply: bool = False
@@ -63,7 +61,7 @@ def _advance_state(target: Stage) -> _AdvanceState:
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
     size = config.se_bracket_size if config else None
-    state = _AdvanceState(source=source, target=target, bracket_size=size)
+    state = _AdvanceState(source=source)
 
     if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return state.block(Reason.TARGET_NOT_SINGLE_ELIM, "Target stage is not single-elimination.")
@@ -106,7 +104,7 @@ def _advance_state(target: Stage) -> _AdvanceState:
 
     rows = state.rows = standings.compute(source)
     state.under_supply = len(rows) < size
-    tied = () if state.under_supply else tuple(t.pk for t in _detect_cut_tie(rows, n=size) or ())
+    tied = tuple(t.pk for t in _detect_cut_tie(rows, n=size))  # [] when under-supplied
     state.cut = CutInfo(
         capacity=size,
         qualifying_team_ids=tuple(r.team.pk for r in rows[:size]),

@@ -101,12 +101,10 @@ def compute_technical_challenge_scores(stage):
     }
     raws = {team.id: raw_by_team.get(team.id, Decimal(0)) for team in teams}
     max_score = max(raws.values(), default=Decimal(0))
-    result = {}
-    for team in teams:
-        raw = raws[team.id]
-        normalized = Decimal(1) if max_score == 0 else (raw / max_score)
-        result[team.id] = {"raw": raw, "score": normalized}
-    return result
+    return {
+        team_id: {"raw": raw, "score": Decimal(1) if max_score == 0 else raw / max_score}
+        for team_id, raw in raws.items()
+    }
 
 
 def compute_league_technical_challenge_scores(league):
@@ -135,8 +133,7 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
 
     def __init__(self, *args, teams, **kwargs):
         super().__init__(*args, **kwargs)
-        self.teams = list(teams)
-        for team in self.teams:
+        for team in teams:
             self.fields[f"score_{team.id}"] = forms.DecimalField(
                 label=team.name,
                 max_digits=10,
@@ -204,7 +201,6 @@ class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, V
             "tournament": self.tournament,
             "league": stage.league,
             "stage": stage,
-            "teams": teams,
             "form": form,
             "rows": rows,
         }

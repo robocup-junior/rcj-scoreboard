@@ -73,10 +73,6 @@ def can_enter_results(user_or_token, tournament: Tournament) -> bool:
     return _has_role(user_or_token, tournament, _EDIT_ROLES)
 
 
-def can_manage_members(user_or_token, tournament: Tournament) -> bool:
-    return can_edit_tournament(user_or_token, tournament)
-
-
 def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
     user = _resolve_principal(user_or_token)
     return user is not None and _is_admin_of(user, region.pk)

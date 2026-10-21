@@ -38,7 +38,10 @@ from rescue.models import (
     RescueRun,
 )
 from rescue.review import RescueReviewBlock
+from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
+
+PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 
 #: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
 #: accepted for hand-written/CSV-style input.
@@ -91,60 +94,53 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
-class RescueRoundForm(forms.ModelForm):
+class _TournamentNamedForm(forms.ModelForm):
+    """Name a tournament-scoped row, rejecting a name already taken in the
+    tournament. Subclasses set ``Meta.model`` and the ``noun`` used in the
+    error message."""
+
+    noun = ""
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        exists = (
+            self._meta.model.objects.filter(tournament=self.tournament, name=name)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        )
+        if exists:
+            raise forms.ValidationError(f'{self.noun} "{name}" already exists in this tournament.')
+        return name
+
+    def save(self, commit=True):
+        self.instance.tournament = self.tournament
+        return super().save(commit=commit)
+
+
+class RescueRoundForm(_TournamentNamedForm):
     """Add a tournament-wide round (e.g. "R1"). Shared by every Rescue
     league/stage in the tournament -- see ``rescue.models.RescueRound``."""
+
+    noun = "Round"
 
     class Meta:
         model = RescueRound
         fields = ["name"]
 
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
 
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        exists = (
-            RescueRound.objects.filter(tournament=self.tournament, name=name)
-            .exclude(pk=self.instance.pk)
-            .exists()
-        )
-        if exists:
-            raise forms.ValidationError(f'Round "{name}" already exists in this tournament.')
-        return name
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        return super().save(commit=commit)
-
-
-class RescueFieldForm(forms.ModelForm):
+class RescueFieldForm(_TournamentNamedForm):
     """Add a tournament-wide field/table (e.g. "F1"). Shared by every Rescue
     league/stage in the tournament -- see ``rescue.models.RescueField``."""
+
+    noun = "Field"
 
     class Meta:
         model = RescueField
         fields = ["name"]
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
-
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        exists = (
-            RescueField.objects.filter(tournament=self.tournament, name=name)
-            .exclude(pk=self.instance.pk)
-            .exists()
-        )
-        if exists:
-            raise forms.ValidationError(f'Field "{name}" already exists in this tournament.')
-        return name
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        return super().save(commit=commit)
 
 
 class RescueMapCreateForm(forms.ModelForm):
@@ -165,16 +161,9 @@ class RescueMapCreateForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-LEGACY_TILE_MAP = {
-    "straight": {"_id": "straight", "image": "straight"},
-    "corner": {"_id": "corner", "image": "corner"},
-    "t_junction": {"_id": "t_junction", "image": "t_junction"},
-    "cross": {"_id": "cross", "image": "cross"},
-    "dead_end": {"_id": "dead_end", "image": "dead_end"},
-    "checkpoint": {"_id": "checkpoint", "image": "checkpoint"},
-    "start": {"_id": "start", "image": "start"},
-    "wall": {"_id": "wall", "image": "wall"},
-}
+LEGACY_TILE_NAMES = frozenset(
+    {"straight", "corner", "t_junction", "cross", "dead_end", "checkpoint", "start", "wall"}
+)
 
 
 def _line_tile_type(payload):
@@ -187,22 +176,15 @@ def _line_tile_type(payload):
             "seesaw": payload.get("seesaw", 0),
             "paths": payload.get("paths") if payload.get("paths") is not None else {},
         }
-    if isinstance(payload, str) and payload in LEGACY_TILE_MAP:
-        data = LEGACY_TILE_MAP[payload].copy()
-        data.update(
-            {
-                "gaps": 0,
-                "intersections": 0,
-                "seesaw": 0,
-                "paths": {"left": "right", "right": "left"},
-            }
-        )
-        return data
-    data = LEGACY_TILE_MAP["straight"].copy()
-    data.update(
-        {"gaps": 0, "intersections": 0, "seesaw": 0, "paths": {"left": "right", "right": "left"}}
-    )
-    return data
+    name = payload if isinstance(payload, str) and payload in LEGACY_TILE_NAMES else "straight"
+    return {
+        "_id": name,
+        "image": name,
+        "gaps": 0,
+        "intersections": 0,
+        "seesaw": 0,
+        "paths": {"left": "right", "right": "left"},
+    }
 
 
 def normalize_line_map_definition(data, *, instance=None):
@@ -528,8 +510,7 @@ def normalize_maze_map_definition(data, *, instance=None):
             if change_floor_to is not None and not (0 <= change_floor_to < height):
                 change_floor_to = None
             victims = {
-                edge: _maze_victim(raw_victims.get(edge, "None"))
-                for edge in RESCUE_MAZE_VICTIM_EDGES
+                edge: _maze_victim(raw_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
             }
             cognitive_targets = {}
             for edge in RESCUE_MAZE_VICTIM_EDGES:
@@ -543,13 +524,7 @@ def normalize_maze_map_definition(data, *, instance=None):
                     "rings": _maze_cognitive_rings(raw_edge_target.get("rings"))
                 }
             tile = {
-                "checkpoint": bool(raw_tile.get("checkpoint")),
-                "black": bool(raw_tile.get("black")),
-                "speedbump": bool(raw_tile.get("speedbump")),
-                "blue": bool(raw_tile.get("blue")),
-                "red": bool(raw_tile.get("red")),
-                "ramp": bool(raw_tile.get("ramp")),
-                "steps": bool(raw_tile.get("steps")),
+                **{flag: bool(raw_tile.get(flag)) for flag in MAZE_TILE_FLAGS},
                 "victims": victims,
                 "cognitiveTargets": cognitive_targets,
                 "changeFloorTo": change_floor_to,
@@ -607,7 +582,7 @@ class RescueMazeMapEditorForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        existing = self.instance.definition if self.instance and self.instance.pk else {}
+        existing = self.instance.definition if self.instance.pk else {}
         if isinstance(existing, dict) and existing.get("leagueType"):
             self.fields["league_type"].initial = existing["leagueType"]
 
@@ -748,19 +723,6 @@ class RescueRunForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        round_ = cleaned.get("round")
-        team = cleaned.get("team")
-        field = cleaned.get("field")
-        map_ = cleaned.get("map")
-        tournament_id = self.stage.league.tournament_id
-        if round_ is not None and round_.tournament_id != tournament_id:
-            self.add_error("round", "Round must belong to this tournament.")
-        if team is not None and team.league_id != self.stage.league_id:
-            self.add_error("team", "Team must belong to this league.")
-        if field is not None and field.tournament_id != tournament_id:
-            self.add_error("field", "Field must belong to this tournament.")
-        if map_ is not None and map_.stage_id != self.stage.pk:
-            self.add_error("map", "Map must belong to this stage.")
         status = cleaned.get("status")
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         if status in RescueRun.UNPLAYED_STATUSES and has_result:
@@ -785,8 +747,6 @@ class RescueRunForm(forms.ModelForm):
 #: (``games_bulk.js``): "scrambled" rotates teams across fields/maps so every
 #: team plays every map once; "fixedMap" pins one map/normalization group to
 #: the whole round across every field.
-SCHEDULE_MODE_SCRAMBLED = "scrambled"
-SCHEDULE_MODE_FIXED_MAP = "fixedMap"
 SCHEDULE_MODE_CHOICES = [
     (SCHEDULE_MODE_SCRAMBLED, "Scrambled / Rotating Normalization Groups"),
     (SCHEDULE_MODE_FIXED_MAP, "Fixed Map / Fixed Normalization Group"),
@@ -855,7 +815,7 @@ class RescueScheduleGeneratorForm(forms.Form):
                 self.add_error(
                     "rounds", "Number of selected rounds must match number of selected maps."
                 )
-        if rounds is not None and fields_qs is not None and fields_qs:
+        if rounds is not None and fields_qs:
             if len(rounds) % len(fields_qs) != 0:
                 self.add_error(
                     "rounds",
@@ -1050,7 +1010,7 @@ class RescueDocumentFileUploadForm(forms.Form):
     _RULES = {
         "picture": (
             "MAX_PICTURE_BYTES",
-            {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"},
+            PICTURE_EXTENSIONS,
             lambda ct: ct.startswith("image/"),
         ),
         "movie": ("MAX_MOVIE_BYTES", {".mp4"}, lambda ct: ct == "video/mp4"),
@@ -1098,7 +1058,6 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
     ``picture``-type question."""
 
     MAX_IMAGE_BYTES = 5 * 1024 * 1024
-    _EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 
     file = forms.ImageField()
 
@@ -1109,9 +1068,9 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
                 f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
             )
         name = (upload.name or "").lower()
-        if not any(name.endswith(ext) for ext in self._EXTENSIONS):
+        if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
             raise forms.ValidationError(
-                f"Invalid image extension (expected one of {sorted(self._EXTENSIONS)})."
+                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
             )
         return upload
 

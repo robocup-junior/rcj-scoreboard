@@ -20,20 +20,12 @@ port of ``rcj-rescue-cms-1/helper/scoreCalculatorRules/2026.js``'s
 from __future__ import annotations
 
 from django.contrib import messages
-from django.http import Http404
 
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import normalize_maze_map_definition
 from rescue.judging import calculate_maze_score
-from rescue.judging_line import JudgeRunViewBase
+from rescue.judging_line import JudgeRunViewBase, _map_count
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
-from rescue.views import _require_rescue_stage, _require_run_stage
-
-
-def _require_maze_stage(stage):
-    if stage.stage_type != RESCUE_STAGE_TYPE_MAZE:
-        raise Http404
-    return stage
 
 
 def _ordered_scoring_tiles(definition):
@@ -54,14 +46,6 @@ def _ordered_scoring_tiles(definition):
     ]
     entries.sort(key=lambda entry: entry[0])
     return entries
-
-
-def _count(value):
-    """Non-negative int from a judge-entered count; anything non-numeric is 0."""
-    try:
-        return max(int(value or 0), 0)
-    except TypeError, ValueError, OverflowError:
-        return 0
 
 
 def _as_dict(value):
@@ -102,14 +86,14 @@ def _build_tiles_payload(ordered_cells, judge_events_by_key):
                 "scored_speedbump": bool(events.get("scored_speedbump")),
                 "scored_ramp": bool(events.get("scored_ramp")),
                 "scored_steps": bool(events.get("scored_steps")),
-                "blue_visits": _count(events.get("blue_visits")),
+                "blue_visits": _map_count(events.get("blue_visits")),
                 "victims": victims,
                 "cognitive_rings": cognitive_rings,
                 "scored_victims": {
                     edge: bool(scored_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
                 },
                 "rescue_kits": {
-                    edge: _count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                    edge: _map_count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
                 },
             }
         )
@@ -120,10 +104,8 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
     """Tile-by-tile judge scoring for one Rescue Maze run."""
 
     template_name = "rescue/judge_maze.html"
+    stage_type = RESCUE_STAGE_TYPE_MAZE
     judge_url_name = "rescue:stage_run_judge_maze"
-
-    def _get_stage(self):
-        return _require_maze_stage(_require_run_stage(_require_rescue_stage(self.stage)))
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""
@@ -134,15 +116,15 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
 
         definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
         ordered_cells = _ordered_scoring_tiles(definition)
-        judge_events_by_key = payload.get("tiles") if isinstance(payload.get("tiles"), dict) else {}
+        judge_events_by_key = _as_dict(payload.get("tiles"))
         try:
             tiles = _build_tiles_payload(ordered_cells, judge_events_by_key)
         except InvalidJudgeLog:
             messages.error(request, "Judge log was not valid for this map.")
             return self._judge_redirect(stage, run)
 
-        lops = _count(payload.get("LoPs"))
-        misidentification = _count(payload.get("misidentification"))
+        lops = _map_count(payload.get("LoPs"))
+        misidentification = _map_count(payload.get("misidentification"))
         exit_bonus = bool(payload.get("exitBonus"))
 
         result = calculate_maze_score(

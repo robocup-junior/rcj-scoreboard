@@ -105,7 +105,6 @@
           li.id = listId + "-opt-" + i;
           setAttributes(li, { role: "option", "aria-selected": "false" });
           li.textContent = it.label;
-          li.dataset.value = it.value;
           // mousedown, not click: the choice must register before blur closes the list.
           li.addEventListener("mousedown", function (e) {
             e.preventDefault();

@@ -39,7 +39,6 @@ class PlannedStage:
     swiss_rounds: int | None = None
     rr_legs: int | None = None
     se_bracket_size: int | None = None
-    n_groups: int = 1
     stage_round_indexes: list = field(default_factory=list)
     source_stages: list = field(default_factory=list)
 
@@ -93,8 +92,6 @@ class PlannedMatch:
     field_name: str | None = None
     stage_round_index: int | None = None
     group: int | None = None
-    code: str = ""
-    already_scored: bool = False
     referees: tuple = ()  # ordered (first_name, last_name); first = main official
 
 

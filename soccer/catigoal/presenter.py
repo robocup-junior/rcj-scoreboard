@@ -67,7 +67,6 @@ def plan_to_context(plan):
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
         "warning_count": len(plan.warnings),
-        "warnings_by_kind": warnings_by_kind,
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
         "needs_resolution": needs_resolution,
         "cannot_import": cannot_import,

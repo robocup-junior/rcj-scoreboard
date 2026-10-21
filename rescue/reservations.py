@@ -605,7 +605,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
         )
 
     def _render(self, request, reservation, status=200):
-        slots = list(reservation.slots.annotate(booked_count=Count("bookings")).order_by("start"))
+        slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
         for slot in slots:
             slot.available = max(slot.capacity - slot.booked_count, 0)
         return render(

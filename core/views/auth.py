@@ -62,7 +62,7 @@ def _get_or_create_user(email):
         return User.objects.filter(email__iexact=email).first()
 
 
-def _send_login_link(request, user, email) -> bool:
+def _send_login_link(request, user, email) -> None:
     challenge = secrets.token_urlsafe(32)
     verify_url = request.build_absolute_uri(
         reverse("accounts:verify") + get_query_string(user) + f"&challenge={challenge}"
@@ -82,9 +82,8 @@ def _send_login_link(request, user, email) -> bool:
     except (ValueError, smtplib.SMTPException, OSError) as exc:
         # A 500 would reveal which requests failed to send; keep the generic reply.
         logger.warning("send_mail failed for login link: %s", exc)
-        return False
+        return
     request.session[SESSION_CHALLENGE_KEY] = challenge
-    return True
 
 
 @require_http_methods(["GET", "POST"])

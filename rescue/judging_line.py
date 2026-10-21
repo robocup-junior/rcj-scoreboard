@@ -39,13 +39,7 @@ from rescue.run_writes import (
     JudgeRunLocked,
     lock_run_for_judging,
 )
-from rescue.views import _require_rescue_stage, _require_run_stage
-
-
-def _require_line_stage(stage):
-    if stage.stage_type != RESCUE_STAGE_TYPE_LINE:
-        raise Http404
-    return stage
+from rescue.views import _require_rescue_stage
 
 
 def _tile_path_indices(tile):
@@ -207,17 +201,24 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
 
 
 class JudgeRunViewBase(EditorRequiredMixin, StageScopedMixin, View):
-    """Shared GET/POST plumbing of the Line and Maze judge views.
+    """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
     (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
-    Subclasses set ``template_name``/``judge_url_name`` and implement
-    ``_get_stage``, ``_score`` and ``_context``.
+    Subclasses set ``template_name``/``stage_type``/``judge_url_name`` and
+    implement ``_score`` and ``_context``.
     """
 
+    stage_type: str
     judge_url_name: str
+
+    def _get_stage(self):
+        stage = _require_rescue_stage(self.stage)
+        if stage.stage_type != self.stage_type:
+            raise Http404
+        return stage
 
     def _judge_redirect(self, stage, run):
         return redirect(
@@ -240,8 +241,11 @@ class JudgeRunViewBase(EditorRequiredMixin, StageScopedMixin, View):
                 run = lock_run_for_judging(stage, self.kwargs["run_pk"])
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
-            messages.error(request, "This run is locked and can no longer be judged.")
-            return self._judge_redirect(stage, locked.run)
+            return self._locked_response(request, stage, locked.run)
+
+    def _locked_response(self, request, stage, run):
+        messages.error(request, "This run is locked and can no longer be judged.")
+        return self._judge_redirect(stage, run)
 
     def _load_payload(self, request):
         """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
@@ -251,12 +255,12 @@ class JudgeRunViewBase(EditorRequiredMixin, StageScopedMixin, View):
             return None
         return payload if isinstance(payload, dict) else None
 
-    def _save_scored(self, request, stage, run, *, judge_log, raw_score, score):
-        run.judge_log = judge_log
-        run.raw_score = raw_score
-        run.score = score
+    def _save_scored(self, request, stage, run, **fields):
+        """Set ``fields`` on ``run``, mark it SCORED and redirect to the run list."""
+        for name, value in fields.items():
+            setattr(run, name, value)
         run.status = RescueRun.Status.SCORED
-        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
+        run.save(update_fields=[*fields, "status", "updated_at"])
         messages.success(request, "Run scored.")
         return redirect(
             "rescue:stage_runs",
@@ -270,10 +274,8 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
     """Tile-by-tile judge scoring for one Rescue Line run."""
 
     template_name = "rescue/judge_line.html"
+    stage_type = RESCUE_STAGE_TYPE_LINE
     judge_url_name = "rescue:stage_run_judge_line"
-
-    def _get_stage(self):
-        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.stage)))
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""

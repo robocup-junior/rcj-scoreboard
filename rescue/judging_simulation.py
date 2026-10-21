@@ -5,10 +5,8 @@ Rescue Simulation is a first-class stage type
 ``rescue.models.RUN_STAGE_TYPES`` includes it, so the schedule
 generator, ``RescueRunForm``, the run overview and ranking all work for
 it. It owns no maps -- ``rescue.models.MAP_STAGE_TYPES`` is Line/Maze
-only, matching ``models/simRun.js``, which carries no ``map`` field --
-so this module keeps its own narrow stage gate
-(:func:`_require_simulation_stage`) rather than the shared run-stage
-one. This view only edits an *existing* ``RescueRun`` row, exactly like
+only, matching ``models/simRun.js``, which carries no ``map`` field.
+This view only edits an *existing* ``RescueRun`` row, exactly like
 ``rescue.views.RescueRunEditView`` does for Line/Maze.
 
 Scoring path finding (verified by reading both files in full this
@@ -38,25 +36,12 @@ from __future__ import annotations
 
 from django import forms
 from django.contrib import messages
-from django.db import transaction
-from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.generic import View
+from django.shortcuts import redirect, render
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
-from rescue.models import RescueRun
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
-
-
-def _require_simulation_stage(stage):
-    """Local equivalent of ``rescue.views._require_run_stage``, scoped to
-    Simulation. See module docstring for why this can't reuse the shared
-    one."""
-    if stage.league_app != RESCUE_APP_LABEL or stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION:
-        raise Http404
-    return stage
+from rescue.judging_line import JudgeRunViewBase
+from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES
 
 
 class SimulationJudgeForm(forms.Form):
@@ -81,7 +66,7 @@ class SimulationJudgeForm(forms.Form):
         return self.cleaned_data.get("seconds") or 0
 
 
-class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
+class RescueSimulationJudgeView(JudgeRunViewBase):
     """Judge scoring page for one Rescue Simulation run.
 
     Same permission as the manual ``RescueRunEditView``
@@ -96,35 +81,20 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
     """
 
     template_name = "rescue/judge_simulation.html"
+    stage_type = RESCUE_STAGE_TYPE_SIMULATION
 
-    def _get_run(self, stage):
-        return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def get(self, request, *args, **kwargs):
-        stage = _require_simulation_stage(self.stage)
-        run = self._get_run(stage)
-        initial = self._initial_from_run(run)
-        form = SimulationJudgeForm(initial=initial)
-        return render(request, self.template_name, self._context(stage, run, form))
-
-    def post(self, request, *args, **kwargs):
-        stage = _require_simulation_stage(self.stage)
-        try:
-            with transaction.atomic():
-                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
-                return self._score(request, stage, run)
-        except JudgeRunLocked as locked:
-            messages.error(
-                request,
-                f"This run is {locked.run.get_status_display()} and can no longer be judged "
-                "here. Use the manual edit form for corrections.",
-            )
-            return redirect(
-                "rescue:stage_runs",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-            )
+    def _locked_response(self, request, stage, run):
+        messages.error(
+            request,
+            f"This run is {run.get_status_display()} and can no longer be judged "
+            "here. Use the manual edit form for corrections.",
+        )
+        return redirect(
+            "rescue:stage_runs",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+        )
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted form."""
@@ -135,32 +105,19 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
                 minutes=form.cleaned_data["minutes"],
                 seconds=form.cleaned_data["seconds"],
             )
-            run.judge_log = {
-                "manual_entry": True,
-                "score": form.cleaned_data["score"],
-                "minutes": form.cleaned_data["minutes"],
-                "seconds": form.cleaned_data["seconds"],
-            }
-            run.score = result["score"]
-            run.raw_score = result["raw_score"]
-            run.time_seconds = result["time_seconds"]
-            run.status = RescueRun.Status.SCORED
-            run.save(
-                update_fields=[
-                    "judge_log",
-                    "score",
-                    "raw_score",
-                    "time_seconds",
-                    "status",
-                    "updated_at",
-                ]
-            )
-            messages.success(request, "Run scored.")
-            return redirect(
-                "rescue:stage_runs",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
+            return self._save_scored(
+                request,
+                stage,
+                run,
+                judge_log={
+                    "manual_entry": True,
+                    "score": form.cleaned_data["score"],
+                    "minutes": form.cleaned_data["minutes"],
+                    "seconds": form.cleaned_data["seconds"],
+                },
+                score=result["score"],
+                raw_score=result["raw_score"],
+                time_seconds=result["time_seconds"],
             )
         return render(request, self.template_name, self._context(stage, run, form), status=400)
 
@@ -176,7 +133,9 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
         minutes, seconds = divmod(run.time_seconds, 60)
         return {"score": run.score, "minutes": minutes, "seconds": seconds}
 
-    def _context(self, stage, run, form):
+    def _context(self, stage, run, form=None):
+        if form is None:
+            form = SimulationJudgeForm(initial=self._initial_from_run(run))
         return {
             "tournament": self.tournament,
             "league": stage.league,

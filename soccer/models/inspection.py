@@ -39,7 +39,7 @@ class LeagueInspectionProfile(models.Model):
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
-    # ensure_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
+    # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
     category = models.CharField(max_length=16, choices=Category.choices)

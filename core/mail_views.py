@@ -210,20 +210,21 @@ class MailComposeView(HostRequiredMixin, View):
 
     template_name = "mail/compose.html"
 
-    def _templates(self):
-        return _template_pool(self.tournament).order_by("-is_system", "name")
-
     def _initial(self, request):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = self._templates().filter(pk=template_id).first()
+        template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
         return {"subject": template.subject, "html_body": template.html_body}
 
     def _context(self, form):
-        return {"tournament": self.tournament, "form": form, "templates": self._templates()}
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "templates": _template_pool(self.tournament),
+        }
 
     def get(self, request, *args, **kwargs):
         form = MailComposeForm(tournament=self.tournament, initial=self._initial(request))
@@ -342,7 +343,7 @@ class MailTemplateListView(HostRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["templates"] = _template_pool(self.tournament).order_by("-is_system", "name")
+        ctx["templates"] = _template_pool(self.tournament)
         return ctx
 
 

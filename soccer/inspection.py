@@ -25,21 +25,6 @@ def normalize_mac(raw: str) -> str:
     return stripped
 
 
-def ensure_robots(team):
-    """Idempotently create Robot rows 1..robots_per_team and return the fielded ones.
-
-    Never deletes: lowering the profile keeps surplus rows (and their history) but
-    they stop being returned or counted.
-    """
-    from soccer.models import Robot
-
-    profile = getattr(team.league, "inspection_profile", None)
-    if profile is None:
-        return Robot.objects.none()
-    mint_robots([team], profile)
-    return team.robots.filter(number__lte=profile.robots_per_team).order_by("number")
-
-
 def mint_robots(teams, profile) -> None:
     """Create any missing Robot rows 1..robots_per_team for ``teams``; one read when none are.
 

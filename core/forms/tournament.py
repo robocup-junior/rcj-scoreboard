@@ -4,20 +4,18 @@ import re
 from django import forms
 from django.db import transaction
 
-from core.forms import TIMEZONE_CHOICES
+from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
     League,
-    Region,
     Stage,
     StageEntry,
     Team,
     Tournament,
 )
-from core.scopes import can_create_tournament_in_region
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -31,7 +29,7 @@ from soccer.models import (
 )
 
 
-class TournamentCreateForm(forms.ModelForm):
+class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
 
     class Meta:
@@ -44,24 +42,6 @@ class TournamentCreateForm(forms.ModelForm):
         }
 
     timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._user = user
-        if user is None or not user.is_authenticated:
-            self.fields["region"].queryset = Region.objects.none()
-        elif user.is_superuser:
-            self.fields["region"].queryset = Region.objects.all().order_by("name")
-        else:
-            self.fields["region"].queryset = (
-                Region.objects.filter(admins__user=user).order_by("name").distinct()
-            )
-
-    def clean_region(self):
-        region = self.cleaned_data["region"]
-        if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
-        return region
 
 
 class TournamentUpdateForm(forms.ModelForm):
@@ -350,20 +330,18 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
         model = StageEntry
         fields = ["team", "group", "seed"]
 
-    def __init__(self, *args, stage=None, **kwargs):
+    def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
-        if stage is None:
-            raise TypeError("StageEntryForm requires stage=")
         self.instance.stage = stage
-
-        qs = Team.objects.filter(league=stage.league)
-        if self.instance.pk is None:
-            qs = qs.exclude(stage_entries__stage=stage)
-        self.fields["team"].queryset = qs.order_by("name")
-
-        # Dropped (not disabled) so a tampered POST cannot swap the team.
         if self.instance.pk is not None:
-            self.fields.pop("team", None)
+            # Dropped (not disabled) so a tampered POST cannot swap the team.
+            del self.fields["team"]
+        else:
+            self.fields["team"].queryset = (
+                Team.objects.filter(league=stage.league)
+                .exclude(stage_entries__stage=stage)
+                .order_by("name")
+            )
 
 
 class ScheduleTemplateForm(forms.ModelForm):

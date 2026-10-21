@@ -306,13 +306,10 @@ class RescueTeamDocument(models.Model):
     def team(self):
         return self.profile.team
 
-    def effective_deadline(self, config):
-        return self.deadline or config.default_deadline
-
     def is_editable(self, config, *, at=None):
         if not self.enabled:
             return False
-        deadline = self.effective_deadline(config)
+        deadline = self.deadline or config.default_deadline
         if not deadline:
             return True
         return deadline >= (at or timezone.now())
@@ -697,8 +694,6 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
-        from rescue.forms import RescueTeamDocumentForm
-
         team = get_object_or_404(
             Team,
             pk=request.POST.get("team_pk"),
@@ -709,9 +704,7 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
-        form = self._row_form(
-            RescueTeamDocumentForm, team, document, self.tournament, data=request.POST
-        )
+        form = self._row_form(team, document, data=request.POST)
         if form.is_valid():
             form.save()
             messages.success(request, f"Updated document access for {team.name}.")
@@ -732,12 +725,13 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         query = self.request.GET.urlencode()
         return f"{url}?{query}" if query else url
 
-    @staticmethod
-    def _row_form(form_class, team, document, tournament, data=None):
+    def _row_form(self, team, document, data=None):
+        from rescue.forms import RescueTeamDocumentForm
+
         # One form per row on a single page: per-row ids keep them unique
         # and let the "Not saved" summary link to the failing row's input.
-        form = form_class(
-            data, instance=document, tournament=tournament, auto_id=f"id_team{team.pk}_%s"
+        form = RescueTeamDocumentForm(
+            data, instance=document, tournament=self.tournament, auto_id=f"id_team{team.pk}_%s"
         )
         # HTML5 form="..." attribute lets each row's inputs live inside the
         # <table> while submitting to a same-named empty <form> placed
@@ -749,8 +743,6 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
         return form
 
     def _context(self, error_team_pk=None, error_form=None):
-        from rescue.forms import RescueTeamDocumentForm
-
         leagues = list(
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
@@ -775,12 +767,7 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             if error_team_pk == team.pk:
                 form = error_form
             else:
-                form = self._row_form(
-                    RescueTeamDocumentForm,
-                    team,
-                    document or RescueTeamDocument(profile_id=None),
-                    self.tournament,
-                )
+                form = self._row_form(team, document or RescueTeamDocument(profile_id=None))
             rows.append(
                 {
                     "team": team,
@@ -931,10 +918,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
     template_name = "rescue/document_portal.html"
 
     def _config(self):
-        try:
-            return RescueDocumentConfig.objects.get(league=self.team.league, enabled=True)
-        except RescueDocumentConfig.DoesNotExist:
-            raise Http404 from None
+        return get_object_or_404(RescueDocumentConfig, league=self.team.league, enabled=True)
 
     def _document(self):
         # Lazily create the RescueTeamDocument row itself (not just the

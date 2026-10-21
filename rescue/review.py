@@ -312,7 +312,7 @@ def sync_review_blocks(league, payload):
         key = block["client_key"]
         seen_block_keys.add(key)
         title = block["title"]
-        weight = Decimal(str(block.get("weight", 1) if block.get("weight") is not None else 1))
+        weight = Decimal(str(block["weight"] if block.get("weight") is not None else 1))
         row = existing_blocks.get(key)
         if row is None:
             row = RescueReviewBlock.objects.create(
@@ -790,14 +790,15 @@ class RescueReviewStatusView(HostRequiredMixin, LeagueScopedMixin, View):
         reviewer = get_object_or_404(
             RescueDocumentReviewer, pk=request.POST.get("reviewer_pk"), league=league
         )
+        back = redirect(
+            "rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev
+        )
         rows = self._pending_rows(league, reviewer)
         if not rows:
             messages.info(
                 request, f"{reviewer.user.email} has no pending reviews -- nothing to remind about."
             )
-            return redirect(
-                "rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev
-            )
+            return back
 
         team_list = "\n".join(f"- {row['team'].name} ({row['block'].title})" for row in rows)
         subject = f"Reminder: {len(rows)} pending document review(s) for {league.name}"
@@ -826,9 +827,7 @@ class RescueReviewStatusView(HostRequiredMixin, LeagueScopedMixin, View):
             messages.success(
                 request, f"Sent reminder to {reviewer.user.email} ({len(rows)} pending)."
             )
-        return redirect(
-            "rescue:document_review_status", slug=self.tournament.slug, abbrev=league.abbrev
-        )
+        return back
 
     @staticmethod
     def _pending_rows(league, reviewer):
@@ -1159,41 +1158,33 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
 
     template_name = "rescue/document_review_form.html"
 
-    def _team_and_document(self, league):
+    def _load(self, request):
+        """``(league, team, document, review, allowed_block_ids)`` for this
+        request -- the shared preamble of ``get`` and ``post``."""
         from core.models import Team
 
+        league = _require_rescue_league(self.league)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=league)
         profile = get_or_create_team_profile(team)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
-        return team, document
-
-    def _is_host(self, request):
-        return can_edit_tournament(request.user, self.tournament)
-
-    def get(self, request, *args, **kwargs):
-        league = _require_rescue_league(self.league)
-        team, document = self._team_and_document(league)
         review, _created = RescueDocumentReview.objects.get_or_create(
             document=document, reviewer=request.user
         )
-        is_host = self._is_host(request)
         allowed_block_ids = (
-            None if is_host else _assigned_block_ids(request.user, league, team=team)
+            None
+            if can_edit_tournament(request.user, self.tournament)
+            else _assigned_block_ids(request.user, league, team=team)
         )
+        return league, team, document, review, allowed_block_ids
+
+    def get(self, request, *args, **kwargs):
+        league, team, document, review, allowed_block_ids = self._load(request)
         return self._render(
             request, league, team, document, review, allowed_block_ids=allowed_block_ids
         )
 
     def post(self, request, *args, **kwargs):
-        league = _require_rescue_league(self.league)
-        team, document = self._team_and_document(league)
-        review, _created = RescueDocumentReview.objects.get_or_create(
-            document=document, reviewer=request.user
-        )
-        is_host = self._is_host(request)
-        allowed_block_ids = (
-            None if is_host else _assigned_block_ids(request.user, league, team=team)
-        )
+        league, team, document, review, allowed_block_ids = self._load(request)
         rows = _review_questions(league, allowed_block_ids)
 
         scores = dict(review.scores)

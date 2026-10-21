@@ -1,7 +1,6 @@
 """Bulk team CSV import: upload + preview, then a transactional confirm. Host-only."""
 
 import logging
-from datetime import UTC, datetime
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -51,8 +50,6 @@ class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, 
         has_errors = any(row.action == "error" for row in parsed.rows)
         if not has_errors:
             self.request.session[_session_key_for(self.league)] = {
-                "league_pk": self.league.pk,
-                "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -81,7 +78,7 @@ def _failure_reason(exc) -> str:
     """A stable user-facing reason; raw DB constraint text never reaches the flash."""
     if isinstance(exc, IntegrityError):
         return DUPLICATE_REASON
-    raw_messages = list(getattr(exc, "messages", None) or [])
+    raw_messages = exc.messages
     if any("Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages):
         return DUPLICATE_REASON
     return "; ".join(raw_messages[:3]) or "invalid row data"

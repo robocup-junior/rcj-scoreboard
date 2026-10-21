@@ -405,14 +405,14 @@ class Match(models.Model):
 
     def _record_code_uniqueness(self, err, stage):
         """Codes are unique per tournament; the DB only guarantees (stage, code)."""
-        code = self.code or self._generate_code()
+        # clean() has already filled a blank code via _normalize_code().
         qs = type(self)._base_manager.filter(
-            stage__league__tournament_id=stage.league.tournament_id, code=code
+            stage__league__tournament_id=stage.league.tournament_id, code=self.code
         )
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
-            err("code", f"Match code {code!r} already exists in this tournament.")
+            err("code", f"Match code {self.code!r} already exists in this tournament.")
 
 
 def _fetch_related(instance, name):

@@ -260,17 +260,16 @@ class CabinetFolderView(HostRequiredMixin, TemplateView):
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if form.is_valid():
             upload = form.cleaned_data["file"]
-            cabinet_file = CabinetFile(
+            CabinetFile.objects.create(
                 tournament=self.tournament,
                 league=self.league,
                 team=self.team,
                 file=upload,
                 original_name=upload.name,
-                content_type=getattr(upload, "content_type", "") or "",
+                content_type=upload.content_type or "",
                 size=upload.size,
                 uploaded_by=request.user,
             )
-            cabinet_file.save()
             messages.success(request, "File uploaded.")
             return self._redirect_to_folder()
         return self.render_to_response(self.get_context_data(form=form), status=400)
@@ -281,6 +280,17 @@ class CabinetFolderView(HostRequiredMixin, TemplateView):
                 "rescue:cabinet_league", slug=self.tournament.slug, abbrev=self.league.abbrev
             )
         return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
+
+
+def _file_response(cabinet_file):
+    try:
+        return FileResponse(
+            cabinet_file.file.open("rb"),
+            filename=cabinet_file.original_name,
+            as_attachment=True,
+        )
+    except FileNotFoundError as exc:
+        raise Http404("Cabinet file is missing from storage.") from exc
 
 
 class CabinetServeView(HostRequiredMixin, View):
@@ -298,14 +308,7 @@ class CabinetServeView(HostRequiredMixin, View):
         cabinet_file = get_object_or_404(
             CabinetFile, pk=kwargs["file_pk"], tournament=self.tournament
         )
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        return _file_response(cabinet_file)
 
 
 # ---------------------------------------------------------------------------
@@ -321,11 +324,9 @@ class TeamCabinetView(TeamPortalMixin, View):
     template_name = "rescue/cabinet_portal.html"
 
     def get(self, request, *args, **kwargs):
-        files = (
-            CabinetFile.objects.filter(Q(league=self.team.league) | Q(team=self.team))
-            .select_related("league", "team")
-            .order_by("-created_at")
-        )
+        files = CabinetFile.objects.filter(
+            Q(league=self.team.league) | Q(team=self.team)
+        ).select_related("league", "team")
         return render(
             request,
             self.template_name,
@@ -356,11 +357,4 @@ class TeamCabinetDownloadView(TeamPortalMixin, View):
             CabinetFile.objects.filter(Q(team=self.team) | Q(league__tournament=self.tournament)),
             pk=kwargs["file_pk"],
         )
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        return _file_response(cabinet_file)

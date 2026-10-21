@@ -52,9 +52,8 @@ class MatchCapabilityToken(models.Model):
     def verify_secret(self, secret: str) -> bool:
         return secrets.compare_digest(self.verifier_hash, self.hash_secret(secret))
 
-    def is_live(self, now=None) -> bool:
-        now = timezone.now() if now is None else now
-        return self.revoked_at is None and self.expires_at > now
+    def is_live(self) -> bool:
+        return self.revoked_at is None and self.expires_at > timezone.now()
 
 
 class ResultSubmission(models.Model):

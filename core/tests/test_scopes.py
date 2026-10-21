@@ -45,7 +45,6 @@ def test_permission_matrix(kind, public, private):
     assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}
     assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
     assert scopes.can_edit_tournament(caller, private) is can_edit
-    assert scopes.can_manage_members(caller, private) is can_edit
     assert scopes.can_enter_results(caller, private) is can_enter
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
@@ -62,7 +61,6 @@ def test_anon_cannot_change_public_tournament(check, public):
         scopes.tournaments_editable_by,
         lambda caller: scopes.can_edit_tournament(caller, TournamentFactory()),
         lambda caller: scopes.can_enter_results(caller, TournamentFactory()),
-        lambda caller: scopes.can_manage_members(caller, TournamentFactory()),
         lambda caller: scopes.can_create_tournament_in_region(caller, RegionFactory()),
     ],
 )
