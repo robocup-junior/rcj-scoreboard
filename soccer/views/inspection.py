@@ -17,7 +17,7 @@ from core.mixins import (
     HostRequiredMixin,
     LeagueScopedMixin,
 )
-from core.models import Team
+from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from soccer.inspection import (
     MAC_PATTERN,
@@ -28,7 +28,6 @@ from soccer.inspection import (
     normalize_mac,
     rollup_status,
     tournament_today,
-    tournament_tz,
 )
 from soccer.inspection_criteria import template_for
 from soccer.inspection_forms import (

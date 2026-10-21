@@ -13,8 +13,9 @@ from django.shortcuts import redirect, render
 from django.views.generic import View
 
 from core.mixins import EditorRequiredMixin
+from core.models import tournament_tz
 from core.nav import safe_next_url
-from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today, tournament_tz
+from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,

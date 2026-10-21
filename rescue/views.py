@@ -26,7 +26,7 @@ from core.mixins import (
     StageScopedMixin,
     role_denied_message,
 )
-from core.models import League, Stage, TournamentMembership
+from core.models import League, Stage, TournamentMembership, tournament_tz
 from core.scopes import can_edit_tournament, tournaments_editable_by
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -49,7 +49,6 @@ from rescue.forms import (
     RescueStageForm,
     normalize_line_map_definition,
     normalize_maze_map_definition,
-    tournament_tz,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
