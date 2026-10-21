@@ -60,7 +60,7 @@
       {% for row in grant_rows %}
         <tr>
           <td class="stack-title">{{ row.user.get_full_name|default:row.user.email }}{% if row.user.get_full_name %}<div class="small text-muted">{{ row.user.email }}</div>{% endif %}</td>
-          <td data-label="Role">{{ row.role.label }}{% if row.role.committee %} <span class="pill">committee</span>{% endif %}</td>
+          <td data-label="Role">{{ row.role.label }}</td>
           <td data-label="Sport">{{ row.role.sport|title }}</td>
           <td data-label="Scope">{{ row.scope }}</td>
           <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
@@ -133,7 +133,7 @@
           <h4 class="h6">{{ sport.sport }}</h4>
           <dl class="mb-0">
             {% for entry in sport.roles %}
-              <dt>{{ entry.role.label }}{% if entry.role.committee %} <span class="pill">committee</span>{% endif %}{% if entry.role.league_only %} <span class="pill mute">per league</span>{% endif %}</dt>
+              <dt>{{ entry.role.label }}{% if entry.role.league_only %} <span class="pill mute">per league</span>{% endif %}</dt>
               <dd class="mb-2">
                 <div>{{ entry.role.summary }}</div>
                 <div class="small text-muted">{{ entry.caps|join:" · " }}</div>
