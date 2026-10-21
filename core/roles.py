@@ -2,9 +2,9 @@
 
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
-list. Every staff role belongs to one sport and is granted either sport-wide or for
-one league of that sport, or (rescue) for every league of one sub-league such as
-all Simulation leagues (:class:`core.models.StaffGrant`).
+list. Every staff role belongs to rescue or soccer. A soccer role is granted for all
+of soccer or one soccer league; a rescue role for all of rescue or one rescue
+sub-league (Line, Maze, Simulation), never one league (:class:`core.models.StaffGrant`).
 
 Who holds what, outside this list: site admins, region admins of the tournament's
 region and tournament hosts hold every capability in every sport. The old
@@ -94,7 +94,11 @@ class Role:
     summary: str  # one line for the Users & roles panel
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
-    league_grants: bool = True  # False: only for a whole sport or a rescue sub-league
+
+    @property
+    def league_grants(self) -> bool:
+        """Whether one league can be granted; rescue grants go by sub-league instead."""
+        return self.sport != Sport.RESCUE
 
     def __post_init__(self):
         foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
@@ -150,8 +154,6 @@ ROLES: dict[str, Role] = {
             "Document reviewer",
             "Reviews the team documents assigned to them (My reviews).",
             frozenset({Cap.RESCUE_DOCS_REVIEW}),
-            # Reviewers get documents from several leagues, so one grant covers them all.
-            league_grants=False,
         ),
         Role(
             "soccer.committee",

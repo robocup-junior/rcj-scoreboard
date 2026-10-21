@@ -339,8 +339,8 @@ class GrantScope:
         if self.league is not None:
             return f"{self.league.abbrev} · {self.league.name}"
         if self.group:
-            return f"All {RESCUE_GROUPS[self.group]} leagues"
-        return f"All {role.sport.value.title()} leagues"
+            return RESCUE_GROUPS[self.group]
+        return f"All {role.sport.value.title()}"
 
 
 SPORT_WIDE = GrantScope()
@@ -349,8 +349,8 @@ SPORT_WIDE = GrantScope()
 def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[GrantScope]]:
     """``{role_key: [GrantScope, …]}`` the caller may grant and revoke.
 
-    Hosts and admins: every role, for its whole sport, any rescue sub-league group
-    present in the tournament, or any league of its sport (where the role allows it).
+    Hosts and admins: every role, for its whole sport, any rescue sub-league present
+    in the tournament (rescue roles), or any league of its sport (soccer roles).
     Committee members: the non-committee roles of their sport within their own scope:
     a sport-wide chair everywhere, a sub-league chair in that group and its leagues,
     a one-league chair in that league only.

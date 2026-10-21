@@ -102,10 +102,10 @@ def test_host_grants_every_role_including_committee(tournament, rl, so):
         user=host, tournament=tournament, role=TournamentMembership.Role.HOST
     )
     scopes = grantable_scopes(host, tournament)
-    assert scopes["rescue.committee"] == [SPORT_WIDE, GrantScope(league=rl)]
+    # Rescue roles go by sub-league, never one rescue league; soccer roles by league.
+    assert scopes["rescue.committee"] == [SPORT_WIDE]
     assert scopes["soccer.committee"] == [SPORT_WIDE, GrantScope(league=so)]
-    # Reviewers get documents from several leagues: never granted per league.
-    assert scopes["rescue.reviewer"] == [SPORT_WIDE]
+    assert GrantScope(league=rl) not in scopes["rescue.judge"]
 
 
 def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
@@ -116,16 +116,18 @@ def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
     assert "rescue.committee" not in scopes
     assert not any(key.startswith("soccer.") for key in scopes)
     assert can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
-    assert can_grant(chair, tournament, "rescue.field_builder", GrantScope(league=rl))
+    assert can_grant(chair, tournament, "rescue.field_builder", SPORT_WIDE)
+    assert not can_grant(chair, tournament, "rescue.field_builder", GrantScope(league=rl))
 
 
-def test_league_committee_grants_only_in_its_league(tournament, rl, rm):
+def test_league_committee_grants_only_in_its_league(tournament, so):
+    other = LeagueFactory(tournament=tournament, abbrev="SLW", league_type=League.Type.SOCCER)
     chair = UserFactory()
-    grant(chair, tournament, "rescue.committee", rl)
+    grant(chair, tournament, "soccer.committee", so)
 
-    assert can_grant(chair, tournament, "rescue.judge", GrantScope(league=rl))
-    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=rm))
-    assert not can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
+    assert can_grant(chair, tournament, "soccer.scorekeeper", GrantScope(league=so))
+    assert not can_grant(chair, tournament, "soccer.scorekeeper", GrantScope(league=other))
+    assert not can_grant(chair, tournament, "soccer.scorekeeper", SPORT_WIDE)
 
 
 def _provision(tournament, abbrev, subleague):
@@ -159,7 +161,7 @@ def test_subleague_committee_grants_and_edits_only_within_its_group(client, tour
     )
 
     assert can_grant(chair, tournament, "rescue.judge", GrantScope(group="simulation"))
-    assert can_grant(chair, tournament, "rescue.judge", GrantScope(league=sim))
+    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=sim))
     assert not can_grant(chair, tournament, "rescue.judge", GrantScope(group="line"))
     assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=line))
     assert not can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)

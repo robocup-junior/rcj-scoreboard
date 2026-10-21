@@ -4,8 +4,8 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-1">Users &amp; roles</h2>
 <p class="text-muted mb-3">
-  Roles are fixed. Each one belongs to a sport and is granted for every league of that sport, for every league of one rescue sub-league (Line, Maze, Simulation), or for one league.
-  {% if not is_host %}As a committee member you can grant your sport's other roles within your own scope.{% endif %}
+  Roles are fixed. Each one belongs to Rescue or Soccer. A rescue role is granted for all of Rescue or for one rescue league (Line, Maze, Simulation); a soccer role for all of Soccer or for one soccer league.
+  {% if not is_host %}As a committee member you can grant your league's other roles within your own scope.{% endif %}
 </p>
 
 <section class="card mb-4">
@@ -70,8 +70,8 @@
       <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email, role or scope" aria-label="Filter by email, role or scope">
     </div>
     <div class="col-md-3">
-      <select class="form-select" id="staff-filter-sport" aria-label="Sport">
-        <option value="">All sports</option>
+      <select class="form-select" id="staff-filter-sport" aria-label="League">
+        <option value="">All leagues</option>
         {% for sport in catalogue %}<option value="{{ sport.sport|lower }}">{{ sport.sport }}</option>{% endfor %}
       </select>
     </div>
@@ -88,7 +88,7 @@
       <tr>
         <th scope="col">Person</th>
         <th scope="col">Role</th>
-        <th scope="col">Sport</th>
+        <th scope="col">League</th>
         <th scope="col">Scope</th>
         <th scope="col">Granted by</th>
         <th scope="col" class="text-end">Actions</th>
@@ -99,7 +99,7 @@
         <tr data-sport="{{ row.role.sport }}" data-role="{{ row.role.label }}">
           <td class="stack-title">{{ row.user.email }}</td>
           <td data-label="Role">{{ row.role.label }}</td>
-          <td data-label="Sport">{{ row.role.sport|title }}</td>
+          <td data-label="League">{{ row.role.sport|title }}</td>
           <td data-label="Scope">{{ row.scope }}</td>
           <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
@@ -194,7 +194,7 @@
           <h4 class="h6">{{ sport.sport }}</h4>
           <dl class="mb-0">
             {% for entry in sport.roles %}
-              <dt>{{ entry.role.label }}{% if not entry.role.league_grants %} <span class="pill mute">all rescue or one sub-league</span>{% endif %}</dt>
+              <dt>{{ entry.role.label }}</dt>
               <dd class="mb-2">
                 <div>{{ entry.role.summary }}</div>
                 <div class="small text-muted">{{ entry.caps|join:" · " }}</div>
