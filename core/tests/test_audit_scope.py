@@ -35,6 +35,7 @@ STAMPED = [
     (factories.TeamFactory, lambda o: o.league.tournament, "name"),
     (factories.StageEntryFactory, lambda o: o.stage.league.tournament, None),
     (factories.StageRoundFactory, lambda o: o.stage.league.tournament, None),
+    (factories.FieldFactory, lambda o: o.tournament, "name"),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (soccer_factories.LeagueInspectionProfileFactory, lambda o: o.league.tournament, None),

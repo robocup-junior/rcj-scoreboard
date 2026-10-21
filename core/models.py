@@ -590,6 +590,7 @@ for _model, _path in (
     (StageRound, "stage__league__tournament"),
 ):
     audit_register(_model, tournament=_path)
+audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401

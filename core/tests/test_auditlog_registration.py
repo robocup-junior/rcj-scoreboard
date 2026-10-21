@@ -64,3 +64,34 @@ def test_raw_saves_are_not_audited():
         obj.save()
     assert RefereeAvailability.objects.filter(pk=pk).exists()
     assert LogEntry.objects.count() == before
+
+
+def test_field_edits_and_league_links_are_audited():
+    field = factories.FieldFactory(name="Field 1")
+    field.name = "Field 2"
+    field.save()
+    league = factories.LeagueFactory(tournament=field.tournament)
+    field.leagues.add(league)
+    field.leagues.remove(league)
+    entries = LogEntry.objects.get_for_object(field).order_by("pk")
+    assert [entry.action for entry in entries] == [
+        LogEntry.Action.CREATE,
+        LogEntry.Action.UPDATE,
+        LogEntry.Action.UPDATE,
+        LogEntry.Action.UPDATE,
+    ]
+    assert entries[1].changes_dict["name"] == ["Field 1", "Field 2"]
+    assert entries[2].changes_dict["leagues"] == {
+        "type": "m2m",
+        "operation": "add",
+        "objects": [str(league)],
+    }
+    assert entries[3].changes_dict["leagues"]["operation"] == "delete"
+    assert {entry.additional_data["tournament_id"] for entry in entries} == {field.tournament_id}
+
+    pk = field.pk
+    field.delete()
+    deletion = LogEntry.objects.get_for_model(type(field)).get(
+        object_pk=str(pk), action=LogEntry.Action.DELETE
+    )
+    assert deletion.additional_data["tournament_id"] == field.tournament_id
