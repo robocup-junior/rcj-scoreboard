@@ -11,8 +11,8 @@ _PREFIX = "Bearer "
 def authenticate_capability_token(request) -> MatchCapabilityToken | None:
     """The live token for a ``Bearer <selector>.<secret>`` header, or None.
 
-    The minter's edit right is re-checked per call, so a revoked editor or unassigned
-    referee loses the token before its TTL expires.
+    The minter's edit right is re-checked per call, so a revoked results-entry role or
+    unassigned referee loses the token before its TTL expires.
     """
     header = request.META.get("HTTP_AUTHORIZATION", "")
     if not header.startswith(_PREFIX):

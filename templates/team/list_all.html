@@ -11,7 +11,7 @@
 
 {% block tournament_content %}
 {% if teams_by_league %}
-  {% for league, teams in teams_by_league %}
+  {% for league, teams, league_caps in teams_by_league %}
     <div class="panel mb-3">
       <div class="panel-head">
         <div class="panel-title">
@@ -20,7 +20,7 @@
           </a>
           <span class="muted">· {{ teams|length }}</span>
         </div>
-        {% if league_teams.0.can_configure %}
+        {% if "league.configure" in league_caps %}
           <div class="panel-actions">
             <a class="btn btn-outline-secondary btn-sm me-2"
                href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
@@ -37,10 +37,10 @@
             <th scope="col">Country</th>
             <th scope="col" class="text-end">Start #</th>
             <th scope="col" class="text-end">Seed</th>
-            {% if can_see_member_fields %}
+            {% if "teams.pii.view" in league_caps %}
               <th scope="col">Mentor</th>
             {% endif %}
-            {% if league_teams.0.can_configure %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -54,12 +54,12 @@
               </td>
               <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
               <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-              {% if can_see_member_fields %}
+              {% if "teams.pii.view" in league_caps %}
                 <td data-label="Mentor">
                   {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
                 </td>
               {% endif %}
-              {% if team.can_configure %}
+              {% if "league.configure" in league_caps %}
                 <td class="text-end stack-actions" data-label="">
                   <span class="row-actions">
                     <a class="btn btn-sm btn-outline-secondary"
@@ -78,7 +78,7 @@
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if caps %}
+      {% if nav_can_edit_tournament %}
         Create a league first, then add teams to it from the league page.
       {% endif %}
     </div>

@@ -286,7 +286,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
 
 
 @pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("scorer", True), ("host", True)]
+    "role, sees", [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
 )
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
@@ -296,6 +296,22 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     assert (">Availability<" in detail) is sees
     assert (">Windows<" in listing) is sees
     assert "Lovelace" in detail and "Lovelace" in listing
+
+
+@pytest.mark.parametrize(
+    "role, sees", [("soccer.referee_coordinator", True), ("soccer.scorekeeper", False)]
+)
+def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tour, role=role)
+    client.force_login(user)
+    detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    listing = client.get(_url("referee_list", tour)).content.decode()
+    assert ("09:00" in detail) is sees
+    assert (">Windows<" in listing) is sees
 
 
 def test_referee_sees_own_availability(client, tour, referee, window):

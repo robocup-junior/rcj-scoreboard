@@ -46,7 +46,7 @@ import secrets
 from uuid import uuid4
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
@@ -444,7 +444,7 @@ class RescueDocumentReviewer(models.Model):
     ..., "INTERVIEW")``; ``routes/api/ranking.js:710-712`` reads the same
     role to decide who counts as an "authorized" reviewer for
     ``getDocumentScore``). Review assignments hang off this per-league row.
-    A ``core.StaffGrant`` reviewer role (all rescue, or one sub-league) is
+    A ``core.StaffGrant`` reviewer role (all of rescue) is
     mirrored into these rows by :func:`sync_reviewer_rows`; the per-league
     Reviewers page writes them directly."""
 
@@ -455,6 +455,9 @@ class RescueDocumentReviewer(models.Model):
         "core.League", on_delete=models.CASCADE, related_name="rescue_document_reviewers"
     )
     granted_at = models.DateTimeField(auto_now_add=True)
+    #: True for rows mirrored from a ``StaffGrant`` reviewer role by
+    #: :func:`sync_reviewer_rows`; False for rows added by hand.
+    via_grant = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -467,36 +470,30 @@ class RescueDocumentReviewer(models.Model):
         return f"{self.user} reviews {self.league}"
 
 
-def _reviewer_grant_leagues(grant, rescue_leagues, groups) -> set[int]:
-    """League ids one reviewer ``core.StaffGrant`` covers."""
-    if grant.subleague:
-        return {pk for pk in rescue_leagues if groups.get(pk) == grant.subleague}
-    return set(rescue_leagues)
-
-
 def sync_reviewer_rows(tournament, *, revoked=None) -> None:
-    """Keep a ``RescueDocumentReviewer`` row in every league a reviewer grant covers.
+    """Keep a ``RescueDocumentReviewer`` row in every rescue league for each reviewer grant.
 
-    Called after a reviewer grant is added, after a rescue league is created, and
-    (with ``revoked``, already deleted) after a grant is removed: rows in leagues the
-    revoked grant covered and no remaining grant of that user covers are deleted,
-    together with their review assignments.
+    Reviewer grants are always rescue-wide. Called after a reviewer grant is added,
+    after a rescue league is created, and (with ``revoked``, already deleted) after a
+    grant is removed. Rows created here carry ``via_grant=True``; on revoke only those
+    rows (and their review assignments) are deleted, unless another reviewer grant of
+    the user remains. Rows added by hand on the Reviewers page are never touched.
     """
     from core.models import League, StaffGrant
     from core.roles import REVIEWER_ROLE
-    from core.scopes import rescue_league_groups
 
+    granted_users = set(
+        StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE).values_list(
+            "user_id", flat=True
+        )
+    )
+    if not granted_users and revoked is None:
+        return
     rescue_leagues = set(
         League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE).values_list(
             "pk", flat=True
         )
     )
-    groups = rescue_league_groups(tournament=tournament)
-    covered: dict[int, set[int]] = {}
-    for grant in StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE):
-        covered.setdefault(grant.user_id, set()).update(
-            _reviewer_grant_leagues(grant, rescue_leagues, groups)
-        )
     existing = set(
         RescueDocumentReviewer.objects.filter(league_id__in=rescue_leagues).values_list(
             "user_id", "league_id"
@@ -504,18 +501,16 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     )
     RescueDocumentReviewer.objects.bulk_create(
         [
-            RescueDocumentReviewer(user_id=user_id, league_id=league_id)
-            for user_id, league_ids in covered.items()
-            for league_id in league_ids
+            RescueDocumentReviewer(user_id=user_id, league_id=league_id, via_grant=True)
+            for user_id in granted_users
+            for league_id in rescue_leagues
             if (user_id, league_id) not in existing
-        ]
+        ],
+        ignore_conflicts=True,
     )
-    if revoked is not None:
-        dropped = _reviewer_grant_leagues(revoked, rescue_leagues, groups) - covered.get(
-            revoked.user_id, set()
-        )
+    if revoked is not None and revoked.user_id not in granted_users:
         RescueDocumentReviewer.objects.filter(
-            user_id=revoked.user_id, league_id__in=dropped
+            user_id=revoked.user_id, league_id__in=rescue_leagues, via_grant=True
         ).delete()
 
 
@@ -624,12 +619,7 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = list(
-            league
-            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by(
-                "order", "name"
-            )
-            # A league-scoped committee member sees only the leagues they configure.
-            if Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
+            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
         configs_by_league = {
             c.league_id: c for c in RescueDocumentConfig.objects.filter(league__in=leagues)
@@ -801,8 +791,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
         )
-        if Cap.RESCUE_DOCS_CONFIGURE not in self.staff.caps(team.league):
-            raise PermissionDenied(self.permission_denied_message())
+
         # Lazily create the profile the first time a host touches this
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
@@ -850,12 +839,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         from rescue.forms import RescueTeamDocumentForm
 
         leagues = list(
-            league
-            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by(
-                "order", "name"
-            )
-            # A league-scoped committee member sees only the leagues they configure.
-            if Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
+            self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
         selected_league = (self.request.GET.get("league") or "").strip()
         q = (self.request.GET.get("q") or "").strip()

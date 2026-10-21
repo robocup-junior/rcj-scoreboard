@@ -86,7 +86,7 @@ class RescueSimulationJudgeView(CapabilityRequiredMixin, StageScopedMixin, View)
     """Judge scoring page for one Rescue Simulation run.
 
     Same permission as the manual ``RescueRunEditView``
-    (``EditorRequiredMixin`` -> ``core.scopes.can_enter_results``) plus a
+    (``Cap.RESULTS_ENTER``) plus a
     judge-UI-only locked-status guard (``LOCKED_JUDGE_RUN_STATUSES`` in
     :mod:`rescue.run_writes`, checked under a row lock on POST).
     The plain manual edit form (``RescueRunEditView``) stays available for

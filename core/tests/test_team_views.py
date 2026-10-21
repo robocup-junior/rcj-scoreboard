@@ -3,13 +3,14 @@
 import pytest
 from django.urls import reverse
 
-from core.models import Team
+from core.models import StaffGrant, Team
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    UserFactory,
 )
 from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
@@ -93,6 +94,31 @@ def test_list_all_public_anon_hides_member_fields(client_for, public_tournament,
     body = client_for("anon").get(url).content
     assert b"Goner" in body
     assert b"Parent Name" not in body
+
+
+def test_list_all_gates_members_and_chrome_per_league(client, public_tournament, league, team):
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RS", league_type="rescue")
+    TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    client.force_login(committee)
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client.get(url).content.decode()
+    assert "Parent Name" in body
+    assert "Rescue Mentor" not in body
+    assert _url("team_create", league) in body
+    assert _url("team_create", rescue) not in body
+
+
+def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament, league, team):
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client_for("host").get(url).content.decode()
+    assert _url("team_create", league) in body
+    assert _url("team_import", league) in body
+    assert _url("team_edit", league, pk=team.pk) in body
+    Team.objects.all().delete()
+    assert "Create a league first" in client_for("host").get(url).content.decode()
+    assert "Create a league first" not in client_for("scorer").get(url).content.decode()
 
 
 @pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])

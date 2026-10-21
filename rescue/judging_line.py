@@ -211,7 +211,7 @@ class RescueRunJudgeLineView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Tile-by-tile judge scoring for one Rescue Line run.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
-    (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
+    (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
     """

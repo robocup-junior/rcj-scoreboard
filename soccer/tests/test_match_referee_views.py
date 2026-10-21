@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StaffGrant
 from core.tests.factories import UserFactory
 from soccer import assignments
 from soccer.models import Match, MatchReferee
@@ -138,3 +139,17 @@ def test_referee_section_hidden_from_assigned_referee(client, match):
     resp = _assigned_referee_client(client, match).get(_url("match_edit", match))
     assert resp.status_code == 200
     assert "referees/assign/" not in resp.content.decode()
+
+
+def test_coordinator_without_results_rights_sees_no_result_form(client, tournament, match):
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.referee_coordinator")
+    client.force_login(user)
+    resp = client.get(_url("match_edit", match))
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    assert _assign_url(match) in body
+    assert "Save result" not in body
+    assert 'class="match-edit-form"' not in body
+    assert _url("match_referee_app", match) not in body
+    assert client.post(_url("match_edit", match), {}).status_code == 403

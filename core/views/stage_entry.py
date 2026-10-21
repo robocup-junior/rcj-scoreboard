@@ -41,11 +41,11 @@ def _lock_stage_for_write(stage):
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
-def _populate_gate(stage, *, can_edit):
+def _populate_gate(stage, *, can_configure):
     """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
     config = getattr(stage, "soccer_config", None)
     if (
-        not can_edit
+        not can_configure
         or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
         or config is None
         or config.seed_source_stage_id is None
@@ -83,15 +83,13 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        can_configure = self.request.user.is_authenticated and (
-            Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
-        )
+        can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
         ctx["can_configure"] = can_configure
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
-            self.stage, can_edit=can_configure
+            self.stage, can_configure=can_configure
         )
         return ctx
 

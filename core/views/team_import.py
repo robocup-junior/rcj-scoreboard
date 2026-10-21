@@ -1,4 +1,4 @@
-"""Bulk team CSV import: upload + preview, then a transactional confirm. Host-only."""
+"""Bulk team CSV import: upload + preview, then a transactional confirm. Needs ``league.configure``."""
 
 import logging
 from datetime import UTC, datetime

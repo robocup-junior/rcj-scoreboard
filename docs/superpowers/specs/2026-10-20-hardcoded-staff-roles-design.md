@@ -50,11 +50,11 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 `/t/<slug>/staff/`, linked in the sidebar for anyone holding `staff.grant`.
 
 - Hosts and admins grant every role in any scope, and can add or remove hosts.
-- A committee member (always sport-wide) grants the **non-committee** roles of their own sport in any scope of that sport. They can revoke only what they could grant.
+- A committee member (always sport-wide) grants the **non-committee** roles of their own sport in any scope of that sport, and revokes those roles wherever they apply (even for a sub-league that has no league left). Committee and reviewer grants are whole-sport only, enforced by a database constraint.
 - Tournament-wide objects (rescue rounds and fields, the soccer referee roster) are changed only with a **sport-wide** grant (`CapabilityRequiredMixin.tournament_wide_caps`); e.g. a one-league referee coordinator reads the roster but cannot change what other leagues use.
 - The grant form picks from accounts already working in this tournament or another tournament of its region, or takes any email ("Someone else"). One account can hold several roles (e.g. judge and document reviewer); its capabilities are the union.
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
-- The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email.
+- The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email. A reviewer grant is mirrored into `RescueDocumentReviewer` rows (one per rescue league, `via_grant=True`) so review assignments keep a row to hang off; revoking the grant deletes only those rows, never a row a host added by hand.
 - The panel also lists every grant with its scope and who granted it (people by email only), filterable by text, league (Rescue/Soccer) and role, and the role catalogue generated from `core/roles.py`.
 
 ## Focus mode (what a role holder sees)
@@ -70,7 +70,7 @@ Hosts, admins and public visitors keep the full navigation. Focus mode hides lin
 ## Code map
 
 - `core/roles.py`: `Sport`, `Cap`, `CAP_LABELS`, `ROLES`, `RESCUE_GROUPS`.
-- `core/scopes.py`: `StaffSnapshot`/`staff_snapshot` (one load per request), `can`, `leagues_with`, `caps_in`, `grantable_scopes`, `can_grant`.
+- `core/scopes.py`: `StaffSnapshot`/`staff_snapshot` (one load per request), `can`, `leagues_with`, `grantable_scopes`, `can_revoke_role`.
 - `core/mixins.py`: `CapabilityRequiredMixin` (`required_caps = Cap.X` or `{"GET": …, "POST": …}`; checks in `self.league`, else `capability_sport`), `self.staff`, and `caps` in every scoped template context (`{% if "rescue.maps.edit" in caps %}`).
 - `core/context_processors.py`: sidebar links from per-league capabilities.
 

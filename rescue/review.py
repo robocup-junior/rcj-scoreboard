@@ -57,7 +57,7 @@ from core.mixins import (
 )
 from core.richtext import sanitize_host_html
 from core.roles import Cap
-from core.scopes import can, can_edit_tournament, tournaments_visible_to
+from core.scopes import tournaments_visible_to
 from rescue.documents import (
     MINIMUM_REVIEWER,
     RescueDocumentConfig,
@@ -453,7 +453,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
 
     Candidate pool:
 
-    - Every tournament account (``TournamentMembership`` -- host/editor),
+    - Every tournament account (``TournamentMembership`` -- hosts),
       every inherited site or region admin, and every rescue staff-role
       holder (``StaffGrant``).
     - Every :class:`soccer.models.Referee` in the tournament with a
@@ -491,7 +491,9 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
     def post(self, request, *args, **kwargs):
         league = self._league()
         roster = self._roster(league)
-        candidate_ids = {row["user"].id for row in roster}
+        # Users covered by a rescue-wide reviewer grant are managed under Users & roles.
+        candidates = [row for row in roster if not row["via_grant"]]
+        candidate_ids = {row["user"].id for row in candidates}
         checked_ids = {int(v) for v in request.POST.getlist("reviewer") if v.isdigit()}
         checked_ids &= candidate_ids
 
@@ -530,7 +532,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
         from django.contrib.auth import get_user_model
 
         from core.models import RegionAdmin, StaffGrant, TournamentMembership
-        from core.roles import ROLES, Sport
+        from core.roles import REVIEWER_ROLE, ROLES, Sport
 
         User = get_user_model()
 
@@ -543,6 +545,11 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
             if label not in labels:
                 row["role_label"] = ", ".join([*labels, label])
 
+        grant_user_ids = set(
+            StaffGrant.objects.filter(tournament=self.tournament, role=REVIEWER_ROLE).values_list(
+                "user_id", flat=True
+            )
+        )
         reviewers_by_user = {
             r.user_id: r
             for r in RescueDocumentReviewer.objects.filter(league=league).select_related("user")
@@ -584,6 +591,8 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
             if user_id not in roster:
                 roster[user_id] = {"user": reviewer.user, "role_label": "", "reviewer": reviewer}
 
+        for row in roster.values():
+            row["via_grant"] = row["user"].pk in grant_user_ids
         return sorted(roster.values(), key=lambda row: row["user"].email)
 
     def _context(self, league):
@@ -927,21 +936,20 @@ class RescueReviewStatusView(CapabilityRequiredMixin, LeagueScopedMixin, View):
 
 
 class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
-    """Allow hosts (``can_edit_tournament``) or a user granted
+    """Allow staff who configure this league's documents, or a user granted
     ``RescueDocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
-    standalone on the reviewer endpoints -- hosts additionally always pass
-    here because ``can_edit_tournament`` is already treated as an
-    override throughout ``rescue``.
+    standalone on the reviewer endpoints -- hosts and the rescue committee
+    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``.
 
     Overrides ``dispatch`` (rather than just ``has_required_role``)
     because the base ``RoleRequiredMixin`` gates on tournament
-    *visibility* (``tournaments_visible_to``, host/editor/region-admin
+    *visibility* (``tournaments_visible_to``, host/region-admin/staff
     membership) before ever reaching the role check -- a reviewer with
     an ``INTERVIEW``-equivalent grant but no ``TournamentMembership`` row
     at all would 404 on a private tournament before this class's own
     role check ever runs, silently making the lightweight reviewer grant
-    useless for exactly the "external reviewer, not a full host/editor"
+    useless for exactly the "external reviewer, not a full host/committee"
     case it exists for. This mirrors ``ensure_visible``'s check
     but adds the reviewer-grant as a second, rescue-local way to be
     "visible", scoped to this view family only.
@@ -959,10 +967,12 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
             return False
         return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
+    def can_configure_docs(self) -> bool:
+        """Whether the caller may configure this league's documents (sees every block)."""
+        return Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(self.league)
+
     def has_required_role(self, user, tournament) -> bool:
-        if can_edit_tournament(user, tournament) or can(
-            user, tournament, Cap.RESCUE_DOCS_CONFIGURE, league=self.league
-        ):
+        if self.can_configure_docs():
             return True
         return RescueDocumentReviewer.objects.filter(user=user, league=self.league).exists()
 
@@ -1070,9 +1080,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
             }
             for document in documents
         ]
-        is_host = can_edit_tournament(request.user, self.tournament) or (
-            Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league)
-        )
+        is_host = self.can_configure_docs()
         assigned_ids = None if is_host else _assigned_block_ids(request.user, league)
         assigned_block_titles = (
             list(
@@ -1116,7 +1124,7 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
     their block assignments cover, linking straight to the scoring form.
 
     Like "My matches", a user with nothing to list gets a 404 -- hosts
-    included, since their entry point is the host-only Documents hub. The
+    included, since their entry point is the Documents hub. The
     grant counts as visibility on a private tournament, same as
     ``_ReviewerOrHostRequiredMixin``."""
 
@@ -1199,18 +1207,13 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
         return team, document
 
-    def _is_host(self, request):
-        return can_edit_tournament(request.user, self.tournament) or (
-            Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(self.league)
-        )
-
     def get(self, request, *args, **kwargs):
         league = _require_rescue_league(self.league)
         team, document = self._team_and_document(league)
         review, _created = RescueDocumentReview.objects.get_or_create(
             document=document, reviewer=request.user
         )
-        is_host = self._is_host(request)
+        is_host = self.can_configure_docs()
         allowed_block_ids = (
             None if is_host else _assigned_block_ids(request.user, league, team=team)
         )
@@ -1224,7 +1227,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         review, _created = RescueDocumentReview.objects.get_or_create(
             document=document, reviewer=request.user
         )
-        is_host = self._is_host(request)
+        is_host = self.can_configure_docs()
         allowed_block_ids = (
             None if is_host else _assigned_block_ids(request.user, league, team=team)
         )
@@ -1351,10 +1354,7 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
         )
-        if not (
-            can_edit_tournament(request.user, self.tournament)
-            or (Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(league))
-        ) and not _covers_team(
+        if not self.can_configure_docs() and not _covers_team(
             _assigned_block_ids(request.user, league, team=document_file.document.profile.team)
         ):
             raise Http404

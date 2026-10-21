@@ -97,11 +97,6 @@ def _tournament_context(user, slug, is_region_admin):
         is_region_admin
         and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
     )
-    can_edit_tournament = (
-        user.is_superuser
-        or membership_role == TournamentMembership.Role.HOST
-        or is_tournament_region_admin
-    )
 
     # Skip the reviewer lookup when the tournament has no Rescue league to review in.
     rescue_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.RESCUE]
@@ -131,7 +126,8 @@ def _tournament_context(user, slug, is_region_admin):
     # rights see only the pages their roles need; everyone else keeps the full
     # (public) navigation.
     focus = snapshot.scoped or (is_referee and not snapshot.everything)
-    any_caps = frozenset().union(*(lg.nav_caps for lg in leagues))
+    # Sport-independent, so a committee without a league yet still gets its links.
+    any_caps = snapshot.caps()
     for league in leagues:
         league.nav_visible = not focus or bool(league.nav_caps & WORK_CAPS)
         # In focus mode the league page is a setup/schedule page, so link it only then.
@@ -150,9 +146,9 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_tournament_leagues": leagues,
         "nav_visible_leagues": [lg for lg in leagues if lg.nav_visible],
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
-        "nav_can_enter_results": can_edit_tournament or soccer_results,
-        "nav_can_edit_tournament": can_edit_tournament,
-        "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps or can_edit_tournament,
+        "nav_can_enter_results": soccer_results,
+        "nav_can_edit_tournament": snapshot.everything,
+        "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps,
         "nav_focus": focus,
         "nav_show_leagues": not focus or Cap.LEAGUE_CONFIGURE in any_caps,
         "nav_show_teams": not focus or bool(any_caps & {Cap.LEAGUE_CONFIGURE, Cap.TEAMS_PII_VIEW}),

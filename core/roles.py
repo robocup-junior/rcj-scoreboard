@@ -194,9 +194,14 @@ ROLES: dict[str, Role] = {
 
 REVIEWER_ROLE = "rescue.reviewer"
 
+# Roles that never narrow below their sport; StaffGrant enforces it with a CheckConstraint
+# (migration core/0025 spells the keys out: changing whole_sport needs a new migration).
+WHOLE_SPORT_ROLE_KEYS = tuple(key for key, role in ROLES.items() if role.whole_sport)
+
 # Rescue sub-leagues a grant can cover ("all Simulation leagues"), keyed like
 # StaffGrant.subleague; a league's group comes from rescue.RescueLeagueConfig.subleague.
 RESCUE_GROUPS: dict[str, str] = {"line": "Line", "maze": "Maze", "simulation": "Simulation"}
+# RescueLeagueConfig.subleague value -> group; must list every choice of that field.
 RESCUE_GROUP_OF: dict[str, str] = {
     "line": "line",
     "line_entry": "line",

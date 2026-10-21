@@ -11,6 +11,7 @@ def can_edit_match(user_or_token, match) -> bool:
         user_or_token, match.stage.league.tournament, Cap.RESULTS_ENTER, league=match.stage.league
     ):
         return True
+    # is_active, not is_authenticated (True for deactivated accounts): both fail closed.
     if not getattr(user_or_token, "is_active", False):
         return False
     return MatchReferee.objects.filter(

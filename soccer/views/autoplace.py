@@ -1,4 +1,4 @@
-"""Host auto-place action: confirm page with a dry-run preview, POST fills the schedule."""
+"""Auto-place action (``schedule.edit``): confirm page with a dry-run preview, POST fills the schedule."""
 
 import datetime
 import zoneinfo

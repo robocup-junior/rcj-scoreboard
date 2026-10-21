@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import League, Stage, Team
@@ -731,7 +732,10 @@ class RescueRunForm(forms.ModelForm):
             "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
-    def __init__(self, *args, stage, **kwargs):
+    #: Schedule fields; only callers with ``Cap.SCHEDULE_EDIT`` may change them.
+    SCHEDULE_FIELDS = ("round", "team", "field", "map", "start_time")
+
+    def __init__(self, *args, stage, can_schedule=True, can_view_draft_maps=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.stage = stage
         if stage.stage_type not in RUN_STAGE_TYPES:
@@ -748,13 +752,20 @@ class RescueRunForm(forms.ModelForm):
             "name"
         )
         if stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
+            maps = stage.rescue_maps.order_by("name")
+            if not can_view_draft_maps:
+                maps = maps.filter(Q(is_finished=True) | Q(pk=self.instance.map_id))
+            self.fields["map"].queryset = maps
             self.fields["map"].required = True
         else:
             # Simulation has no map concept at all (source: models/simRun.js
             # carries no ``map`` field) -- drop the field entirely rather
             # than show an always-empty, always-irrelevant dropdown.
             del self.fields["map"]
+        if not can_schedule:
+            # Dropped, so a crafted POST cannot move the run either.
+            for name in self.SCHEDULE_FIELDS:
+                self.fields.pop(name, None)
 
     def clean(self):
         cleaned = super().clean()

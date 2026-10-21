@@ -17,10 +17,9 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin, EditorRequiredMixin
+from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap
-from core.scopes import can
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -82,7 +81,7 @@ class MatchMixin:
         return redirect(self.url("tournament:dashboard"))
 
 
-class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
+class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
     """Result staff or assigned referees; coordinators may open the assignment page."""
 
     required_role = "result staff, referee coordinators and this match's referees"
@@ -101,7 +100,7 @@ class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
         match = self.get_match()
         return can_edit_match(user, match) or (
             self.request.method in ("GET", "HEAD", "OPTIONS")
-            and can(user, tournament, Cap.REFEREES_MANAGE, league=match.stage.league)
+            and Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league)
         )
 
 
@@ -113,6 +112,8 @@ class MatchEditView(MatchEditAccessMixin, View):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         match = context["match"]
+        # A coordinator may open the page to assign referees without being able to score.
+        context["can_enter"] = can_edit_match(self.request.user, match)
         # Consumed tokens count: they can still serve same-key replays, which revoking cuts off.
         context["has_revocable_app_tokens"] = SimpleLazyObject(
             lambda: match.capability_tokens.filter(
@@ -160,7 +161,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             if stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
-                f"{match.code} is {match.get_status_display()!s}. A host "
+                f"{match.code} is {match.get_status_display()!s}. A committee member or host "
                 f"must reopen it before a new result can be entered."
             )
 
@@ -277,7 +278,7 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
 
     def has_required_role(self, user, tournament) -> bool:
         league = self.get_match().stage.league
-        return can(user, tournament, Cap.REFEREES_MANAGE, league=league)
+        return Cap.REFEREES_MANAGE in self.staff.caps(league)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -366,7 +367,7 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
             return self._render_confirm(request, match, conflict=True)
         messages.success(request, f"Match {match.code} reopened.")
         if outcome.toast_queued:
-            messages.info(request, "Editor notified.")
+            messages.info(request, "Result staff notified.")
         if outcome.propagation_failed:
             messages.warning(
                 request,

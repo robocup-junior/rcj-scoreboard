@@ -1,4 +1,4 @@
-"""Bases for host stage actions: a precondition-checklist confirm page, then a POST."""
+"""Bases for stage actions (``schedule.edit``): a precondition-checklist confirm page, then a POST."""
 
 from dataclasses import asdict, dataclass, field
 from typing import NamedTuple
@@ -73,6 +73,8 @@ def match_count(n: int) -> str:
 
 
 class StageActionView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+    """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
+
     required_caps = Cap.SCHEDULE_EDIT
 
     http_method_names = ["get", "post", "head", "options"]
@@ -134,6 +136,8 @@ class SessionReportMixin:
 
 
 class StageReportView(CapabilityRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+    """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
+
     required_caps = Cap.SCHEDULE_EDIT
 
     report_class: type

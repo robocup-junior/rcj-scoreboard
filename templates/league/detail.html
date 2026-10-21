@@ -16,8 +16,10 @@
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
     <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
-    <a class="btn btn-outline-danger"
-       href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
+    {% if can_edit %}
+      <a class="btn btn-outline-danger"
+         href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
+    {% endif %}
   {% endif %}
 {% endblock %}
 

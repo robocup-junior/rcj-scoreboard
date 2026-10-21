@@ -20,7 +20,6 @@ from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
     can_edit_tournament,
-    can_enter_results,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -84,7 +83,6 @@ class TournamentScopedMixin:
         return {
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
-            "can_enter_results": SimpleLazyObject(lambda: can_enter_results(user, self.tournament)),
             "caps": SimpleLazyObject(lambda: self._template_caps(league, sport)),
         }
 
@@ -171,13 +169,6 @@ class RoleRequiredMixin(TournamentScopedMixin):
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return True
-
-
-class EditorRequiredMixin(RoleRequiredMixin):
-    required_role = "result staff and hosts"
-
-    def has_required_role(self, user, tournament) -> bool:
-        return can_enter_results(user, tournament)
 
 
 class HostRequiredMixin(RoleRequiredMixin):

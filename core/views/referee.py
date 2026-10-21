@@ -1,4 +1,4 @@
-"""Referee + RefereeAvailability views (tournament-scoped). Mutations are host-only."""
+"""Referee + RefereeAvailability views (tournament-scoped). Mutations need ``referees.manage``."""
 
 import zoneinfo
 from functools import cached_property
@@ -21,7 +21,6 @@ from core.mixins import (
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can
 from soccer.models import Referee
 
 # The referee roster serves every soccer league: one-league grants don't change it.
@@ -71,16 +70,14 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         ctx["eligible_leagues"] = [
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
-        # Availability is private: members and the referee themself only (#198).
-        user = self.request.user
-        ctx["can_see_availability"] = user.is_authenticated and (
-            referee.user_id == user.pk
-            or can(user, self.tournament, Cap.REFEREES_MANAGE, sport=Sport.SOCCER)
-            or can(user, self.tournament, Cap.SCHEDULE_VIEW, sport=Sport.SOCCER)
+        # Availability is private: roster managers and the referee themself only (#198).
+        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER, sport_wide=True)
+        ctx["can_see_availability"] = manages or (
+            self.request.user.is_authenticated and referee.user_id == self.request.user.pk
         )
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
-        if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER, sport_wide=True):
+        if manages:
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
         return ctx

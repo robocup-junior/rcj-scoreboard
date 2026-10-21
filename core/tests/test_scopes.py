@@ -22,35 +22,34 @@ def private():
 
 PUB, PRIV, BOTH = ("public",), ("private",), ("public", "private")
 
-# kind: (visible, editable, can_edit, can_enter_results, can_create_in_region)
+# kind: (visible, editable, can_edit, can_create_in_region)
 MATRIX = {
-    "superuser": (BOTH, BOTH, True, True, True),
-    "region_admin": (BOTH, PRIV, True, True, True),
-    "foreign_admin": (PUB, (), False, False, False),
-    "host": (BOTH, PRIV, True, True, False),
-    "scorer": (BOTH, (), False, True, False),
-    "viewer": (PUB, (), False, False, False),
-    "inactive_host": (PUB, (), False, False, False),
-    "inactive_superuser": (PUB, (), False, False, False),
-    "anon": (PUB, (), False, False, False),
-    "none": (PUB, (), False, False, False),
+    "superuser": (BOTH, BOTH, True, True),
+    "region_admin": (BOTH, PRIV, True, True),
+    "foreign_admin": (PUB, (), False, False),
+    "host": (BOTH, PRIV, True, False),
+    "scorer": (BOTH, (), False, False),
+    "viewer": (PUB, (), False, False),
+    "inactive_host": (PUB, (), False, False),
+    "inactive_superuser": (PUB, (), False, False),
+    "anon": (PUB, (), False, False),
+    "none": (PUB, (), False, False),
 }
 
 
 @pytest.mark.parametrize("kind", MATRIX)
 def test_permission_matrix(kind, public, private):
-    visible, editable, can_edit, can_enter, can_create = MATRIX[kind]
+    visible, editable, can_edit, can_create = MATRIX[kind]
     by_name = {"public": public, "private": private}
     caller = make_caller(kind, private)
     assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}
     assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
     assert scopes.can_edit_tournament(caller, private) is can_edit
     assert scopes.can_manage_members(caller, private) is can_edit
-    assert scopes.can_enter_results(caller, private) is can_enter
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
 
-@pytest.mark.parametrize("check", [scopes.can_edit_tournament, scopes.can_enter_results])
+@pytest.mark.parametrize("check", [scopes.can_edit_tournament])
 def test_anon_cannot_change_public_tournament(check, public):
     assert check(AnonymousUser(), public) is False
 
@@ -61,7 +60,6 @@ def test_anon_cannot_change_public_tournament(check, public):
         scopes.tournaments_visible_to,
         scopes.tournaments_editable_by,
         lambda caller: scopes.can_edit_tournament(caller, TournamentFactory()),
-        lambda caller: scopes.can_enter_results(caller, TournamentFactory()),
         lambda caller: scopes.can_manage_members(caller, TournamentFactory()),
         lambda caller: scopes.can_create_tournament_in_region(caller, RegionFactory()),
     ],

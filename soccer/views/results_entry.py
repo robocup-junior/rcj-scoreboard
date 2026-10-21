@@ -1,9 +1,10 @@
-"""Results-entry grid: the editor cockpit plus its per-row JSON submit endpoint."""
+"""Results-entry grid: the results desk plus its per-row JSON submit endpoint."""
 
 from __future__ import annotations
 
 import datetime
 from contextlib import suppress
+from functools import cached_property
 from itertools import groupby
 from operator import attrgetter
 
@@ -70,8 +71,9 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
+        entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
         scheduled = Match.objects.filter(
-            stage__league__in=leagues_with(request.user, tournament, Cap.RESULTS_ENTER),
+            stage__league__in=entry_leagues,
             status=Match.Status.SCHEDULED,
         )
         filters, lookups = self._parse_filters(request.GET, tz)
@@ -98,7 +100,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             time_groups=self._time_groups(rows),
             total_count=len(rows),
             remaining_count=sum(1 for m in rows if m.is_submittable),
-            leagues=tournament.leagues.order_by("order", "name"),
+            leagues=entry_leagues.order_by("order", "name"),
             fields=tournament.fields.order_by("name"),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
@@ -175,19 +177,19 @@ class MatchResultJSONView(CapabilityRequiredMixin, View):
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
 
-    def capability_league(self):
+    @cached_property
+    def match(self) -> Match:
         return get_object_or_404(
-            Match.objects.select_related("stage__league"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        ).stage.league
-
-    def post(self, request, *args, **kwargs):
-        match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament"),
             stage__league__tournament=self.tournament,
             code=self.kwargs["code"],
         )
+
+    def capability_league(self):
+        return self.match.stage.league
+
+    def post(self, request, *args, **kwargs):
+        match = self.match
         edit_url = self.url("soccer:match_edit", code=match.code)
         if match.status != Match.Status.SCHEDULED:
             return JsonResponse(

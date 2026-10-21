@@ -1,6 +1,6 @@
 """Tournament permission predicates and composable (unordered) visibility querysets."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from django.contrib.auth.models import AnonymousUser
@@ -25,8 +25,6 @@ from core.roles import (
     Role,
     Sport,
 )
-
-_EDIT_ROLES = [TournamentMembership.Role.HOST]
 
 
 def _resolve_principal(user_or_token) -> User | None:
@@ -80,9 +78,8 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
         return Tournament.objects.none()
     if user.is_superuser:
         return Tournament.objects.all()
-    # Roles are filtered explicitly so a future non-host membership never gains edit rights.
-    member_of = TournamentMembership.objects.filter(user=user, role__in=_EDIT_ROLES)
-    member_of = member_of.values("tournament")
+    # Membership is host-only, so any membership grants edit rights.
+    member_of = TournamentMembership.objects.filter(user=user).values("tournament")
     return Tournament.objects.filter(Q(region__in=_admin_regions(user)) | Q(pk__in=member_of))
 
 
@@ -90,25 +87,16 @@ def _is_admin_of(user: User, region_id) -> bool:
     return user.is_superuser or RegionAdmin.objects.filter(user=user, region_id=region_id).exists()
 
 
-def _has_role(user_or_token, tournament: Tournament, roles: Iterable[str]) -> bool:
+def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
+    """Site admin, region admin or host."""
     user = _resolve_principal(user_or_token)
     if user is None:
         return False
     # region_id avoids the lazy FK fetch; this runs on every request.
-    if _is_admin_of(user, tournament.region_id):
-        return True
-    memberships = TournamentMembership.objects.filter(user=user, tournament=tournament)
-    return memberships.filter(role__in=roles).exists()
-
-
-def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
-    """Site admin, region admin or host."""
-    return _has_role(user_or_token, tournament, [TournamentMembership.Role.HOST])
-
-
-def can_enter_results(user_or_token, tournament: Tournament) -> bool:
-    """Site admin, region admin, host, or a staff role that enters results somewhere."""
-    return can(user_or_token, tournament, Cap.RESULTS_ENTER)
+    return (
+        _is_admin_of(user, tournament.region_id)
+        or TournamentMembership.objects.filter(user=user, tournament=tournament).exists()
+    )
 
 
 def can_manage_members(user_or_token, tournament: Tournament) -> bool:
@@ -309,13 +297,6 @@ def leagues_with(user_or_token, tournament: Tournament, cap: Cap) -> QuerySet[Le
     return leagues.filter(pk__in=ids)
 
 
-def caps_in(
-    user_or_token, tournament: Tournament, *, league: League | None = None
-) -> frozenset[Cap]:
-    """Every capability :func:`can` would grant (in ``league``, or anywhere): for templates."""
-    return staff_snapshot(user_or_token, tournament).caps(league)
-
-
 # ---------------------------------------------------------------------------
 # Who may grant which role where (Users & roles panel).
 # ---------------------------------------------------------------------------
@@ -353,28 +334,65 @@ class GrantScope:
 SPORT_WIDE = GrantScope()
 
 
-def rescue_group_abbrevs(tournament: Tournament) -> dict[str, str]:
-    """``{sub-league group: "RL, RLE"}``: the short names of each group's leagues."""
-    groups = rescue_league_groups(tournament=tournament)
+def rescue_group_abbrevs(
+    tournament: Tournament, groups: Mapping[int, str] | None = None
+) -> dict[str, str]:
+    """``{sub-league group: "RL, RLE"}``: the short names of each group's leagues.
+
+    ``groups`` is :func:`rescue_league_groups` when the caller already loaded it.
+    """
+    if groups is None:
+        groups = rescue_league_groups(tournament=tournament)
     names: dict[str, list[str]] = {}
     for league in League.objects.filter(pk__in=groups).order_by("order", "name"):
         names.setdefault(groups[league.pk], []).append(league.abbrev)
     return {group: ", ".join(abbrevs) for group, abbrevs in names.items()}
 
 
-def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[GrantScope]]:
-    """``{role_key: [GrantScope, …]}`` the caller may grant and revoke.
+def _chair_sports(user: User, tournament: Tournament) -> set[str]:
+    """Sports in which ``user`` sits on the committee (committee grants are sport-wide)."""
+    return {
+        ROLES[key].sport
+        for key in StaffGrant.objects.filter(
+            user=user,
+            tournament=tournament,
+            role__in=[r.key for r in ROLES.values() if r.committee],
+        ).values_list("role", flat=True)
+    }
+
+
+def can_revoke_role(user_or_token, tournament: Tournament, role_key: str) -> bool:
+    """Whether the caller may remove a grant of ``role_key``, wherever it applies.
+
+    Hosts and admins: any role. A committee member: the non-committee roles of their
+    sport. Independent of which leagues exist now, so a grant never gets stuck.
+    """
+    role = ROLES.get(role_key)
+    user = _resolve_principal(user_or_token)
+    if role is None or user is None:
+        return False
+    if staff_snapshot(user, tournament).everything:
+        return True
+    return not role.committee and role.sport in _chair_sports(user, tournament)
+
+
+def grantable_scopes(
+    user_or_token, tournament: Tournament, groups: Mapping[int, str] | None = None
+) -> dict[str, list[GrantScope]]:
+    """``{role_key: [GrantScope, …]}`` the caller may grant.
 
     Hosts and admins: every role. Committee roles and the document reviewer go to the
     whole sport only; other rescue roles to all of rescue or one sub-league present in
     the tournament; other soccer roles to all of soccer or one soccer league.
     A committee member (always sport-wide) grants the non-committee roles of their sport.
+    ``groups`` is :func:`rescue_league_groups` when the caller already loaded it.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
         return {}
     leagues = list(League.objects.filter(tournament=tournament).order_by("order", "name"))
-    groups = rescue_league_groups(tournament=tournament)
+    if groups is None:
+        groups = rescue_league_groups(tournament=tournament)
 
     def scopes_for(role: Role) -> list[GrantScope]:
         options = [SPORT_WIDE]
@@ -391,22 +409,9 @@ def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[Gr
     if staff_snapshot(user, tournament).everything:
         return {key: scopes_for(role) for key, role in ROLES.items()}
 
-    chair_sports = {
-        ROLES[key].sport
-        for key in StaffGrant.objects.filter(
-            user=user,
-            tournament=tournament,
-            league__isnull=True,
-            subleague="",
-            role__in=[r.key for r in ROLES.values() if r.committee and Cap.STAFF_GRANT in r.caps],
-        ).values_list("role", flat=True)
-    }
+    chair_sports = _chair_sports(user, tournament)
     return {
         key: scopes_for(role)
         for key, role in ROLES.items()
         if role.sport in chair_sports and not role.committee
     }
-
-
-def can_grant(user_or_token, tournament: Tournament, role_key: str, scope: GrantScope) -> bool:
-    return scope in grantable_scopes(user_or_token, tournament).get(role_key, [])

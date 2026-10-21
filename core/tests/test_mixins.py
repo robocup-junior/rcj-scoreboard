@@ -7,7 +7,6 @@ from django.urls import path
 from django.views.generic import View
 
 from core.mixins import (
-    EditorRequiredMixin,
     HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
@@ -34,10 +33,6 @@ class PublicProbe(PublicOrMemberMixin, _Probe):
     pass
 
 
-class ResultStaffProbe(EditorRequiredMixin, _Probe):
-    pass
-
-
 class HostProbe(HostRequiredMixin, _Probe):
     pass
 
@@ -61,14 +56,6 @@ def _call(view_cls, slug, user, method="get", **kwargs):
         (PublicProbe, False, "host", 200),
         (PublicProbe, False, "region_admin", 200),
         (PublicProbe, False, "superuser", 200),
-        (ResultStaffProbe, False, "anon", 404),
-        (ResultStaffProbe, False, "viewer", 404),
-        (ResultStaffProbe, True, "anon", "login"),
-        (ResultStaffProbe, True, "viewer", 403),
-        (ResultStaffProbe, False, "scorer", 200),
-        (ResultStaffProbe, False, "host", 200),
-        (ResultStaffProbe, False, "region_admin", 200),
-        (ResultStaffProbe, False, "superuser", 200),
         (HostProbe, False, "anon", 404),
         (HostProbe, False, "viewer", 404),
         (HostProbe, True, "anon", "login"),

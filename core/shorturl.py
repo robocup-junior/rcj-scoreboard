@@ -10,7 +10,7 @@ or a 404 view on miss (app.js:215 mounts it at ``/s``). Admin CRUD lives
 in ``rcj-rescue-cms-1/routes/api/shortURL.js`` (102 lines), mounted at
 ``/api/short`` behind ``pass.ensureSuperApi`` (app.js:191) -- the site's
 top-level ``superDuperAdmin`` flag (config/pass.js:110-115), i.e. no
-per-tournament or HOST/EDITOR notion applies; this maps 1:1 to Django's
+per-tournament role applies; this maps 1:1 to Django's
 ``request.user.is_superuser``.
 
 Model + views are co-located here (not split into ``core/models.py`` +
@@ -97,7 +97,7 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     83-118). This is a site-wide tool with no tournament in scope, so
     none of ``core.mixins``' tournament-scoped mixins
     (``TournamentScopedMixin``/``HostRequiredMixin``/...) apply, and
-    ``TournamentMembership.Role`` (HOST/EDITOR only) is irrelevant here.
+    ``TournamentMembership.Role`` (HOST only) is irrelevant here.
 
     MRO note: ``LoginRequiredMixin`` runs first (anonymous -> redirect
     to login), then ``UserPassesTestMixin.test_func`` (authenticated

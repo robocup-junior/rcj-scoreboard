@@ -1,4 +1,4 @@
-"""Stage create / edit / delete / reorder views (host-only)."""
+"""Stage create / edit / delete / reorder views (``league.configure``)."""
 
 from functools import cached_property
 
@@ -70,6 +70,7 @@ class StageCreateView(
     CreateView,
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
+    submit_label = "Create"
 
     def get_form_title(self):
         return f"New stage in {self.league.abbrev}"
@@ -129,6 +130,7 @@ class StageCreateNextView(
     """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
+    submit_label = "Create & advance"
 
     def get_initial(self):
         return {
@@ -174,6 +176,7 @@ class StageDeleteView(
     CapabilityRequiredMixin, _SoccerStageMixin, StageScopedMixin, ConfirmDeleteView
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
+    submit_label = "Delete stage"
     protected_message = (
         "This stage cannot be deleted because another stage's seed source points at it. "
         "Reassign or delete the dependent stage first."

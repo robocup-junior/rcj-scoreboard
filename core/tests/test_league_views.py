@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -86,6 +87,20 @@ def test_list_orders_leagues_by_order_field(client, public_tournament):
 def test_host_only_pages(client_for, public_tournament, league, name):
     url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
     assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
+
+
+def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    client.force_login(committee)
+    delete = _league_url("league_delete", league)
+    assert client.get(_league_url("league_edit", league)).status_code == 200
+    assert client.get(delete).status_code == 403
+    assert client.post(delete, {"confirm_abbrev": league.abbrev}).status_code == 403
+    assert public_tournament.leagues.filter(pk=league.pk).exists()
+    detail = client.get(_league_url("league_detail", league)).content.decode()
+    assert _league_url("league_edit", league) in detail
+    assert delete not in detail
 
 
 def test_private_tournament_create_404s_for_anon(client, tournament):

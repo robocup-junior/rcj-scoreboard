@@ -15,6 +15,8 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
+from core.roles import WHOLE_SPORT_ROLE_KEYS
+
 
 def validate_timezone(value):
     try:
@@ -271,26 +273,15 @@ class StaffGrant(models.Model):
                 condition=models.Q(league__isnull=True) | models.Q(subleague=""),
                 name="core_staffgrant_league_or_subleague",
             ),
+            models.CheckConstraint(
+                condition=~models.Q(role__in=WHOLE_SPORT_ROLE_KEYS)
+                | models.Q(league__isnull=True, subleague=""),
+                name="core_staffgrant_whole_sport_roles",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.user} — {self.role} ({self.scope_label})"
-
-    @property
-    def role_def(self):
-        from core.roles import ROLES
-
-        return ROLES[self.role]
-
-    @property
-    def scope_label(self) -> str:
-        from core.roles import RESCUE_GROUPS
-
-        if self.league_id:
-            return f"{self.league.abbrev} · {self.league.name}"
-        if self.subleague:
-            return f"Rescue {RESCUE_GROUPS[self.subleague]}"
-        return f"All {self.role_def.sport.value.title()}"
+        return f"{self.user} — {self.role} ({self.league or self.subleague or 'all'})"
 
     def clean(self):
         from core.roles import RESCUE_GROUPS, ROLES, Sport

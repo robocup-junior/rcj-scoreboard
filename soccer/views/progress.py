@@ -1,4 +1,4 @@
-"""Editor-facing stage progress board: which matches are done, grouped by round or group."""
+"""Stage progress board: which matches are done, grouped by round or group."""
 
 from django.views.generic import TemplateView
 
@@ -96,7 +96,7 @@ class StageProgressView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
             .prefetch_related("match_referees__referee")
             .order_by("sequence", "id")
         )
-        is_host = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         return super().get_context_data(
             run_state=state,
             reported_count=state.total - state.blocking_count,
@@ -106,10 +106,9 @@ class StageProgressView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
                 for m in matches
                 if m.status == Match.Status.SCHEDULED and m.scheduled_start is None
             ),
-            is_host=is_host,
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(
-                is_host
+                can_schedule
                 and stage.stage_type == STAGE_TYPE_SWISS
                 and build_next_round_plan(stage).can_generate
             ),

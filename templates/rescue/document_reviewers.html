@@ -24,7 +24,7 @@
     <div class="panel-title">Select reviewers <span class="muted">&middot; {{ roster|length }}</span></div>
   </div>
   <div class="panel-body muted" style="padding-bottom: 0;">
-    Listed: hosts and editors, inherited site and region admins, rescue staff-role holders and
+    Listed: hosts, inherited site and region admins, rescue staff-role holders and
     every referee with a linked login account. Check who should be able to review
     {{ league.abbrev }} document submissions, then save.
     {% if nav_can_manage_staff %}
@@ -43,10 +43,13 @@
             {% for row in roster %}
               <tr>
                 <td>
-                  <input class="form-check-input" type="checkbox" name="reviewer" value="{{ row.user.pk }}" id="reviewer-{{ row.user.pk }}" aria-label="{{ row.user.email }} reviews {{ league.abbrev }}" {% if row.reviewer %}checked{% endif %}>
+                  <input class="form-check-input" type="checkbox" name="reviewer" value="{{ row.user.pk }}" id="reviewer-{{ row.user.pk }}" aria-label="{{ row.user.email }} reviews {{ league.abbrev }}" {% if row.reviewer or row.via_grant %}checked{% endif %}{% if row.via_grant %} disabled{% endif %}>
                 </td>
                 <td><label for="reviewer-{{ row.user.pk }}">{{ row.user.email }}</label></td>
-                <td>{% if row.role_label %}{{ row.role_label }}{% else %}<span class="muted">External</span>{% endif %}</td>
+                <td>
+                  {% if row.role_label %}{{ row.role_label }}{% else %}<span class="muted">External</span>{% endif %}
+                  {% if row.via_grant %}<span class="muted">&middot; via Users &amp; roles</span>{% endif %}
+                </td>
               </tr>
             {% endfor %}
           </tbody>

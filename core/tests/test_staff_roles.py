@@ -1,7 +1,9 @@
 """Hardcoded staff roles: capability checks, scoping and who may grant what."""
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
@@ -10,7 +12,6 @@ from core.scopes import (
     SPORT_WIDE,
     GrantScope,
     can,
-    can_grant,
     grantable_scopes,
     leagues_with,
     rescue_group_abbrevs,
@@ -50,6 +51,10 @@ def so(tournament):
 
 def grant(user, tournament, role, league=None):
     return StaffGrant.objects.create(user=user, tournament=tournament, role=role, league=league)
+
+
+def can_grant(user, tournament, role_key, scope):
+    return scope in grantable_scopes(user, tournament).get(role_key, [])
 
 
 def test_sport_wide_grant_covers_only_its_sport_and_later_leagues(tournament, rl, so):
@@ -141,12 +146,16 @@ def test_committee_and_reviewer_are_whole_sport_only(tournament, so, role, scope
         narrow.clean()
 
 
-def test_narrow_committee_grant_grants_nothing(tournament, so):
-    """A committee grant narrower than the sport (not creatable any more) is no chair."""
-    chair = UserFactory()
-    grant(chair, tournament, "soccer.committee", so)
-
-    assert grantable_scopes(chair, tournament) == {}
+@pytest.mark.parametrize(
+    ("role", "league_key"), [("rescue.committee", None), ("soccer.committee", "so")]
+)
+def test_database_rejects_a_narrowed_committee_grant(tournament, so, role, league_key):
+    league = so if league_key else None
+    subleague = "" if league else "line"
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StaffGrant.objects.create(
+            user=UserFactory(), tournament=tournament, role=role, league=league, subleague=subleague
+        )
 
 
 def _provision(tournament, abbrev, subleague):
@@ -429,3 +438,67 @@ def test_host_keeps_full_navigation(client, tournament, rl, so):
     ctx = _sidebar(client, tournament)
     assert not ctx["nav_focus"]
     assert len(ctx["nav_visible_leagues"]) == 2
+
+
+def test_committee_without_any_league_still_sees_users_and_roles(client, tournament):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+
+    assert _sidebar(client, tournament)["nav_can_manage_staff"]
+    assert client.get(_panel(tournament)).status_code == 200
+
+
+def test_denied_grant_does_not_create_an_account(client, tournament, rl):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+
+    for assignment in ("host", "rescue.committee|*", "nonsense|*"):
+        client.post(
+            _panel(tournament),
+            {"action": "grant", "email": "ghost@example.org", "assignment": assignment},
+        )
+    assert not get_user_model().objects.filter(email="ghost@example.org").exists()
+
+
+def test_tampered_scope_or_pk_is_not_found_not_a_crash(client, tournament, rl):
+    client.force_login(UserFactory(is_superuser=True))
+
+    bad_scope = {"action": "grant", "email": "a@example.org", "assignment": "rescue.judge|abc"}
+    assert client.post(_panel(tournament), bad_scope).status_code == 404
+    bad_pk = {"action": "revoke", "kind": "grant", "pk": "abc"}
+    assert client.post(_panel(tournament), bad_pk).status_code == 404
+
+
+def test_revoke_with_unknown_kind_is_a_bad_request(client, tournament, rl):
+    keep = grant(UserFactory(), tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    response = client.post(_panel(tournament), {"action": "revoke", "kind": "bogus", "pk": keep.pk})
+
+    assert response.status_code == 400
+    assert StaffGrant.objects.filter(pk=keep.pk).exists()
+
+
+def test_subleague_grant_stays_revocable_after_its_last_league_is_gone(client, tournament):
+    maze = _provision(tournament, "RM", "maze")
+    judge = StaffGrant.objects.create(
+        user=UserFactory(), tournament=tournament, role="rescue.judge", subleague="maze"
+    )
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    maze.delete()
+    assert GrantScope(group="maze") not in grantable_scopes(chair, tournament)["rescue.judge"]
+
+    client.force_login(chair)
+    page = client.get(_panel(tournament))
+    assert [row["can_revoke"] for row in page.context["grant_rows"] if row["pk"] == judge.pk] == [
+        True
+    ]
+    response = client.post(
+        _panel(tournament), {"action": "revoke", "kind": "grant", "pk": judge.pk}
+    )
+
+    assert response.status_code == 302
+    assert not StaffGrant.objects.filter(pk=judge.pk).exists()

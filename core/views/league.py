@@ -210,7 +210,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             if stages and stages[-1].league_app == "soccer":
                 stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
         ctx["stages"] = stages
-        ctx["can_schedule_edit"] = can_schedule_edit
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
@@ -244,8 +243,7 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
-    required_caps = Cap.LEAGUE_CONFIGURE
+class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
 

@@ -13,6 +13,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import send_mail
 from django.db import transaction
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
@@ -24,6 +25,7 @@ from core.scopes import (
     SPORT_WIDE,
     GrantScope,
     can_manage_members,
+    can_revoke_role,
     grantable_scopes,
     rescue_group_abbrevs,
     rescue_league_groups,
@@ -104,23 +106,21 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     # -- context --------------------------------------------------------
 
     def get_context_data(self, **kwargs):
-        from rescue.documents import _reviewer_grant_leagues
         from rescue.models import RescueDocumentReviewer
 
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         tournament = self.tournament
-        scopes = grantable_scopes(user, tournament)
-        abbrevs = rescue_group_abbrevs(tournament)
+        groups = rescue_league_groups(tournament=tournament)
+        scopes = grantable_scopes(user, tournament, groups)
+        abbrevs = rescue_group_abbrevs(tournament, groups)
         is_host = can_manage_members(user, tournament)
 
         grant_rows = []
-        grants = list(
-            StaffGrant.objects.filter(tournament=tournament)
-            .select_related("user", "league", "granted_by")
-            .order_by("role", "league__order", "user__email")
+        grants = StaffGrant.objects.filter(tournament=tournament).select_related(
+            "user", "league", "granted_by"
         )
-        for grant in grants:
+        for grant in grants.order_by("role", "league__order", "user__email"):
             role = ROLES.get(grant.role)
             if role is None:
                 continue
@@ -133,28 +133,16 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "role": role,
                     "scope": scope.label(role, abbrevs),
                     "granted_by": grant.granted_by,
-                    "can_revoke": scope in scopes.get(grant.role, []),
+                    "can_revoke": can_revoke_role(user, tournament, grant.role),
                 }
             )
-        # Per-league reviewer rows not already covered by a reviewer grant (those come
-        # from the league's Reviewers page).
-        rescue_ids = {
-            lg.pk for lg in tournament.leagues.all() if lg.league_type == League.Type.RESCUE
-        }
-        groups = rescue_league_groups(tournament=tournament)
-        covered = {
-            (grant.user_id, league_id)
-            for grant in grants
-            if grant.role == REVIEWER_ROLE
-            for league_id in _reviewer_grant_leagues(grant, rescue_ids, groups)
-        }
+        # Per-league reviewer rows the host added on the league's Reviewers page; rows
+        # mirrored from a reviewer grant are covered by that grant's own row.
         for reviewer in (
-            RescueDocumentReviewer.objects.filter(league__tournament=tournament)
+            RescueDocumentReviewer.objects.filter(league__tournament=tournament, via_grant=False)
             .select_related("user", "league")
             .order_by("league__order", "user__email")
         ):
-            if (reviewer.user_id, reviewer.league_id) in covered:
-                continue
             grant_rows.append(
                 {
                     "kind": "reviewer",
@@ -238,53 +226,60 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             account = ""
         email = (request.POST.get("email") or account).strip().lower()
         choice = request.POST.get("assignment", "")
-        person = _get_or_create_user(email) if email else None
-        if person is None:
-            messages.error(request, "Enter a valid email address.")
-            return self.render_to_response(self.get_context_data(email=email), status=400)
 
+        # Authorise and validate everything before an account is created for the email.
+        role_key = scope = None
         if choice == HOST_OPTION:
             if not can_manage_members(request.user, tournament):
                 raise PermissionDenied("Only hosts can add hosts.")
-            _, created = TournamentMembership.objects.update_or_create(
-                user=person,
-                tournament=tournament,
-                defaults={"role": TournamentMembership.Role.HOST},
-            )
-            messages.success(request, f"{person.email} is now a host.")
-            if created:
-                _notify(request, person, tournament, "a host")
-            return redirect(self.url("tournament:staff_roles"))
-
-        role_key, _, scope_part = choice.partition("|")
-        if role_key not in ROLES or not scope_part:
-            messages.error(request, "Pick a role.")
-            return self.render_to_response(self.get_context_data(email=email), status=400)
-        if scope_part == "*":
-            scope = SPORT_WIDE
-        elif scope_part.startswith("g:") and scope_part[2:] in RESCUE_GROUPS:
-            scope = GrantScope(group=scope_part[2:])
         else:
-            scope = GrantScope(
-                league=get_object_or_404(League, pk=scope_part, tournament=tournament)
-            )
-        if scope not in grantable_scopes(request.user, tournament).get(role_key, []):
-            raise PermissionDenied("You cannot grant this role in this scope.")
+            role_key, _, scope_part = choice.partition("|")
+            if role_key not in ROLES or not scope_part:
+                messages.error(request, "Pick a role.")
+                return self.render_to_response(self.get_context_data(email=email), status=400)
+            if scope_part == "*":
+                scope = SPORT_WIDE
+            elif scope_part.startswith("g:") and scope_part[2:] in RESCUE_GROUPS:
+                scope = GrantScope(group=scope_part[2:])
+            elif scope_part.isdigit():
+                scope = GrantScope(
+                    league=get_object_or_404(League, pk=scope_part, tournament=tournament)
+                )
+            else:
+                raise Http404
+            if scope not in grantable_scopes(request.user, tournament).get(role_key, []):
+                raise PermissionDenied("You cannot grant this role in this scope.")
 
         with transaction.atomic():
-            _, created = StaffGrant.objects.get_or_create(
-                user=person,
-                tournament=tournament,
-                role=role_key,
-                league=scope.league,
-                subleague=scope.group,
-                defaults={"granted_by": request.user},
-            )
-            if role_key == REVIEWER_ROLE:
-                sync_reviewer_rows(tournament)
-        role = ROLES[role_key]
-        label = f"{role.label} ({scope.label(role, rescue_group_abbrevs(tournament))})"
-        if created:
+            person = _get_or_create_user(email) if email else None
+            if person is None:
+                messages.error(request, "Enter a valid email address.")
+                return self.render_to_response(self.get_context_data(email=email), status=400)
+            if role_key is None:
+                _, created = TournamentMembership.objects.update_or_create(
+                    user=person,
+                    tournament=tournament,
+                    defaults={"role": TournamentMembership.Role.HOST},
+                )
+                label = "a host"
+            else:
+                _, created = StaffGrant.objects.get_or_create(
+                    user=person,
+                    tournament=tournament,
+                    role=role_key,
+                    league=scope.league,
+                    subleague=scope.group,
+                    defaults={"granted_by": request.user},
+                )
+                if role_key == REVIEWER_ROLE:
+                    sync_reviewer_rows(tournament)
+                role = ROLES[role_key]
+                label = f"{role.label} ({scope.label(role, rescue_group_abbrevs(tournament))})"
+        if role_key is None:
+            messages.success(request, f"{person.email} is now a host.")
+            if created:
+                _notify(request, person, tournament, label)
+        elif created:
             messages.success(request, f"{person.email} is now {label}.")
             _notify(request, person, tournament, label)
         else:
@@ -297,12 +292,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
 
         tournament = self.tournament
         kind = request.POST.get("kind")
-        pk = request.POST.get("pk")
-        scopes = grantable_scopes(request.user, tournament)
+        pk = request.POST.get("pk", "")
+        if kind not in ("grant", "reviewer", "membership"):
+            return HttpResponseBadRequest("Unknown kind of access.")
+        if not pk.isdigit():
+            raise Http404
         if kind == "grant":
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
-            scope = GrantScope(league=grant.league, group=grant.subleague)
-            if scope not in scopes.get(grant.role, []):
+            if not can_revoke_role(request.user, tournament, grant.role):
                 raise PermissionDenied("You cannot revoke this role.")
             with transaction.atomic():
                 grant.delete()
@@ -310,12 +307,12 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     sync_reviewer_rows(tournament, revoked=grant)
         elif kind == "reviewer":
             reviewer = get_object_or_404(
-                RescueDocumentReviewer, pk=pk, league__tournament=tournament
+                RescueDocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
             )
             if Cap.RESCUE_DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
                 raise PermissionDenied("You cannot revoke this role.")
             reviewer.delete()
-        elif kind == "membership":
+        else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
             if not can_manage_members(request.user, tournament):
                 raise PermissionDenied("Only hosts can remove hosts.")

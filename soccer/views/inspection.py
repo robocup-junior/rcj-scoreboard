@@ -306,7 +306,7 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
 
 
 class RobotPhotoServeView(_RobotScopedMixin, View):
-    """Stream a photo behind the editor gate; MEDIA_URL is not served in production."""
+    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production."""
 
     def get(self, request, *args, **kwargs):
         photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
@@ -375,6 +375,8 @@ class _ModuleFormView(CapabilityRequiredMixin, TournamentScopedMixin, View):
     template_name = None
     required_caps = Cap.SOCCER_INSPECT
     capability_sport = Sport.SOCCER
+    # The registry spans every league's robots: changing it needs a sport-wide grant.
+    tournament_wide_caps = frozenset({Cap.SOCCER_INSPECT})
     module = None
 
     def get_success_url(self):
@@ -407,7 +409,14 @@ class _ModuleFormView(CapabilityRequiredMixin, TournamentScopedMixin, View):
 
 
 class ModuleRegistryView(_ModuleFormView):
+    """One-league inspectors may read the registry; adding modules needs a sport-wide grant."""
+
     template_name = "soccer/inspection/modules.html"
+
+    def holds(self, cap: Cap) -> bool:
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return cap in self.staff.caps(None, self.capability_sport)
+        return super().holds(cap)
 
     def get_context_data(self, **kwargs):
         modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team")
@@ -440,6 +449,7 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
 class ModuleDeleteView(CapabilityRequiredMixin, TournamentScopedMixin, View):
     required_caps = Cap.SOCCER_INSPECT
     capability_sport = Sport.SOCCER
+    tournament_wide_caps = frozenset({Cap.SOCCER_INSPECT})
 
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
