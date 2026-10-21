@@ -24,6 +24,7 @@ from rescue.tests.test_views import (
     _map_import_url,
     _member,
     _run_stage,
+    _staff,
 )
 
 pytestmark = pytest.mark.django_db
@@ -228,7 +229,7 @@ def test_maze_map_editor_get_renders_maze_template(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.map_designer"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -242,7 +243,7 @@ def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.map_designer"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -440,7 +441,7 @@ def test_maze_map_export_returns_cell_definition_without_line_victim_capsule(cli
     map_ = RescueMazeMapFactory(
         stage=stage, name="Exported", width=2, length=2, definition=_cms_maze_map_definition()
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.map_designer"))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200

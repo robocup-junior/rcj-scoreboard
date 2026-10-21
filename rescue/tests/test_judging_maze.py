@@ -21,7 +21,7 @@ from core.tests.factories import TournamentFactory, UserFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
-from rescue.tests.test_views import _member
+from rescue.tests.test_views import _member, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -43,7 +43,7 @@ def test_judge_maze_get_renders_for_editor(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -210,7 +210,7 @@ def test_judge_maze_post_refused_when_run_was_signed_after_page_load(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
     url = _judge_url(tournament, stage.league, stage, run)
     assert client.get(url).context["locked"] is False
 
@@ -233,7 +233,7 @@ def test_judge_maze_get_locked_run_shows_readonly_notice(client):
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -248,14 +248,14 @@ def test_judge_maze_get_rejected_for_line_stage():
     from django.test import Client
 
     from rescue.tests.factories import RescueMapFactory
-    from rescue.tests.test_views import _run_stage
+    from rescue.tests.test_views import _run_stage, _staff
 
     tournament = TournamentFactory(is_public=False)
     line_stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=line_stage)
     run = RescueRunFactory(stage=line_stage, map=map_)
     client = Client()
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_judge_url(tournament, line_stage.league, line_stage, run))
     assert resp.status_code == 404

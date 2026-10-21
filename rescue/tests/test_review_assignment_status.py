@@ -41,7 +41,7 @@ from rescue.tests.factories import (
     RescueTeamDocumentFactory,
     RescueTeamProfileFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -332,7 +332,7 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
 def test_assignment_view_editor_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_assignments_url(tournament, league))
     assert resp.status_code == 403
@@ -441,7 +441,7 @@ def test_status_post_no_pending_work_sends_no_email_shows_info(client):
 def test_status_view_editor_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_status_url(tournament, league))
     assert resp.status_code == 403
@@ -589,7 +589,7 @@ def test_form_host_sees_everything_regardless_of_assignment_state(client):
 def test_queue_editor_without_reviewer_grant_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 403
@@ -1024,7 +1024,7 @@ def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, 
     # A reviewer grant elsewhere in the tournament makes it visible, but not this file.
     assert client.get(url).status_code == 403
 
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
     assert client.get(url).status_code == 403
 
     client.logout()

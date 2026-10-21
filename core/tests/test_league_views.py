@@ -62,10 +62,10 @@ def _create_url(tournament):
 
 
 def test_list_is_hidden_from_outsiders_of_a_private_tournament(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, editor=200)
+    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
+@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
     body = client_for(role).get(_list_url(public_tournament)).content
     assert b"Infrared" in body
@@ -85,7 +85,7 @@ def test_list_orders_leagues_by_order_field(client, public_tournament):
 @pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
 def test_host_only_pages(client_for, public_tournament, league, name):
     url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
-    assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
+    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
 
 
 def test_private_tournament_create_404s_for_anon(client, tournament):
@@ -229,8 +229,8 @@ def test_delete_rejects_http_delete(host_client, league):
 
 def test_detail_visibility(client_for, league):
     url = _league_url("league_detail", league)
-    assert_access(client_for, url, anon=404, editor=200)
-    assert client_for("editor").get(_league_url("league_detail", league, "NOPE")).status_code == 404
+    assert_access(client_for, url, anon=404, scorer=200)
+    assert client_for("scorer").get(_league_url("league_detail", league, "NOPE")).status_code == 404
 
 
 def test_detail_lowercase_abbrev_resolves(client, public_tournament, league):
@@ -276,7 +276,7 @@ def test_detail_stage_create_link_matches_league_type(host_client, tournament, l
     [
         ("host", False, False),
         ("host", True, True),
-        ("editor", True, False),
+        ("scorer", True, False),
     ],
 )
 def test_detail_unfreeze_button(client_for, public_tournament, stage, role, frozen, shown):
@@ -500,7 +500,7 @@ def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
     assert _flags(response) == [(stage.name, False), (later.name, False)]
 
 
-@pytest.mark.parametrize("role", ["editor", "viewer", "anon"])
+@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
 def test_generate_next_stage_is_hidden_from_non_hosts(client_for, public_tournament, stage, role):
     report_match(MatchFactory(stage=stage), 1, 0)
     response = client_for(role).get(_league_url("league_detail", stage.league))

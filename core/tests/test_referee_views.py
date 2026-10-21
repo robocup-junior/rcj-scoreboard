@@ -95,8 +95,8 @@ def test_read_views_follow_tournament_visibility(client, tournament, name):
 def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
     kwargs = {"referee": {"pk": referee.pk}, "window": {"pk": referee.pk, "aid": window.pk}}
     url = _url(name, tour, **kwargs.get(kind, {}))
-    assert_access(client_for, url, anon="login", editor=403, host=200)
-    assert_access(client_for, url, method="post", data=_window_data(tour), editor=403)
+    assert_access(client_for, url, anon="login", scorer=403, host=200)
+    assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
     if name in ("referee_edit", "referee_delete"):
         assert b"Lovelace" in client_for("host").get(url).content
@@ -286,7 +286,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
 
 
 @pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+    "role, sees", [("anon", False), ("viewer", False), ("scorer", True), ("host", True)]
 )
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)

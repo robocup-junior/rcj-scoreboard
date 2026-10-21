@@ -68,10 +68,11 @@ def host(tournament):
 
 
 @pytest.fixture
-def editor(tournament):
+def scorer(tournament):
+    """Sport-wide Rescue judge + Scorekeeper: what an EDITOR became (core/0026)."""
     from tests.helpers import make_caller
 
-    return make_caller("editor", tournament)
+    return make_caller("scorer", tournament)
 
 
 @pytest.fixture
@@ -88,8 +89,8 @@ def host_client(client, host):
 
 
 @pytest.fixture
-def editor_client(client, editor):
-    client.force_login(editor)
+def scorer_client(client, scorer):
+    client.force_login(scorer)
     return client
 
 

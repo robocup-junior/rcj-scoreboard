@@ -28,7 +28,7 @@ MATRIX = {
     "region_admin": (BOTH, PRIV, True, True, True),
     "foreign_admin": (PUB, (), False, False, False),
     "host": (BOTH, PRIV, True, True, False),
-    "editor": (BOTH, PRIV, False, True, False),
+    "scorer": (BOTH, (), False, True, False),
     "viewer": (PUB, (), False, False, False),
     "inactive_host": (PUB, (), False, False, False),
     "inactive_superuser": (PUB, (), False, False, False),

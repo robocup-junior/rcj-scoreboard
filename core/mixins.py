@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
 from core.models import League, RegionAdmin, Stage, Tournament
-from core.roles import ROLES, Cap, editor_caps
+from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
     can_edit_tournament,
@@ -174,7 +174,7 @@ class LoginRequiredVisibleMixin(RoleRequiredMixin):
 
 
 class EditorRequiredMixin(RoleRequiredMixin):
-    required_role = "editors and hosts"
+    required_role = "result staff and hosts"
 
     def has_required_role(self, user, tournament) -> bool:
         return can_enter_results(user, tournament)
@@ -228,8 +228,6 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         league = self.capability_league()
         sport = league.league_type if league is not None else self.capability_sport
         names = [r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)]
-        if cap in editor_caps(sport):
-            names.append("editors")
         holders = f"{', '.join(names)} and hosts" if names else "hosts"
         return role_denied_message(holders, self.tournament)
 

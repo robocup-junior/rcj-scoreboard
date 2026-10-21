@@ -5,7 +5,15 @@ from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
 from core.roles import Cap
-from core.scopes import can, can_grant, grantable_scopes, leagues_with, tournaments_visible_to
+from core.scopes import (
+    SPORT_WIDE,
+    GrantScope,
+    can,
+    can_grant,
+    grantable_scopes,
+    leagues_with,
+    tournaments_visible_to,
+)
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -13,6 +21,7 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -78,14 +87,13 @@ def test_grant_makes_private_tournament_visible(tournament, rl):
     assert tournaments_visible_to(builder).filter(pk=tournament.pk).exists()
 
 
-def test_legacy_editor_keeps_scoring_but_not_league_setup(tournament, rl, so):
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    assert can(editor, tournament, Cap.RESULTS_ENTER, league=so)
-    assert can(editor, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
-    assert not can(editor, tournament, Cap.LEAGUE_CONFIGURE, league=so)
+def test_former_editor_scores_in_both_sports_but_nothing_more(tournament, rl, so):
+    """Migration core/0026 turned every EDITOR into a Rescue judge plus a Scorekeeper."""
+    scorer = make_scorer(tournament)
+    assert can(scorer, tournament, Cap.RESULTS_ENTER, league=so)
+    assert can(scorer, tournament, Cap.RESULTS_ENTER, league=rl)
+    assert not can(scorer, tournament, Cap.RESCUE_MAPS_EDIT, league=rl)
+    assert not can(scorer, tournament, Cap.LEAGUE_CONFIGURE, league=so)
 
 
 def test_host_grants_every_role_including_committee(tournament, rl, so):
@@ -94,10 +102,10 @@ def test_host_grants_every_role_including_committee(tournament, rl, so):
         user=host, tournament=tournament, role=TournamentMembership.Role.HOST
     )
     scopes = grantable_scopes(host, tournament)
-    assert scopes["rescue.committee"] == [None, rl]
-    assert scopes["soccer.committee"] == [None, so]
-    # The reviewer role is per league only.
-    assert scopes["rescue.reviewer"] == [rl]
+    assert scopes["rescue.committee"] == [SPORT_WIDE, GrantScope(league=rl)]
+    assert scopes["soccer.committee"] == [SPORT_WIDE, GrantScope(league=so)]
+    # Reviewers get documents from several leagues: never granted per league.
+    assert scopes["rescue.reviewer"] == [SPORT_WIDE]
 
 
 def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
@@ -107,17 +115,78 @@ def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
 
     assert "rescue.committee" not in scopes
     assert not any(key.startswith("soccer.") for key in scopes)
-    assert can_grant(chair, tournament, "rescue.judge", None)
-    assert can_grant(chair, tournament, "rescue.field_builder", rl)
+    assert can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
+    assert can_grant(chair, tournament, "rescue.field_builder", GrantScope(league=rl))
 
 
 def test_league_committee_grants_only_in_its_league(tournament, rl, rm):
     chair = UserFactory()
     grant(chair, tournament, "rescue.committee", rl)
 
-    assert can_grant(chair, tournament, "rescue.judge", rl)
-    assert not can_grant(chair, tournament, "rescue.judge", rm)
-    assert not can_grant(chair, tournament, "rescue.judge", None)
+    assert can_grant(chair, tournament, "rescue.judge", GrantScope(league=rl))
+    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=rm))
+    assert not can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
+
+
+def _provision(tournament, abbrev, subleague):
+    from rescue.league_provisioning import provision_rescue_league
+
+    league = LeagueFactory(tournament=tournament, abbrev=abbrev, league_type=League.Type.RESCUE)
+    provision_rescue_league(league, subleague)
+    return league
+
+
+def test_subleague_grant_covers_its_leagues_including_later_ones(tournament):
+    line = _provision(tournament, "RL", "line")
+    sim = _provision(tournament, "RS", "simulation")
+    judge = UserFactory()
+    StaffGrant.objects.create(
+        user=judge, tournament=tournament, role="rescue.judge", subleague="simulation"
+    )
+
+    assert can(judge, tournament, Cap.RESULTS_ENTER, league=sim)
+    assert not can(judge, tournament, Cap.RESULTS_ENTER, league=line)
+    later = _provision(tournament, "RS2", "simulation")
+    assert can(judge, tournament, Cap.RESULTS_ENTER, league=later)
+
+
+def test_subleague_committee_grants_and_edits_only_within_its_group(client, tournament):
+    line = _provision(tournament, "RL", "line")
+    sim = _provision(tournament, "RS", "simulation")
+    chair = UserFactory()
+    StaffGrant.objects.create(
+        user=chair, tournament=tournament, role="rescue.committee", subleague="simulation"
+    )
+
+    assert can_grant(chair, tournament, "rescue.judge", GrantScope(group="simulation"))
+    assert can_grant(chair, tournament, "rescue.judge", GrantScope(league=sim))
+    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(group="line"))
+    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=line))
+    assert not can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
+    # Rounds and fields serve every rescue league: a sub-league chair reads, not changes.
+    client.force_login(chair)
+    fields = reverse("rescue:fields", kwargs={"slug": tournament.slug})
+    assert client.post(fields, {"name": "F9"}).status_code == 403
+
+
+def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, tournament):
+    from rescue.models import RescueDocumentReviewer
+
+    line = _provision(tournament, "RL", "line")
+    client.force_login(UserFactory(is_superuser=True))
+    client.post(
+        _panel(tournament),
+        {"action": "grant", "email": "rev@example.org", "assignment": "rescue.reviewer|*"},
+    )
+    reviewer = StaffGrant.objects.get(role="rescue.reviewer").user
+    maze = _provision(tournament, "RM", "maze")  # created after the grant
+
+    rows = RescueDocumentReviewer.objects.filter(user=reviewer)
+    assert set(rows.values_list("league", flat=True)) == {line.pk, maze.pk}
+
+    grant_row = StaffGrant.objects.get(role="rescue.reviewer")
+    client.post(_panel(tournament), {"action": "revoke", "kind": "grant", "pk": grant_row.pk})
+    assert not rows.exists()
 
 
 def test_judge_cannot_grant(tournament, rl):
@@ -204,12 +273,13 @@ def test_one_account_holds_several_roles(client, tournament, rl):
     )
     client.post(
         _panel(tournament),
-        {"action": "grant", "email": person.email, "assignment": f"rescue.reviewer|{rl.pk}"},
+        {"action": "grant", "email": person.email, "assignment": "rescue.reviewer|*"},
     )
 
     assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
         "rescue.judge",
         "rescue.map_designer",
+        "rescue.reviewer",
     }
     assert RescueDocumentReviewer.objects.filter(user=person, league=rl).exists()
     assert can(person, tournament, Cap.RESULTS_ENTER, league=rl)
@@ -348,11 +418,10 @@ def test_reviewer_only_gets_no_leagues(client, tournament, rl):
     assert ctx["nav_my_reviews_url"]
 
 
-def test_host_and_editor_keep_full_navigation(client, tournament, rl, so):
-    for role in (TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR):
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=tournament, role=role)
-        client.force_login(user)
-        ctx = _sidebar(client, tournament)
-        assert not ctx["nav_focus"], role
-        assert len(ctx["nav_visible_leagues"]) == 2, role
+def test_host_keeps_full_navigation(client, tournament, rl, so):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+    ctx = _sidebar(client, tournament)
+    assert not ctx["nav_focus"]
+    assert len(ctx["nav_visible_leagues"]) == 2

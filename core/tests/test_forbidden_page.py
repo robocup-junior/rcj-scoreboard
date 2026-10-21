@@ -19,14 +19,14 @@ REGION_ADVICE = "ask a site admin to make your account a region admin"
 
 
 def test_403_names_account_role_and_way_back(client, tournament, league):
-    editor = make_caller("editor", tournament)
-    client.force_login(editor)
+    scorer = make_caller("scorer", tournament)
+    client.force_login(scorer)
     url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     response = client.get(url)
     assert response.status_code == 403
     body = response.content.decode()
     assert f"This page is only for hosts of {tournament.name}{SCOPE}" in body
-    assert f"signed in as <strong>{editor.email}</strong>" in body
+    assert f"signed in as <strong>{scorer.email}</strong>" in body
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
 
 
@@ -57,11 +57,11 @@ def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
     assert REGION_ADVICE not in body
 
 
-def test_editor_role_is_named(client, public_tournament):
+def test_result_staff_roles_are_named(client, public_tournament):
     client.force_login(make_caller("viewer", public_tournament))
     response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
     assert response.status_code == 403
-    expected = "only for Soccer committee, Scorekeeper, editors and hosts of "
+    expected = "only for Soccer committee, Scorekeeper and hosts of "
     assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
 
 
@@ -92,7 +92,7 @@ def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client,
 
 
 def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):
-    client.force_login(make_caller("editor", tournament))
+    client.force_login(make_caller("scorer", tournament))
     url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     assert TOURNAMENT_ADVICE in client.get(url).content.decode()
 

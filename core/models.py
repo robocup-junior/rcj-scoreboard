@@ -197,9 +197,10 @@ class Tournament(models.Model):
 
 
 class TournamentMembership(models.Model):
+    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+
     class Role(models.TextChoices):
         HOST = "host", "Host"
-        EDITOR = "editor", "Editor"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -212,7 +213,7 @@ class TournamentMembership(models.Model):
                 fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=["host", "editor"]),
+                condition=models.Q(role="host"),
                 name="core_tournamentmembership_role_valid",
             ),
         ]
@@ -222,11 +223,13 @@ class TournamentMembership(models.Model):
 
 
 class StaffGrant(models.Model):
-    """One hardcoded staff role (``core.roles.ROLES``) for one sport or one league.
+    """One hardcoded staff role (``core.roles.ROLES``) for one sport, sub-league or league.
 
-    ``league`` empty means "every league of the role's sport", including leagues
-    created later. Hosts grant any role; committee members grant the non-committee
-    roles of their own sport within their own scope (``core.scopes.grantable_scopes``).
+    ``league`` and ``subleague`` empty mean "every league of the role's sport";
+    ``subleague`` (rescue only) means every league of that sub-league, e.g. all
+    Simulation leagues. Both cover leagues created later. Hosts grant any role;
+    committee members grant the non-committee roles of their own sport within their
+    own scope (``core.scopes.grantable_scopes``).
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
@@ -240,7 +243,12 @@ class StaffGrant(models.Model):
         null=True,
         blank=True,
         related_name="staff_grants",
-        help_text="Empty: every league of the role's sport.",
+        help_text="Empty: every league of the role's sport (or of ``subleague``).",
+    )
+    subleague = models.CharField(
+        max_length=16,
+        blank=True,
+        help_text="Rescue sub-league group (core.roles.RESCUE_GROUPS); only without a league.",
     )
     granted_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -255,9 +263,13 @@ class StaffGrant(models.Model):
                 condition=models.Q(league__isnull=False),
             ),
             models.UniqueConstraint(
-                fields=["user", "tournament", "role"],
+                fields=["user", "tournament", "role", "subleague"],
                 name="core_staffgrant_sport_uniq",
                 condition=models.Q(league__isnull=True),
+            ),
+            models.CheckConstraint(
+                condition=models.Q(league__isnull=True) | models.Q(subleague=""),
+                name="core_staffgrant_league_or_subleague",
             ),
         ]
 
@@ -272,19 +284,28 @@ class StaffGrant(models.Model):
 
     @property
     def scope_label(self) -> str:
+        from core.roles import RESCUE_GROUPS
+
         if self.league_id:
             return f"{self.league.abbrev} · {self.league.name}"
+        if self.subleague:
+            return f"All {RESCUE_GROUPS[self.subleague]} leagues"
         return f"All {self.role_def.sport.value.title()} leagues"
 
     def clean(self):
-        from core.roles import GRANT_ROLE_CHOICES, ROLES
+        from core.roles import RESCUE_GROUPS, ROLES, Sport
 
-        if self.role not in dict(GRANT_ROLE_CHOICES):
+        if self.role not in ROLES:
             raise ValidationError({"role": "Unknown role."})
+        role = ROLES[self.role]
+        if self.subleague and (self.subleague not in RESCUE_GROUPS or role.sport != Sport.RESCUE):
+            raise ValidationError({"subleague": "Sub-leagues exist for rescue roles only."})
         if self.league_id is not None:
+            if not role.league_grants:
+                raise ValidationError({"league": f"{role.label} is not granted per league."})
             if self.league.tournament_id != self.tournament_id:
                 raise ValidationError({"league": "League belongs to another tournament."})
-            if self.league.league_type != ROLES[self.role].sport:
+            if self.league.league_type != role.sport:
                 raise ValidationError({"league": "League is not in the role's sport."})
 
 

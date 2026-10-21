@@ -1,17 +1,10 @@
-"""Rescue maps, runs and the schedule page are editor tools (#267, #268).
-
-On a public tournament they used to answer anyone: teams could read
-tomorrow's (draft) map and every run's map and score. Each route now
-needs an editor: anonymous visitors go to login, signed-in users without
-a tournament role (document reviewers included) get 403.
-"""
+"""Rescue staff tools require their specific hardcoded capabilities."""
 
 import re
 
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory, UserFactory
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import (
@@ -25,10 +18,10 @@ from rescue.tests.test_views import (
     _map_editor_url,
     _map_export_url,
     _maps_url,
-    _member,
     _run_stage,
     _runs_url,
     _schedule_url,
+    _staff,
     _stage_url,
 )
 
@@ -64,7 +57,7 @@ def _user(actor, tournament, stage):
         return UserFactory()
     if actor == "reviewer":
         return RescueDocumentReviewerFactory(league=stage.league).user
-    return _member(tournament, actor)
+    raise ValueError(f"Unknown actor: {actor}")
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -84,17 +77,25 @@ def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
     assert resp.status_code == 403
 
 
-@pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("role", [TournamentMembership.Role.EDITOR, TournamentMembership.Role.HOST])
-def test_editor_and_host_can_open(client, route, role):
+@pytest.mark.parametrize(
+    ("route", "role"),
+    [
+        ("maps", "rescue.field_builder"),
+        ("map_editor", "rescue.field_builder"),
+        ("map_export", "rescue.field_builder"),
+        ("maps_pdf", "rescue.field_builder"),
+        ("schedule", "rescue.judge"),
+        ("runs", "rescue.judge"),
+    ],
+)
+def test_staff_with_required_capability_can_open(client, route, role):
     tournament, stage, map_ = _setup()
-    client.force_login(_member(tournament, role))
-    resp = client.get(ROUTES[route](tournament, stage, map_))
-    assert resp.status_code == 200
+    client.force_login(_staff(tournament, role))
+    assert client.get(ROUTES[route](tournament, stage, map_)).status_code == 200
 
 
 @pytest.mark.parametrize("actor", [None, "no_role", "reviewer"])
-def test_non_editor_post_changes_nothing(client, actor):
+def test_non_staff_post_changes_nothing(client, actor):
     tournament, stage, map_ = _setup()
     run = RescueRunFactory(stage=stage)
     if actor:
@@ -130,7 +131,7 @@ def _pdf_page_count(content):
 def test_maps_pdf_leaves_drafts_out_by_default(client):
     tournament, stage, _ = _setup()
     RescueMapFactory(stage=stage, name="Draft", definition=_cms_map_definition(name="Draft"))
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.map_designer"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
     assert _pdf_page_count(client.get(url).content) == 1
@@ -141,7 +142,7 @@ def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.field_builder"))
 
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
 
@@ -165,7 +166,7 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
             definition=_cms_map_definition(name=f"Map {i}"),
             is_finished=is_finished,
         )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.map_designer"))
     pdf_url = _maps_pdf_url(tournament, stage.league, stage)
 
     html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()
@@ -186,7 +187,7 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
 # ---------------------------------------------------------------------------
 
 
-def _editor_links(tournament, stage):
+def _staff_links(tournament, stage):
     return [
         _maps_url(tournament, stage.league, stage),
         _schedule_url(tournament, stage.league, stage),
@@ -195,7 +196,7 @@ def _editor_links(tournament, stage):
 
 
 @pytest.mark.parametrize("page", ["landing", "stage"])
-def test_hub_pages_hide_editor_links_from_visitors(client, page):
+def test_hub_pages_hide_staff_links_from_visitors(client, page):
     tournament, stage, _ = _setup()
     url = (
         _landing_url(tournament)
@@ -204,23 +205,23 @@ def test_hub_pages_hide_editor_links_from_visitors(client, page):
     )
 
     html = client.get(url).content.decode()
-    for link in _editor_links(tournament, stage):
+    for link in _staff_links(tournament, stage):
         assert f'href="{link}"' not in html
 
     client.force_login(UserFactory())
     html = client.get(url).content.decode()
-    for link in _editor_links(tournament, stage):
+    for link in _staff_links(tournament, stage):
         assert f'href="{link}"' not in html
 
 
-def test_hub_pages_show_editor_links_to_editors(client):
+def test_hub_pages_show_staff_links_for_their_capabilities(client):
     tournament, stage, _ = _setup()
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     landing = client.get(_landing_url(tournament)).content.decode()
     assert f'href="{_maps_url(tournament, stage.league, stage)}"' in landing
     assert f'href="{_runs_url(tournament, stage.league, stage)}"' in landing
 
     hub = client.get(_stage_url(tournament, stage.league, stage)).content.decode()
-    for link in _editor_links(tournament, stage):
+    for link in _staff_links(tournament, stage):
         assert f'href="{link}"' in hub

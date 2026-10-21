@@ -92,8 +92,7 @@ def _tournament_context(user, slug, is_region_admin):
         league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
 
     # Derived from rows already fetched; only a region admin costs an extra query.
-    # Mirrors core.scopes: can_edit_tournament (site/region/HOST) is narrower than
-    # can_enter_results, which also admits EDITOR.
+    # Mirrors core.scopes.can_edit_tournament (site/region admin or HOST).
     is_tournament_region_admin = (
         is_region_admin
         and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
@@ -103,7 +102,6 @@ def _tournament_context(user, slug, is_region_admin):
         or membership_role == TournamentMembership.Role.HOST
         or is_tournament_region_admin
     )
-    can_enter_results = can_edit_tournament or membership_role == TournamentMembership.Role.EDITOR
 
     # Skip the reviewer lookup when the tournament has no Rescue league to review in.
     rescue_league_ids = [lg.pk for lg in leagues if lg.league_type == League.Type.RESCUE]
@@ -116,9 +114,8 @@ def _tournament_context(user, slug, is_region_admin):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
-    soccer_results = any(
-        Cap.RESULTS_ENTER in lg.nav_caps for lg in leagues if lg.league_type == League.Type.SOCCER
-    )
+    # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
+    soccer_results = Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER)
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     if snapshot.everything:
@@ -130,10 +127,10 @@ def _tournament_context(user, slug, is_region_admin):
         is_reviewer = bool(snapshot.reviewed)
     staff_labels = snapshot.role_labels()
 
-    # Focus mode: role holders (staff grants, reviewers, linked referees) without host or
-    # editor rights see only the pages their roles need; everyone else keeps the full
+    # Focus mode: role holders (staff grants, reviewers, linked referees) without host
+    # rights see only the pages their roles need; everyone else keeps the full
     # (public) navigation.
-    focus = snapshot.scoped or (is_referee and not snapshot.everything and not snapshot.editor)
+    focus = snapshot.scoped or (is_referee and not snapshot.everything)
     any_caps = frozenset().union(*(lg.nav_caps for lg in leagues))
     for league in leagues:
         league.nav_visible = not focus or bool(league.nav_caps & WORK_CAPS)
@@ -153,7 +150,7 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_tournament_leagues": leagues,
         "nav_visible_leagues": [lg for lg in leagues if lg.nav_visible],
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
-        "nav_can_enter_results": can_enter_results or soccer_results,
+        "nav_can_enter_results": can_edit_tournament or soccer_results,
         "nav_can_edit_tournament": can_edit_tournament,
         "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps or can_edit_tournament,
         "nav_focus": focus,

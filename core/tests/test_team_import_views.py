@@ -45,12 +45,12 @@ def _flash(response):
 
 
 def test_upload_access(client_for, league):
-    assert_access(client_for, _url("team_import", league), anon=404, editor=403)
+    assert_access(client_for, _url("team_import", league), anon=404, scorer=403)
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
 
 
 def test_confirm_is_host_only(client_for, public_tournament, league):
-    assert_access(client_for, _url("team_import_confirm", league), method="post", editor=403)
+    assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
 
 
 @pytest.mark.parametrize(

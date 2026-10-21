@@ -38,7 +38,7 @@ def team(league):
 
 
 def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, editor=200)
+    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, scorer=200)
 
 
 def test_list_unknown_league_404s(client_for, league):
@@ -48,7 +48,7 @@ def test_list_unknown_league_404s(client_for, league):
 
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
-    [("anon", False, False), ("editor", True, False), ("host", True, True)],
+    [("anon", False, False), ("scorer", False, False), ("host", True, True)],
 )
 def test_list_gates_member_fields_and_host_chrome(
     client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
@@ -99,7 +99,7 @@ def test_list_all_public_anon_hides_member_fields(client_for, public_tournament,
 def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
     kwargs = {} if name == "team_create" else {"pk": team.pk}
     assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, editor=403, host=200
+        client_for, _url(name, league, **kwargs), anon="login", viewer=403, scorer=403, host=200
     )
 
 

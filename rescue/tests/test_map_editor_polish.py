@@ -21,6 +21,7 @@ from rescue.tests.test_views import (
     _member,
     _rescue_league,
     _run_stage,
+    _staff,
 )
 
 pytestmark = pytest.mark.django_db
@@ -132,8 +133,7 @@ def test_save_as_rejects_when_caller_cannot_edit_target_tournament(client):
     assert resp.status_code == 403
     body = resp.content.decode()
     assert (
-        "Only editors and hosts of the target tournament, its region admins "
-        "and site admins can save maps there."
+        "Only hosts of the target tournament, its region admins and site admins can save maps there."
     ) in body
     assert target_tournament.name not in body
     assert not RescueMap.objects.filter(stage=target_stage).exists()
@@ -176,7 +176,7 @@ def test_save_as_requires_host_not_just_editor(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.post(
         _save_as_url(tournament, stage.league, stage, map_),
@@ -210,7 +210,7 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
     RescueMapFactory(
         stage=stage, name="Map B", definition=_cms_map_definition(name="Map B"), is_finished=True
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.field_builder"))
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -231,7 +231,7 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
 def test_maps_pdf_export_empty_stage_returns_404_or_empty(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.field_builder"))
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     # No maps to export -- either a clean 404 or a 200 with zero pages is

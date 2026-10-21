@@ -4,7 +4,7 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-1">Users &amp; roles</h2>
 <p class="text-muted mb-3">
-  Roles are fixed. Each one belongs to a sport and is granted for every league of that sport or for one league.
+  Roles are fixed. Each one belongs to a sport and is granted for every league of that sport, for every league of one rescue sub-league (Line, Maze, Simulation), or for one league.
   {% if not is_host %}As a committee member you can grant your sport's other roles within your own scope.{% endif %}
 </p>
 
@@ -65,6 +65,23 @@
 
 <h3 class="h6">Staff roles</h3>
 {% if grant_rows %}
+  <div class="row g-2 mb-2" id="staff-filter" role="search" aria-label="Filter staff roles">
+    <div class="col-md-6">
+      <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email, role or scope" aria-label="Filter by email, role or scope">
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" id="staff-filter-sport" aria-label="Sport">
+        <option value="">All sports</option>
+        {% for sport in catalogue %}<option value="{{ sport.sport|lower }}">{{ sport.sport }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <select class="form-select" id="staff-filter-role" aria-label="Role">
+        <option value="">All roles</option>
+        {% for label in filter_roles %}<option value="{{ label }}">{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
   <div class="table-wrap mb-4">
   <table class="table table-sm align-middle stack" data-testid="staff-grants">
     <thead>
@@ -79,8 +96,8 @@
     </thead>
     <tbody>
       {% for row in grant_rows %}
-        <tr>
-          <td class="stack-title">{{ row.user.get_full_name|default:row.user.email }}{% if row.user.get_full_name %}<div class="small text-muted">{{ row.user.email }}</div>{% endif %}</td>
+        <tr data-sport="{{ row.role.sport }}" data-role="{{ row.role.label }}">
+          <td class="stack-title">{{ row.user.email }}</td>
           <td data-label="Role">{{ row.role.label }}</td>
           <td data-label="Sport">{{ row.role.sport|title }}</td>
           <td data-label="Scope">{{ row.scope }}</td>
@@ -100,7 +117,30 @@
       {% endfor %}
     </tbody>
   </table>
+  <p class="text-muted" id="staff-filter-empty" hidden>No staff role matches the filter.</p>
   </div>
+  <script>
+    (function () {
+      var text = document.getElementById("staff-filter-text");
+      var sport = document.getElementById("staff-filter-sport");
+      var role = document.getElementById("staff-filter-role");
+      var rows = document.querySelectorAll('[data-testid="staff-grants"] tbody tr');
+      var empty = document.getElementById("staff-filter-empty");
+      function apply() {
+        var needle = text.value.trim().toLowerCase();
+        var shown = 0;
+        rows.forEach(function (row) {
+          var match = (!needle || row.textContent.toLowerCase().indexOf(needle) !== -1)
+            && (!sport.value || row.dataset.sport === sport.value)
+            && (!role.value || row.dataset.role === role.value);
+          row.hidden = !match;
+          if (match) shown += 1;
+        });
+        empty.hidden = shown !== 0;
+      }
+      [text, sport, role].forEach(function (el) { el.addEventListener("input", apply); });
+    })();
+  </script>
 {% else %}
   <p class="text-muted">No staff roles granted yet.</p>
 {% endif %}
@@ -115,7 +155,7 @@
     {% for m in memberships %}
       <tr>
         <td class="stack-title">{{ m.user.email }}</td>
-        <td data-label="Access">{% if m.role == "host" %}Host — everything{% else %}Editor (legacy) — scores, maps, inspection in every sport{% endif %}</td>
+        <td data-label="Access">Host — everything</td>
         <td data-label="Source">Direct</td>
         <td class="text-end stack-actions" data-label="">
           {% if is_host and m.user_id != request.user.pk %}
@@ -154,7 +194,7 @@
           <h4 class="h6">{{ sport.sport }}</h4>
           <dl class="mb-0">
             {% for entry in sport.roles %}
-              <dt>{{ entry.role.label }}{% if entry.role.league_only %} <span class="pill mute">per league</span>{% endif %}</dt>
+              <dt>{{ entry.role.label }}{% if not entry.role.league_grants %} <span class="pill mute">all rescue or one sub-league</span>{% endif %}</dt>
               <dd class="mb-2">
                 <div>{{ entry.role.summary }}</div>
                 <div class="small text-muted">{{ entry.caps|join:" · " }}</div>

@@ -37,6 +37,7 @@ from rescue.tests.test_views import (
     _run_edit_url,
     _run_stage,
     _schedule_url,
+    _staff,
     _stage_create_url,
 )
 
@@ -52,8 +53,13 @@ def _assert_not_saved(response, field_id):
         assert f'<a href="#{field_id}" class="alert-link">' in html
 
 
-def _login(client, tournament, role=TournamentMembership.Role.HOST):
-    client.force_login(_member(tournament, role))
+def _login(client, tournament, role=None):
+    user = (
+        _member(tournament, TournamentMembership.Role.HOST)
+        if role is None
+        else _staff(tournament, role)
+    )
+    client.force_login(user)
 
 
 def test_line_map_editor_save(client):
@@ -94,7 +100,7 @@ def test_maze_map_editor_save(client):
 def test_schedule_generator(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.committee")
     response = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
     _assert_not_saved(response, "id_teams")
 
@@ -102,7 +108,7 @@ def test_schedule_generator(client):
 def test_schedule_csv_import(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.committee")
     upload = io.BytesIO(b"Round,Team\nR1,TeamA\n")
     upload.name = "bad.csv"
     response = client.post(
@@ -115,7 +121,7 @@ def test_simulation_judge(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.judge")
     response = client.post(
         _judge_url(tournament, stage.league, stage, run),
         {"score": "", "minutes": 1, "seconds": 0},
@@ -145,7 +151,7 @@ def test_stage_create(client):
 def test_map_list_create(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.map_designer")
     response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
     _assert_not_saved(response, "id_name")
     assert "This field is required." in response.content.decode()
@@ -155,7 +161,7 @@ def test_run_edit(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage)
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.committee")
     version = _edit_version(client, tournament, stage, run)
     response = client.post(
         _run_edit_url(tournament, stage.league, stage, run),
@@ -184,7 +190,7 @@ def test_technical_challenge_scores(client):
         stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
     )
     team = TeamFactory(league=league, name="Alpha")
-    _login(client, tournament, TournamentMembership.Role.EDITOR)
+    _login(client, tournament, "rescue.judge")
     response = client.post(
         reverse(
             "rescue:stage_technical_challenge",

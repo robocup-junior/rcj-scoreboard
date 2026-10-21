@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -34,17 +34,17 @@ def _audit(token):
 
 
 def test_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
-    editor_client, editor, match
+    scorer_client, scorer, match
 ):
-    live, raw = mint_editor_token(match)[:2]
-    consumed = mint_editor_token(match)[0]
-    expired = mint_editor_token(match)[0]
+    live, raw = mint_scorer_token(match)[:2]
+    consumed = mint_scorer_token(match)[0]
+    expired = mint_scorer_token(match)[0]
     MatchCapabilityToken.objects.filter(pk=consumed.pk).update(consumed_at=timezone.now())
     MatchCapabilityToken.objects.filter(pk=expired.pk).update(
         expires_at=timezone.now() - dt.timedelta(minutes=1)
     )
 
-    resp = editor_client.post(_url("match_referee_app_revoke", match))
+    resp = scorer_client.post(_url("match_referee_app_revoke", match))
 
     assert resp.status_code == 302
     assert resp["Location"] == _url("match_edit", match)
@@ -53,34 +53,34 @@ def test_post_revokes_live_and_consumed_tokens_skips_expired_and_audits(
     assert live.revoked_at is not None and consumed.revoked_at is not None
     assert expired.revoked_at is None
     entry = _audit(live).get()
-    assert (entry.actor_id, entry.action) == (editor.pk, LogEntry.Action.UPDATE)
+    assert (entry.actor_id, entry.action) == (scorer.pk, LogEntry.Action.UPDATE)
     assert "revoked_at" in entry.changes_dict
     assert not _audit(expired).exists()
     # The revoked link no longer authenticates.
-    detail = editor_client.get(
+    detail = scorer_client.get(
         reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
     )
     assert detail.status_code == 401
 
 
-def test_revoke_is_idempotent(editor_client, match):
-    token = mint_editor_token(match)[0]
+def test_revoke_is_idempotent(scorer_client, match):
+    token = mint_scorer_token(match)[0]
     url = _url("match_referee_app_revoke", match)
-    editor_client.post(url)
+    scorer_client.post(url)
     token.refresh_from_db()
     first = token.revoked_at
 
-    assert editor_client.post(url).status_code == 302
+    assert scorer_client.post(url).status_code == 302
     token.refresh_from_db()
     assert token.revoked_at == first
     assert _audit(token).count() == 1
 
 
 def test_revoke_access(client_for, match):
-    mint_editor_token(match)
+    mint_scorer_token(match)
     url = _url("match_referee_app_revoke", match)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, editor=302, host=302)
-    assert_access(client_for, url, method="get", editor=405)
+    assert_access(client_for, url, method="post", anon=404, viewer=404, scorer=302, host=302)
+    assert_access(client_for, url, method="get", scorer=405)
 
 
 @pytest.mark.parametrize(
@@ -94,10 +94,10 @@ def test_revoke_access(client_for, match):
     ],
 )
 def test_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
-    editor_client, match, kill, shown
+    scorer_client, match, kill, shown
 ):
     if kill != "no_token":
-        token = mint_editor_token(match)[0]
+        token = mint_scorer_token(match)[0]
         field = {
             "consumed": {"consumed_at": timezone.now()},
             "revoked": {"revoked_at": timezone.now()},
@@ -106,15 +106,15 @@ def test_revoke_button_offered_while_an_unrevoked_unexpired_token_exists(
         }[kill]
         MatchCapabilityToken.objects.filter(pk=token.pk).update(**field)
 
-    resp = editor_client.get(_url("match_edit", match))
+    resp = scorer_client.get(_url("match_edit", match))
 
     assert resp.status_code == 200
     assert (_url("match_referee_app_revoke", match).encode() in resp.content) is shown
 
 
-def test_revoke_button_survives_a_form_error_rerender(editor_client, match):
-    mint_editor_token(match)
-    resp = editor_client.post(
+def test_revoke_button_survives_a_form_error_rerender(scorer_client, match):
+    mint_scorer_token(match)
+    resp = scorer_client.post(
         _url("match_edit", match),
         {"version": match.version, "status": Match.Status.COMPLETED, "home_goals": ""},
     )

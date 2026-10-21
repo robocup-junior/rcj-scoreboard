@@ -7,16 +7,18 @@
 
 ## Idea
 
-Roles are fixed in code (`core/roles.py`); a host cannot invent one. Every view guards on a **capability** (`core.roles.Cap`), never on a role name, so the access matrix lives in one file. Each staff role belongs to one sport and is granted either for **every league of that sport** (also leagues created later) or for **one league** (`core.models.StaffGrant`).
+Roles are fixed in code (`core/roles.py`); a host cannot invent one. Every view guards on a **capability** (`core.roles.Cap`), never on a role name, so the access matrix lives in one file. Each staff role belongs to one sport and is granted for **every league of that sport**, for **every league of one rescue sub-league** (Line incl. Line Entry, Maze incl. Maze Entry, Simulation; from `RescueLeagueConfig.subleague`), or for **one league** (`core.models.StaffGrant.league` / `.subleague`). Sport-wide and sub-league grants also cover leagues created later.
 
 Who holds what:
 
 | Holder | Data | Capabilities |
 |---|---|---|
 | Site admin, region admin, host | unchanged | everything, every sport |
-| Legacy editor | `TournamentMembership(role=EDITOR)` | what it had before (`editor_caps`), plus read access to rescue rounds/fields |
-| Staff role | `StaffGrant(user, tournament, role, league?)` | the role's capabilities in its sport/league |
-| Document reviewer | `rescue.RescueDocumentReviewer` (per league) | review queue (assignments hang off that row) |
+| Staff role | `StaffGrant(user, tournament, role, league? / subleague?)` | the role's capabilities in its scope |
+| Document reviewer | `StaffGrant(role="rescue.reviewer")`, all rescue or one sub-league, mirrored into per-league `rescue.RescueDocumentReviewer` rows (`rescue.documents.sync_reviewer_rows`, also on league creation) | review queue; assignments hang off the per-league row |
+| Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
+
+**The tournament-wide EDITOR membership is removed** (D-ACCESS-00-1, option C). Migration `core/0026_remove_editor_membership` turns every EDITOR into a sport-wide Rescue judge plus a sport-wide Scorekeeper and deletes the row; it is one-way. Rights an editor had beyond scoring (rescue maps and schedules, team contacts, inspection) must be granted with the matching role. `TournamentMembership` now only holds hosts.
 | Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
 
 Any staff grant, reviewer grant or referee link makes a private tournament visible (D-ACCESS-03-1 option B: derived from links and grants, no extra membership row); internal pages still need their capability.
@@ -31,7 +33,7 @@ Any staff grant, reviewer grant or referee link makes a private tournament visib
 | Rescue judge | score runs (run edit, Line/Maze/Simulation judge, technical challenge); see the run list. No map or field pages: the judge screen shows the run's map |
 | Field builder | **read-only finished maps** (list, map view, JSON, PDF without drafts); drafts 404; rounds, fields and schedule read |
 | Map designer | create, edit, import, delete maps incl. drafts |
-| Document reviewer | the review queue and form of one league (My reviews) |
+| Document reviewer | the review queue and form (My reviews) in every rescue league, or every league of one sub-league; the per-league Reviewers page can still add a reviewer for one league |
 
 ### Soccer
 
@@ -49,12 +51,12 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 `/t/<slug>/staff/`, linked in the sidebar for anyone holding `staff.grant`.
 
 - Hosts and admins grant every role in any scope, and can add or remove hosts.
-- A committee member grants the **non-committee** roles of their own sport; sport-wide only if their own committee grant is sport-wide, else only in their league. They can revoke only what they could grant.
+- A committee member grants the **non-committee** roles of their own sport within their own scope: a sport-wide chair anywhere in the sport, a sub-league chair in that sub-league and its leagues, a one-league chair in that league. They can revoke only what they could grant.
 - Tournament-wide objects (rescue rounds and fields, the soccer referee roster) are changed only with a **sport-wide** grant (`CapabilityRequiredMixin.tournament_wide_caps`); a one-league committee member reads them but cannot change what other leagues use.
 - The grant form picks from accounts already working in this tournament or another tournament of its region, or takes any email ("Someone else"). One account can hold several roles (e.g. judge and document reviewer); its capabilities are the union.
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
 - The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email.
-- The panel also lists every grant with its source and the role catalogue generated from `core/roles.py`.
+- The panel also lists every grant with its scope and who granted it (people by email only), filterable by text, sport and role, and the role catalogue generated from `core/roles.py`.
 
 ## Focus mode (what a role holder sees)
 

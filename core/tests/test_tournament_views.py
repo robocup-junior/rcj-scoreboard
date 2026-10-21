@@ -67,7 +67,7 @@ class TestDashboard:
         [
             ("anon", False, False),
             ("viewer", False, False),
-            ("editor", False, True),
+            ("scorer", False, True),
             ("host", True, True),
         ],
     )
@@ -102,14 +102,14 @@ class TestDashboard:
         assert b'method="post"' in body
 
     @pytest.mark.parametrize("known", [True, False])
-    def test_jump_to_match(self, editor_client, public_tournament, stage, known):
+    def test_jump_to_match(self, scorer_client, public_tournament, stage, known):
         slug = public_tournament.slug
         match = MatchFactory(
             stage=stage,
             home_team=TeamFactory(league=stage.league),
             away_team=TeamFactory(league=stage.league),
         )
-        response = editor_client.post(
+        response = scorer_client.post(
             reverse("soccer:dashboard_jump_to_match", kwargs={"slug": slug}),
             {"code": match.code if known else "NOPE#1:01"},
         )
@@ -224,7 +224,7 @@ class TestTournamentUpdateView:
         return f"/t/{tournament.slug}/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
@@ -277,7 +277,7 @@ class TestScheduleSettingsView:
         return f"/t/{tournament.slug}/schedule/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -348,9 +348,9 @@ class TestTournamentDeleteView:
         return f"/t/{tournament.slug}/delete/"
 
     def test_access(self, client_for, tournament, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=404, scorer=403, host=200)
         confirm = {"confirm_slug": tournament.slug}
-        assert_access(client_for, url, method="post", data=confirm, viewer=404, editor=403)
+        assert_access(client_for, url, method="post", data=confirm, viewer=404, scorer=403)
         assert Tournament.objects.filter(pk=tournament.pk).exists()
 
     def test_host_deletes_with_typed_slug_and_delete_is_audited(

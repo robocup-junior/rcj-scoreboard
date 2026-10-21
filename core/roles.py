@@ -3,16 +3,13 @@
 Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
 :class:`Cap`, never on a role name, and a host can only hand out roles from this
 list. Every staff role belongs to one sport and is granted either sport-wide or for
-one league of that sport (:class:`core.models.StaffGrant`).
+one league of that sport, or (rescue) for every league of one sub-league such as
+all Simulation leagues (:class:`core.models.StaffGrant`).
 
-Who holds what, outside this list:
-
-* Site admins, region admins of the tournament's region and tournament hosts hold
-  every capability in every sport.
-* The legacy tournament-wide ``EDITOR`` membership keeps its old meaning through
-  :func:`editor_caps` (#280: "existing host and editor rows keep their meaning").
-* ``rescue.reviewer`` is stored as ``rescue.RescueDocumentReviewer`` (one league),
-  because review assignments hang off that row.
+Who holds what, outside this list: site admins, region admins of the tournament's
+region and tournament hosts hold every capability in every sport. The old
+tournament-wide EDITOR membership is gone (migration ``core/0026``): it became a
+sport-wide Rescue judge plus a sport-wide Scorekeeper.
 """
 
 from dataclasses import dataclass
@@ -97,7 +94,7 @@ class Role:
     summary: str  # one line for the Users & roles panel
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
-    league_only: bool = False  # cannot be granted sport-wide
+    league_grants: bool = True  # False: only for a whole sport or a rescue sub-league
 
     def __post_init__(self):
         foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
@@ -151,9 +148,10 @@ ROLES: dict[str, Role] = {
             "rescue.reviewer",
             Sport.RESCUE,
             "Document reviewer",
-            "Reviews the team documents assigned to them in one league (My reviews).",
+            "Reviews the team documents assigned to them (My reviews).",
             frozenset({Cap.RESCUE_DOCS_REVIEW}),
-            league_only=True,
+            # Reviewers get documents from several leagues, so one grant covers them all.
+            league_grants=False,
         ),
         Role(
             "soccer.committee",
@@ -188,33 +186,18 @@ ROLES: dict[str, Role] = {
     ]
 }
 
-# The reviewer role lives in rescue.RescueDocumentReviewer; every other role in StaffGrant.
 REVIEWER_ROLE = "rescue.reviewer"
-GRANT_ROLE_CHOICES = [(r.key, r.label) for r in ROLES.values() if r.key != REVIEWER_ROLE]
 
-# What the legacy tournament-wide EDITOR membership could do before roles existed:
-# soccer fixtures stayed host-only, while rescue editors could build schedules and maps.
-_EDITOR_BASE = frozenset(
-    {Cap.TEAMS_PII_VIEW, Cap.SCHEDULE_VIEW, Cap.RESULTS_ENTER, Cap.RANKING_VIEW_UNDISCLOSED}
-)
-_EDITOR_CAPS_BY_SPORT = {
-    Sport.RESCUE: _EDITOR_BASE
-    | {
-        Cap.SCHEDULE_EDIT,
-        Cap.RESCUE_FIELDS_VIEW,
-        Cap.RESCUE_MAPS_VIEW_READY,
-        Cap.RESCUE_MAPS_VIEW_DRAFTS,
-        Cap.RESCUE_MAPS_EDIT,
-    },
-    Sport.SOCCER: _EDITOR_BASE | {Cap.SOCCER_INSPECT},
+# Rescue sub-leagues a grant can cover ("all Simulation leagues"), keyed like
+# StaffGrant.subleague; a league's group comes from rescue.RescueLeagueConfig.subleague.
+RESCUE_GROUPS: dict[str, str] = {"line": "Line", "maze": "Maze", "simulation": "Simulation"}
+RESCUE_GROUP_OF: dict[str, str] = {
+    "line": "line",
+    "line_entry": "line",
+    "maze": "maze",
+    "maze_entry": "maze",
+    "simulation": "simulation",
 }
-
-
-def editor_caps(sport: str | None = None) -> frozenset[Cap]:
-    """The legacy EDITOR's capabilities in ``sport`` (``None``: in any sport)."""
-    if sport is None:
-        return frozenset().union(*_EDITOR_CAPS_BY_SPORT.values())
-    return _EDITOR_CAPS_BY_SPORT.get(sport, _EDITOR_BASE)
 
 
 def roles_for_sport(sport: str) -> list[Role]:

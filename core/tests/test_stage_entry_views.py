@@ -74,16 +74,16 @@ def frozen_entry(stage):
 )
 def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
     url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, editor=403)
+    assert_access(client_for, url, method=method, anon="login", viewer=403, scorer=403)
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.ACTIVE
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, editor=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
+@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
@@ -360,7 +360,7 @@ def _add_match(stage):
         ("host", _no_seed_source),
         ("host", _make_round_robin),
         ("host", _add_match),
-        ("editor", None),
+        ("scorer", None),
     ],
 )
 def test_populate_button_hidden(client_for, se_target, role, tweak):
@@ -375,7 +375,7 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
     [
         ("host", 4, False, True),
         ("host", 1, True, False),
-        ("editor", 4, False, False),
+        ("scorer", 4, False, False),
         ("host", 0, False, False),
     ],
 )

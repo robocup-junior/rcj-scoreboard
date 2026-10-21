@@ -8,17 +8,12 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import reverse
 
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
 from soccer.api.auth import authenticate_capability_token
 from soccer.models import MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -56,10 +51,8 @@ def _assigned_user(match, role="main"):
 def _make_user(kind, match):
     """A caller of the given kind relative to ``match``."""
     tournament = match.stage.league.tournament
-    if kind == "editor":
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-        return user
+    if kind == "scorer":
+        return make_scorer(tournament)
     if kind == "assigned":
         return _assigned_user(match)
     if kind == "unassigned_referee":
@@ -95,7 +88,7 @@ def _mint_url(match):
 @pytest.mark.parametrize(
     ("kind", "allowed"),
     [
-        ("editor", True),
+        ("scorer", True),
         ("assigned", True),
         ("unassigned_referee", False),
         ("other_match_referee", False),
@@ -124,7 +117,7 @@ def test_revoked_assigned_referee_cannot_edit(match, revoke):
 
 @pytest.mark.parametrize(
     ("kind", "status"),
-    [("assigned", 200), ("editor", 200), ("unassigned_referee", 403), ("plain", 403)],
+    [("assigned", 200), ("scorer", 200), ("unassigned_referee", 403), ("plain", 403)],
 )
 def test_edit_view_access(client, match, kind, status):
     client.force_login(_make_user(kind, match))

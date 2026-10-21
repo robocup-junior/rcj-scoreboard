@@ -443,11 +443,10 @@ class RescueDocumentReviewer(models.Model):
     (``routes/api/document.js`` gates on ``auth.authCompetitionRole(req.user,
     ..., "INTERVIEW")``; ``routes/api/ranking.js:710-712`` reads the same
     role to decide who counts as an "authorized" reviewer for
-    ``getDocumentScore``). Scoreboard's ``TournamentMembership.Role`` is
-    HOST/EDITOR only and shared with soccer -- adding a third role there is
-    out of scope for this slice, so this is a rescue-local lightweight
-    grant table instead, the same shape as ``core.RegionAdmin`` for
-    regions."""
+    ``getDocumentScore``). Review assignments hang off this per-league row.
+    A ``core.StaffGrant`` reviewer role (all rescue, or one sub-league) is
+    mirrored into these rows by :func:`sync_reviewer_rows`; the per-league
+    Reviewers page writes them directly."""
 
     user = models.ForeignKey(
         "core.User", on_delete=models.CASCADE, related_name="rescue_document_reviewer_grants"
@@ -466,6 +465,58 @@ class RescueDocumentReviewer(models.Model):
 
     def __str__(self):
         return f"{self.user} reviews {self.league}"
+
+
+def _reviewer_grant_leagues(grant, rescue_leagues, groups) -> set[int]:
+    """League ids one reviewer ``core.StaffGrant`` covers."""
+    if grant.subleague:
+        return {pk for pk in rescue_leagues if groups.get(pk) == grant.subleague}
+    return set(rescue_leagues)
+
+
+def sync_reviewer_rows(tournament, *, revoked=None) -> None:
+    """Keep a ``RescueDocumentReviewer`` row in every league a reviewer grant covers.
+
+    Called after a reviewer grant is added, after a rescue league is created, and
+    (with ``revoked``, already deleted) after a grant is removed: rows in leagues the
+    revoked grant covered and no remaining grant of that user covers are deleted,
+    together with their review assignments.
+    """
+    from core.models import League, StaffGrant
+    from core.roles import REVIEWER_ROLE
+    from core.scopes import rescue_league_groups
+
+    rescue_leagues = set(
+        League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE).values_list(
+            "pk", flat=True
+        )
+    )
+    groups = rescue_league_groups(tournament=tournament)
+    covered: dict[int, set[int]] = {}
+    for grant in StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE):
+        covered.setdefault(grant.user_id, set()).update(
+            _reviewer_grant_leagues(grant, rescue_leagues, groups)
+        )
+    existing = set(
+        RescueDocumentReviewer.objects.filter(league_id__in=rescue_leagues).values_list(
+            "user_id", "league_id"
+        )
+    )
+    RescueDocumentReviewer.objects.bulk_create(
+        [
+            RescueDocumentReviewer(user_id=user_id, league_id=league_id)
+            for user_id, league_ids in covered.items()
+            for league_id in league_ids
+            if (user_id, league_id) not in existing
+        ]
+    )
+    if revoked is not None:
+        dropped = _reviewer_grant_leagues(revoked, rescue_leagues, groups) - covered.get(
+            revoked.user_id, set()
+        )
+        RescueDocumentReviewer.objects.filter(
+            user_id=revoked.user_id, league_id__in=dropped
+        ).delete()
 
 
 class RescueDocumentReview(models.Model):

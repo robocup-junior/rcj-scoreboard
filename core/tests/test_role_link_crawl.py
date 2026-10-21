@@ -26,12 +26,9 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.tests.factories import (
-    RescueDocumentReviewerFactory,
-    RescueMapFactory,
-    RescueRunFactory,
-)
+from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -91,8 +88,12 @@ def _membership(role):
 
 
 def _reviewer(world):
+    """A rescue-wide reviewer grant, mirrored into per-league reviewer rows."""
+    from rescue.documents import sync_reviewer_rows
+
     user = UserFactory()
-    RescueDocumentReviewerFactory(user=user, league=world["rl"])
+    StaffGrant.objects.create(user=user, tournament=world["tournament"], role="rescue.reviewer")
+    sync_reviewer_rows(world["tournament"])
     return user
 
 
@@ -115,7 +116,7 @@ CALLERS = {
     "reviewer": _reviewer,
     "referee": _referee,
     "host": _membership(TournamentMembership.Role.HOST),
-    "editor": _membership(TournamentMembership.Role.EDITOR),
+    "former editor (judge + scorekeeper)": lambda world: make_scorer(world["tournament"]),
     "signed-in, no role": lambda world: UserFactory(),
 }
 

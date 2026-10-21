@@ -20,7 +20,6 @@ from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import (
     RegionAdminFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
 )
 from rescue.models import RescueDocumentReviewer, RescueReviewBlock
@@ -29,7 +28,7 @@ from rescue.tests.factories import (
     RescueReviewBlockFactory,
     RescueReviewQuestionFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -264,7 +263,7 @@ def test_review_config_failed_raw_editor_save_stays_in_raw_editor(client):
 def test_review_config_editor_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_review_config_url(tournament, league))
     assert resp.status_code == 403
@@ -273,7 +272,7 @@ def test_review_config_editor_forbidden(client):
 def test_review_config_editor_forbidden_post(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.post(
         _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
@@ -384,14 +383,11 @@ def test_reviewer_roster_referee_without_account_listed_as_unlinked_not_in_roste
     assert resp.context["roster"][0]["user"] == host_user
 
 
-def test_reviewer_roster_combines_membership_and_referee_roles_for_same_user(client):
+def test_reviewer_roster_combines_staff_and_referee_roles_for_same_user(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     host_user = _member(tournament, TournamentMembership.Role.HOST)
-    combined_user = UserFactory()
-    TournamentMembershipFactory(
-        user=combined_user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
+    combined_user = _staff(tournament, "rescue.judge")
     referee = RefereeFactory(tournament=tournament, user=combined_user)
     RefereeLeagueEligibilityFactory(referee=referee, league=league)
     client.force_login(host_user)
@@ -402,7 +398,7 @@ def test_reviewer_roster_combines_membership_and_referee_roles_for_same_user(cli
     assert len(matching_rows) == 1
     role_label = matching_rows[0]["role_label"]
     assert "Referee" in role_label
-    assert "Editor" in role_label
+    assert "Rescue judge" in role_label
 
 
 # ---------------------------------------------------------------------------
