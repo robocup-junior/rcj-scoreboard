@@ -4,7 +4,6 @@ import copy
 import csv
 import io
 import json
-import zoneinfo
 from datetime import datetime
 
 from django.contrib import messages
@@ -50,6 +49,7 @@ from rescue.forms import (
     RescueStageForm,
     normalize_line_map_definition,
     normalize_maze_map_definition,
+    tournament_tz,
 )
 from rescue.map_render import compose_scoresheet_page, render_line_map_png, render_maze_map_png
 from rescue.models import (
@@ -66,15 +66,6 @@ from rescue.run_writes import lock_run, run_version
 from rescue.schedule_generator import generate_schedule
 
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
-
-
-def _tournament_tz(tournament):
-    """The tournament's configured timezone, falling back to UTC for a
-    corrupted/invalid value -- mirrors soccer.views' fallback."""
-    try:
-        return zoneinfo.ZoneInfo(tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError:
-        return zoneinfo.ZoneInfo("UTC")
 
 
 def _require_rescue_league(league):
@@ -870,7 +861,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             ctx = self.get_context_data(csv_form=form, tab="csv")
             return self.render_to_response(ctx, status=400)
 
-        tz = _tournament_tz(self.tournament)
+        tz = tournament_tz(self.tournament)
         preview = []
         errors = []
         for i, row in enumerate(reader, start=2):

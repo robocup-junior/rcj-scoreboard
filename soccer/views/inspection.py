@@ -16,7 +16,6 @@ from core.mixins import (
     EditorRequiredMixin,
     HostRequiredMixin,
     LeagueScopedMixin,
-    TournamentScopedMixin,
 )
 from core.models import Team
 from core.nav import safe_next_url
@@ -365,7 +364,7 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         return self.redirect_to_robot()
 
 
-class _ModuleFormView(EditorRequiredMixin, TournamentScopedMixin, View):
+class _ModuleFormView(EditorRequiredMixin, View):
     """GET renders ``ModuleForm`` for ``module``; POST saves it, surfacing a duplicate MAC."""
 
     template_name = None
@@ -431,7 +430,7 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
         return super().get_context_data(next_url=safe_next_url(self.request), **kwargs)
 
 
-class ModuleDeleteView(EditorRequiredMixin, TournamentScopedMixin, View):
+class ModuleDeleteView(EditorRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
         messages.success(request, "Module deleted.")

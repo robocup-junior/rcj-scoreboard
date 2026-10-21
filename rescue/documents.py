@@ -41,7 +41,6 @@ produced it.
 """
 
 import json
-import logging
 import secrets
 from uuid import uuid4
 
@@ -62,9 +61,8 @@ from core.mixins import HostRequiredMixin, LeagueScopedMixin, TournamentScopedMi
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
 from core.scopes import can_edit_tournament
+from rescue.models import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
-
-logger = logging.getLogger(__name__)
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th
 #: source type) is review-only and deliberately not accepted here -- config
@@ -346,24 +344,8 @@ class RescueDocumentFile(models.Model):
 @receiver(post_delete, sender=RescueDocumentFile)
 def _delete_rescue_document_file(sender, instance, **kwargs):
     """Remove the storage object when a RescueDocumentFile row is deleted
-    (including the delete+recreate upsert on re-upload below). Mirrors
-    ``rescue.cabinet._delete_cabinet_file`` / ``soccer.models.
-    _delete_robot_photo_file`` exactly -- storage delete deferred to
-    ``transaction.on_commit`` so a rollback never orphans a file for a row
-    that ends up restored; storage errors are logged, not raised."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete rescue document file %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    (including the delete+recreate upsert on re-upload below)."""
+    delete_storage_file_on_commit(instance.file, "rescue document file")
 
 
 def rescue_document_answer_image_path(instance, filename):
@@ -419,20 +401,7 @@ class RescueDocumentAnswerImage(models.Model):
 
 @receiver(post_delete, sender=RescueDocumentAnswerImage)
 def _delete_rescue_document_answer_image(sender, instance, **kwargs):
-    """Mirrors ``_delete_rescue_document_file`` above exactly."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete rescue document answer image %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.file, "rescue document answer image")
 
 
 class RescueDocumentReviewer(models.Model):

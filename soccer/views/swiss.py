@@ -46,10 +46,6 @@ class NextRoundPlan(ActionPlan):
     top_standings: list[_StandingsLine] = field(default_factory=list)
 
     @property
-    def can_generate(self) -> bool:
-        return self.can_run
-
-    @property
     def top_standings_has_results(self) -> bool:
         """Hide the preview before any result: every team would read ``0 pts``."""
         return any(row.points > 0 for row in self.top_standings)

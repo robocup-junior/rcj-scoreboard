@@ -49,7 +49,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.mixins import HostRequiredMixin
 from core.models import League, Team
 from core.scopes import can_edit_tournament
 from rescue.portal import TeamPortalMixin
@@ -323,7 +323,7 @@ class RescueReservationSlotForm(forms.ModelForm):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationListView(HostRequiredMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a reservation targets
     leagues/teams via M2M, same reasoning as ``RescueSurveyListView``)
     list of reservations, plus a name-only create form that mints a blank
@@ -361,7 +361,7 @@ class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, Templa
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueReservationEditView(HostRequiredMixin, View):
     """See ``RescueReservationBuilderForm``'s docstring for the "both
     targets empty means invisible, not everyone" note."""
 
@@ -402,7 +402,7 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
 EDIT_SLOT_AUTO_ID = "id_edit_%s"
 
 
-class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationSlotsView(HostRequiredMixin, TemplateView):
     """Slot list for one reservation with an inline "add slot" form
     (mirrors ``RescueRoundListView``/``RescueFieldListView``'s add-form
     shape) plus in-place row editing: ``?edit_slot=<pk>`` swaps that row
@@ -494,7 +494,7 @@ class RescueReservationSlotDeleteView(HostRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationBookingsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationBookingsView(HostRequiredMixin, TemplateView):
     """Read-only per-slot roster. The source's closest equivalent
     (``PUT /admin/:competitionId/:resvId``, ``routes/api/reservation.js``
     lines 277-331) lets a host wholesale-overwrite one slot's ``booked``

@@ -12,11 +12,12 @@ Scope decisions (see the CMS migration plan, Phase 3a, Decisions D2/D3):
   stage is the natural owner of its maps in the target model.
 """
 
+import logging
 import secrets
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
@@ -357,6 +358,30 @@ class RescueRankingConfig(models.Model):
         super().clean()
         if self.stage_id:
             _validate_run_stage(self.stage)
+
+
+logger = logging.getLogger(__name__)
+
+
+def delete_storage_file_on_commit(field_file, label):
+    """Delete ``field_file``'s storage object once the current transaction
+    commits, for the rescue ``post_delete`` file receivers. Mirrors
+    ``soccer.models._delete_robot_photo_file``: Django never deletes
+    FieldFile storage objects on row deletion, deferring to ``on_commit``
+    means a rolled-back delete never orphans a restored row's file, and
+    storage errors are logged, not raised (an orphaned file is the benign
+    failure mode)."""
+    if not field_file:
+        return
+    storage, name = field_file.storage, field_file.name
+
+    def _delete_file():
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.warning("Failed to delete %s %r from storage", label, name, exc_info=True)
+
+    transaction.on_commit(_delete_file)
 
 
 # Cabinet feature — model physically lives in rescue/cabinet.py (alongside

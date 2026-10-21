@@ -28,12 +28,10 @@ pattern) instead of the source's three-different-route ad hoc
 ``TeamCabinetDownloadView``.
 """
 
-import logging
-
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import models
 from django.db.models import Count, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -41,11 +39,10 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.mixins import HostRequiredMixin
 from core.models import League, Team
+from rescue.models import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin
-
-logger = logging.getLogger(__name__)
 
 
 def cabinet_file_path(instance, filename):
@@ -147,26 +144,10 @@ class CabinetFile(models.Model):
 def _delete_cabinet_file(sender, instance, **kwargs):
     """Remove the storage object when a CabinetFile row is deleted.
 
-    Mirrors ``soccer.models._delete_robot_photo_file`` exactly: Django
-    never deletes FieldFile storage objects on model deletion, and rows
-    are deleted through more paths than the UI (Django admin, FK
-    cascades from League/Team/Tournament). The storage delete is
-    deferred to ``transaction.on_commit`` so a delete inside a
-    transaction that later rolls back never orphans a file for a row
-    that ends up restored; storage errors are logged, not raised (an
-    orphaned file is the benign failure mode).
+    Rows are deleted through more paths than the UI (Django admin, FK
+    cascades from League/Team/Tournament), hence a signal receiver.
     """
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning("Failed to delete cabinet file %r from storage", name, exc_info=True)
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.file, "cabinet file")
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +167,7 @@ from rescue.forms import CabinetFileUploadForm  # noqa: E402, I001
 # ---------------------------------------------------------------------------
 
 
-class CabinetBrowseView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class CabinetBrowseView(HostRequiredMixin, TemplateView):
     """Tournament-wide folder picker: one card per league, one card per
     team -- mirrors the source's two-grid ``admin.pug`` cabinet page.
 
@@ -213,7 +194,7 @@ class CabinetBrowseView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         return ctx
 
 
-class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class CabinetFolderView(HostRequiredMixin, TemplateView):
     """One league's or one team's Cabinet folder: file list (size/
     uploader/date), upload (multipart POST), delete (POST).
 
@@ -302,7 +283,7 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
 
 
-class CabinetServeView(HostRequiredMixin, TournamentScopedMixin, View):
+class CabinetServeView(HostRequiredMixin, View):
     """Stream a Cabinet file to a host. Mirrors RobotPhotoServeView: a
     direct MEDIA_URL link would bypass authorization entirely, and
     production has no media route outside DEBUG.

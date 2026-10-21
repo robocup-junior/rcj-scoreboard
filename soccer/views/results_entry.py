@@ -9,7 +9,7 @@ from operator import attrgetter
 
 from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.generic import View
 
@@ -29,6 +29,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.views.match_edit import MatchMixin
 
 
 class DashboardJumpToMatchView(EditorRequiredMixin, View):
@@ -160,16 +161,12 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         ]
 
 
-class MatchResultJSONView(EditorRequiredMixin, View):
+class MatchResultJSONView(MatchMixin, EditorRequiredMixin, View):
     """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
 
     def post(self, request, *args, **kwargs):
-        match = get_object_or_404(
-            Match.objects.select_related("stage__league__tournament"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
-        edit_url = self.url("soccer:match_edit", code=match.code)
+        match = self.get_match()
+        edit_url = self.edit_url(match)
         if match.status != Match.Status.SCHEDULED:
             return JsonResponse(
                 {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409

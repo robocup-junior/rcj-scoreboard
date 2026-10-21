@@ -48,7 +48,7 @@ DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d
 
 def tournament_tz(tournament):
     """The tournament's configured timezone, falling back to UTC for a
-    corrupted/invalid value -- same as ``rescue.views._tournament_tz``."""
+    corrupted/invalid value."""
     try:
         return zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError:

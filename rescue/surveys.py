@@ -68,8 +68,6 @@ qualifying full submission *unless* ``allow_reedit``, at which point the
 lock is permanently a no-op and every future submission stays writable.
 """
 
-import logging
-
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -80,13 +78,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.mixins import HostRequiredMixin
 from core.models import Team
 from core.scopes import can_edit_tournament
 from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
+from rescue.models import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin
-
-logger = logging.getLogger(__name__)
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
 SURVEY_QUESTION_TYPES = frozenset(
@@ -320,23 +317,8 @@ class SurveyFileAnswer(models.Model):
 def _delete_survey_file_answer(sender, instance, **kwargs):
     """Remove the storage object when a SurveyFileAnswer row is deleted
     (including the delete+recreate upsert on re-upload, and the host
-    "delete this team's answer" action). Mirrors
-    ``rescue.documents._delete_rescue_document_file`` exactly -- storage
-    delete deferred to ``transaction.on_commit``, errors logged not
-    raised."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete survey file answer %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    "delete this team's answer" action)."""
+    delete_storage_file_on_commit(instance.file, "survey file answer")
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +334,7 @@ def _delete_survey_file_answer(sender, instance, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueSurveyListView(HostRequiredMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a survey targets leagues/
     teams via M2M) list of surveys, plus a name-only create form that
     mints a blank Survey and redirects straight into the builder."""
@@ -389,7 +371,7 @@ class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateVie
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueSurveyBuilderView(HostRequiredMixin, View):
     """See this module's docstring for the "raw JSON textarea, not
     drag-and-drop" simplification note (same as RescueDocumentConfigView)."""
 
@@ -425,7 +407,7 @@ class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueSurveyAnswersView(HostRequiredMixin, TemplateView):
     """One row per team targeted by the survey (including teams that
     haven't answered yet, matching the source's "see who hasn't responded"
     purpose), one column per non-``explanationOnly`` question, plus a
@@ -498,7 +480,7 @@ class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, Template
         return cells
 
 
-class RescueSurveyFileServeView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueSurveyFileServeView(HostRequiredMixin, View):
     """Stream one team's survey file answer to a host. Mirrors
     ``rescue.cabinet.CabinetServeView``: a direct MEDIA_URL link would
     bypass authorization, and production has no media route outside

@@ -110,7 +110,7 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             next_round_actionable=(
                 is_host
                 and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_generate
+                and build_next_round_plan(stage).can_run
             ),
             **kwargs,
         )

@@ -5,6 +5,7 @@ from django import forms
 from django.db import transaction
 
 from core.forms import TIMEZONE_CHOICES
+from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
     SOCCER_POINTS_LOSS_DEFAULT,
@@ -340,8 +341,10 @@ class StageForm(forms.ModelForm):
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
 
-class StageEntryForm(forms.ModelForm):
+class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
     """One StageEntry on the required ``stage``; ``team`` is fixed once the entry exists."""
+
+    pinned_field = "stage"
 
     class Meta:
         model = StageEntry
@@ -351,7 +354,6 @@ class StageEntryForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if stage is None:
             raise TypeError("StageEntryForm requires stage=")
-        self._stage = stage
         self.instance.stage = stage
 
         qs = Team.objects.filter(league=stage.league)
@@ -362,20 +364,6 @@ class StageEntryForm(forms.ModelForm):
         # Dropped (not disabled) so a tampered POST cannot swap the team.
         if self.instance.pk is not None:
             self.fields.pop("team", None)
-
-    def validate_unique(self):
-        # ``stage`` is not a form field, so Django would skip the (stage, team)
-        # checks; put it back in scope so duplicates are form errors.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("stage")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
 
 
 class ScheduleTemplateForm(forms.ModelForm):
