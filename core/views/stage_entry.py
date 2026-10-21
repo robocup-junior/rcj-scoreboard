@@ -57,6 +57,7 @@ def _populate_gate(stage, *, can_edit):
 
 class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
     required_caps = Cap.LEAGUE_CONFIGURE
+    pk_url_kwarg = "eid"
 
     def list_url(self):
         return self.url("tournament:entry_list")

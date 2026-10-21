@@ -36,13 +36,23 @@ def _entry_log(entry, action):
     return LogEntry.objects.filter(content_type=ct, object_pk=str(entry.pk), action=action)
 
 
+def _burn_entry_id(league):
+    """With entry.pk == stage.pk a view reading the wrong URL kwarg still passes."""
+    burnt = StageEntryFactory(stage=StageFactory(league=league))
+    burnt.delete()
+    burnt.team.delete()
+    burnt.stage.delete()
+
+
 @pytest.fixture
 def entry(stage):
+    _burn_entry_id(stage.league)
     return StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name="Entered"))
 
 
 @pytest.fixture
 def frozen_entry(stage):
+    _burn_entry_id(stage.league)
     return StageEntryFactory(stage=stage, frozen_at=FROZEN)
 
 
