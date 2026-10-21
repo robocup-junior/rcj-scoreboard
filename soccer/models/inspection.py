@@ -1,19 +1,16 @@
 """Robot inspection: league profile, robots, modules, daily records, photos."""
 
-import logging
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
-from django.db import models, transaction
+from django.db import models
 from django.db.models.functions import Upper
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from core.models import League, Team, Tournament
+from core.storage import delete_storage_file_on_commit
 from soccer.inspection import MAC_PATTERN, normalize_mac
-
-logger = logging.getLogger(__name__)
 
 
 class LeagueInspectionProfile(models.Model):
@@ -253,14 +250,4 @@ class RobotPhoto(models.Model):
 @receiver(post_delete, sender=RobotPhoto)
 def _delete_robot_photo_file(sender, instance, **kwargs):
     """Delete the storage object after the row delete commits (Django never does this itself)."""
-    if not instance.image:
-        return
-    storage, name = instance.image.storage, instance.image.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning("Failed to delete robot photo file %r from storage", name, exc_info=True)
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.image, "robot photo file")

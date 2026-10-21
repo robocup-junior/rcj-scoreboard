@@ -1,14 +1,13 @@
 """Forms for Rescue-specific tournament workflows."""
 
 import json
-import zoneinfo
 from datetime import timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from core.models import League, Stage, Team
+from core.models import League, Stage, Team, tournament_tz
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,
@@ -44,15 +43,6 @@ from rescue.surveys import Survey, validate_questions_shape
 #: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
 #: accepted for hand-written/CSV-style input.
 DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
-
-
-def tournament_tz(tournament):
-    """The tournament's configured timezone, falling back to UTC for a
-    corrupted/invalid value."""
-    try:
-        return zoneinfo.ZoneInfo(tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError:
-        return zoneinfo.ZoneInfo("UTC")
 
 
 class TournamentDateTimeField(forms.DateTimeField):

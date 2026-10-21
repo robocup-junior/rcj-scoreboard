@@ -41,7 +41,7 @@ from django.views.generic import TemplateView, View
 
 from core.mixins import HostRequiredMixin
 from core.models import League, Team
-from rescue.models import delete_storage_file_on_commit
+from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin
 
 

@@ -12,12 +12,6 @@ def user(db):
 
 
 @pytest.fixture
-def authenticated_client(client, user):
-    client.force_login(user)
-    return client
-
-
-@pytest.fixture
 def admin_user(db):
     from django.contrib.auth import get_user_model
 

@@ -206,34 +206,31 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
-    """Tile-by-tile judge scoring for one Rescue Line run.
+class JudgeRunViewBase(EditorRequiredMixin, StageScopedMixin, View):
+    """Shared GET/POST plumbing of the Line and Maze judge views.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
     (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
+    Subclasses set ``template_name``/``judge_url_name`` and implement
+    ``_get_stage``, ``_score`` and ``_context``.
     """
 
-    template_name = "rescue/judge_line.html"
+    judge_url_name: str
 
-    def _get_stage(self):
-        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.stage)))
-
-    def _get_run(self, stage):
-        return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def _judge_url_kwargs(self, stage, run):
-        return {
-            "slug": self.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        }
+    def _judge_redirect(self, stage, run):
+        return redirect(
+            self.judge_url_name,
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            run_pk=run.pk,
+        )
 
     def get(self, request, *args, **kwargs):
         stage = self._get_stage()
-        run = self._get_run(stage)
+        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
         return render(request, self.template_name, self._context(stage, run))
 
     def post(self, request, *args, **kwargs):
@@ -244,19 +241,46 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             messages.error(request, "This run is locked and can no longer be judged.")
-            return redirect(
-                "rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, locked.run)
-            )
+            return self._judge_redirect(stage, locked.run)
 
-    def _score(self, request, stage, run):
-        """Score ``run`` (row-locked by the caller) from the posted judge log."""
+    def _load_payload(self, request):
+        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
         try:
             payload = json.loads(request.POST.get("judge_log_json") or "{}")
         except TypeError, ValueError:
-            payload = None
-        if not isinstance(payload, dict):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def _save_scored(self, request, stage, run, *, judge_log, raw_score, score):
+        run.judge_log = judge_log
+        run.raw_score = raw_score
+        run.score = score
+        run.status = RescueRun.Status.SCORED
+        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
+        messages.success(request, "Run scored.")
+        return redirect(
+            "rescue:stage_runs",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+        )
+
+
+class RescueRunJudgeLineView(JudgeRunViewBase):
+    """Tile-by-tile judge scoring for one Rescue Line run."""
+
+    template_name = "rescue/judge_line.html"
+    judge_url_name = "rescue:stage_run_judge_line"
+
+    def _get_stage(self):
+        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.stage)))
+
+    def _score(self, request, stage, run):
+        """Score ``run`` (row-locked by the caller) from the posted judge log."""
+        payload = self._load_payload(request)
+        if payload is None:
             messages.error(request, "Judge log was not valid JSON.")
-            return redirect("rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
 
         definition = normalize_line_map_definition(run.map.definition or {}, instance=run.map)
         path = build_line_path_tiles(definition, entry_rules=_is_line_entry(stage.league))
@@ -264,7 +288,7 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
             scored_by_index = _clean_scored_tiles(payload.get("tiles"), path)
         except InvalidJudgeLog:
             messages.error(request, "Judge log was not valid for this map.")
-            return redirect("rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
         checkpoint_count = _checkpoint_count(path)
         evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
         lops_length = max(checkpoint_count + 1, evac_index + 1)
@@ -289,23 +313,19 @@ class RescueRunJudgeLineView(EditorRequiredMixin, StageScopedMixin, View):
             showed_up=showed_up,
         )
 
-        run.judge_log = {
-            "LoPs": lops,
-            "tiles": scored_by_index,
-            "rescueOrder": rescue_order,
-            "exitBonus": exit_bonus,
-            "showedUp": showed_up,
-        }
-        run.raw_score = result["raw_score"]
-        run.score = result["score"]
-        run.status = RescueRun.Status.SCORED
-        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
-        messages.success(request, "Run scored.")
-        return redirect(
-            "rescue:stage_runs",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
+        return self._save_scored(
+            request,
+            stage,
+            run,
+            judge_log={
+                "LoPs": lops,
+                "tiles": scored_by_index,
+                "rescueOrder": rescue_order,
+                "exitBonus": exit_bonus,
+                "showedUp": showed_up,
+            },
+            raw_score=result["raw_score"],
+            score=result["score"],
         )
 
     def _context(self, stage, run):

@@ -61,7 +61,7 @@ from core.mixins import HostRequiredMixin, LeagueScopedMixin, TournamentScopedMi
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
 from core.scopes import can_edit_tournament
-from rescue.models import delete_storage_file_on_commit
+from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th

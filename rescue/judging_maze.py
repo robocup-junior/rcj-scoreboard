@@ -19,25 +19,14 @@ port of ``rcj-rescue-cms-1/helper/scoreCalculatorRules/2026.js``'s
 
 from __future__ import annotations
 
-import json
-
 from django.contrib import messages
-from django.db import transaction
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import normalize_maze_map_definition
 from rescue.judging import calculate_maze_score
-from rescue.models import RescueRun
-from rescue.run_writes import (
-    LOCKED_JUDGE_RUN_STATUSES,
-    InvalidJudgeLog,
-    JudgeRunLocked,
-    lock_run_for_judging,
-)
+from rescue.judging_line import JudgeRunViewBase
+from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
 from rescue.views import _require_rescue_stage, _require_run_stage
 
 
@@ -127,54 +116,21 @@ def _build_tiles_payload(ordered_cells, judge_events_by_key):
     return tiles
 
 
-class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
-    """Tile-by-tile judge scoring for one Rescue Maze run.
-
-    Same permission/scoping as :class:`rescue.judging_line.RescueRunJudgeLineView`.
-    """
+class RescueRunJudgeMazeView(JudgeRunViewBase):
+    """Tile-by-tile judge scoring for one Rescue Maze run."""
 
     template_name = "rescue/judge_maze.html"
+    judge_url_name = "rescue:stage_run_judge_maze"
 
     def _get_stage(self):
         return _require_maze_stage(_require_run_stage(_require_rescue_stage(self.stage)))
 
-    def _get_run(self, stage):
-        return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def _judge_url_kwargs(self, stage, run):
-        return {
-            "slug": self.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        }
-
-    def get(self, request, *args, **kwargs):
-        stage = self._get_stage()
-        run = self._get_run(stage)
-        return render(request, self.template_name, self._context(stage, run))
-
-    def post(self, request, *args, **kwargs):
-        stage = self._get_stage()
-        try:
-            with transaction.atomic():
-                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
-                return self._score(request, stage, run)
-        except JudgeRunLocked as locked:
-            messages.error(request, "This run is locked and can no longer be judged.")
-            return redirect(
-                "rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, locked.run)
-            )
-
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            payload = None
-        if not isinstance(payload, dict):
+        payload = self._load_payload(request)
+        if payload is None:
             messages.error(request, "Judge log was not valid JSON.")
-            return redirect("rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
 
         definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
         ordered_cells = _ordered_scoring_tiles(definition)
@@ -183,7 +139,7 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
             tiles = _build_tiles_payload(ordered_cells, judge_events_by_key)
         except InvalidJudgeLog:
             messages.error(request, "Judge log was not valid for this map.")
-            return redirect("rescue:stage_run_judge_maze", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
 
         lops = _count(payload.get("LoPs"))
         misidentification = _count(payload.get("misidentification"))
@@ -196,22 +152,18 @@ class RescueRunJudgeMazeView(EditorRequiredMixin, StageScopedMixin, View):
             misidentification=misidentification,
         )
 
-        run.judge_log = {
-            "LoPs": lops,
-            "tiles": judge_events_by_key,
-            "exitBonus": exit_bonus,
-            "misidentification": misidentification,
-        }
-        run.raw_score = result["score"]
-        run.score = result["score"]
-        run.status = RescueRun.Status.SCORED
-        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
-        messages.success(request, "Run scored.")
-        return redirect(
-            "rescue:stage_runs",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
+        return self._save_scored(
+            request,
+            stage,
+            run,
+            judge_log={
+                "LoPs": lops,
+                "tiles": judge_events_by_key,
+                "exitBonus": exit_bonus,
+                "misidentification": misidentification,
+            },
+            raw_score=result["score"],
+            score=result["score"],
         )
 
     def _context(self, stage, run):
