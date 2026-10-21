@@ -11,8 +11,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
-from core.models import League
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from core.models import League, StaffGrant
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from soccer.inspection import tournament_today
 from soccer.models import (
     Inspection,
@@ -53,6 +53,14 @@ def media_root(settings, tmp_path):
     return tmp_path
 
 
+@pytest.fixture
+def inspector_client(client, tournament):
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+    client.force_login(user)
+    return client
+
+
 def league_url(name, league):
     return reverse(name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev})
 
@@ -77,6 +85,18 @@ def html(response):
 
 
 class TestProfile:
+    def test_access_is_host_only(self, client_for, public_tournament, league):
+        url = league_url("soccer:inspection_profile", league)
+        assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
+
+    def test_host_creates_profile(self, host_client, league):
+        resp = host_client.post(
+            league_url("soccer:inspection_profile", league),
+            {"category": "vision", "robots_per_team": 2},
+        )
+        assert resp.status_code == 302
+        assert LeagueInspectionProfile.objects.get(league=league).category == "vision"
+
     @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
     def test_non_soccer_profile_is_derived_from_league_type(
         self, host_client, tournament, league_type
@@ -84,11 +104,19 @@ class TestProfile:
         league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
         url = league_url("soccer:inspection_profile", league)
         tampered = host_client.post(url, {"category": "vision", "robots_per_team": 4})
-        assert tampered.status_code == 200
+        assert tampered.status_code == 400
         assert "category" in tampered.context["form"].errors
         assert host_client.post(url, {}).status_code == 302
         profile = LeagueInspectionProfile.objects.get(league=league)
         assert (profile.category, profile.robots_per_team) == (league_type, 1)
+
+    def test_soccer_profile_requires_category(self, host_client, league):
+        resp = host_client.post(
+            league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
+        )
+        assert resp.status_code == 400
+        assert "category" in resp.context["form"].errors
+        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
 
     def test_derived_category_change_blocked_once_inspected(self, host_client, league):
         profile = LeagueInspectionProfileFactory(league=league, category="infrared")
@@ -96,7 +124,7 @@ class TestProfile:
         league.league_type = League.Type.RESCUE
         league.save(update_fields=["league_type"])
         resp = host_client.post(league_url("soccer:inspection_profile", league), {})
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "category" in resp.context["form"].errors
         profile.refresh_from_db()
         assert profile.category == "infrared"
@@ -119,13 +147,20 @@ class TestProfile:
             assert resp.status_code == 302
             assert (profile.category, profile.robots_per_team) == tuple(data.values())
         else:
-            assert resp.status_code == 200
+            assert resp.status_code == 400
             assert "cannot be changed" in html(resp)
             assert profile.category == LeagueInspectionProfile.Category.INFRARED
 
 
 class TestDashboard:
-    def test_today_mints_robots_and_links_editable_pages(self, client_for, profile, team):
+    def test_access(self, client_for, inspector_client, public_tournament, profile):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        assert_access(client_for, url, anon="login", viewer=403, scorer=403)
+        assert inspector_client.get(url).status_code == 200
+
+    def test_today_mints_robots_and_links_editable_pages(
+        self, client_for, inspector_client, profile, team
+    ):
         profile.robots_per_team = 2
         profile.save()
         url = league_url("soccer:inspection_dashboard", profile.league)
@@ -135,32 +170,32 @@ class TestDashboard:
         assert f'"{robot_url(team)}"' in host_page
         assert modules_url(profile.league.tournament) in host_page
         assert league_url("soccer:inspection_profile", profile.league) in host_page
-        junk = html(client_for("editor").get(url, {"date": "junk"}))
+        junk = html(inspector_client.get(url, {"date": "junk"}))
         assert "Read-only history" not in junk
 
-    def test_past_and_future_days_are_read_only(self, editor_client, profile, team):
+    def test_past_and_future_days_are_read_only(self, inspector_client, profile, team):
         url = league_url("soccer:inspection_dashboard", profile.league)
-        editor_client.get(url)
+        inspector_client.get(url)
         today = tournament_today(profile.league.tournament)
         past = today - datetime.timedelta(days=2)
         InspectionFactory(robot=team.robots.get(), inspection_date=past)
 
-        past_page = html(editor_client.get(url, {"date": past.isoformat()}))
+        past_page = html(inspector_client.get(url, {"date": past.isoformat()}))
         assert "pill ok" in past_page
         assert "Read-only history" in past_page
         assert f"{robot_url(team)}?date={past.isoformat()}" in past_page
 
         future = today + datetime.timedelta(days=3)
-        future_page = html(editor_client.get(url, {"date": future.isoformat()}))
+        future_page = html(inspector_client.get(url, {"date": future.isoformat()}))
         assert "Upcoming" in future_page
         assert future.isoformat() in future_page
         assert robot_url(team) not in future_page
 
-    def test_marks_each_robots_result_for_the_day(self, editor_client, profile, team):
+    def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
         profile.robots_per_team = 3
         profile.save()
         url = league_url("soccer:inspection_dashboard", profile.league)
-        editor_client.get(url)
+        inspector_client.get(url)
         today = tournament_today(profile.league.tournament)
         robots = {robot.number: robot for robot in team.robots.all()}
         InspectionFactory(robot=robots[1], inspection_date=today, result=PASS)
@@ -168,23 +203,23 @@ class TestDashboard:
         # Yesterday's pass must not leak into today's marks.
         InspectionFactory(robot=robots[3], inspection_date=today - datetime.timedelta(days=1))
 
-        page = html(editor_client.get(url))
+        page = html(inspector_client.get(url))
         mark = r'<span class="inspection-marker inspection-{}"[^>]*>{}<span class="visually-hidden"> {}</span>'
         assert re.search(r"Robot 1\s*" + mark.format("ok", "✔", "passed"), page)
         assert re.search(r"Robot 2\s*" + mark.format("failed", "✕", "failed"), page)
         assert re.search(r"Robot 3\s*</a>", page)
         assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
 
-    def test_conditional_result_gets_the_ok_mark(self, editor_client, profile, team):
+    def test_conditional_result_gets_the_ok_mark(self, inspector_client, profile, team):
         url = league_url("soccer:inspection_dashboard", profile.league)
-        editor_client.get(url)
+        inspector_client.get(url)
         today = tournament_today(profile.league.tournament)
         InspectionFactory(robot=team.robots.get(), inspection_date=today, result=CONDITIONAL)
-        page = html(editor_client.get(url))
+        page = html(inspector_client.get(url))
         assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-ok"', page)
         assert "✓ Cleared" in page
 
-    def test_robot_queries_do_not_grow_with_team_count(self, editor_client, profile):
+    def test_robot_queries_do_not_grow_with_team_count(self, inspector_client, profile):
         profile.robots_per_team = 2
         profile.save()
         url = league_url("soccer:inspection_dashboard", profile.league)
@@ -192,17 +227,17 @@ class TestDashboard:
         def robot_queries(team_count):
             while profile.league.teams.count() < team_count:
                 TeamFactory(league=profile.league)
-            editor_client.get(url)  # the first visit mints robots one audited insert at a time
+            inspector_client.get(url)  # the first visit mints robots one audited insert at a time
             with CaptureQueriesContext(connection) as ctx:
-                editor_client.get(url)
+                inspector_client.get(url)
             tables = ('"soccer_robot"', '"soccer_inspection"')
             return sum(any(t in q["sql"] for t in tables) for q in ctx.captured_queries)
 
         one = robot_queries(1)
         assert robot_queries(5) == one
 
-    def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
-        page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
+    def test_team_table_stacks_into_cards_on_mobile(self, inspector_client, profile, team):
+        page = html(inspector_client.get(league_url("soccer:inspection_dashboard", profile.league)))
         assert 'class="table stack"' in page
         assert f'<td class="stack-title">{team.name}</td>' in page
         for label in ("Status", "Robots"):
@@ -232,7 +267,7 @@ class TestDashboardFirstMatch:
         url = league_url("soccer:inspection_dashboard", league)
         return html(client.get(url, {"date": self.DAY.isoformat(), **params}))
 
-    def test_shows_local_first_start_and_sorts_soonest_first(self, editor_client, tokyo, league):
+    def test_shows_local_first_start_and_sorts_soonest_first(self, inspector_client, tokyo, league):
         late, early, idle = (TeamFactory(league=league, name=n) for n in ("Alpha", "Bravo", "Idle"))
         other = TeamFactory(league=league, name="Zulu")
         # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo; 14:59 UTC is still the 27th.
@@ -241,23 +276,23 @@ class TestDashboardFirstMatch:
         self.match(tokyo, late, early, 2026, 6, 28, 7, 0)
         self.match(tokyo, idle, other, 2026, 6, 27, 14, 59)
 
-        page = self.page(editor_client, league)
+        page = self.page(inspector_client, league)
         assert re.search(r'data-label="First match">\s*<span>08:30', page)
         assert re.search(r'data-label="First match">\s*<span>14:00', page)
         assert "23:30" not in page and "23:59" not in page and "16:00" not in page
         order = [page.index(f'"stack-title">{t.name}<') for t in (early, other, late, idle)]
         assert order == sorted(order)
 
-    def test_ignores_cancelled_matches_and_byes(self, editor_client, tokyo, league, team):
+    def test_ignores_cancelled_matches_and_byes(self, inspector_client, tokyo, league, team):
         rival = TeamFactory(league=league)
         self.match(tokyo, team, None, 2026, 6, 28, 0, 0, is_bye=True)
         self.match(tokyo, team, rival, 2026, 6, 28, 1, 0, status=Match.Status.CANCELLED)
         self.match(tokyo, team, rival, 2026, 6, 28, 3, 0)
-        page = self.page(editor_client, league)
+        page = self.page(inspector_client, league)
         assert re.search(r'data-label="First match">\s*<span>12:00', page)
         assert "09:00" not in page and "10:00" not in page
 
-    def test_flags_started_matches_only_today(self, editor_client, tokyo, league, team):
+    def test_flags_started_matches_only_today(self, inspector_client, tokyo, league, team):
         self.match(tokyo, team, TeamFactory(league=league), 2026, 6, 28, 1, 0)
         for now, started in [
             (self.utc(2026, 6, 28, 2, 0), True),
@@ -265,38 +300,38 @@ class TestDashboardFirstMatch:
             (self.utc(2026, 6, 29, 2, 0), False),  # a past day: everything has started
         ]:
             with mock.patch("soccer.inspection.timezone.now", return_value=now):
-                assert ("Started" in self.page(editor_client, league)) is started
+                assert ("Started" in self.page(inspector_client, league)) is started
 
-    def test_started_pill_is_amber_until_the_team_is_cleared(self, editor_client, tokyo, league):
+    def test_started_pill_is_amber_until_the_team_is_cleared(self, inspector_client, tokyo, league):
         cleared, pending = TeamFactory(league=league), TeamFactory(league=league)
         self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
-        self.page(editor_client, league)
+        self.page(inspector_client, league)
         InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
         with mock.patch("soccer.inspection.timezone.now", return_value=self.utc(2026, 6, 28, 2, 0)):
-            page = self.page(editor_client, league)
+            page = self.page(inspector_client, league)
         assert page.count('pill mute">Started') == 1
         assert page.count('pill warn">Started') == 1
         assert page.index('pill mute">Started') < page.index(f'"stack-title">{pending.name}<')
 
-    def test_match_times_are_one_query_for_the_whole_league(self, editor_client, tokyo, league):
+    def test_match_times_are_one_query_for_the_whole_league(self, inspector_client, tokyo, league):
         teams = [TeamFactory(league=league) for _ in range(4)]
         self.match(tokyo, teams[0], teams[1], 2026, 6, 28, 0, 0)
         self.match(tokyo, teams[2], teams[3], 2026, 6, 28, 1, 0)
         with CaptureQueriesContext(connection) as ctx:
-            self.page(editor_client, league)
+            self.page(inspector_client, league)
         match_queries = [q for q in ctx.captured_queries if '"soccer_match"' in q["sql"]]
         assert len(match_queries) == 1
 
 
 class TestScanForward:
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])
-    def test_assigned_module_redirects_to_robot(self, editor_client, profile, team, raw):
+    def test_assigned_module_redirects_to_robot(self, inspector_client, profile, team, raw):
         ModuleFactory(
             tournament=team.league.tournament,
             mac_address=MAC,
             robot=RobotFactory(team=team, number=1),
         )
-        resp = editor_client.get(
+        resp = inspector_client.get(
             league_url("soccer:inspection_scan_robot", profile.league), {"mac_address": raw}
         )
         assert resp.status_code == 302
@@ -317,7 +352,7 @@ class TestScanForward:
             ("no_profile", MAC, "League is not inspectable."),
         ],
     )
-    def test_problems_bounce_to_dashboard(self, editor_client, league, scenario, raw, message):
+    def test_problems_bounce_to_dashboard(self, inspector_client, league, scenario, raw, message):
         if scenario != "no_profile":
             LeagueInspectionProfileFactory(league=league, robots_per_team=1)
             robot_league = league
@@ -333,7 +368,7 @@ class TestScanForward:
                 mac_address=MAC,
                 robot=None if scenario == "unassigned" else robot,
             )
-        resp = editor_client.get(
+        resp = inspector_client.get(
             league_url("soccer:inspection_scan_robot", league), {"mac_address": raw}, follow=True
         )
         assert resp.redirect_chain[-1][0] == league_url("soccer:inspection_dashboard", league)
@@ -356,10 +391,10 @@ FULL_PASS = {
 
 
 class TestRecording:
-    def test_records_today_with_measurements(self, editor_client, profile, team):
-        page = html(editor_client.get(robot_url(team)))
+    def test_records_today_with_measurements(self, inspector_client, profile, team):
+        page = html(inspector_client.get(robot_url(team)))
         assert "crit_dimensions_ok" in page and "crit_ball_zone_ok" in page
-        assert editor_client.post(robot_url(team), FULL_PASS).status_code == 302
+        assert inspector_client.post(robot_url(team), FULL_PASS).status_code == 302
         inspection = Inspection.objects.get(robot__team=team)
         assert inspection.result == PASS and inspection.inspected_by is not None
         weight = inspection.measurements.get(criterion_key="weight_g")
@@ -367,7 +402,7 @@ class TestRecording:
         dims = inspection.measurements.get(criterion_key="dimensions_ok")
         assert (dims.value_bool, dims.passed) == (True, True)
 
-        editor_client.post(robot_url(team), {"crit_weight_g": "1300", "result": CONDITIONAL})
+        inspector_client.post(robot_url(team), {"crit_weight_g": "1300", "result": CONDITIONAL})
         inspection = Inspection.objects.get(robot__team=team)  # same record, edited
         assert inspection.result == CONDITIONAL
         assert float(inspection.measurements.get(criterion_key="weight_g").value_number) == 1300
@@ -383,33 +418,41 @@ class TestRecording:
         ],
     )
     def test_failing_measurement_needs_fail_or_conditional(
-        self, editor_client, profile, team, crit, value, result, saved
+        self, inspector_client, profile, team, crit, value, result, saved
     ):
-        resp = editor_client.post(robot_url(team), {f"crit_{crit}": value, "result": result})
+        resp = inspector_client.post(robot_url(team), {f"crit_{crit}": value, "result": result})
         inspection = Inspection.objects.filter(robot__team=team).first()
         if saved:
             assert resp.status_code == 302
             assert inspection.result == result
             assert inspection.measurements.get(criterion_key=crit).passed is False
         else:
-            assert resp.status_code == 200
+            assert resp.status_code == 400
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
 
-    def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):
+    def test_missing_result_rerenders(self, inspector_client, profile, team):
+        resp = inspector_client.post(robot_url(team), {"crit_weight_g": "1400"})
+        assert resp.status_code == 400
+        page = html(resp)
+        assert "data-error-summary" in page
+        assert '<a href="#id_result" class="alert-link">' in page
+        assert not Inspection.objects.exists()
+
+    def test_foreign_or_unfielded_robots_404(self, inspector_client, profile, team):
         foreign = TeamFactory()
-        assert editor_client.get(robot_url(foreign, league=profile.league)).status_code == 404
+        assert inspector_client.get(robot_url(foreign, league=profile.league)).status_code == 404
         for number in (0, 2, 999):
-            assert editor_client.get(robot_url(team, number)).status_code == 404
+            assert inspector_client.get(robot_url(team, number)).status_code == 404
         assert not team.robots.exists()
         unprofiled = TeamFactory(league=LeagueFactory(tournament=profile.league.tournament))
-        assert editor_client.get(robot_url(unprofiled)).status_code == 404
+        assert inspector_client.get(robot_url(unprofiled)).status_code == 404
 
-    def test_post_with_past_date_still_writes_today(self, editor_client, profile, team):
+    def test_post_with_past_date_still_writes_today(self, inspector_client, profile, team):
         robot = RobotFactory(team=team, number=1)
         today = tournament_today(profile.league.tournament)
         past = InspectionFactory(robot=robot, inspection_date=today - datetime.timedelta(days=1))
-        editor_client.post(
+        inspector_client.post(
             robot_url(team) + f"?date={past.inspection_date.isoformat()}",
             {"crit_weight_g": "1400", "result": FAIL},
         )
@@ -418,7 +461,7 @@ class TestRecording:
         assert robot.inspections.filter(inspection_date=today).count() == 1
 
     def test_past_day_is_read_only_with_that_days_record(
-        self, editor_client, profile, team, media_root
+        self, inspector_client, profile, team, media_root
     ):
         robot = RobotFactory(team=team, number=1)
         past = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
@@ -427,13 +470,13 @@ class TestRecording:
             inspection=inspection, criterion_key="weight_g", value_number=1400, passed=True
         )
         photo = RobotPhotoFactory(robot=robot, inspection=inspection)
-        page = html(editor_client.get(robot_url(team), {"date": past.isoformat()}))
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "read-only" in page
         assert "Save inspection" not in page
         assert "1400" in page and "looked good" in page
         assert robot_url(team, name="soccer:robot_photo_image", photo_pk=photo.pk) in page
 
-    def test_read_only_stamp_uses_tournament_timezone(self, editor_client, profile, team):
+    def test_read_only_stamp_uses_tournament_timezone(self, inspector_client, profile, team):
         tournament = profile.league.tournament
         tournament.timezone = "Asia/Tokyo"
         tournament.save(update_fields=["timezone"])
@@ -444,11 +487,11 @@ class TestRecording:
         # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
         stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
         Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
-        page = html(editor_client.get(robot_url(team), {"date": past.isoformat()}))
+        page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "last updated 2026-06-28 08:30" in page
 
     def test_save_adopts_todays_untagged_photos_with_audit(
-        self, editor_client, profile, team, media_root
+        self, inspector_client, profile, team, media_root
     ):
         robot = RobotFactory(team=team, number=1)
         photo = RobotPhotoFactory(robot=robot)
@@ -459,24 +502,24 @@ class TestRecording:
         entries = LogEntry.objects.get_for_object(photo)
         logged = entries.count()
 
-        editor_client.post(robot_url(team), {"crit_weight_g": "1400", "result": PASS})
+        inspector_client.post(robot_url(team), {"crit_weight_g": "1400", "result": PASS})
         photo.refresh_from_db()
         stale.refresh_from_db()
         assert photo.inspection == Inspection.objects.get(robot=robot)
         assert stale.inspection is None
         assert entries.count() == logged + 1
 
-    def test_robot_switcher_links_only_siblings(self, editor_client, profile, team):
+    def test_robot_switcher_links_only_siblings(self, inspector_client, profile, team):
         profile.robots_per_team = 2
         profile.save()
-        page = html(editor_client.get(robot_url(team)))
+        page = html(inspector_client.get(robot_url(team)))
         assert robot_url(team, 2) in page
         assert "Robot 2 →" in page and "Robot 1 →" not in page
 
-    def test_save_stays_on_robot_page_with_links_onward(self, editor_client, profile, team):
+    def test_save_stays_on_robot_page_with_links_onward(self, inspector_client, profile, team):
         profile.robots_per_team = 2
         profile.save()
-        resp = editor_client.post(robot_url(team), FULL_PASS, follow=True)
+        resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
         assert resp.redirect_chain == [(robot_url(team), 302)]
         page = html(resp)
         assert "Inspection saved for robot 1." in page
@@ -487,9 +530,11 @@ class TestRecording:
 
 
 class TestModules:
-    def test_registry_registers_unassigned_module(self, client_for, public_tournament):
-        assert_access(client_for, modules_url(public_tournament), anon="login", editor=200)
-        resp = client_for("editor").post(
+    def test_registry_registers_unassigned_module(
+        self, client_for, inspector_client, public_tournament
+    ):
+        assert_access(client_for, modules_url(public_tournament), anon="login", scorer=403)
+        resp = inspector_client.post(
             modules_url(public_tournament),
             {"mac_address": "a1b2c3d4e5f6", "label": "comm-1", "module_type": "comm"},
         )
@@ -497,24 +542,26 @@ class TestModules:
         module = Module.objects.get(tournament=public_tournament)
         assert (module.mac_address, module.robot) == (MAC, None)
 
-    def test_registry_rejects_duplicate_mac(self, editor_client, tournament):
+    def test_registry_rejects_duplicate_mac(self, inspector_client, tournament):
         ModuleFactory(tournament=tournament, mac_address=MAC)
-        resp = editor_client.post(
+        resp = inspector_client.post(
             modules_url(tournament), {"mac_address": "a1-b2-c3-d4-e5-f6", "module_type": "comm"}
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "already registered" in html(resp)
+        assert "data-error-summary" in html(resp)
+        assert 'href="#id_mac_address"' in html(resp)
         assert Module.objects.count() == 1
 
-    def test_register_attach_detach_on_robot(self, editor_client, profile, team):
+    def test_register_attach_detach_on_robot(self, inspector_client, profile, team):
         robot = RobotFactory(team=team, number=1)
         tournament = team.league.tournament
         register = robot_url(team, name="soccer:robot_module_register")
-        editor_client.post(register, {"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
+        inspector_client.post(register, {"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
         registered = Module.objects.get(tournament=tournament)
         assert (registered.mac_address, registered.robot) == (MAC, robot)
 
-        resp = editor_client.post(
+        resp = inspector_client.post(
             register, {"mac_address": MAC, "module_type": "comm"}, follow=True
         )
         assert "already registered" in html(resp)
@@ -522,31 +569,31 @@ class TestModules:
         spare = ModuleFactory(tournament=tournament)
         foreign = ModuleFactory()
         attach = robot_url(team, name="soccer:robot_module_attach")
-        assert editor_client.post(attach, {"module_pk": foreign.pk}).status_code == 404
-        assert editor_client.post(attach, {"module_pk": spare.pk}).status_code == 302
+        assert inspector_client.post(attach, {"module_pk": foreign.pk}).status_code == 404
+        assert inspector_client.post(attach, {"module_pk": spare.pk}).status_code == 302
         spare.refresh_from_db()
         assert spare.robot == robot
 
         detach = robot_url(team, name="soccer:robot_module_detach", module_pk=spare.pk)
-        assert editor_client.post(detach).status_code == 302
+        assert inspector_client.post(detach).status_code == 302
         spare.refresh_from_db()
         assert spare.robot is None
         assert Module.objects.filter(tournament=tournament).count() == 2
 
-    def test_edit_module(self, editor_client, profile, team):
+    def test_edit_module(self, inspector_client, profile, team):
         tournament = team.league.tournament
         robot = RobotFactory(team=team, number=1)
         module = ModuleFactory(tournament=tournament, mac_address=MAC, robot=robot)
         ModuleFactory(tournament=tournament, mac_address="AA:AA:AA:AA:AA:AA")
         url = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
 
-        resp = editor_client.post(
+        resp = inspector_client.post(
             url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": "", "module_type": "comm"}
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "already registered" in html(resp)
 
-        resp = editor_client.post(
+        resp = inspector_client.post(
             url + "?next=https://evil.example.com/",
             {"mac_address": MAC, "label": "left motor", "module_type": "motor"},
         )
@@ -555,10 +602,10 @@ class TestModules:
         module.refresh_from_db()
         assert (module.label, module.module_type, module.robot) == ("left motor", "motor", robot)
 
-    def test_delete_module(self, editor_client, tournament):
+    def test_delete_module(self, inspector_client, tournament):
         module = ModuleFactory(tournament=tournament)
         url = modules_url(tournament, name="soccer:inspection_module_delete", pk=module.pk)
-        assert editor_client.post(url).status_code == 302
+        assert inspector_client.post(url).status_code == 302
         assert not Module.objects.exists()
 
 
@@ -567,9 +614,9 @@ class TestPageWiring:
 
     SCANNER = ["js/jsqr.min.js", "js/mac_scanner.js"]
 
-    def test_robot_page(self, editor_client, profile, team):
+    def test_robot_page(self, inspector_client, profile, team):
         RobotFactory(team=team, number=1)
-        page = html(editor_client.get(robot_url(team)))
+        page = html(inspector_client.get(robot_url(team)))
         assert "data-module-combobox" not in page  # nothing to attach yet
         for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan", "js/robot_photo_upload.js"]:
             assert hook in page
@@ -587,28 +634,28 @@ class TestPageWiring:
             label="spare-comm",
             module_type="sensor",
         )
-        page = html(editor_client.get(robot_url(team)))
+        page = html(inspector_client.get(robot_url(team)))
         assert "js/module_combobox.js" in page and "data-module-combobox" in page
         # The option's search blob carries the type the visible label omits.
         assert 'data-search="AA:BB:CC:DD:EE:01 spare-comm sensor"' in page
 
-    def test_registry_and_edit_pages(self, editor_client, profile, team):
+    def test_registry_and_edit_pages(self, inspector_client, profile, team):
         tournament = team.league.tournament
         robot = RobotFactory(team=team, number=1)
         module = ModuleFactory(tournament=tournament, mac_address=MAC, label="comm-1", robot=robot)
-        page = html(editor_client.get(modules_url(tournament)))
+        page = html(inspector_client.get(modules_url(tournament)))
         for hook in [*self.SCANNER, "js/mac_input.js", "data-mac-scan", "js/module_search.js"]:
             assert hook in page
         assert 'id="module-search-input"' in page and "data-module-row" in page
         assert f'data-search="{MAC} comm comm-1 {team.name} #1"' in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
-        page = html(editor_client.get(edit))
+        page = html(inspector_client.get(edit))
         assert "js/mac_input.js" in page
         assert all(script not in page for script in self.SCANNER)
 
-    def test_dashboard_scan_form(self, editor_client, profile):
-        page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
+    def test_dashboard_scan_form(self, inspector_client, profile):
+        page = html(inspector_client.get(league_url("soccer:inspection_dashboard", profile.league)))
         assert league_url("soccer:inspection_scan_robot", profile.league) in page
         for hook in [*self.SCANNER, "data-mac-scan-submit", 'name="mac_address"']:
             assert hook in page
@@ -616,19 +663,20 @@ class TestPageWiring:
 
 class TestNavigation:
     @pytest.mark.parametrize("inspectable", [True, False])
-    def test_league_and_sidebar_link_inspectable_leagues(self, client_for, league, inspectable):
+    def test_league_and_sidebar_link_inspectable_leagues(
+        self, inspector_client, league, inspectable
+    ):
         if inspectable:
             LeagueInspectionProfileFactory(league=league)
-        editor = client_for("editor")
         dashboard = league_url("soccer:inspection_dashboard", league)
         for page in (
             league_url("tournament:league_detail", league),
             reverse("tournament:dashboard", kwargs={"slug": league.tournament.slug}),
         ):
-            assert (dashboard in html(editor.get(page))) is inspectable
+            assert (dashboard in html(inspector_client.get(page))) is inspectable
 
     def test_profile_setup_link_is_host_only(self, client_for, league):
         detail = league_url("tournament:league_detail", league)
         setup = league_url("soccer:inspection_profile", league)
         assert setup in html(client_for("host").get(detail))
-        assert setup not in html(client_for("editor").get(detail))
+        assert setup not in html(client_for("scorer").get(detail))

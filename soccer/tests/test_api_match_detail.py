@@ -19,7 +19,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RobotFactory,
 )
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +39,7 @@ def stage():
 @pytest.fixture
 def get_detail(client):
     def get(match):
-        _token, raw, _ = mint_editor_token(match)
+        _token, raw, _ = mint_scorer_token(match)
         resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         assert resp.status_code == 200
         return resp.json()
@@ -203,6 +203,21 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     assert body["home_inspection_notes"] == []
     assert body["home_inspection_robots"] == [{"robot": 1, "status": "missing", "note": ""}]
     assert body["away_inspection_status"] == "ok"
+
+
+def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
+    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+    match = _match(stage, home=None)
+    robot = RobotFactory(team=match.away_team, number=1)
+    InspectionFactory(robot=robot, inspection_date=tournament_today(stage.league.tournament))
+    body = get_detail(match)
+    assert body["home_team"] is None
+    assert body["home_module_macs"] == []
+    assert body["home_inspection_status"] == "missing"
+    assert body["home_inspection_notes"] == []
+    assert body["home_inspection_robots"] == []
+    assert body["away_inspection_status"] == "ok"
+    assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
 
 
 def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):

@@ -12,6 +12,12 @@ def user(db):
 
 
 @pytest.fixture
+def authenticated_client(client, user):
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture
 def admin_user(db):
     from django.contrib.auth import get_user_model
 
@@ -62,10 +68,11 @@ def host(tournament):
 
 
 @pytest.fixture
-def editor(tournament):
+def scorer(tournament):
+    """Sport-wide Rescue judge + Scorekeeper: what an EDITOR became (core/0026)."""
     from tests.helpers import make_caller
 
-    return make_caller("editor", tournament)
+    return make_caller("scorer", tournament)
 
 
 @pytest.fixture
@@ -82,8 +89,8 @@ def host_client(client, host):
 
 
 @pytest.fixture
-def editor_client(client, editor):
-    client.force_login(editor)
+def scorer_client(client, scorer):
+    client.force_login(scorer)
     return client
 
 
@@ -91,6 +98,12 @@ def editor_client(client, editor):
 def viewer_client(client, user):
     """Logged in, but no membership anywhere."""
     client.force_login(user)
+    return client
+
+
+@pytest.fixture
+def region_admin_client(client, region_admin):
+    client.force_login(region_admin)
     return client
 
 

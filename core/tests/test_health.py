@@ -4,7 +4,7 @@ from django.db import connection
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("host", ["not-in-allowed-hosts.invalid"])
+@pytest.mark.parametrize("host", ["testserver", "not-in-allowed-hosts.invalid"])
 def test_healthz_is_anonymous_and_skips_host_validation(client, host):
     response = client.get("/healthz/", HTTP_HOST=host)
     assert response.status_code == 200

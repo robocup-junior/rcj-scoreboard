@@ -8,7 +8,7 @@ pair, ``compute_document_scores``
 document-blend ranking mode.
 
 View-level coverage for ``RescueReviewConfigView``,
-``RescueDocumentReviewerListView``, ``RescueReviewAssignmentView``,
+``RescueReviewAssignmentView``,
 ``RescueReviewStatusView``, and the reviewer queue/scoring form lives in
 sibling files (``test_review_config_roster.py``,
 ``test_review_assignment_status.py``) -- this file is model/service-layer
@@ -203,6 +203,14 @@ def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
     assert "scale_most" in exc.value.error_dict
 
 
+def test_review_question_clean_accepts_valid_scale_range():
+    block = RescueReviewBlockFactory()
+    question = RescueReviewQuestion(
+        review_block=block, client_key="q1", title="Q", scale_least=1, scale_most=6
+    )
+    question.full_clean()  # must not raise
+
+
 def test_review_assignment_clean_rejects_team_from_different_league():
     block = RescueReviewBlockFactory()
     reviewer = RescueDocumentReviewerFactory(league=block.league)
@@ -288,6 +296,7 @@ def test_validate_payload_rejects_missing_question_title():
 @pytest.mark.parametrize(
     "least,most",
     [
+        (6, 1),  # least > most
         (5, 5),  # least == most
         ("1", 6),  # non-int least
         (1, "6"),  # non-int most

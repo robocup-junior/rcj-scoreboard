@@ -45,19 +45,24 @@ def _flash(response):
 
 
 def test_upload_access(client_for, league):
-    assert_access(client_for, _url("team_import", league), anon=404, editor=403)
+    assert_access(client_for, _url("team_import", league), anon=404, scorer=403)
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
+
+
+def test_confirm_is_host_only(client_for, public_tournament, league):
+    assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
 
 
 @pytest.mark.parametrize(
     "kwargs, expected",
     [
         ({"body": b"name,country\nalice,SK\n"}, b"Missing columns"),
+        ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
     ],
 )
 def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwargs, expected):
     response = _upload(host_client, league, **kwargs)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert expected in response.content
     assert _stash_key(league) not in host_client.session
 
@@ -89,6 +94,19 @@ def test_confirm_without_stash_redirects_to_upload(host_client, league):
     response = host_client.post(_url("team_import_confirm", league))
     assert response.status_code == 302
     assert response.url == _url("team_import", league)
+
+
+def test_confirm_creates_rows_with_audit_log(host_client, league):
+    response = _import(
+        host_client, league, "Alice,SK,,,,,", "Bob,US,1,7,Mentor,bob@example.test,Jr"
+    )
+    assert response.redirect_chain == [(_url("team_list", league), 302)]
+    bob = Team.objects.get(league=league, name="Bob")
+    assert (bob.seed, bob.start_number, bob.mentor_email) == (1, 7, "bob@example.test")
+    alice = Team.objects.get(league=league, name="Alice")
+    actions = {e.action for e in LogEntry.objects.get_for_object(alice)}
+    assert LogEntry.Action.CREATE in actions
+    assert _stash_key(league) not in host_client.session
 
 
 def test_confirm_sparse_update_keeps_blank_cells(host_client, league):

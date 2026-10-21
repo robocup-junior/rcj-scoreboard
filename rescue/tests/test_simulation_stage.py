@@ -17,14 +17,13 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
-from rescue.schedule_generator import generate_schedule
+from rescue.schedule_generator import generate_schedule, validate_schedule_inputs
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
-from rescue.tests.test_views import _member, _rescue_league, _run_stage
+from rescue.tests.test_views import _rescue_league, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -81,9 +80,26 @@ def test_run_rejects_map_for_simulation_stage():
         run.full_clean(exclude=["field"])
 
 
+def test_simulation_run_without_map_saves():
+    stage = _sim_stage()
+    field = RescueFieldFactory(tournament=stage.league.tournament)
+    team = TeamFactory(league=stage.league)
+    run = RescueRun(stage=stage, field=field, team=team, map=None, score=10, time_seconds=90)
+    run.full_clean()
+    run.save()
+    assert run.pk is not None
+    assert run.map_id is None
+
+
 # ---------------------------------------------------------------------------
 # schedule_generator: require_maps=False
 # ---------------------------------------------------------------------------
+
+
+def test_validate_schedule_inputs_allows_no_maps_when_not_required():
+    validate_schedule_inputs(
+        teams=["A", "B"], rounds=["R1", "R2"], fields=["F1"], maps=[], days=2, require_maps=False
+    )  # must not raise
 
 
 def test_generate_schedule_without_maps_leaves_map_name_blank():
@@ -110,8 +126,41 @@ def test_generate_schedule_without_maps_leaves_map_name_blank():
 
 def test_maps_list_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
-    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
     resp = client.get(_url("stage_maps", stage.league.tournament, stage.league, pk=stage.pk))
+    assert resp.status_code == 404
+
+
+def test_map_editor_view_404s_for_simulation_stage(client):
+    stage = _sim_stage()
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
+    resp = client.get(
+        reverse(
+            "rescue:stage_map_editor",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+                "map_pk": 1,
+            },
+        )
+    )
+    assert resp.status_code == 404
+
+
+def test_maps_pdf_view_404s_for_simulation_stage(client):
+    stage = _sim_stage()
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
+    resp = client.get(
+        reverse(
+            "rescue:stage_maps_pdf",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+            },
+        )
+    )
     assert resp.status_code == 404
 
 
@@ -123,7 +172,7 @@ def test_maps_list_view_404s_for_simulation_stage(client):
 def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client):
     tournament = TournamentFactory(is_public=False)
     stage = _sim_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(
         reverse(
@@ -143,7 +192,7 @@ def test_landing_page_offers_no_maps_link_for_simulation_stage(client):
     dead link to a 404 on every Simulation stage."""
     tournament = TournamentFactory(is_public=False)
     stage = _sim_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
     assert resp.status_code == 200
@@ -164,7 +213,7 @@ def test_generator_creates_simulation_runs_without_selecting_maps(client):
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(4)]
     rounds = [RescueRoundFactory(tournament=tournament, name=f"R{i}") for i in range(4)]
     fields = [RescueFieldFactory(tournament=tournament, name=f"F{i}") for i in range(2)]
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     schedule_url = _url("stage_schedule", tournament, stage.league, pk=stage.pk)
     resp = client.post(
@@ -198,7 +247,7 @@ def test_csv_import_without_map_column_creates_simulation_runs(client):
     team = TeamFactory(league=stage.league, name="Team0")
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
     field = RescueFieldFactory(tournament=tournament, name="F1")
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     csv_content = (
         "Round,Team,Field,StartTime,NormalizationGroupId\n"
@@ -225,7 +274,7 @@ def test_csv_import_missing_map_column_still_required_for_line_stage(client):
     conflated."""
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     upload = io.BytesIO(
         b"Round,Team,Field,StartTime,NormalizationGroupId\nR1,TeamA,F1,2026-07-17T09:00,1\n"
@@ -235,7 +284,7 @@ def test_csv_import_missing_map_column_still_required_for_line_stage(client):
         _url("stage_schedule", tournament, stage.league, pk=stage.pk),
         {"action": "import_csv", "file": upload},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must have columns" in resp.content
 
 
@@ -250,7 +299,7 @@ def test_run_overview_hides_map_column_for_simulation(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league, name="Alpha")
     RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_url("stage_runs", tournament, stage.league, pk=stage.pk))
     assert resp.status_code == 200
@@ -264,7 +313,7 @@ def test_run_edit_form_has_no_map_field_for_simulation(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league)
     run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(
         reverse(
@@ -287,7 +336,7 @@ def test_run_edit_updates_simulation_run_without_map(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league)
     run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         reverse(
@@ -332,7 +381,7 @@ def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     run = RescueRun.objects.create(stage=stage, field=field, team=TeamFactory(league=stage.league))
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _edit_url(tournament, stage, run),
@@ -362,7 +411,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
         score=5,
         status=RescueRun.Status.SCORED,
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _edit_url(tournament, stage, run),
@@ -376,7 +425,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
         },
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "status" in resp.context["form"].errors
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED
@@ -401,7 +450,7 @@ def test_ranking_view_computes_standings_for_simulation_stage(client):
         normalization_group="G",
         status=RescueRun.Status.SCORED,
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_url("stage_ranking", tournament, stage.league, pk=stage.pk))
     assert resp.status_code == 200

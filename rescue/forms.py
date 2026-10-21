@@ -826,8 +826,8 @@ class RescueScheduleGeneratorForm(forms.Form):
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
     lunch_minutes = forms.IntegerField(min_value=0, initial=90)
+    #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(
-        input_formats=["%Y-%m-%dT%H:%M"],
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
     )
     schedule_mode = forms.ChoiceField(
@@ -838,6 +838,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.stage = stage
         tournament = stage.league.tournament
+        localize_datetime_fields(self, tournament, "start_time")
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
@@ -1160,7 +1161,8 @@ class RescueSurveyBuilderForm(forms.ModelForm):
     (``validate_questions_shape``), not a rich client-side builder.
     ``leagues``/``teams`` are scoped to this survey's tournament's Rescue
     leagues/teams -- both may be left empty, which targets the whole
-    tournament (see ``Survey.targets_team``)."""
+    tournament (see ``Survey.targets_team``); ``require_targets`` (set for
+    callers who are not hosts) makes at least one of them mandatory."""
 
     questions_json = forms.CharField(
         required=False,
@@ -1198,9 +1200,10 @@ class RescueSurveyBuilderForm(forms.ModelForm):
             ),
         }
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, require_targets=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
+        self.require_targets = require_targets
         localize_datetime_fields(self, tournament, "opens_at", "deadline")
         # Widget must be swapped in BEFORE the queryset assignment below:
         # ModelMultipleChoiceField's `queryset` setter propagates choices
@@ -1236,6 +1239,17 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         opens_at, deadline = cleaned.get("opens_at"), cleaned.get("deadline")
         if opens_at and deadline and opens_at >= deadline:
             self.add_error("deadline", "Deadline must be after the opening time.")
+        if (
+            self.require_targets
+            and "leagues" in cleaned
+            and "teams" in cleaned
+            and not cleaned["leagues"]
+            and not cleaned["teams"]
+        ):
+            self.add_error(
+                "leagues",
+                "Pick at least one league or team: an untargeted survey reaches every team.",
+            )
         return cleaned
 
     def save(self, commit=True):

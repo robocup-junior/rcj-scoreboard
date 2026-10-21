@@ -12,8 +12,16 @@ pytestmark = pytest.mark.django_db
 @pytest.mark.parametrize(
     "model, factory",
     [
+        ("user", factories.UserFactory),
+        ("region", factories.RegionFactory),
         ("regionadmin", factories.RegionAdminFactory),
+        ("tournament", factories.TournamentFactory),
         ("tournamentmembership", factories.TournamentMembershipFactory),
+        ("league", factories.LeagueFactory),
+        ("stage", factories.StageFactory),
+        ("team", factories.TeamFactory),
+        ("field", factories.FieldFactory),
+        ("stageentry", factories.StageEntryFactory),
     ],
 )
 def test_admin_pages_render(admin_client, model, factory):
@@ -26,10 +34,34 @@ def test_admin_pages_render(admin_client, model, factory):
         assert admin_client.get(url).status_code == 200, url
 
 
+@pytest.mark.parametrize("model", list(admin.site._registry), ids=lambda model: model._meta.label)
+def test_every_changelist_renders_and_searches(admin_client, model):
+    url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
+    assert admin_client.get(url, {"q": "x"}).status_code == 200
+
+
 def test_user_change_form_uses_email(admin_client):
     user = factories.UserFactory()
     response = admin_client.get(reverse("admin:core_user_change", args=[user.pk]))
     assert 'name="email"' in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    "model, field, factory, term",
+    [
+        ("stage", "league", lambda: factories.LeagueFactory(name="Infrared"), "Infra"),
+        ("stageentry", "team", lambda: factories.TeamFactory(name="Robonauts"), "Robon"),
+        ("stageentry", "stage", lambda: factories.StageFactory(name="Round 1"), "Round"),
+    ],
+)
+def test_autocomplete_finds_by_search_term(admin_client, model, field, factory, term):
+    target = factory()
+    response = admin_client.get(
+        reverse("admin:autocomplete"),
+        {"app_label": "core", "model_name": model, "field_name": field, "term": term},
+    )
+    assert response.status_code == 200
+    assert target.pk in {int(row["id"]) for row in response.json()["results"]}
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -72,7 +104,7 @@ def _tournament_form_data(admin_client, tournament):
     return data
 
 
-@pytest.mark.parametrize("was_archived, archive", [(False, True), (True, True)])
+@pytest.mark.parametrize("was_archived, archive", [(False, True), (True, False), (True, True)])
 def test_admin_archive_toggle_syncs_archived_at(admin_client, was_archived, archive):
     tournament = factories.TournamentFactory(is_archived=was_archived)
     stamp = tournament.archived_at
@@ -100,6 +132,36 @@ def _admin_fields(model):
     ]
 
 
+def _league_admin_form(**data):
+    form_cls = admin.site._registry[League].form
+    base = {"name": "L", "abbrev": "L", "tournament": factories.TournamentFactory().pk, "order": 1}
+    return form_cls(data={**base, **data})
+
+
+def test_league_admin_requires_scoring_for_soccer():
+    blank = dict.fromkeys(("points_win", "points_draw", "points_loss", "bye_home_goals"), "")
+    form = _league_admin_form(league_type=League.Type.SOCCER, **blank)
+    assert not form.is_valid()
+    assert set(blank) <= form.errors.keys()
+
+
+def test_league_admin_clears_points_for_rescue():
+    form = _league_admin_form(
+        league_type=League.Type.RESCUE,
+        rescue_subleague=RescueLeagueConfig.Subleague.LINE,
+        points_win="9",
+        points_draw="4",
+        points_loss="2",
+        bye_home_goals="7",
+    )
+    assert form.is_valid(), form.errors
+    assert [form.cleaned_data[f] for f in ("points_win", "points_draw", "points_loss")] == [
+        None,
+        None,
+        None,
+    ]
+
+
 def test_scoring_fields_moved_from_tournament_to_league_admin():
     scoring = ("points_win", "points_draw", "points_loss")
     assert not set(scoring) & set(_admin_fields(Tournament))
@@ -120,6 +182,23 @@ def _league_admin_post(tournament, **data):
         "bye_home_goals": "10",
         "_save": "Save",
         **data,
+    }
+
+
+def test_league_admin_add_rescue_provisions_config_and_stages(admin_client):
+    tournament = factories.TournamentFactory()
+    data = _league_admin_post(
+        tournament,
+        league_type=League.Type.RESCUE,
+        rescue_subleague=RescueLeagueConfig.Subleague.MAZE,
+    )
+    response = admin_client.post(reverse("admin:core_league_add"), data)
+    assert response.status_code == 302
+    league = League.objects.get(tournament=tournament, abbrev="RL")
+    assert league.rescue_config.subleague == RescueLeagueConfig.Subleague.MAZE
+    assert dict(league.stages.values_list("name", "stage_type")) == {
+        "Main competition": "maze",
+        "Technical Challenge": "technical_challenge",
     }
 
 

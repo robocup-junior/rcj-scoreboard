@@ -247,12 +247,32 @@ class TestLeagueDetailCta:
         assert "6 outstanding" in html
         assert "progress/" in html
 
+    def test_target_with_matches_is_unavailable(self, host_client, advanceable, league):
+        target = advanceable()
+        MatchFactory(stage=target, sequence=1, code="SOC#2:F")
+        assert "Advance unavailable" in self._html(host_client, league)
+
+    def test_under_supply_is_unavailable(self, host_client, advanceable, league):
+        advanceable(n=4, size=8)
+        html = self._html(host_client, league)
+        assert "advance/preview/" not in html
+        assert "Advance unavailable" in html
+
     def test_unconfigured_target_is_unavailable(self, host_client, league):
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
         html = self._html(host_client, league)
         assert "advance/preview/" not in html
         assert "Advance unavailable" in html
+
+    def test_last_stage_has_no_cta(self, host_client, league):
+        StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        assert "advance/preview/" not in self._html(host_client, league)
+
+    @pytest.mark.parametrize("role", ["scorer", "viewer"])
+    def test_hidden_from_non_hosts(self, client_for, public_tournament, advanceable, league, role):
+        advanceable()
+        assert "advance/preview/" not in self._html(client_for(role), league)
 
 
 def test_preview_query_count_bounded(host_client, advanceable, django_assert_max_num_queries):

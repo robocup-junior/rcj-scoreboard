@@ -8,8 +8,9 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from core.actions import SessionReportMixin, StageReportView
-from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage, StageEntry
+from core.roles import Cap
 from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import generate_single_elim
@@ -143,8 +144,9 @@ class _AdvanceReport:
 _REPORT_PREFIX = "advance_report_"
 
 
-class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
+class AdvancePreviewView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/preview.html"
+    required_caps = Cap.SCHEDULE_EDIT
 
     def get_context_data(self, **kwargs):
         state = _advance_state(self.stage)
@@ -152,9 +154,12 @@ class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
         return super().get_context_data(state=state, confirmed_cut_token=token, **kwargs)
 
 
-class AdvanceConfirmView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, View):
+class AdvanceConfirmView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, View
+):
     http_method_names = ["post", "options"]
     session_key_prefix = _REPORT_PREFIX
+    required_caps = Cap.SCHEDULE_EDIT
 
     def post(self, request, *args, **kwargs):
         target = self.stage

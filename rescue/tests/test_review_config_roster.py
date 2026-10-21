@@ -1,14 +1,14 @@
-"""Tests for the review-rubric config builder (RescueReviewConfigView) and
-the referee-extended reviewer roster (RescueDocumentReviewerListView), both
-in rescue/review.py.
+"""Tests for the review-rubric config builder (RescueReviewConfigView) in
+rescue/review.py.
 
 Scope: view-layer behaviour only (GET seeding, POST validation/persistence,
-role gating, and the roster's Referee-model coupling). Model-level
+role gating). Model-level
 validate_review_blocks_payload/sync_review_blocks coverage lives in
 rescue/tests/test_review.py; this file exercises them only through the
 views that call them.
 """
 
+import html
 import json
 from decimal import Decimal
 
@@ -16,15 +16,15 @@ import pytest
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
-from rescue.models import RescueDocumentReviewer, RescueReviewBlock
+from core.tests.factories import (
+    TournamentFactory,
+)
+from rescue.models import RescueReviewBlock
 from rescue.tests.factories import (
-    RescueDocumentReviewerFactory,
     RescueReviewBlockFactory,
     RescueReviewQuestionFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
-from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -38,12 +38,6 @@ def _review_config_url(tournament, league):
     return reverse(
         "rescue:document_review_config",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
-    )
-
-
-def _reviewers_url(tournament, league):
-    return reverse(
-        "rescue:document_reviewers", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
     )
 
 
@@ -166,9 +160,10 @@ def test_review_config_post_invalid_json_rerenders_with_invalid_json_error(clien
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": "{not valid json"})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     errors = resp.context["errors"]
     assert any("Invalid JSON" in error for error in errors)
+    assert b"data-error-summary" in resp.content
     assert not RescueReviewBlock.objects.filter(league=league).exists()
 
 
@@ -179,111 +174,105 @@ def test_review_config_post_invalid_shape_rerenders_with_validation_errors(clien
 
     payload = [{"title": "Missing client_key", "questions": []}]
     resp = client.post(_review_config_url(tournament, league), {"blocks_json": json.dumps(payload)})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     errors = resp.context["errors"]
     assert errors
     assert any("client_key" in error for error in errors)
     assert not RescueReviewBlock.objects.filter(league=league).exists()
 
 
-# ---------------------------------------------------------------------------
-# RescueDocumentReviewerListView: referee coupling
-# ---------------------------------------------------------------------------
+def _saved_review_block(league):
+    block = RescueReviewBlockFactory(league=league, client_key="saved", title="Saved block")
+    RescueReviewQuestionFactory(review_block=block, client_key="sq", title="Saved question")
 
 
-def test_reviewer_roster_referee_can_be_toggled_to_reviewer(client):
+def test_review_config_failed_save_reseeds_builder_with_submitted_blocks(client):
+    """A failed save keeps the host's unsaved edits in the builder instead
+    of reseeding it from the saved rows (same idea as the document config)."""
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    referee_user = UserFactory()
-    referee = RefereeFactory(tournament=tournament, user=referee_user)
-    RefereeLeagueEligibilityFactory(referee=referee, league=league)
-    client.force_login(host_user)
+    _saved_review_block(league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    payload = _valid_payload()
+    payload.append({"client_key": "b2", "title": "", "weight": 1, "questions": []})
 
-    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(referee_user.pk)]})
-    assert resp.status_code in (302, 303)
-    assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
+    resp = client.post(_review_config_url(tournament, league), {"blocks_json": json.dumps(payload)})
+
+    assert resp.status_code == 400
+    assert resp.context["seed"] == payload
+    assert b"data-start-json" not in resp.content
 
 
-def test_reviewer_roster_referee_without_account_listed_as_unlinked_not_in_roster(client):
+@pytest.mark.parametrize(
+    "blocks_json",
+    ["[", "{}", "[null]", '[{"client_key": "b", "title": "B", "questions": "x"}]'],
+    ids=["unparseable", "not-a-list", "null-block", "questions-not-a-list"],
+)
+def test_review_config_failed_save_builder_cannot_load_reopens_raw_json(client, blocks_json):
+    """JSON the builder cannot load keeps the saved seed and reopens the
+    submitted text in the raw editor, so saving again does not write ``[]``."""
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    referee = RefereeFactory(tournament=tournament, user=None)
-    RefereeLeagueEligibilityFactory(referee=referee, league=league)
-    client.force_login(host_user)
+    _saved_review_block(league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 200
-    assert list(resp.context["unlinked_referees"]) == [referee]
-    # Only the logged-in host's own membership row shows up in the roster --
-    # the userless referee must not contribute a row there.
-    assert len(resp.context["roster"]) == 1
-    assert resp.context["roster"][0]["user"] == host_user
+    resp = client.post(_review_config_url(tournament, league), {"blocks_json": blocks_json})
+
+    assert resp.status_code == 400
+    assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
 
 
-def test_reviewer_roster_combines_membership_and_referee_roles_for_same_user(client):
+def test_review_config_failed_raw_editor_save_stays_in_raw_editor(client):
+    """The builder keeps only the keys it models, so a failed save from the
+    raw editor reopens there with the exact text."""
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    combined_user = UserFactory()
-    TournamentMembershipFactory(
-        user=combined_user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    referee = RefereeFactory(tournament=tournament, user=combined_user)
-    RefereeLeagueEligibilityFactory(referee=referee, league=league)
-    client.force_login(host_user)
+    _saved_review_block(league)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    payload = _valid_payload()
+    payload[0]["title"] = ""
+    payload[0]["note"] = "only in raw JSON"
+    blocks_json = json.dumps(payload, indent=2)
 
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 200
-    matching_rows = [row for row in resp.context["roster"] if row["user"] == combined_user]
-    assert len(matching_rows) == 1
-    role_label = matching_rows[0]["role_label"]
-    assert "Referee" in role_label
-    assert "Editor" in role_label
-
-
-# ---------------------------------------------------------------------------
-# RescueDocumentReviewerListView: checkbox-sync POST semantics
-# ---------------------------------------------------------------------------
-
-
-def test_reviewer_roster_checkbox_sync_updates_exact_set_in_one_post(client):
-    """POSTing one ``reviewer`` list diff-syncs the whole league roster in a
-    single request: a newly checked candidate is granted, a previously
-    granted candidate omitted from the list is revoked, a previously
-    granted candidate that's still checked is left untouched (same row,
-    not deleted+recreated), and a pk outside the candidate pool entirely
-    is silently ignored -- no per-candidate round trip required."""
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-
-    # Referee-with-account candidate, granted beforehand, omitted from this
-    # POST's checked list -> must be revoked.
-    referee_user = UserFactory()
-    RefereeFactory(tournament=tournament, user=referee_user)
-    referee_grant = RescueDocumentReviewerFactory(league=league, user=referee_user)
-
-    # Already-granted external reviewer (no membership, no referee row),
-    # checked again in this POST -> must be left alone (same row).
-    external_user = UserFactory()
-    external_grant = RescueDocumentReviewerFactory(league=league, user=external_user)
-
-    # Not a candidate at all -- must be ignored even though it's checked.
-    outsider = UserFactory()
-
-    client.force_login(host_user)
     resp = client.post(
-        _reviewers_url(tournament, league),
-        {"reviewer": [str(host_user.pk), str(external_user.pk), str(outsider.pk)]},
+        _review_config_url(tournament, league),
+        {"blocks_json": blocks_json, "blocks_editor": "json"},
     )
-    assert resp.status_code in (302, 303)
 
-    granted_user_ids = set(
-        RescueDocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
+    assert resp.status_code == 400
+    assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
+
+
+def test_review_config_judge_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_review_config_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_review_config_judge_forbidden_post(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.post(
+        _review_config_url(tournament, league), {"blocks_json": json.dumps(_valid_payload())}
     )
-    assert granted_user_ids == {host_user.id, external_user.id}
-    assert not RescueDocumentReviewer.objects.filter(pk=referee_grant.pk).exists()
-    assert RescueDocumentReviewer.objects.filter(pk=external_grant.pk).exists()
-    assert not RescueDocumentReviewer.objects.filter(user=outsider, league=league).exists()
+    assert resp.status_code == 403
+    assert not RescueReviewBlock.objects.filter(league=league).exists()
+
+
+def test_review_config_anonymous_get_denied(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_review_config_url(tournament, league))
+    assert resp.status_code == 404

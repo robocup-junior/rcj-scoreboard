@@ -236,7 +236,12 @@ def _dangerous_attrs(html):
         # The reviewer's payload, and variants of it: a `style=` at the end
         # of an attribute value used to be rewritten by a regex over
         # bleach's output, breaking its quoting.
+        '<a href="http://e/style=">q"" autofocus tabindex=0 onfocus=alert(document.domain) x="</a>',
+        '<a href="https://e/" title="style=">q"" autofocus onfocus=alert(1) x="</a>',
+        '<a href="mailto:a@b.c?style=">q"" tabindex=1 onclick=alert(1) x="</a>',
+        '<p><a href="https://e/style=">q</a>"" onmouseover=alert(1) x="</p>',
         '<span style="color:#fff" class="ql-ui">style="</span>" onmouseover=alert(1) x="',
+        '<a title=">" href="https://e/">q" onfocus=alert(1) autofocus x="</a>',
     ],
 )
 def test_sanitized_output_never_parses_to_event_handler_attributes(payload):
@@ -257,6 +262,20 @@ def test_surviving_links_get_rel_and_target_forced():
     for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
         assert 'rel="noopener noreferrer nofollow"' in out
         assert 'target="_blank"' in out
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '<a href="https://e.com/?target=x&amp;rel=y">text</a>',
+        '<a href="https://e.com" target="_self" rel="opener">text</a>',
+    ],
+)
+def test_rel_and_target_are_forced_whatever_the_link_carries(payload):
+    for out in (sanitize_answer_html(payload), sanitize_host_html(payload)):
+        assert out.count('target="_blank"') == 1
+        assert out.count('rel="noopener noreferrer nofollow"') == 1
+        assert "_self" not in out and '"opener"' not in out
 
 
 # ---------------------------------------------------------------------------

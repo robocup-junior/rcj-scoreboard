@@ -11,7 +11,8 @@ from django.db import transaction
 from django.urls import reverse
 from PIL import Image
 
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.models import StaffGrant
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.inspection_forms import RobotPhotoForm
 from soccer.inspection_photos import ROBOT_PHOTO_MAX_EDGE, normalize_robot_photo_upload
 from soccer.models import RobotPhoto
@@ -30,6 +31,14 @@ def media_root(settings, tmp_path):
 def team(league):
     LeagueInspectionProfileFactory(league=league, robots_per_team=1)
     return TeamFactory(league=league)
+
+
+@pytest.fixture
+def inspector_client(client, tournament):
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+    client.force_login(user)
+    return client
 
 
 def _upload(image, name="robot.png", fmt="PNG", **save_kwargs):
@@ -86,53 +95,63 @@ class TestNormalisation:
 
 
 class TestUploadAndServe:
-    def test_editor_uploads_and_views_photo(self, editor_client, team):
-        resp = editor_client.post(
+    def test_inspector_uploads_and_views_photo(self, inspector_client, team):
+        resp = inspector_client.post(
             _url(team, "robot_photo_upload"), {"image": _png(), "caption": "front"}
         )
         assert resp.status_code == 302
         photo = RobotPhoto.objects.get(robot=team.robots.get(number=1))
         assert photo.image.name.endswith(".jpg")
 
-        served = editor_client.get(_url(team, "robot_photo_image", photo_pk=photo.pk))
+        served = inspector_client.get(_url(team, "robot_photo_image", photo_pk=photo.pk))
         assert served.status_code == 200
         with Image.open(io.BytesIO(b"".join(served.streaming_content))) as image:
             assert image.format == "JPEG"
 
-        page = editor_client.get(_url(team, "robot_inspection")).content.decode()
+        page = inspector_client.get(_url(team, "robot_inspection")).content.decode()
         assert _url(team, "robot_photo_image", photo_pk=photo.pk) in page
         assert photo.image.url not in page
 
-    def test_oversize_upload_is_rejected(self, editor_client, team, monkeypatch):
+    def test_anonymous_cannot_fetch_photo(self, client, team):
+        photo = RobotPhotoFactory(robot__team=team, robot__number=1)
+        assert client.get(_url(team, "robot_photo_image", photo_pk=photo.pk)).status_code == 404
+
+    def test_oversize_upload_is_rejected(self, inspector_client, team, monkeypatch):
         monkeypatch.setattr(RobotPhotoForm, "MAX_IMAGE_BYTES", 10)
-        resp = editor_client.post(_url(team, "robot_photo_upload"), {"image": _png()}, follow=True)
+        resp = inspector_client.post(
+            _url(team, "robot_photo_upload"), {"image": _png()}, follow=True
+        )
         assert "too large" in resp.content.decode()
         assert not RobotPhoto.objects.exists()
 
-    def test_undecodable_upload_is_rejected(self, editor_client, team):
+    def test_undecodable_upload_is_rejected(self, inspector_client, team):
         # A truncated JPEG passes ImageField's header check but fails the full decode.
         full = _upload(Image.new("RGB", (400, 400), "red"), fmt="JPEG").read()
         upload = SimpleUploadedFile("robot.jpg", full[: len(full) // 2], "image/jpeg")
-        resp = editor_client.post(_url(team, "robot_photo_upload"), {"image": upload}, follow=True)
+        resp = inspector_client.post(
+            _url(team, "robot_photo_upload"), {"image": upload}, follow=True
+        )
         assert "Upload a valid image file." in resp.content.decode()
         assert not RobotPhoto.objects.exists()
 
-    def test_upload_404s_outside_the_profile(self, editor_client, team):
+    def test_upload_404s_outside_the_profile(self, inspector_client, team):
         unprofiled = TeamFactory(league=LeagueFactory(tournament=team.league.tournament))
         for target, number in ((unprofiled, 1), (team, 7)):
-            resp = editor_client.post(_url(target, "robot_photo_upload", number), {"image": _png()})
+            resp = inspector_client.post(
+                _url(target, "robot_photo_upload", number), {"image": _png()}
+            )
             assert resp.status_code == 404
             assert not target.robots.exists()
 
 
 class TestStorageCleanup:
     def test_ui_and_cascade_deletes_remove_files(
-        self, editor_client, team, django_capture_on_commit_callbacks
+        self, inspector_client, team, django_capture_on_commit_callbacks
     ):
         photo = RobotPhotoFactory(robot__team=team, robot__number=1)
         stored = pathlib.Path(photo.image.path)
         with django_capture_on_commit_callbacks(execute=True):
-            resp = editor_client.post(_url(team, "robot_photo_delete", photo_pk=photo.pk))
+            resp = inspector_client.post(_url(team, "robot_photo_delete", photo_pk=photo.pk))
         assert resp.status_code == 302
         assert not RobotPhoto.objects.exists()
         assert not stored.exists()

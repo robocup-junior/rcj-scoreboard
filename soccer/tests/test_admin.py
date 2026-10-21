@@ -1,5 +1,6 @@
 import pytest
 from django.contrib import admin
+from django.test import RequestFactory
 from django.urls import reverse
 
 from core.tests.factories import (
@@ -7,13 +8,19 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
 )
 from soccer.models import (
+    LeagueInspectionProfile,
     Match,
     Referee,
     RefereeTeamConflict,
+    ScheduleTemplate,
+    SoccerStageConfig,
 )
 from soccer.tests import factories
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -26,7 +33,12 @@ def _schedule_template():
     "model, factory",
     [
         ("soccerstageconfig", factories.SoccerStageConfigFactory),
+        ("fieldavailability", factories.FieldAvailabilityFactory),
+        ("referee", factories.RefereeFactory),
+        ("refereeavailability", factories.RefereeAvailabilityFactory),
         ("refereeleagueeligibility", factories.RefereeLeagueEligibilityFactory),
+        ("refereeteamconflict", factories.RefereeTeamConflictFactory),
+        ("scheduletemplate", _schedule_template),
     ],
 )
 def test_admin_pages_render(admin_client, model, factory):
@@ -39,12 +51,26 @@ def test_admin_pages_render(admin_client, model, factory):
         assert admin_client.get(url).status_code == 200, url
 
 
+@pytest.mark.parametrize(
+    "model, field, factory",
+    [
+        (SoccerStageConfig, "stage", factories.SoccerStageConfigFactory),
+        (ScheduleTemplate, "tournament", _schedule_template),
+        (LeagueInspectionProfile, "league", factories.LeagueInspectionProfileFactory),
+    ],
+)
+def test_one_to_one_target_is_frozen_after_creation(model, field, factory):
+    model_admin = admin.site._registry[model]
+    assert field in model_admin.get_readonly_fields(request=None, obj=factory())
+    assert field not in model_admin.get_readonly_fields(request=None, obj=None)
+
+
 def test_match_confirmations_are_readonly():
     readonly = admin.site._registry[Match].get_readonly_fields(request=None, obj=None)
     assert {"home_confirmed", "away_confirmed"} <= set(readonly)
 
 
-@pytest.mark.parametrize("model", ["soccerstageconfig"])
+@pytest.mark.parametrize("model", ["soccerstageconfig", "scheduletemplate"])
 def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     if model == "soccerstageconfig":
         obj = factories.SoccerStageConfigFactory()
@@ -67,6 +93,25 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     assert getattr(obj, f"{field}_id") == original
 
 
+@pytest.mark.parametrize("field_name", ["stage", "seed_source_stage"])
+def test_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_name):
+    match = StageFactory(name="Group Round", league_app="soccer")
+    other_term = StageFactory(name="Bracket Round", league_app="soccer")
+    other_app = StageFactory(name="Group Round", league_app="rescue")
+    response = admin_client.get(
+        reverse("admin:autocomplete"),
+        {
+            "app_label": "soccer",
+            "model_name": "soccerstageconfig",
+            "field_name": field_name,
+            "term": "Group",
+        },
+    )
+    ids = {int(row["id"]) for row in response.json()["results"]}
+    assert match.pk in ids
+    assert not {other_term.pk, other_app.pk} & ids
+
+
 def _new_referee(tournament, text):
     return Referee(tournament=tournament, first_name="Ada", last_name="Lovelace", notes=text)
 
@@ -80,6 +125,64 @@ def _new_conflict(tournament, text):
 
 
 HOST_ONLY = {"notes": (Referee, _new_referee), "reason": (RefereeTeamConflict, _new_conflict)}
+
+
+def _staff_request(who, tournament):
+    user = UserFactory(is_staff=True, is_superuser=who == "superuser")
+    if who == "host":
+        TournamentMembershipFactory(user=user, tournament=tournament, role=who)
+    elif who == "scorer":
+        make_scorer(tournament, user)
+    elif who == "foreign_host":
+        TournamentMembershipFactory(user=user, role="host")
+    request = RequestFactory().get("/admin/")
+    request.user = user
+    return request
+
+
+@pytest.mark.parametrize("field", HOST_ONLY)
+@pytest.mark.parametrize(
+    "who, on_change, visible",
+    [
+        ("superuser", True, True),
+        ("superuser", False, True),
+        ("host", True, True),
+        ("host", False, True),
+        ("scorer", True, False),
+        ("scorer", False, False),
+        ("foreign_host", True, False),
+        ("foreign_host", False, True),  # the add form has no tournament to check yet
+        ("staff", True, False),
+        ("staff", False, False),
+    ],
+)
+def test_host_only_field_visibility(field, who, on_change, visible):
+    model, new = HOST_ONLY[field]
+    tournament = TournamentFactory()
+    obj = None
+    if on_change:
+        obj = new(tournament, "private")
+        obj.save()
+    fields = admin.site._registry[model].get_fields(_staff_request(who, tournament), obj)
+    assert (field in fields) is visible
+
+
+@pytest.mark.parametrize("field", HOST_ONLY)
+@pytest.mark.parametrize(
+    "who, change, kept",
+    [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
+)
+def test_save_model_rechecks_host_only_field(field, who, change, kept):
+    model, new = HOST_ONLY[field]
+    tournament = TournamentFactory()
+    obj = new(tournament, "private note")
+    if change:
+        obj.save()  # on change the field is absent from the form; the stored value must survive
+    admin.site._registry[model].save_model(
+        _staff_request(who, tournament), obj, form=None, change=change
+    )
+    obj.refresh_from_db()
+    assert getattr(obj, field) == ("private note" if kept else "")
 
 
 def test_conflict_changelist_does_not_expose_reason(admin_client):

@@ -38,9 +38,7 @@
   <form method="post" class="panel-body" novalidate data-simulation-judge-form>
     {% csrf_token %}
 
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-    {% endif %}
+    {% include "_error_summary.html" %}
 
     <div class="row g-3 align-items-end">
       <div class="col-md-4">

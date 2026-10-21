@@ -26,7 +26,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
 )
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -132,6 +132,12 @@ def test_multigroup_round_robin_entries_carry_their_group(actor):
     assert set(StageEntry.objects.filter(stage=knockout).values_list("group", flat=True)) <= {None}
 
 
+def test_import_settings_are_persisted_for_refresh(actor):
+    _import(actor, "RCJE26", default_country="AT", import_scores=True)
+    catigoal = Tournament.objects.get(slug="rcje26").external_ref["catigoal"]
+    assert (catigoal["default_country"], catigoal["import_scores"]) == ("AT", True)
+
+
 def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
@@ -199,12 +205,14 @@ def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
         ) == {REPUBLISHED}
 
 
-@pytest.mark.parametrize("edit, status", [(_republish_all, 200)], ids=["republish"])
+@pytest.mark.parametrize(
+    "edit, status", [(_republish_all, 200), (_swap_teams(1), 409)], ids=["republish", "teams"]
+)
 def test_referee_result_after_refresh(actor, client, edit, status):
     """A referee app holding the pre-refresh version only 409s if the refresh changed its row."""
     _import(actor, "RCJE26")
     match = _match("rcje26", 1)
-    _, raw, _ = mint_editor_token(match)
+    _, raw, _ = mint_scorer_token(match)
     _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit))
     resp = client.post(
         reverse("soccer_api:match_result"),

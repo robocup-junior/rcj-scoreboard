@@ -18,23 +18,24 @@
 {% endblock %}
 
 {% block tournament_content %}
-{{ config.blocks|json_script:"blocks-data" }}
+{% include "_error_summary.html" %}
+{{ builder_blocks|json_script:"blocks-data" }}
 
 <div class="panel mb-3">
   <div class="panel-head">
     <div class="panel-title">Settings</div>
   </div>
   <div class="panel-body">
-    {% if form.non_field_errors %}
-      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-    {% endif %}
     <form method="post" id="document-config-form" novalidate>
       {% csrf_token %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}
       {% include "tournament/_form_field.html" with field=form.max_length %}
 
-      <div class="panel mt-3" data-block-builder>
+      {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
+      {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
+      <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
+      <div class="panel mt-3" id="{{ form.blocks_json.auto_id }}" data-block-builder{% if raw_blocks_json is not None %} data-start-json{% endif %}>
         <div class="panel-head">
           <div class="panel-title">Blocks &amp; questions</div>
           <div class="d-flex gap-2">
@@ -43,13 +44,11 @@
           </div>
         </div>
         <div class="panel-body">
-          {% if form.blocks_json.errors %}
-            <div class="alert alert-danger">{{ form.blocks_json.errors }}</div>
-          {% endif %}
           <div data-blocks-list></div>
           <div data-json-fallback style="display:none;">
             <label class="form-label">Blocks (raw JSON)</label>
-            <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea></textarea>
+            <textarea name="blocks_json" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
+{% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
             <div class="form-text">
               A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...",
               "type": "input|select|scale|picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, ...}]}].

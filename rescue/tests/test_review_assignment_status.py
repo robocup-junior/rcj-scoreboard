@@ -10,13 +10,13 @@ Scope: everything the deleted RescueDocumentBlockReviewer-era
 test_document_review.py used to cover for the queue/form views, now
 reconstructed against the real rubric structure -- plus the
 assignment/status screens that never had tests before. Review config
-building (RescueReviewConfigView) and the reviewer roster
-(RescueDocumentReviewerListView) are covered elsewhere
+building (RescueReviewConfigView) is covered elsewhere
 (test_review_config_roster.py); the model/validate/sync layer is
 covered in test_review.py.
 """
 
 import io
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.contrib.messages import get_messages
@@ -40,7 +40,7 @@ from rescue.tests.factories import (
     RescueTeamDocumentFactory,
     RescueTeamProfileFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -328,6 +328,23 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
+def test_assignment_view_judge_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_assignments_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_assignment_view_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_assignments_url(tournament, league))
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # RescueReviewStatusView -- pending computation
 # ---------------------------------------------------------------------------
@@ -420,6 +437,23 @@ def test_status_post_no_pending_work_sends_no_email_shows_info(client):
     assert any("no pending reviews" in m for m in _messages(resp))
 
 
+def test_status_view_judge_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_status_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_status_view_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_status_url(tournament, league))
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # RescueDocumentReviewQueueView / RescueDocumentReviewFormView -- adoption
 # fallback + team scoping
@@ -439,6 +473,22 @@ def test_queue_no_league_wide_assignments_returns_none_for_any_reviewer(client):
     assert resp.context["assigned_block_titles"] is None
 
 
+def test_form_no_league_wide_assignments_shows_all_questions_unassigned_false(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(review_block=block)
+    team = TeamFactory(league=league)
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.get(_form_url(tournament, league, team))
+    assert resp.status_code == 200
+    assert resp.context["unassigned"] is False
+    assert [row["question"] for row in resp.context["questions"]] == [question]
+
+
 def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_reviewer(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -452,6 +502,14 @@ def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_revie
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 200
     assert resp.context["assigned_block_titles"] == []
+    # The Assignments screen is host-only: point the reviewer at a host
+    # instead of linking them to a page that would 403.
+    assert b"ask a host to assign you" in resp.content
+    assignments = reverse(
+        "rescue:document_review_assignments",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+    )
+    assert assignments.encode() not in resp.content
 
 
 def test_form_assignment_exists_elsewhere_unassigned_true_zero_questions_status_200(client):
@@ -527,9 +585,47 @@ def test_form_host_sees_everything_regardless_of_assignment_state(client):
     assert [row["question"] for row in resp.context["questions"]] == [question]
 
 
+def test_queue_judge_without_reviewer_grant_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 403
+
+
+def test_queue_anonymous_404(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_queue_url(tournament, league))
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # RescueDocumentReviewFormView -- POST scoring
 # ---------------------------------------------------------------------------
+
+
+def test_form_post_draft_saves_scores_keyed_by_question_id(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=False
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "draft", str(question.id): "4"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 4}
+    assert review.submitted_at is None
 
 
 def test_form_post_submit_action_stamps_submitted_at(client):
@@ -627,6 +723,132 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
     review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {}
     assert review.submitted_at is None
+
+
+# ---------------------------------------------------------------------------
+# RescueDocumentReviewFormView -- overwrite confirmation (#262), notice
+# styling and score ranges (#264)
+# ---------------------------------------------------------------------------
+
+
+def _review_form_setup(client):
+    """A logged-in reviewer on a league with one required 1-6 question."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    block = RescueReviewBlockFactory(league=league)
+    question = RescueReviewQuestionFactory(
+        review_block=block, scale_least=1, scale_most=6, required=True
+    )
+    reviewer_user = UserFactory()
+    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
+    client.force_login(reviewer_user)
+    return tournament, league, team, question, reviewer_user
+
+
+def _existing_review(team, reviewer_user, **kwargs):
+    profile = get_or_create_team_profile(team)
+    return RescueDocumentReviewFactory(
+        document=RescueTeamDocumentFactory(profile=profile), reviewer=reviewer_user, **kwargs
+    )
+
+
+def _button_tag(html, action):
+    """The opening ``<button>`` tag of the form's draft/submit button."""
+    at = html.index(f'value="{action}"')
+    return html[html.rindex("<button", 0, at) : html.index(">", at) + 1]
+
+
+def test_form_first_submission_has_no_overwrite_confirm(client):
+    tournament, league, team, _question, _user = _review_form_setup(client)
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    assert "confirm(" not in _button_tag(html, "submit")
+    assert "confirm(" not in _button_tag(html, "draft")
+    assert "Overwrite your scores?" not in html
+    assert "data-review-submitted-state" not in html
+
+
+def test_form_first_submit_saves(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "submit", str(question.id): "3"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 3}
+    assert review.submitted_at is not None
+
+
+def test_form_already_submitted_submit_button_confirms_with_date(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+    _existing_review(
+        team,
+        reviewer_user,
+        scores={str(question.id): 2},
+        submitted_at=datetime(2026, 10, 13, 9, 30, tzinfo=UTC),
+    )
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    # Cancelling the browser's confirm() is what keeps the form from
+    # posting; the test client cannot click a dialog, so pin the hook on
+    # both buttons (a draft save keeps submitted_at but replaces the
+    # counted scores).
+    submit = _button_tag(html, "submit")
+    assert 'onclick="return confirm(this.dataset.confirm)"' in submit
+    assert (
+        'data-confirm="You already submitted this review on 2026-10-13 10:30 '
+        '(Europe/London). Overwrite your scores?"' in submit
+    )
+    draft = _button_tag(html, "draft")
+    assert 'onclick="return confirm(this.dataset.confirm)"' in draft
+    assert (
+        'data-confirm="You already submitted this review on 2026-10-13 10:30 '
+        "(Europe/London). Saving a draft replaces the submitted scores, and they "
+        'still count. Continue?"' in draft
+    )
+    # The submitted state is repeated next to the buttons, inside the form.
+    state_at = html.index("data-review-submitted-state")
+    assert html.index("<form") < state_at < html.index('value="submit"')
+    assert "2026-10-13 10:30" in html[state_at : html.index('value="submit"')]
+
+
+def test_form_confirmed_resubmit_overwrites_scores_and_stamp(client):
+    tournament, league, team, question, reviewer_user = _review_form_setup(client)
+    first = timezone.now() - timedelta(days=1)
+    _existing_review(team, reviewer_user, scores={str(question.id): 2}, submitted_at=first)
+
+    # A confirmed dialog lets the browser send the ordinary submit POST.
+    resp = client.post(
+        _form_url(tournament, league, team), {"action": "submit", str(question.id): "6"}
+    )
+    assert resp.status_code in (302, 303)
+    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    assert review.scores == {str(question.id): 6}
+    assert review.submitted_at > first
+
+
+def test_form_already_submitted_notice_is_neutral_not_alert_info(client):
+    tournament, league, team, _question, reviewer_user = _review_form_setup(client)
+    _existing_review(team, reviewer_user, submitted_at=timezone.now())
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    notice_at = html.index("You submitted this review on")
+    notice_tag = html[html.rindex("<div", 0, notice_at) : notice_at]
+    assert 'class="alert"' in notice_tag
+
+
+def test_form_shows_score_range_next_to_each_box(client):
+    tournament, league, team, question, _user = _review_form_setup(client)
+    other = RescueReviewQuestionFactory(
+        review_block=question.review_block, scale_least=0, scale_most=42, required=False
+    )
+
+    html = client.get(_form_url(tournament, league, team)).content.decode()
+    for q, label in ((question, "1\u20136"), (other, "0\u201342")):
+        assert f'aria-describedby="score-range-{q.id}"' in html
+        assert f'id="score-range-{q.id}">{label}<' in html
 
 
 # ---------------------------------------------------------------------------
@@ -789,7 +1011,7 @@ def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
     assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
 
 
-def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, tmp_path):
+def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, _other, document_file = _file_access_setup()
     url = _file_url(tournament, league, team, document_file)
@@ -798,9 +1020,10 @@ def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, 
     other_league = _rescue_league(tournament, abbrev="OTHR")
     RescueDocumentReviewerFactory(league=other_league, user=other_reviewer)
     client.force_login(other_reviewer)
-    assert client.get(url).status_code == 404  # no membership, no grant here -> invisible
+    # A reviewer grant elsewhere in the tournament makes it visible, but not this file.
+    assert client.get(url).status_code == 403
 
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
     assert client.get(url).status_code == 403
 
     client.logout()

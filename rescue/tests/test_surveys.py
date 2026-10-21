@@ -25,7 +25,7 @@ from rescue.models import Survey, SurveyAnswer, SurveyFileAnswer
 from rescue.portal import get_or_create_team_profile
 from rescue.surveys import validate_questions_shape
 from rescue.tests.factories import SurveyAnswerFactory, SurveyFactory, SurveyFileAnswerFactory
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -119,8 +119,19 @@ def _setup(question, survey_kwargs=None, league=None, team=None):
 # ---------------------------------------------------------------------------
 
 
+def test_validate_questions_shape_accepts_valid_questions():
+    assert validate_questions_shape(_full_questions()) == []
+
+
 def test_validate_questions_shape_rejects_non_list():
     assert validate_questions_shape({"not": "a list"}) == ["questions must be a JSON array."]
+
+
+def test_validate_questions_shape_rejects_missing_question_id():
+    questions = _full_questions()
+    del questions[1]["question_id"]
+    errors = validate_questions_shape(questions)
+    assert any("question_id" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_duplicate_question_ids():
@@ -128,6 +139,13 @@ def test_validate_questions_shape_rejects_duplicate_question_ids():
     questions[1]["question_id"] = questions[2]["question_id"]
     errors = validate_questions_shape(questions)
     assert any("duplicate question_id" in e for e in errors)
+
+
+def test_validate_questions_shape_rejects_invalid_type():
+    questions = _full_questions()
+    questions[1]["type"] = "bogus"
+    errors = validate_questions_shape(questions)
+    assert any("invalid 'type'" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_scale_without_valid_range():
@@ -146,6 +164,11 @@ def test_validate_questions_shape_rejects_bad_teamvote_leagues():
     questions = [{**TEAMVOTE_QUESTION, "teamvote_leagues": "not-a-list"}]
     errors = validate_questions_shape(questions)
     assert any("teamvote_leagues" in e for e in errors)
+
+
+def test_validate_questions_shape_accepts_teamvote_leagues_list():
+    questions = [{**TEAMVOTE_QUESTION, "teamvote_leagues": [1, 2]}]
+    assert validate_questions_shape(questions) == []
 
 
 def test_validate_questions_shape_question_id_length_boundary():
@@ -215,6 +238,19 @@ def test_targets_team_matches_via_explicit_team():
     assert survey.targets_team(other_team) is False
 
 
+def test_targets_team_both_empty_means_whole_tournament():
+    """Source bug fix: leagues+teams both empty must mean "everyone in
+    the tournament", not "no one", even when the survey is enabled."""
+    tournament = TournamentFactory()
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    survey = SurveyFactory(tournament=tournament)
+
+    assert not survey.leagues.exists()
+    assert not survey.teams.exists()
+    assert survey.targets_team(team) is True
+
+
 def test_targets_team_both_empty_excludes_other_tournaments():
     tournament = TournamentFactory()
     other_tournament = TournamentFactory()
@@ -272,6 +308,14 @@ def test_host_create_survey_redirects_to_builder(client):
     assert survey.deadline is not None
     assert survey.opens_at < survey.deadline
     assert survey.questions == []
+
+
+def test_judge_forbidden_from_survey_list(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_list_url(tournament))
+    assert resp.status_code == 403
 
 
 def test_league_page_links_to_survey_list_for_host(client):
@@ -381,10 +425,33 @@ def test_host_gets_clear_error_for_malformed_questions_json(client):
             "questions_json": "{not valid",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
     survey.refresh_from_db()
     assert survey.questions == []
+
+
+def test_failed_survey_save_shows_summary_and_keeps_typed_json(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament, questions=[])
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    typed = '[{"type": "nonsense"'
+
+    resp = client.post(
+        _edit_url(tournament, survey),
+        {
+            "name": "X",
+            "opens_at": "2026-01-01T00:00",
+            "deadline": "2026-02-01T00:00",
+            "questions_json": typed,
+        },
+    )
+    html = resp.content.decode()
+
+    assert resp.status_code == 400
+    assert "data-error-summary" in html
+    assert '<a href="#id_questions_json" class="alert-link">Questions (JSON)</a>' in html
+    assert "[{&quot;type&quot;: &quot;nonsense&quot;</textarea>" in html
 
 
 def test_host_gets_clear_error_for_invalid_question_shape(client):
@@ -403,7 +470,7 @@ def test_host_gets_clear_error_for_invalid_question_shape(client):
             "questions_json": json.dumps(questions),
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"question_id" in resp.content
     survey.refresh_from_db()
     assert survey.questions == []
@@ -423,8 +490,17 @@ def test_host_gets_clear_error_for_deadline_before_opens_at(client):
             "questions_json": "[]",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Deadline must be after" in resp.content
+
+
+def test_judge_forbidden_from_survey_builder(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_edit_url(tournament, survey))
+    assert resp.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -475,6 +551,15 @@ def test_host_can_delete_a_team_answer(client):
     assert not SurveyAnswer.objects.filter(pk=answer.pk).exists()
 
 
+def test_judge_forbidden_from_survey_answers(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament)
+    client.force_login(_staff(tournament, "rescue.judge"))
+
+    resp = client.get(_answers_url(tournament, survey))
+    assert resp.status_code == 403
+
+
 def _survey_file_url(tournament, survey, file_answer):
     return reverse(
         "rescue:survey_answer_file",
@@ -508,6 +593,15 @@ def test_answers_review_links_file_to_authorized_download(client, settings, tmp_
     assert b"".join(resp.streaming_content) == b"fake image bytes"
     assert 'filename="team.jpg"' in resp["Content-Disposition"]
     resp.close()
+
+
+def test_survey_file_download_denied_to_non_hosts(client, settings, tmp_path):
+    tournament, survey, file_answer = _uploaded_survey_file(client, settings, tmp_path)
+    url = _survey_file_url(tournament, survey, file_answer)
+
+    assert client.get(url).status_code == 404  # anonymous, private tournament
+    client.force_login(_staff(tournament, "rescue.judge"))
+    assert client.get(url).status_code == 403
 
 
 def test_survey_file_download_cross_tournament_or_survey_404(client, settings, tmp_path):
@@ -637,6 +731,21 @@ def test_post_rejects_missing_required_answer(client):
     assert answer.submitted_at is None
 
 
+def test_post_accepts_valid_text_answer_and_finalizes(client):
+    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
+
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_text": "hello"},
+        follow=True,
+    )
+    assert resp.status_code == 200
+    answer = SurveyAnswer.objects.get(survey=survey, team=team)
+    assert answer.answers["q_text"] == "hello"
+    assert answer.fixed is True
+    assert answer.submitted_at is not None
+
+
 def test_post_rejects_scale_out_of_range(client):
     tournament, _league, team, survey, profile = _setup(SCALE_QUESTION)
 
@@ -668,6 +777,19 @@ def test_post_rejects_select_invalid_option(client):
     )
     assert resp.status_code == 400
     assert b"Select a valid option" in resp.content
+
+
+def test_post_accepts_valid_select_option(client):
+    tournament, _league, team, survey, profile = _setup(SELECT_QUESTION)
+
+    resp = client.post(
+        _team_survey_url(tournament, team, profile.access_token, survey),
+        {"q_select": "junior"},
+        follow=True,
+    )
+    assert resp.status_code == 200
+    answer = SurveyAnswer.objects.get(survey=survey, team=team)
+    assert answer.answers["q_select"] == "junior"
 
 
 def test_explanation_only_question_needs_no_answer(client):

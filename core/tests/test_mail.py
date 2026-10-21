@@ -25,6 +25,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.models import RescueTeamProfile
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -85,6 +86,17 @@ def _open_url(token):
 # ---------------------------------------------------------------------------
 
 
+def test_render_template_substitutes_known_vars():
+    out = render_template(
+        "Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"}
+    )
+    assert out == "Hi Foo from IR"
+
+
+def test_render_template_blanks_unknown_vars():
+    assert render_template("Hi ${nope}", {}) == "Hi "
+
+
 def test_render_template_handles_empty_text():
     assert render_template("", {"a": "b"}) == ""
     assert render_template(None, {}) == ""
@@ -93,6 +105,25 @@ def test_render_template_handles_empty_text():
 # ---------------------------------------------------------------------------
 # MailComposeView -- permissions
 # ---------------------------------------------------------------------------
+
+
+def test_compose_anon_redirected_on_public_tournament(client):
+    tournament = TournamentFactory(is_public=True)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 302
+
+
+def test_compose_anon_404_on_private_tournament(client):
+    tournament = TournamentFactory(is_public=False)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 404
+
+
+def test_compose_scorer_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(make_scorer(tournament))
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 403
 
 
 def test_compose_host_get_ok(client):
@@ -388,6 +419,13 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settin
 # ---------------------------------------------------------------------------
 
 
+def test_sent_log_scorer_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(make_scorer(tournament))
+    resp = client.get(_sent_log_url(tournament))
+    assert resp.status_code == 403
+
+
 def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
@@ -548,6 +586,13 @@ def test_template_delete_view_blocks_system_template(client):
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
+def test_template_views_scorer_forbidden(client):
+    tournament = TournamentFactory(is_public=False)
+    client.force_login(make_scorer(tournament))
+    assert client.get(_template_list_url(tournament)).status_code == 403
+    assert client.get(_template_create_url(tournament)).status_code == 403
+
+
 # ---------------------------------------------------------------------------
 # Click tracking
 # ---------------------------------------------------------------------------
@@ -580,6 +625,16 @@ def test_click_tracking_does_not_downgrade_already_clicked_row(client):
     assert row.status == OutboundEmail.Status.CLICKED
     # Repeat clicks are still logged, just never downgrade status.
     assert len(row.events) == event_count_before + 1
+
+
+def test_click_tracking_does_not_promote_error_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="error", click_map={"lk1": "https://example.test/x/"})
+
+    client.get(_click_url(row.tracking_token, "lk1"))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.ERROR
 
 
 def test_click_tracking_garbage_token_redirects_gracefully(client):
@@ -615,6 +670,16 @@ def test_open_tracking_returns_pixel_and_bumps_status(client):
     row.refresh_from_db()
     assert row.status == OutboundEmail.Status.OPENED
     assert row.events[-1]["event"] == "opened"
+
+
+def test_open_tracking_does_not_downgrade_clicked_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="clicked")
+
+    client.get(_open_url(row.tracking_token))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.CLICKED
 
 
 def test_open_tracking_does_not_re_downgrade_opened_row_but_logs_event(client):

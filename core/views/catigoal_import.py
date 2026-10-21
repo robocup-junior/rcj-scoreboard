@@ -6,13 +6,13 @@ preview and confirm safe.
 """
 
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import FormView
 
+from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
-from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
+from core.mixins import HostRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
 from core.models import League, Region
 from core.scopes import can_create_tournament_in_region
 from soccer.catigoal.client import CatigoalError, fetch_feed
@@ -77,7 +77,7 @@ def _build_params(data, raw_slug, region_slug):
     )
 
 
-class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
+class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     template_name = "catigoal/import_form.html"
     form_class = CatigoalImportForm
 
@@ -135,7 +135,9 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             )
         region = get_object_or_404(Region, slug=stash["region_slug"])
         if not can_create_tournament_in_region(request.user, region):
-            raise PermissionDenied
+            raise RegionAdminDenied(
+                f"Only region admins of {region.name} and site admins can import there."
+            )
 
         raw_slug = stash["raw_slug"]
         params = _build_params(stash, raw_slug, region.slug)

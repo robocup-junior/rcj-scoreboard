@@ -10,7 +10,7 @@ or a 404 view on miss (app.js:215 mounts it at ``/s``). Admin CRUD lives
 in ``rcj-rescue-cms-1/routes/api/shortURL.js`` (102 lines), mounted at
 ``/api/short`` behind ``pass.ensureSuperApi`` (app.js:191) -- the site's
 top-level ``superDuperAdmin`` flag (config/pass.js:110-115), i.e. no
-per-tournament or HOST/EDITOR notion applies; this maps 1:1 to Django's
+per-tournament role applies; this maps 1:1 to Django's
 ``request.user.is_superuser``.
 
 Model + views are co-located here (not split into ``core/models.py`` +
@@ -33,6 +33,8 @@ from django.db import models
 from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
+
+from core.mixins import SiteAdminDenied
 
 
 class ShortLink(models.Model):
@@ -95,7 +97,7 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     83-118). This is a site-wide tool with no tournament in scope, so
     none of ``core.mixins``' tournament-scoped mixins
     (``TournamentScopedMixin``/``HostRequiredMixin``/...) apply, and
-    ``TournamentMembership.Role`` (HOST/EDITOR only) is irrelevant here.
+    ``TournamentMembership.Role`` (HOST only) is irrelevant here.
 
     MRO note: ``LoginRequiredMixin`` runs first (anonymous -> redirect
     to login), then ``UserPassesTestMixin.test_func`` (authenticated
@@ -107,6 +109,11 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def test_func(self):
         return self.request.user.is_superuser
+
+    def handle_no_permission(self):
+        if self.request.user.is_authenticated:
+            raise SiteAdminDenied("Only site admins can manage short links.")
+        return super().handle_no_permission()
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +147,7 @@ class ShortLinkCreateView(SiteAdminRequiredMixin, View):
             link.save()
             messages.success(request, "Short link created.")
             return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(form))
+        return render(request, self.template_name, self._context(form), status=400)
 
 
 class ShortLinkEditView(SiteAdminRequiredMixin, View):
@@ -161,7 +168,7 @@ class ShortLinkEditView(SiteAdminRequiredMixin, View):
             form.save()
             messages.success(request, "Short link saved.")
             return redirect("core:shortlink_list")
-        return render(request, self.template_name, self._context(link, form))
+        return render(request, self.template_name, self._context(link, form), status=400)
 
 
 class ShortLinkDeleteView(SiteAdminRequiredMixin, View):

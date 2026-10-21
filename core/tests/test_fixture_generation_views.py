@@ -64,8 +64,14 @@ class TestRoundRobinPlan:
     @pytest.mark.parametrize(
         "legs,n,matches,rounds",
         [
+            (1, 3, 3, 3),
             (1, 4, 6, 3),
+            (1, 5, 10, 5),
+            (1, 7, 21, 7),
+            (2, 3, 6, 6),
             (2, 4, 12, 6),
+            (2, 5, 20, 10),
+            (2, 7, 42, 14),
         ],
     )
     def test_prediction_matches_generator(self, make_stage, legs, n, matches, rounds):
@@ -74,6 +80,11 @@ class TestRoundRobinPlan:
         assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
         generate_round_robin(stage)
         assert Match.objects.filter(stage=stage).count() == matches
+
+    def test_missing_legs_fails(self, make_stage):
+        plan = build_plan(make_stage())
+        assert _statuses(plan)["Round-robin format"] == "fail"
+        assert not plan.can_run
 
     def test_unsupported_legs_fails(self, make_stage):
         # The DB CHECK forbids rr_legs=3, so fake a corrupted in-memory config.
@@ -102,18 +113,29 @@ class TestRoundRobinPlan:
         assert _statuses(plan)["At least one active entry"] == "fail"
         assert not plan.can_run
 
+    def test_existing_matches_fail(self, make_stage):
+        stage = make_stage(rr_legs=1)
+        MatchFactory(stage=stage)
+        plan = build_plan(stage)
+        assert _statuses(plan)["No existing matches"] == "fail"
+        assert not plan.can_run
+
 
 class TestSingleElimPlan:
     @pytest.mark.parametrize(
         "bracket,n,bronze,matches,rounds",
         [
+            (4, 4, False, 3, 2),
             (4, 4, True, 4, 3),
             (8, 8, False, 7, 3),
             (8, 8, True, 8, 4),
             # Undersized: early rounds collapse, so log2(bracket) would overcount.
             (8, 2, False, 1, 1),
+            (8, 3, False, 2, 2),
             (8, 5, False, 4, 3),
             (16, 2, False, 1, 1),
+            (16, 4, False, 3, 2),
+            (16, 5, False, 4, 3),
         ],
     )
     def test_prediction_matches_generator(
@@ -162,6 +184,13 @@ class TestSwissPlan:
         plan = build_plan(make_stage(STAGE_TYPE_SWISS))
         assert _statuses(plan)["Number of Swiss rounds"] == "fail"
         assert not plan.can_run
+
+    def test_existing_matches_point_at_the_next_round_action(self, make_stage):
+        stage = make_stage(STAGE_TYPE_SWISS, swiss_rounds=3)
+        MatchFactory(stage=stage, stage_round=StageRoundFactory(stage=stage, index=1))
+        row = next(p for p in build_plan(stage).preconditions if p.label == "No existing matches")
+        assert row.status == "fail"
+        assert "separate action" in row.detail
 
 
 def test_unknown_stage_type_fails(make_stage):
@@ -213,6 +242,9 @@ class TestPost:
 
 
 class TestGeneratedMatchCount:
+    def test_list_result(self):
+        assert generated_match_count([1, 2, 3]) == 3
+
     def test_swiss_round_counts_bye_and_survives_a_later_wipe(self, make_stage):
         stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
         stage_round = generate_swiss_round(stage)

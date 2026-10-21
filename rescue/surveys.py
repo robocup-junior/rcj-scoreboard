@@ -71,7 +71,7 @@ lock is permanently a no-op and every future submission stays writable.
 import logging
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -80,11 +80,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
-from core.models import Team
-from core.scopes import can_edit_tournament
+from core.models import League, Team
+from core.roles import Cap
 from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
-from rescue.portal import TeamPortalMixin
+from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 logger = logging.getLogger(__name__)
 
@@ -352,10 +351,36 @@ def _delete_survey_file_answer(sender, instance, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueSurveyStaffMixin(TeamServicesRequiredMixin):
+    """Staff survey pages. Hosts manage every survey. Anyone else (the rescue committee)
+    only manages surveys whose every target is a league they hold the capability in:
+    an untargeted survey reaches every team of the tournament, soccer included, so it
+    stays host-only, as does one that targets another sport's teams."""
+
+    def can_manage_survey(self, survey):
+        if self.staff.everything:
+            return True
+        targets = list(
+            League.objects.filter(
+                models.Q(targeted_surveys=survey) | models.Q(teams__targeted_surveys=survey)
+            ).distinct()
+        )
+        return bool(targets) and all(self.can_use_league(league) for league in targets)
+
+    def manageable_survey(self, pk):
+        survey = get_object_or_404(Survey, pk=pk, tournament=self.tournament)
+        if not self.can_manage_survey(survey):
+            raise PermissionDenied(
+                "This survey is for hosts: it reaches teams outside the rescue leagues you manage."
+            )
+        return survey
+
+
+class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a survey targets leagues/
     teams via M2M) list of surveys, plus a name-only create form that
-    mints a blank Survey and redirects straight into the builder."""
+    mints a blank Survey and redirects straight into the builder. Callers
+    who are not hosts only see the surveys they may manage."""
 
     template_name = "rescue/survey_list.html"
 
@@ -363,10 +388,15 @@ class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateVie
         ctx = super().get_context_data(**kwargs)
         from rescue.forms import RescueSurveyCreateForm
 
+        surveys = [
+            survey
+            for survey in Survey.objects.filter(tournament=self.tournament).order_by("-opens_at")
+            if self.can_manage_survey(survey)
+        ]
         ctx.update(
             {
                 "tournament": self.tournament,
-                "surveys": Survey.objects.filter(tournament=self.tournament).order_by("-opens_at"),
+                "surveys": surveys,
                 "create_form": kwargs.get("create_form")
                 or RescueSurveyCreateForm(tournament=self.tournament),
             }
@@ -377,11 +407,22 @@ class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateVie
         from rescue.forms import RescueSurveyCreateForm
 
         form = RescueSurveyCreateForm(request.POST, tournament=self.tournament)
+        # A new survey starts untargeted (every team), which only hosts may manage.
+        # Anyone else starts it on the rescue leagues they manage.
+        start_leagues = [
+            league
+            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE)
+            if self.can_use_league(league)
+        ]
+        if not self.staff.everything and not start_leagues:
+            form.add_error(None, "There is no rescue league to target a survey at yet.")
         if form.is_valid():
             survey = form.save()
+            if not self.staff.everything:
+                survey.leagues.set(start_leagues)
             return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
         ctx = self.get_context_data(create_form=form)
-        return self.render_to_response(ctx)
+        return self.render_to_response(ctx, status=400)
 
 
 # ---------------------------------------------------------------------------
@@ -389,32 +430,38 @@ class RescueSurveyListView(HostRequiredMixin, TournamentScopedMixin, TemplateVie
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
     """See this module's docstring for the "raw JSON textarea, not
     drag-and-drop" simplification note (same as RescueDocumentConfigView)."""
 
     template_name = "rescue/survey_builder.html"
 
     def _survey(self):
-        return get_object_or_404(Survey, pk=self.kwargs["pk"], tournament=self.tournament)
+        return self.manageable_survey(self.kwargs["pk"])
+
+    def _form(self, survey, data=None):
+        from rescue.forms import RescueSurveyBuilderForm
+
+        # An untargeted survey reaches every team, which only hosts may set up.
+        return RescueSurveyBuilderForm(
+            data,
+            instance=survey,
+            tournament=self.tournament,
+            require_targets=not self.staff.everything,
+        )
 
     def get(self, request, *args, **kwargs):
-        from rescue.forms import RescueSurveyBuilderForm
-
         survey = self._survey()
-        form = RescueSurveyBuilderForm(instance=survey, tournament=self.tournament)
-        return render(request, self.template_name, self._context(survey, form))
+        return render(request, self.template_name, self._context(survey, self._form(survey)))
 
     def post(self, request, *args, **kwargs):
-        from rescue.forms import RescueSurveyBuilderForm
-
         survey = self._survey()
-        form = RescueSurveyBuilderForm(request.POST, instance=survey, tournament=self.tournament)
+        form = self._form(survey, request.POST)
         if form.is_valid():
             form.save()
             messages.success(request, "Survey saved.")
             return redirect("rescue:survey_edit", slug=self.tournament.slug, pk=survey.pk)
-        return render(request, self.template_name, self._context(survey, form))
+        return render(request, self.template_name, self._context(survey, form), status=400)
 
     def _context(self, survey, form):
         return {"tournament": self.tournament, "survey": survey, "form": form}
@@ -425,7 +472,7 @@ class RescueSurveyBuilderView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
     """One row per team targeted by the survey (including teams that
     haven't answered yet, matching the source's "see who hasn't responded"
     purpose), one column per non-``explanationOnly`` question, plus a
@@ -435,7 +482,7 @@ class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, Template
     template_name = "rescue/survey_answers.html"
 
     def _survey(self):
-        return get_object_or_404(Survey, pk=self.kwargs["pk"], tournament=self.tournament)
+        return self.manageable_survey(self.kwargs["pk"])
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self._context(self._survey()))
@@ -444,7 +491,10 @@ class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, Template
         survey = self._survey()
         team_pk = request.POST.get("delete_team_pk")
         if team_pk:
-            SurveyAnswer.objects.filter(survey=survey, team_id=team_pk).delete()
+            # Only current targets: a retargeted survey keeps answers of teams no longer shown.
+            SurveyAnswer.objects.filter(
+                survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
+            ).delete()
             messages.success(request, "Answer deleted.")
         return redirect("rescue:survey_answers", slug=self.tournament.slug, pk=survey.pk)
 
@@ -498,19 +548,20 @@ class RescueSurveyAnswersView(HostRequiredMixin, TournamentScopedMixin, Template
         return cells
 
 
-class RescueSurveyFileServeView(HostRequiredMixin, TournamentScopedMixin, View):
-    """Stream one team's survey file answer to a host. Mirrors
+class RescueSurveyFileServeView(RescueSurveyStaffMixin, View):
+    """Stream one team's survey file answer to staff. Mirrors
     ``rescue.cabinet.CabinetServeView``: a direct MEDIA_URL link would
     bypass authorization, and production has no media route outside
     DEBUG. Scoped through the survey's tournament, so a file pk from
     another tournament (or another survey) 404s."""
 
     def get(self, request, *args, **kwargs):
+        survey = self.manageable_survey(kwargs["pk"])
         file_answer = get_object_or_404(
             SurveyFileAnswer,
             pk=kwargs["file_pk"],
-            answer__survey_id=kwargs["pk"],
-            answer__survey__tournament=self.tournament,
+            answer__survey=survey,
+            answer__team__in=survey.targeted_teams(),
         )
         try:
             return FileResponse(
@@ -668,35 +719,29 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         answer, _created = SurveyAnswer.objects.get_or_create(survey=survey, team=self.team)
         return answer
 
-    def _caller_is_host(self, request):
-        # A host revisiting a team's portal link is not blocked by the
-        # opens_at/deadline/fixed gates that apply to the team itself --
-        # mirrors RescueDocumentFormView._caller_is_host exactly.
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
-
     def get(self, request, *args, **kwargs):
         survey = self._survey()
         answer = self._answer(survey)
-        is_host = self._caller_is_host(request)
-        if not is_host and not survey.is_open():
+        is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
+        if not is_staff and not survey.is_open():
             return self._render_not_open(request, survey)
-        editable = is_host or (survey.is_writable() and (survey.allow_reedit or not answer.fixed))
+        editable = is_staff or (survey.is_writable() and (survey.allow_reedit or not answer.fixed))
         return self._render(request, survey, answer, editable=editable)
 
     def post(self, request, *args, **kwargs):
         survey = self._survey()
         answer = self._answer(survey)
-        is_host = self._caller_is_host(request)
-        if not is_host and not survey.is_open():
+        is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
+        if not is_staff and not survey.is_open():
             return HttpResponseForbidden("This survey is not open yet.")
 
         upload_qid = request.POST.get("upload_question_id")
         if upload_qid:
-            return self._handle_file_upload(request, survey, answer, upload_qid, is_host)
+            return self._handle_file_upload(request, survey, answer, upload_qid, is_staff)
 
-        if not is_host and not survey.is_writable():
+        if not is_staff and not survey.is_writable():
             return HttpResponseForbidden("The submission deadline for this survey has passed.")
-        if not is_host and answer.fixed and not survey.allow_reedit:
+        if not is_staff and answer.fixed and not survey.allow_reedit:
             return HttpResponseForbidden("This survey does not allow more than one submission.")
 
         answers, errors = _validate_answers(survey, answer, self.team, request)
@@ -715,7 +760,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         messages.success(request, "Your answers were saved.")
         return self._redirect(survey)
 
-    def _handle_file_upload(self, request, survey, answer, qid, is_host):
+    def _handle_file_upload(self, request, survey, answer, qid, is_staff):
         from rescue.forms import SurveyFileUploadForm
 
         question = next(
@@ -723,7 +768,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         )
         if question is None:
             raise Http404
-        if not is_host:
+        if not is_staff:
             if not survey.is_writable():
                 return HttpResponseForbidden("The submission deadline for this survey has passed.")
             if answer.fixed and not survey.allow_reedit:

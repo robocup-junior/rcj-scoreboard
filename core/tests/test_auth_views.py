@@ -100,7 +100,7 @@ def test_new_email_creates_passwordless_user_with_same_response(client):
     assert not User.objects.get(email="brand-new@example.test").has_usable_password()
 
 
-@pytest.mark.parametrize("email", [""])
+@pytest.mark.parametrize("email", ["", "victim@example.test\r\nBcc: attacker@evil"])
 def test_invalid_email_gets_generic_response_without_mail(client, email):
     _assert_generic(_post(client, email))
     assert mail.outbox == []
@@ -207,6 +207,23 @@ def test_rate_limit_per_normalised_email(client):
     for variant in variants:
         assert _post(client, variant).status_code == 302
     assert _post(client, "TaRgEt@Example.test").status_code == 429
+
+
+def test_post_timing_parity_between_existing_and_new_email(client):
+    UserFactory(email="existing@example.test")
+
+    def timed(email):
+        cache.clear()
+        start = time.perf_counter()
+        _post(client, email)
+        return time.perf_counter() - start
+
+    timed("existing@example.test")
+    timed("warmup-new@example.test")
+    existing_t = min(timed("existing@example.test") for _ in range(3))
+    new_t = min(timed(f"timing-{i}@example.test") for i in range(3))
+    ratio = max(existing_t, new_t) / min(existing_t, new_t)
+    assert ratio < 3.0, f"timing parity ratio {ratio:.2f} exceeds 3x"
 
 
 def test_logout_is_post_only_and_clears_session(client):

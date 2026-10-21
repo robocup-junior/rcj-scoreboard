@@ -114,7 +114,7 @@ class TestPreviewConfirm:
 
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "no resolvable country" in resp.content.decode()
         assert SESSION_KEY not in client.session
 
@@ -128,13 +128,26 @@ class TestPreviewConfirm:
         assert client.post(CONFIRM_URL).status_code == 302
         assert Match.objects.filter(stage__league__tournament=t).count() == 140
 
+    def test_confirm_redirects_to_the_persisted_slug(self, client, region):
+        t = _import(client, region)
+        t.slug = "vienna-2026"
+        t.save()
+        client.post(PREVIEW_URL, _form(region))
+        resp = client.post(CONFIRM_URL)
+        assert resp.url == reverse("tournament:dashboard", kwargs={"slug": "vienna-2026"})
+
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
-        RegionFactory(slug="europe")
+        europe = RegionFactory(slug="europe")
         RegionAdmin.objects.create(user=user, region=RegionFactory(slug="other"))
         client.force_login(user)
         _stash(client)  # a stash for a region the user does not administer
-        assert client.post(CONFIRM_URL).status_code == 403
+        resp = client.post(CONFIRM_URL)
+        assert resp.status_code == 403
+        body = resp.content.decode()
+        assert f"Only region admins of {europe.name} and site admins can import there." in body
+        assert "ask a site admin to make your account a region admin" in body
+        assert "ask a host of the tournament" not in body
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)
@@ -194,3 +207,13 @@ class TestRefresh:
         dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
         assert "Refresh from CatiGoal" not in client.get(dashboard).content.decode()
         assert client.post(_refresh_url(t)).url == dashboard
+
+    def test_refresh_requires_a_host(self, client, region):
+        t = _import(client, region)
+        t.is_public = True
+        t.save(update_fields=["is_public"])
+        client.logout()
+        resp = client.post(_refresh_url(t))
+        assert resp.status_code == 302 and "login" in resp.url
+        client.force_login(UserFactory())
+        assert client.post(_refresh_url(t)).status_code == 403

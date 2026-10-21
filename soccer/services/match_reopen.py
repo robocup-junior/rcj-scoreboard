@@ -1,4 +1,4 @@
-"""Host-initiated match reopen: CAS back to scheduled + audit entry + editor toast."""
+"""Host-initiated match reopen: CAS back to scheduled + audit entry + user toast."""
 
 from __future__ import annotations
 

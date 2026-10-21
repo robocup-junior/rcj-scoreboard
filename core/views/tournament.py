@@ -6,7 +6,12 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
 from core.forms.tournament import (
     ScheduleTemplateForm,
     TournamentCreateForm,
@@ -54,7 +59,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
 
-class TournamentCreateView(RegionAdminRequiredMixin, FormView):
+class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     """The creating region admin becomes host; site admins get no redundant membership."""
 
     template_name = "tournament/create.html"

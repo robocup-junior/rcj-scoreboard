@@ -261,14 +261,18 @@
 
   let jsonModeActive = false;
 
+  function showJsonMode() {
+    blocksListEl.style.display = "none";
+    root.querySelector("[data-add-block]").style.display = "none";
+    jsonFallbackEl.style.display = "";
+    toggleBtn.textContent = "Edit visually";
+    jsonModeActive = true;
+  }
+
   toggleBtn.addEventListener("click", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize(), null, 2);
-      blocksListEl.style.display = "none";
-      root.querySelector("[data-add-block]").style.display = "none";
-      jsonFallbackEl.style.display = "";
-      toggleBtn.textContent = "Edit visually";
-      jsonModeActive = true;
+      showJsonMode();
     } else {
       let parsed;
       try {
@@ -281,21 +285,32 @@
         alert("Top level must be a JSON array of blocks.");
         return;
       }
+      // The visual editor would crash on a null block or question and drop
+      // a missing or non-list `questions`; keep such JSON in the raw editor
+      // instead. Same rule as `_builder_can_load` in rescue/documents.py.
+      const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const loadable = parsed.every(
+        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
+      );
+      if (!loadable) {
+        alert(
+          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."
+        );
+        return;
+      }
       blocks = parsed.map((b) => ({
         block_id: b.block_id || uid(),
         title: b.title || "",
         weight: b.weight === undefined || b.weight === null ? 1 : b.weight,
-        questions: Array.isArray(b.questions)
-          ? b.questions.map((q) => ({
-              question_id: q.question_id || uid(),
-              type: q.type || "input",
-              title: q.title || "",
-              required: !!q.required,
-              max_length: q.max_length ?? null,
-              scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
-              options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
-            }))
-          : [],
+        questions: b.questions.map((q) => ({
+          question_id: q.question_id || uid(),
+          type: q.type || "input",
+          title: q.title || "",
+          required: !!q.required,
+          max_length: q.max_length ?? null,
+          scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
+          options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
+        })),
       }));
       blocksListEl.style.display = "";
       root.querySelector("[data-add-block]").style.display = "";
@@ -306,11 +321,19 @@
     }
   });
 
+  const editorModeInput = document.querySelector("[data-editor-mode]");
+
   document.getElementById("document-config-form").addEventListener("submit", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize());
     }
+    // Tells the server which editor wrote blocks_json, so a failed raw-JSON
+    // save reopens in the raw editor instead of the lossy visual builder.
+    editorModeInput.value = jsonModeActive ? "json" : "visual";
   });
 
   render();
+  // A failed save of JSON the builder cannot load: the server put the
+  // submitted text in the textarea, so open it there for the host to fix.
+  if (root.hasAttribute("data-start-json")) showJsonMode();
 })();

@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load form_extras %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -14,6 +15,7 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Technical Challenge scores{% endblock %}
 
 {% block tournament_content %}
+{% include "_error_summary.html" %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Team scores</div>
@@ -30,7 +32,14 @@
             {% for team, field in rows %}
               <tr>
                 <td>{{ team.name }}</td>
-                <td>{{ field }}</td>
+                <td>
+                  {% if field.errors %}
+                    {{ field|render_with_error_aria }}
+                    <span id="{{ field.id_for_label }}_errors" class="invalid-feedback d-block">{{ field.errors|join:" " }}</span>
+                  {% else %}
+                    {{ field }}
+                  {% endif %}
+                </td>
               </tr>
             {% endfor %}
           </tbody>

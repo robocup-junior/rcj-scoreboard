@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -61,7 +62,11 @@ def _create_url(tournament):
 # --- list ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
+def test_list_of_a_private_tournament_needs_login(client_for, league):
+    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=200, scorer=200)
+
+
+@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
 def test_list_shows_leagues_and_host_chrome(client_for, public_tournament, league, role, chrome):
     body = client_for(role).get(_list_url(public_tournament)).content
     assert b"Infrared" in body
@@ -78,10 +83,28 @@ def test_list_orders_leagues_by_order_field(client, public_tournament):
 # --- host-only pages -------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["league_edit"])
+@pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
 def test_host_only_pages(client_for, public_tournament, league, name):
     url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
-    assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
+    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
+
+
+def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, league):
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    client.force_login(committee)
+    delete = _league_url("league_delete", league)
+    assert client.get(_league_url("league_edit", league)).status_code == 200
+    assert client.get(delete).status_code == 403
+    assert client.post(delete, {"confirm_abbrev": league.abbrev}).status_code == 403
+    assert public_tournament.leagues.filter(pk=league.pk).exists()
+    detail = client.get(_league_url("league_detail", league)).content.decode()
+    assert _league_url("league_edit", league) in detail
+    assert delete not in detail
+
+
+def test_private_tournament_create_404s_for_anon(client, tournament):
+    assert client.get(_create_url(tournament)).status_code == 404
 
 
 # --- create / edit ---------------------------------------------------------
@@ -102,13 +125,13 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
 
 def test_create_duplicate_abbrev_re_renders(host_client, league):
     response = host_client.post(_create_url(league.tournament), _soccer(name="IR 2", abbrev="IR"))
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert league.tournament.leagues.count() == 1
 
 
 def test_create_rescue_league_requires_subleague(host_client, tournament):
     response = host_client.post(_create_url(tournament), _rescue(subleague=""))
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "rescue_subleague" in response.context["form"].errors
     assert not tournament.leagues.exists()
 
@@ -116,6 +139,10 @@ def test_create_rescue_league_requires_subleague(host_client, tournament):
 @pytest.mark.parametrize(
     "subleague, main_type",
     [
+        ("line", "line"),
+        ("line_entry", "line"),
+        ("maze", "maze"),
+        ("maze_entry", "maze"),
         ("simulation", "simulation"),
     ],
 )
@@ -136,6 +163,20 @@ def test_create_rescue_league_provisions_main_and_tc_stages(
 def test_create_soccer_league_provisions_no_stages(host_client, tournament):
     host_client.post(_create_url(tournament), _soccer(name="Infrared", abbrev="IR"))
     assert not tournament.leagues.get(abbrev="IR").stages.exists()
+
+
+def test_edit_renames_league(host_client, league):
+    url = _league_url("league_edit", league)
+    response = host_client.post(url, _soccer(name="Infrared (renamed)", abbrev="IRR"))
+    assert response.status_code == 302
+    league.refresh_from_db()
+    assert (league.name, league.abbrev) == ("Infrared (renamed)", "IRR")
+
+
+def test_edit_duplicate_abbrev_re_renders(host_client, league):
+    LeagueFactory(tournament=league.tournament, abbrev="VIS")
+    url = _league_url("league_edit", league)
+    assert host_client.post(url, _soccer(name="Renamed", abbrev="VIS")).status_code == 400
 
 
 def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):
@@ -201,6 +242,12 @@ def test_delete_rejects_http_delete(host_client, league):
 # --- detail ----------------------------------------------------------------
 
 
+def test_detail_visibility(client_for, league):
+    url = _league_url("league_detail", league)
+    assert_access(client_for, url, anon=404, scorer=200)
+    assert client_for("scorer").get(_league_url("league_detail", league, "NOPE")).status_code == 404
+
+
 def test_detail_lowercase_abbrev_resolves(client, public_tournament, league):
     response = client.get(_league_url("league_detail", league, abbrev="ir"))
     assert b"Infrared" in response.content
@@ -244,7 +291,7 @@ def test_detail_stage_create_link_matches_league_type(host_client, tournament, l
     [
         ("host", False, False),
         ("host", True, True),
-        ("editor", True, False),
+        ("scorer", True, False),
     ],
 )
 def test_detail_unfreeze_button(client_for, public_tournament, stage, role, frozen, shown):
@@ -461,7 +508,14 @@ def test_generate_next_stage_is_offered_on_a_finished_last_stage(
     assert (_next_stage_link(stage) in response.content.decode()) is offered
 
 
-@pytest.mark.parametrize("role", ["editor", "viewer", "anon"])
+def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
+    report_match(MatchFactory(stage=stage), 1, 0)
+    later = StageFactory(league=stage.league, name="Later", order=stage.order + 1)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    assert _flags(response) == [(stage.name, False), (later.name, False)]
+
+
+@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
 def test_generate_next_stage_is_hidden_from_non_hosts(client_for, public_tournament, stage, role):
     report_match(MatchFactory(stage=stage), 1, 0)
     response = client_for(role).get(_league_url("league_detail", stage.league))
