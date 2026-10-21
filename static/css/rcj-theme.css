@@ -273,18 +273,10 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   outline: none;
 }
 .kbar input::placeholder { color: var(--mute); }
-/* Shortcut hint; kbar.js unhides it with the platform's keys. */
+/* Shortcut hint; kbar.js unhides it with the platform's keys. Styled by the kbd rule. */
 .kbar .kbar-hint {
   align-self: center;
   margin-right: 6px;
-  padding: 1px 5px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--mute);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.4;
   white-space: nowrap;
 }
 .kbar:focus-within .kbar-hint { visibility: hidden; }
@@ -301,12 +293,16 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .kbar button:hover { color: var(--ink); }
 .topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
 /* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
-   crumbs and the jump box stay on one line; it truncates and the title names it. */
+   crumbs and the jump box stay on one line; it truncates and the title names it.
+   Once fewer than 10 characters would fit, the email wraps to a second line that the
+   one-line, overflow-hidden box clips, leaving the avatar instead of a lone letter. */
 @media (min-width: 1200px) {
-  .topbar-account { flex: 0 1000 auto; }
+  .topbar-account { flex: 0 1000 auto; flex-wrap: wrap; height: 26px; overflow: hidden; }
 }
 .topbar-account-email {
-  min-width: 0;
+  /* Wraps (and so hides) only when not even 10 characters fit; otherwise grows. */
+  flex: 1 1 10ch;
+  min-width: 10ch;
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;

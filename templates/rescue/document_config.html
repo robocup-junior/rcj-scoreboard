@@ -44,9 +44,6 @@
           </div>
         </div>
         <div class="panel-body">
-          {% if form.blocks_json.errors %}
-            <div class="alert alert-danger">{{ form.blocks_json.errors }}</div>
-          {% endif %}
           <div data-blocks-list></div>
           <div data-json-fallback style="display:none;">
             <label class="form-label">Blocks (raw JSON)</label>
