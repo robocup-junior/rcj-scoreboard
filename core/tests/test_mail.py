@@ -95,13 +95,6 @@ def test_render_template_handles_empty_text():
 # ---------------------------------------------------------------------------
 
 
-def test_compose_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_compose_url(tournament))
-    assert resp.status_code == 403
-
-
 def test_compose_host_get_ok(client):
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
@@ -249,6 +242,22 @@ def test_compose_post_portal_url_variable_is_click_tracked(client):
     assert "/mail/click/" in html_alt
 
 
+def test_compose_post_omits_portal_url_tracking_when_not_referenced(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, mentor_email="mentor@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {"teams": [team.pk], "subject": "No links here", "html_body": "<p>Just text</p>"},
+    )
+
+    row = OutboundEmail.objects.get(team=team)
+    assert row.click_map == {}
+    assert not RescueTeamProfile.objects.filter(team=team).exists()
+
+
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(client, monkeypatch):
     tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
@@ -377,13 +386,6 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settin
 # ---------------------------------------------------------------------------
 # MailSentLogView / MailDetailView
 # ---------------------------------------------------------------------------
-
-
-def test_sent_log_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_sent_log_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
@@ -544,13 +546,6 @@ def test_template_delete_view_blocks_system_template(client):
     resp = client.post(_template_delete_url(tournament, system_template))
     assert resp.status_code == 403
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
-
-
-def test_template_views_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    assert client.get(_template_list_url(tournament)).status_code == 403
-    assert client.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------

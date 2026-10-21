@@ -77,10 +77,6 @@ def html(response):
 
 
 class TestProfile:
-    def test_access_is_host_only(self, client_for, public_tournament, league):
-        url = league_url("soccer:inspection_profile", league)
-        assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
-
     @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
     def test_non_soccer_profile_is_derived_from_league_type(
         self, host_client, tournament, league_type

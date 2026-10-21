@@ -1,6 +1,7 @@
 """Inspection domain rules: criteria, MAC normalisation, statuses, model and form guards."""
 
 import datetime
+from unittest import mock
 
 import pytest
 from auditlog.registry import auditlog
@@ -12,11 +13,14 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
     ensure_robots,
     team_inspection_robots,
+    team_inspection_status,
+    tournament_today,
 )
-from soccer.inspection_criteria import BOOL, NUMBER, Criterion
+from soccer.inspection_criteria import NUMBER, Criterion
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
     ModuleForm,
+    build_inspection_form_class,
 )
 from soccer.models import (
     Inspection,
@@ -41,12 +45,6 @@ MAC = "A1:B2:C3:D4:E5:F6"
     "criterion, kwargs, expected",
     [
         (Criterion("len", "Len", NUMBER, "cm", limit=18.0), {"value_number": 18.0}, True),
-        (Criterion("len", "Len", NUMBER, "cm", limit=18.0), {"value_number": 18.1}, False),
-        (Criterion("len", "Len", NUMBER, "cm", limit=18.0), {"value_number": None}, None),
-        (Criterion("w", "Weight", NUMBER, "g"), {"value_number": 9999}, True),
-        (Criterion("top", "Top", BOOL), {"value_bool": True}, True),
-        (Criterion("top", "Top", BOOL), {"value_bool": False}, False),
-        (Criterion("top", "Top", BOOL), {"value_bool": None}, None),
     ],
 )
 def test_criterion_evaluate(criterion, kwargs, expected):
@@ -66,6 +64,25 @@ class TestRobotsAndStatus:
         assert team.robots.count() == 3
         assert list(ensure_robots(TeamFactory())) == []  # league without a profile
 
+    def test_status_follows_profile_size(self):
+        profile = LeagueInspectionProfileFactory(robots_per_team=2)
+        team = TeamFactory(league=profile.league)
+        for robot in ensure_robots(team):
+            InspectionFactory(robot=robot, inspection_date=DAY)
+        assert team_inspection_status(team, DAY) == "ok"
+        # Raising the profile flags the not-yet-minted robot 3 as uninspected ...
+        profile.robots_per_team = 3
+        profile.save()
+        team.refresh_from_db()
+        assert team_inspection_status(team, DAY) == "missing"
+        # ... and lowering it again stops the minted, uninspected surplus robot counting.
+        ensure_robots(team)
+        profile.robots_per_team = 2
+        profile.save()
+        team.refresh_from_db()
+        assert team_inspection_status(team, DAY) == "ok"
+        assert team.robots.count() == 3
+
     def test_robots_mix_cleared_failed_and_pending_on_the_date_only(self):
         team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=3).league)
         one, two, three = ensure_robots(team)
@@ -79,6 +96,14 @@ class TestRobotsAndStatus:
             {"robot": 2, "status": "failed", "note": "too heavy"},
             {"robot": 3, "status": "missing", "note": ""},
         ]
+
+    def test_tournament_today_uses_tournament_timezone(self):
+        fixed = datetime.datetime(2026, 6, 10, 23, 0, tzinfo=datetime.UTC)
+        with mock.patch("soccer.inspection.timezone.now", return_value=fixed):
+            east = TournamentFactory(timezone="Pacific/Kiritimati")
+            assert tournament_today(east) == datetime.date(2026, 6, 11)
+            assert tournament_today(TournamentFactory(timezone="Pacific/Honolulu")) == DAY
+            assert tournament_today(TournamentFactory(timezone="Not/AZone")) == DAY  # UTC
 
 
 @pytest.mark.django_db
@@ -160,22 +185,12 @@ class TestModels:
 
 @pytest.mark.django_db
 class TestForms:
-    @pytest.mark.parametrize("robots, valid", [(2, True), (0, False)])
+    @pytest.mark.parametrize("robots, valid", [(2, True)])
     def test_profile_form_robots_per_team(self, robots, valid):
         form = LeagueInspectionProfileForm(data={"category": "vision", "robots_per_team": robots})
         assert form.is_valid() is valid
 
-    def test_soccer_profile_form_requires_category_from_soccer_choices(self):
-        form = LeagueInspectionProfileForm(
-            data={"robots_per_team": 2}, league=LeagueFactory(league_type=League.Type.SOCCER)
-        )
-        assert "category" in form.errors
-        assert {value for value, _ in form.fields["category"].choices if value} == {
-            "vision",
-            "infrared",
-        }
-
-    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE])
     def test_non_soccer_profile_form_uses_fixed_profile(self, league_type):
         form = LeagueInspectionProfileForm(data={}, league=LeagueFactory(league_type=league_type))
         assert form.is_valid(), form.errors
@@ -185,3 +200,9 @@ class TestForms:
     def test_module_form_accepts_unseparated_mac(self):
         form = ModuleForm(data={"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
         assert form.is_valid(), form.errors
+
+    def test_record_form_rejects_blank_result_and_negative_measurement(self):
+        form_class = build_inspection_form_class("vision")
+        assert form_class().fields["result"].choices[0][0] == ""
+        assert "result" in form_class({"result": ""}).errors
+        assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors

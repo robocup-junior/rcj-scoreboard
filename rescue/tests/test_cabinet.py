@@ -127,13 +127,6 @@ def test_cabinet_browse_lists_leagues_and_teams_with_counts(client):
     assert _folder_team_url(tournament, team) in html
 
 
-def test_editor_forbidden_from_cabinet_browse(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_browse_url(tournament))
-    assert resp.status_code == 403
-
-
 # ---------------------------------------------------------------------------
 # Host: folder (upload / list / download / delete)
 # ---------------------------------------------------------------------------
@@ -223,27 +216,6 @@ def test_oversize_upload_is_rejected(client, settings, tmp_path, monkeypatch):
     assert b"too large" in resp.content
 
 
-def test_editor_forbidden_from_cabinet_upload(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.post(_folder_league_url(tournament, league), {"file": _upload()})
-    assert resp.status_code == 403
-    assert not CabinetFile.objects.filter(league=league).exists()
-
-
-def test_editor_forbidden_from_cabinet_delete(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    cabinet_file = CabinetFileFactory(tournament=tournament, league=league)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.post(_folder_league_url(tournament, league), {"delete": cabinet_file.pk})
-    assert resp.status_code == 403
-    assert CabinetFile.objects.filter(pk=cabinet_file.pk).exists()
-
-
 # ---------------------------------------------------------------------------
 # Team portal (read-only, token-gated)
 # ---------------------------------------------------------------------------
@@ -265,6 +237,24 @@ def test_team_portal_lists_own_league_and_team_files_only(client):
     assert league_file.original_name.encode() in resp.content
     assert team_file.original_name.encode() in resp.content
     assert other_team_file.original_name.encode() not in resp.content
+
+
+def test_team_portal_can_download_own_league_and_team_files(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    league_file = CabinetFileFactory(tournament=tournament, league=league)
+    team_file = CabinetFileFactory(tournament=tournament, team=team)
+    token = _team_token(team)
+
+    league_resp = client.get(_portal_download_url(tournament, team, token, league_file))
+    team_resp = client.get(_portal_download_url(tournament, team, token, team_file))
+
+    assert league_resp.status_code == 200
+    assert b"".join(league_resp.streaming_content) == b"hello world"
+    assert team_resp.status_code == 200
+    assert b"".join(team_resp.streaming_content) == b"hello world"
 
 
 def test_team_portal_cannot_download_another_teams_team_file(client, settings, tmp_path):

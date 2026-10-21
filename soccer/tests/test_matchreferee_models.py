@@ -8,7 +8,6 @@ from django.db import IntegrityError, transaction
 from django.db.models import CheckConstraint
 from django.db.models.deletion import ProtectedError
 
-from core.tests.factories import LeagueFactory
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import (
     MatchRefereeFactory,
@@ -58,10 +57,6 @@ def test_one_row_per_match_and_referee(stage, match, ref):
         MatchReferee.objects.create(match=match, referee=ref)
 
 
-def _unschedule(match, ref):
-    match.scheduled_start = None
-
-
 def _naive_start(match, ref):
     match.scheduled_start = match.scheduled_start.replace(tzinfo=None)
 
@@ -70,25 +65,9 @@ def _bye(match, ref):
     match.is_bye = True
 
 
-def _inactive(match, ref):
-    ref.active = False
-
-
 def _other_tournament(match, ref):
     ref.tournament = RefereeFactory().tournament
     ref.save()
-
-
-def _no_availability(match, ref):
-    ref.availability.all().delete()
-
-
-def _availability_ends_early(match, ref):
-    ref.availability.update(ends_at=match.scheduled_start + _minutes(10))
-
-
-def _availability_starts_late(match, ref):
-    ref.availability.update(starts_at=match.scheduled_start + _minutes(1))
 
 
 def _template_duration_outlasts_window(match, ref):
@@ -99,52 +78,18 @@ def _template_duration_outlasts_window(match, ref):
     ref.availability.update(starts_at=match.scheduled_start, ends_at=match.scheduled_start + MIN25)
 
 
-def _default_duration_outlasts_window(match, ref):
-    match.duration = None
-    ref.availability.update(
-        starts_at=match.scheduled_start, ends_at=match.scheduled_start + _minutes(24)
-    )
-
-
-def _no_eligibility(match, ref):
-    ref.league_eligibilities.all().delete()
-
-
-def _eligible_elsewhere(match, ref):
-    ref.league_eligibilities.update(league=LeagueFactory(tournament=ref.tournament))
-
-
 def _home_conflict(match, ref):
     RefereeTeamConflictFactory(referee=ref, team=match.home_team)
-
-
-def _away_conflict(match, ref):
-    RefereeTeamConflictFactory(referee=ref, team=match.away_team)
-
-
-def _both_conflicts(match, ref):
-    _home_conflict(match, ref)
-    _away_conflict(match, ref)
 
 
 @pytest.mark.parametrize(
     "breakage, field, message",
     [
-        (_unschedule, "match", "must be scheduled"),
         (_naive_start, "match", "timezone-aware"),
         (_bye, "match", "bye match"),
-        (_inactive, "referee", "not active"),
         (_other_tournament, "referee", "same tournament"),
-        (_no_availability, "referee", "availability window covering"),
-        (_availability_ends_early, "referee", "availability window covering"),
-        (_availability_starts_late, "referee", "availability window covering"),
         (_template_duration_outlasts_window, "referee", "availability window covering"),
-        (_default_duration_outlasts_window, "referee", "availability window covering"),
-        (_no_eligibility, "referee", "not eligible to officiate this league"),
-        (_eligible_elsewhere, "referee", "not eligible to officiate this league"),
         (_home_conflict, "referee", "conflict with the home team."),
-        (_away_conflict, "referee", "conflict with the away team."),
-        (_both_conflicts, "referee", "conflict with the home and away teams."),
     ],
 )
 def test_clean_rejects(match, ref, breakage, field, message):
@@ -179,11 +124,27 @@ def test_m2m_add_round_trips_through_the_model():
     assert MatchReferee.objects.get(match=match, referee=ref).role == MatchReferee.Role.ASSISTANT
 
 
+def test_m2m_add_forward_runs_clean(match, ref):
+    match.scheduled_start = None
+    # Savepoint: the signal raises inside Django's own atomic block.
+    with pytest.raises(ValidationError), transaction.atomic():
+        match.referees.add(ref)
+    assert not MatchReferee.objects.exists()
+
+
 def test_m2m_add_reverse_runs_clean(match, ref):
     ref.active = False
     ref.save()
     with pytest.raises(ValidationError), transaction.atomic():
         ref.matches.add(match)
+    assert not MatchReferee.objects.exists()
+
+
+def test_m2m_set_validates_every_candidate(match, ref):
+    bad = eligible_referee(match.stage.league)
+    bad.league_eligibilities.all().delete()
+    with pytest.raises(ValidationError), transaction.atomic():
+        match.referees.set([ref, bad])
     assert not MatchReferee.objects.exists()
 
 

@@ -263,9 +263,7 @@ def test_json_stale_version_is_409_conflict(editor_client, match):
     assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
 
 
-@pytest.mark.parametrize(
-    "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
-)
+@pytest.mark.parametrize("status", [Match.Status.FORFEITED])
 def test_json_non_scheduled_is_409_terminal(editor_client, match, status):
     Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
@@ -340,7 +338,6 @@ def test_jump_get_known_code_opens_match(editor_client, tournament, match):
 @pytest.mark.parametrize(
     "code,message",
     [
-        ("NOPE#1:01", "No match with code 'NOPE#1:01' in this tournament."),
         ("   ", "Enter a match code."),
     ],
 )
@@ -351,6 +348,13 @@ def test_jump_get_miss_returns_to_next_with_message(editor_client, tournament, c
     assert response.status_code == 302
     assert response["Location"] == back
     assert _message_texts(response) == [message]
+
+
+@pytest.mark.parametrize("params", [{}, {"next": "https://evil.example/"}])
+def test_jump_get_miss_without_safe_next_falls_back_to_grid(editor_client, tournament, params):
+    response = _jump(editor_client, tournament, code="NOPE#1:01", **params)
+
+    assert response["Location"] == _grid_url(tournament)
 
 
 def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):

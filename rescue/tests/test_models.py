@@ -57,6 +57,12 @@ class TestRescueMap:
         with pytest.raises(IntegrityError):
             RescueMap.objects.create(stage=stage, name="M1")
 
+    def test_rejects_non_run_stage(self):
+        stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
+        map_ = RescueMap(stage=stage, name="M1")
+        with pytest.raises(ValidationError):
+            map_.full_clean()
+
     def test_rejects_simulation_stage(self):
         """Simulation is a run stage (RescueRun works there) but has no map
         concept at all -- source: models/simRun.js carries no map field."""
@@ -108,3 +114,7 @@ class TestRescueRun:
         run = RescueRun(stage=stage, field=field, map=map_, team=other_team)
         with pytest.raises(ValidationError, match="league"):
             run.full_clean(exclude=["field", "map"])
+
+    def test_time_display_formats_mmss(self):
+        run = RescueRun(time_seconds=125)
+        assert run.time_display == "02:05"

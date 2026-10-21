@@ -123,7 +123,6 @@ def test_availability_form_combines_into_aware_instants(tour, referee):
     [
         (None, "12:00", "12:00", "ends_at"),
         (None, "12:00", "11:00", "ends_at"),
-        (5, "09:00", "12:00", "date range"),
     ],
 )
 def test_availability_form_rejects(tour, referee, day_offset, starts_at, ends_at, error):

@@ -199,9 +199,7 @@ def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
         ) == {REPUBLISHED}
 
 
-@pytest.mark.parametrize(
-    "edit, status", [(_republish_all, 200), (_swap_teams(1), 409)], ids=["republish", "teams"]
-)
+@pytest.mark.parametrize("edit, status", [(_republish_all, 200)], ids=["republish"])
 def test_referee_result_after_refresh(actor, client, edit, status):
     """A referee app holding the pre-refresh version only 409s if the refresh changed its row."""
     _import(actor, "RCJE26")

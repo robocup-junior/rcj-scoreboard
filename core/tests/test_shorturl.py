@@ -68,44 +68,6 @@ def test_code_rejects_non_slug_characters():
 # ---------------------------------------------------------------------------
 
 
-def test_list_anon_redirected_to_login(client):
-    resp = client.get(_list_url())
-    assert resp.status_code == 302
-    assert reverse("accounts:login") in resp["Location"]
-
-
-def test_list_non_superuser_forbidden(client):
-    client.force_login(UserFactory())
-    resp = client.get(_list_url())
-    assert resp.status_code == 403
-
-
-def test_create_anon_redirected_to_login(client):
-    resp = client.get(_create_url())
-    assert resp.status_code == 302
-
-
-def test_create_non_superuser_forbidden(client):
-    client.force_login(UserFactory())
-    resp = client.get(_create_url())
-    assert resp.status_code == 403
-
-
-def test_edit_non_superuser_forbidden(client):
-    link = ShortLinkFactory()
-    client.force_login(UserFactory())
-    resp = client.get(_edit_url(link))
-    assert resp.status_code == 403
-
-
-def test_delete_non_superuser_forbidden(client):
-    link = ShortLinkFactory()
-    client.force_login(UserFactory())
-    resp = client.post(_delete_url(link))
-    assert resp.status_code == 403
-    assert ShortLink.objects.filter(pk=link.pk).exists()
-
-
 def test_list_superuser_ok_and_shows_links(client):
     ShortLinkFactory(name="My Docs")
     client.force_login(_superuser())

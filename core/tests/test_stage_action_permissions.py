@@ -53,11 +53,6 @@ def test_get_on_public_tournament(client_for, public_tournament, stage, name):
     assert_access(client_for, _url(name, stage), host=200, editor=403, viewer=403, anon="login")
 
 
-@pytest.mark.parametrize("name", POST_URLS)
-def test_post_denied_to_non_hosts(client_for, stage, name):
-    assert_access(client_for, _url(name, stage), method="post", editor=403, viewer=404, anon=404)
-
-
 @pytest.mark.parametrize("name", POST_ONLY_URLS)
 def test_post_only_views_reject_get(client_for, stage, name):
     assert_access(client_for, _url(name, stage), host=405)

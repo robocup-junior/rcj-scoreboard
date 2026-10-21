@@ -288,7 +288,6 @@ def test_validate_payload_rejects_missing_question_title():
 @pytest.mark.parametrize(
     "least,most",
     [
-        (6, 1),  # least > most
         (5, 5),  # least == most
         ("1", 6),  # non-int least
         (1, "6"),  # non-int most

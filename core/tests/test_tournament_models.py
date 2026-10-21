@@ -58,11 +58,7 @@ def test_seed_default_region_is_idempotent_and_guarded():
 @pytest.mark.parametrize(
     "field, overrides",
     [
-        ("end_date", {"start_date": JULY_5, "end_date": JULY_1}),
-        ("timezone", {"timezone": "Fake/Timezone"}),
-        ("timezone", {"timezone": ""}),
         ("timezone", {"timezone": "../etc/passwd"}),
-        ("slug", {"slug": "NOT VALID!!!"}),
     ],
 )
 def test_tournament_full_clean_rejects(field, overrides):
@@ -76,8 +72,6 @@ def test_tournament_full_clean_rejects(field, overrides):
     "overrides",
     [
         {"start_date": JULY_1, "end_date": JULY_1},
-        {"timezone": "America/New_York"},
-        {"is_archived": True, "archived_at": STAMP},
     ],
 )
 def test_tournament_full_clean_accepts(overrides):

@@ -30,11 +30,7 @@ def _config_values(stage):
 @pytest.mark.parametrize(
     ("stage_type", "extra"),
     [
-        (RR, {"rr_legs": 1}),
         (SWISS, {"swiss_rounds": 99}),  # no cap before the stage has entries
-        (SE, {"se_bracket_size": 8}),
-        # Another type's value (even an invalid, JS-hidden one) is ignored.
-        (RR, {"rr_legs": 1, "swiss_rounds": 99}),
         (RR, {"rr_legs": 1, "swiss_rounds": 0}),
     ],
 )

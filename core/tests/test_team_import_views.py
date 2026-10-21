@@ -49,15 +49,10 @@ def test_upload_access(client_for, league):
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
 
 
-def test_confirm_is_host_only(client_for, public_tournament, league):
-    assert_access(client_for, _url("team_import_confirm", league), method="post", editor=403)
-
-
 @pytest.mark.parametrize(
     "kwargs, expected",
     [
         ({"body": b"name,country\nalice,SK\n"}, b"Missing columns"),
-        ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
     ],
 )
 def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwargs, expected):

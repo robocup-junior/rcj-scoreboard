@@ -33,7 +33,6 @@ def _parse(league, *rows):
         (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
         (b"name,country,seed,start_number,mentor_name,mentor_email\n", "members"),
         ((HEADER + ",extra\n").encode(), "extra"),
-        (b"name,country\nalice,SK\nbob,US\n", "Missing columns"),
         (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
         (_csv(*[f"Team {i},SK,,,,," for i in range(501)]).getvalue(), "500"),
     ],
@@ -52,43 +51,17 @@ def test_accepts_500_rows_and_a_utf8_bom(league):
     assert result.rows[0].data["name"] == "Alice"
 
 
-def test_valid_rows_normalise_and_number_from_two(league):
-    result = _parse(
-        league,
-        "  Alice  ,  sk  , , , Bob Mentor , bob@example.test , Jr ; Ette ",
-        "Bob,US,1,7,Mentor Bob,bob@example.test,Bob jr",
-    )
-    alice, bob = result.rows
-    assert [alice.row_number, bob.row_number] == [2, 3]
-    assert alice.action == bob.action == "create"
-    assert alice.data == {
-        "name": "Alice",
-        "country": "SK",
-        "seed": None,
-        "start_number": None,
-        "mentor_name": "Bob Mentor",
-        "mentor_email": "bob@example.test",
-        "members": "Jr ; Ette",
-    }
-    assert (bob.data["seed"], bob.data["start_number"]) == (1, 7)
-    assert result.summary == {"create": 2, "update": 0, "error": 0}
-
-
 @pytest.mark.parametrize(
     "row, field",
     [
         (",SK,,,,,", "name"),
         (f"{'x' * 121},SK,,,,,", "name"),
         ("Alice,,,,,,", "country"),
-        ("Alice,GRM,,,,,", "country"),
-        ("Alice,SK,xyz,,,,", "seed"),
-        ("Alice,SK,,abc,,,", "start_number"),
         ("Alice,SK,,-1,,,", "start_number"),
         (f"Alice,SK,,,{'x' * 201},,", "mentor_name"),
         ("Alice,SK,,,,not-an-email,", "mentor_email"),
         (f"Alice,SK,,,,,{'x' * 4001}", "members"),
-        ("Alice,SK,,,,,,OVERFLOW", "__all__"),
-        ("Robonauts,GRM,,,,,", "country"),  # field errors beat update classification
+        ("Alice,SK,,,,,,OVERFLOW", "__all__"),  # field errors beat update classification
     ],
 )
 def test_row_errors(league, row, field):

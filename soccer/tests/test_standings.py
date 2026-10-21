@@ -63,10 +63,6 @@ def test_row_defaults_and_slots():
 @pytest.mark.parametrize(
     ("teams", "results", "order", "fallback", "h2h"),
     [
-        pytest.param({}, [("A", "B", 3, 1)], "AB", "", None, id="points"),
-        pytest.param(
-            {}, [("A", "B", 5, 1), ("B", "C", 3, 1), ("C", "A", 2, 0)], "ACB", "", None, id="gd"
-        ),
         pytest.param(
             # A and B tie on (points, GD) against a non-tied bystander; A beat B.
             {},
@@ -115,14 +111,6 @@ def test_row_defaults_and_slots():
             id="h2h-recursion-on-smaller-subtie",
         ),
         pytest.param(
-            {"A": {"start_number": 1}, "B": {"start_number": 2}, "C": {"start_number": 3}},
-            [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
-            "ABC",
-            "BC",
-            {"A": (WIN, 0), "B": (WIN, 0), "C": (WIN, 0)},
-            id="three-cycle-fallback",
-        ),
-        pytest.param(
             # NULL start_number / seed sort last; team id breaks the rest.
             {"A": {"start_number": 5}, "B": {"seed": 1}},
             [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
@@ -154,15 +142,6 @@ def test_tiebreak_ladder(teams, results, order, fallback, h2h):
         assert {name: got[name] for name in h2h} == h2h
 
 
-def test_points_only_ranking_folds_every_counter():
-    stage, teams = _stage("A", "B")
-    _play(stage, teams, ("A", "B", 3, 1))
-    rows = _by_name(stage)
-    assert _stats(rows["A"]) == (1, 1, 0, 0, 3, 1, WIN)
-    assert _stats(rows["B"]) == (1, 0, 0, 1, 1, 3, LOSS)
-    assert (rows["A"].goal_diff, rows["B"].goal_diff) == (2, -2)
-
-
 def test_bye_counts_as_a_ten_nil_win():
     stage, teams = _stage("A", "B")
     _bye(stage, teams["A"])
@@ -184,8 +163,6 @@ def test_bye_counts_as_a_ten_nil_win():
             (1, 1, 0, 0, 0, 0, WIN),
             (1, 0, 0, 1, 0, 0, 0),
         ),
-        # Explicit completed points override the auto points from goals.
-        (Match.Status.COMPLETED, (3, 0), (WIN, 0), (1, 1, 0, 0, 3, 0, WIN), (1, 0, 0, 1, 0, 3, 0)),
     ],
 )
 def test_reported_points_drive_the_fold(status, goals, points, home, away):

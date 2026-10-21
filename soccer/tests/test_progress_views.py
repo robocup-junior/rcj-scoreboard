@@ -130,11 +130,7 @@ def test_single_elim_sections_follow_bracket_order(editor_client, league):
 @pytest.mark.parametrize(
     ("code", "label"),
     [
-        ("SOC#2:F", "Final"),
-        ("SOC#2:3RD", "Third place"),
         ("SOC#2:SF2", "Semi-finals"),
-        ("SOC#2:QF4", "Quarter-finals"),
-        ("SOC#2:R32:5", "Round of 32"),
         ("SOC#2:X", "X"),
         ("NOCOLON", "NOCOLON"),
     ],

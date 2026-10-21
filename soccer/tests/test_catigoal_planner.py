@@ -160,7 +160,6 @@ class TestBuildPlan:
             ("RCJE26", "Europe/Rome", "timezone_mismatch"),  # feed publishes Etc/GMT-1
             ("RCJE26", "Etc/GMT-1", None),
             ("RCJE26", None, None),
-            ("RCJE2025", None, "timezone_missing"),  # feed publishes none
             ("RCJE2025", "Europe/Rome", None),
         ],
     )

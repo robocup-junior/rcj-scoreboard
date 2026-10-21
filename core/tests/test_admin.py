@@ -12,16 +12,8 @@ pytestmark = pytest.mark.django_db
 @pytest.mark.parametrize(
     "model, factory",
     [
-        ("user", factories.UserFactory),
-        ("region", factories.RegionFactory),
         ("regionadmin", factories.RegionAdminFactory),
-        ("tournament", factories.TournamentFactory),
         ("tournamentmembership", factories.TournamentMembershipFactory),
-        ("league", factories.LeagueFactory),
-        ("stage", factories.StageFactory),
-        ("team", factories.TeamFactory),
-        ("field", factories.FieldFactory),
-        ("stageentry", factories.StageEntryFactory),
     ],
 )
 def test_admin_pages_render(admin_client, model, factory):
@@ -80,7 +72,7 @@ def _tournament_form_data(admin_client, tournament):
     return data
 
 
-@pytest.mark.parametrize("was_archived, archive", [(False, True), (True, False), (True, True)])
+@pytest.mark.parametrize("was_archived, archive", [(False, True), (True, True)])
 def test_admin_archive_toggle_syncs_archived_at(admin_client, was_archived, archive):
     tournament = factories.TournamentFactory(is_archived=was_archived)
     stamp = tournament.archived_at
@@ -129,6 +121,15 @@ def _league_admin_post(tournament, **data):
         "_save": "Save",
         **data,
     }
+
+
+def test_league_admin_add_rescue_requires_subleague(admin_client):
+    tournament = factories.TournamentFactory()
+    data = _league_admin_post(tournament, league_type=League.Type.RESCUE)
+    response = admin_client.post(reverse("admin:core_league_add"), data)
+    assert response.status_code == 200
+    assert "rescue_subleague" in response.context["adminform"].form.errors
+    assert not League.objects.filter(tournament=tournament).exists()
 
 
 def test_league_admin_change_cannot_change_league_type(admin_client):

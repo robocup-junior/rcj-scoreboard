@@ -4,9 +4,10 @@ from collections import Counter
 from unittest import mock
 
 import pytest
+from auditlog.models import LogEntry
 
 from core.models import StageEntry
-from core.tests.factories import StageEntryFactory
+from core.tests.factories import StageEntryFactory, UserFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.fixtures import round_robin as rr
 from soccer.fixtures.round_robin import _berger_pairings_for_group
@@ -150,7 +151,34 @@ class TestRoundRobinGeneration:
         entry.refresh_from_db()
         assert entry.frozen_at is not None
 
+    def test_mid_save_failure_rolls_back_matches_and_freeze(self):
+        stage, _ = make_soccer_stage(entries=4)
+        real_save = Match.save
+        calls = []
+
+        def flaky_save(self, *args, **kwargs):
+            calls.append(self)
+            if len(calls) == 3:
+                raise RuntimeError("simulated mid-save failure")
+            return real_save(self, *args, **kwargs)
+
+        with mock.patch.object(Match, "save", flaky_save), pytest.raises(RuntimeError):
+            generate_round_robin(stage)
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
     def test_stale_cached_config_is_ignored(self):
         stage, _ = make_soccer_stage(entries=4)
         stage.soccer_config.rr_legs = 99
         assert len(generate_round_robin(stage)) == 6
+
+    def test_create_log_entry_records_fixture_fields(self):
+        stage, _ = make_soccer_stage(entries=2)
+        [match] = generate_round_robin(stage, actor=UserFactory())
+        changes = LogEntry.objects.get_for_object(match).get().changes_dict
+        assert changes["stage"][1] == str(stage.pk)
+        assert changes["sequence"][1] == str(match.sequence)
+        assert changes["home_team"][1] == str(match.home_team_id)
+        assert changes["away_team"][1] == str(match.away_team_id)
+        assert changes["status"][1] == Match.Status.SCHEDULED
+        assert changes["is_bye"][1] == "False"

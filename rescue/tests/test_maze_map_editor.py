@@ -509,8 +509,3 @@ def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
 
     map_.refresh_from_db()
     assert map_.definition["cells"]["1,1,0"]["tile"]["victims"]["right"] == "Red"
-
-
-# ---------------------------------------------------------------------------
-# Model-level validation still governs Maze stages
-# ---------------------------------------------------------------------------

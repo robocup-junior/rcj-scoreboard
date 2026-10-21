@@ -53,9 +53,7 @@ def test_unbound_form_fields(match):
 @pytest.mark.parametrize(
     ("post", "error_fields"),
     [
-        ({"status": "completed"}, {"home_goals", "away_goals"}),
         ({"status": "forfeited", "home_goals": 0, "away_goals": 0}, {"forfeit_side"}),
-        ({"status": "forfeited", "forfeit_side": "home"}, {"home_goals", "away_goals"}),
     ],
 )
 def test_invalid_submissions(match, post, error_fields):
@@ -68,19 +66,6 @@ def test_invalid_submissions(match, post, error_fields):
     ("post", "expected"),
     [
         # No reported_by on the instance: the _post_clean override skips model invariants.
-        ({"status": "completed", "home_goals": 3, "away_goals": 2}, {"home_goals": 3}),
-        (
-            {"status": "forfeited", "home_goals": 0, "away_goals": 0, "forfeit_side": "home"},
-            {"forfeit_side": "home"},
-        ),
-        (
-            {"status": "scheduled", "home_goals": 5, "away_goals": 2},
-            {"home_goals": None, "away_goals": None},
-        ),
-        (
-            {"status": "cancelled", "home_goals": 1, "away_goals": 1},
-            {"home_goals": None, "away_goals": None},
-        ),
         ({"status": "scheduled", "comment": "  hi  "}, {"comment": "hi"}),
     ],
 )

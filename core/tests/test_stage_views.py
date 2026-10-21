@@ -28,7 +28,7 @@ def _url(name, league, stage=None, abbrev=None):
     return reverse(f"tournament:{name}", kwargs=kwargs)
 
 
-@pytest.mark.parametrize("name", ["stage_create", "stage_edit", "stage_delete"])
+@pytest.mark.parametrize("name", ["stage_edit"])
 def test_host_only_pages(client_for, public_tournament, stage, name):
     url = _url(name, stage.league, None if name == "stage_create" else stage)
     assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
@@ -63,7 +63,7 @@ def test_create_404s_for_a_rescue_league(host_client, tournament):
     assert not rescue.stages.exists()
 
 
-@pytest.mark.parametrize("name", ["stage_edit", "stage_delete", "stage_create_next"])
+@pytest.mark.parametrize("name", ["stage_edit"])
 def test_rescue_stage_is_not_reachable_through_soccer_stage_views(host_client, league, name):
     rescue_stage = StageFactory(league=league, league_app="rescue", stage_type="line")
     assert host_client.get(_url(name, league, rescue_stage)).status_code == 404
@@ -131,14 +131,9 @@ def _open(stage):
     Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
 
 
-def _seed_another_stage(stage):
-    dependent = StageFactory(league=stage.league, stage_type=STAGE_TYPE_SINGLE_ELIM)
-    SoccerStageConfig.objects.create(stage=dependent, se_bracket_size=2, seed_source_stage=stage)
-
-
 @pytest.mark.parametrize(
     ("block", "message"),
-    [(_add_entry, b"entered team"), (_open, b"not draft"), (_seed_another_stage, b"seed source")],
+    [(_add_entry, b"entered team"), (_open, b"not draft")],
 )
 def test_delete_refusals(host_client, stage, block, message):
     block(stage)
@@ -219,27 +214,24 @@ def _make_non_last(stage):
     StageFactory(league=stage.league, order=stage.order + 1)
 
 
-def _make_unplayed(stage):
-    Match.objects.filter(stage=stage).delete()
-
-
-def _make_scheduled(stage):
-    MatchFactory(stage=stage)
-
-
 def _make_cancelled_only(stage):
     Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
 
 
-@pytest.mark.parametrize(
-    "spoil", [_make_non_last, _make_unplayed, _make_scheduled, _make_cancelled_only]
-)
+@pytest.mark.parametrize("spoil", [_make_non_last, _make_cancelled_only])
 def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     spoil(played)
     before = played.league.stages.count()
     response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
     assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
     assert played.league.stages.count() == before
+    assert len(_errors(response)) == 1
+
+
+def test_next_stage_double_submit_creates_one_stage(host_client, played):
+    assert host_client.post(_next_url(played), SINGLE_ELIM).status_code == 302
+    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
+    assert played.league.stages.count() == 2
     assert len(_errors(response)) == 1
 
 

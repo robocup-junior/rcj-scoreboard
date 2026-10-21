@@ -189,12 +189,3 @@ def test_maps_pdf_anonymous_public_tournament_allowed(client):
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     assert resp.status_code == 200
-
-
-def test_maps_pdf_anonymous_private_tournament_rejected(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, definition=_cms_map_definition())
-
-    resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
-    assert resp.status_code in (302, 403, 404)

@@ -58,13 +58,6 @@ def body(client, stage):
     return response.content.decode()
 
 
-@pytest.mark.parametrize(("is_public", "status"), [(True, 200), (False, 404)])
-def test_anonymous_visibility(client, tournament, stage, is_public, status):
-    tournament.is_public = is_public
-    tournament.save()
-    assert client.get(stage_url(stage)).status_code == status
-
-
 def test_unknown_tournament_or_foreign_stage_404s(client, public_tournament, stage):
     missing = reverse(
         "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}

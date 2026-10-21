@@ -93,7 +93,7 @@ class TestDashboard:
         assert b'action="/accounts/logout/"' in body
         assert b'method="post"' in body
 
-    @pytest.mark.parametrize("known", [True, False])
+    @pytest.mark.parametrize("known", [True])
     def test_jump_to_match(self, editor_client, public_tournament, stage, known):
         slug = public_tournament.slug
         match = MatchFactory(
@@ -213,6 +213,12 @@ class TestTournamentUpdateView:
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.region == original_region
+
+    def test_end_before_start_re_renders(self, host_client, tournament, url):
+        payload = _update_payload(tournament, start_date="2026-06-03", end_date="2026-06-01")
+        assert host_client.post(url, payload).status_code == 200
+        tournament.refresh_from_db()
+        assert tournament.start_date.isoformat() != "2026-06-03"
 
     def test_slug_race_re_renders_instead_of_500(self, host_client, tournament, url, monkeypatch):
         monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)

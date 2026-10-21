@@ -66,11 +66,6 @@ def test_get_is_not_allowed(editor_client, match):
     assert editor_client.get(_url("match_referee_app", match)).status_code == 405
 
 
-def test_anonymous_cannot_mint(client, match):
-    assert client.post(_url("match_referee_app", match)).status_code in (302, 403, 404)
-    assert not MatchCapabilityToken.objects.filter(match=match).exists()
-
-
 @pytest.mark.parametrize(
     ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
 )

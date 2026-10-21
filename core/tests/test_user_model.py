@@ -7,12 +7,22 @@ from core.models import User
 pytestmark = pytest.mark.django_db
 
 
+def test_create_user_needs_only_a_lowercased_email():
+    first = User.objects.create_user(email="Alice@Example.TEST", password="x")
+    second = User.objects.create_user(email="bob@example.test")
+    assert first.email == "alice@example.test"
+    assert str(first) == "alice@example.test"
+    assert first.username == second.username == ""
+    assert first.external_ref == {}
+    assert (first.is_staff, first.is_superuser) == (False, False)
+
+
 def test_create_user_rejects_empty_email():
     with pytest.raises(ValueError, match=r"(?i)email"):
         User.objects.create_user(email="", password="x")
 
 
-@pytest.mark.parametrize("flag", ["is_staff", "is_superuser"])
+@pytest.mark.parametrize("flag", ["is_superuser"])
 def test_create_superuser_rejects_cleared_flag(flag):
     with pytest.raises(ValueError, match=flag):
         User.objects.create_superuser(email="su@example.test", password="x", **{flag: False})
@@ -33,7 +43,7 @@ def test_save_normalizes_email_and_coerces_null_external_ref():
     assert user.external_ref == {}
 
 
-@pytest.mark.parametrize("login", ["login@example.test", "Login@Example.TEST"])
+@pytest.mark.parametrize("login", ["login@example.test"])
 def test_authenticate_by_email_ignores_case(login):
     created = User.objects.create_user(email="login@example.test", password="secret")
     assert authenticate(email=login, password="secret") == created

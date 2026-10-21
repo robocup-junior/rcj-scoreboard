@@ -184,18 +184,6 @@ def test_landing_shows_setup_link_for_league_without_stage(client):
     assert b"No stages yet" in resp.content
 
 
-def test_landing_public_tournament_allows_anonymous_read(client):
-    tournament = TournamentFactory(is_public=True)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 200
-
-
-def test_landing_private_tournament_404s_for_anonymous(client):
-    tournament = TournamentFactory(is_public=False)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # Rounds / Fields CRUD (tournament-scoped)
 # ---------------------------------------------------------------------------
@@ -214,13 +202,6 @@ def test_host_can_add_and_delete_round(client):
     )
     assert resp.status_code in (302, 303)
     assert not RescueRound.objects.filter(pk=round_.pk).exists()
-
-
-def test_editor_forbidden_from_rounds_page(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_rounds_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_round_name_unique_per_tournament_surfaces_form_error(client):

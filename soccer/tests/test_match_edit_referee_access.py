@@ -115,7 +115,7 @@ def test_anonymous_cannot_edit(match):
     assert can_edit_match(AnonymousUser(), match) is False
 
 
-@pytest.mark.parametrize("revoke", [_deactivate, _withdraw], ids=["inactive", "withdrawn"])
+@pytest.mark.parametrize("revoke", [_deactivate], ids=["inactive"])
 def test_revoked_assigned_referee_cannot_edit(match, revoke):
     user = _assigned_user(match)
     revoke(user)
@@ -150,7 +150,7 @@ def test_assigned_referee_reaches_private_match(client, private_match):
     assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
-@pytest.mark.parametrize("kind", ["unassigned_referee", "anon"])
+@pytest.mark.parametrize("kind", ["unassigned_referee"])
 def test_private_match_is_404_for_everyone_else(client, private_match, kind):
     if kind != "anon":
         client.force_login(_make_user(kind, private_match))

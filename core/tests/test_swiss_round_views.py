@@ -1,7 +1,6 @@
 import logging
 
 import pytest
-from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.urls import reverse
@@ -182,18 +181,6 @@ class TestPreconditions:
 
 
 class TestPost:
-    def test_creates_next_round_and_links_autoplace(self, host_client, ready):
-        stage, _teams = ready
-        resp = _post(host_client, stage)
-        assert resp["Location"] == _url(stage, "soccer:stage_progress")
-        round_2 = StageRound.objects.get(stage=stage, index=2)
-        assert round_2.matches.filter(is_bye=False).count() == 2
-        assert not round_2.matches.filter(is_bye=True).exists()
-        [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
-        assert "Generated round 2 with 2 matches." in flash
-        assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in flash
-        assert "Auto-place the new matches." in flash
-
     def test_odd_n_creates_bye(self, host_client, swiss):
         stage, teams = swiss(3, rounds=4)
         play_round(stage, 1, [teams[1:]], byes=teams[:1])

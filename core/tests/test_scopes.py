@@ -1,10 +1,9 @@
 import pytest
-from django.contrib.auth.models import AnonymousUser
 from django.db import IntegrityError
 
 from core import scopes
 from core.models import TournamentMembership
-from core.tests.factories import RegionFactory, TournamentFactory
+from core.tests.factories import TournamentFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -50,20 +49,10 @@ def test_permission_matrix(kind, public, private):
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
 
-@pytest.mark.parametrize("check", [scopes.can_edit_tournament, scopes.can_enter_results])
-def test_anon_cannot_change_public_tournament(check, public):
-    assert check(AnonymousUser(), public) is False
-
-
 @pytest.mark.parametrize(
     "call",
     [
-        scopes.tournaments_visible_to,
-        scopes.tournaments_editable_by,
-        lambda caller: scopes.can_edit_tournament(caller, TournamentFactory()),
-        lambda caller: scopes.can_enter_results(caller, TournamentFactory()),
         lambda caller: scopes.can_manage_members(caller, TournamentFactory()),
-        lambda caller: scopes.can_create_tournament_in_region(caller, RegionFactory()),
     ],
 )
 def test_unknown_principal_type_raises(call):

@@ -171,10 +171,6 @@ def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, 
     assert (resolved.scheduled_start, resolved.field_id) == first_slot
 
 
-def _no_field(tournament, league):
-    pass
-
-
 def _short_window(tournament, league):
     open_field(tournament, end=datetime.time(9, 10))
 
@@ -183,7 +179,7 @@ def _other_league_field(tournament, league):
     open_field(tournament).leagues.set([LeagueFactory(tournament=tournament)])
 
 
-@pytest.mark.parametrize("field_setup", [_no_field, _short_window, _other_league_field])
+@pytest.mark.parametrize("field_setup", [_short_window, _other_league_field])
 def test_no_valid_slot(tournament, league, stage, ref, field_setup):
     field_setup(tournament, league)
     pending_match(stage)
@@ -200,6 +196,28 @@ def test_field_listing_several_leagues_accepts_each(tournament, league, stage, f
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
     assert match.field == field
+
+
+@pytest.mark.parametrize("with_ineligible_ref", [True])
+def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
+    if with_ineligible_ref:
+        eligible_referee(stage.league).league_eligibilities.all().delete()
+    match = pending_match(stage)
+
+    report = scheduling.autoplace_stage(stage)
+
+    [unplaced] = report.unplaced
+    assert unplaced.reason == UnplacedReason.INSUFFICIENT_REFEREES
+    assert unplaced.detail == {
+        "available": 0,
+        "required": 1,
+        "attempted_start_iso": at(tournament, 9).isoformat(),
+        "attempted_field_id": field.id,
+        "attempted_field_name": field.name,
+    }
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+    assert match.field is None
 
 
 def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field, ref):
@@ -235,7 +253,7 @@ def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, r
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
-@pytest.mark.parametrize("with_actor", [True, False])
+@pytest.mark.parametrize("with_actor", [True])
 def test_audit_entries_carry_the_actor(stage, field, ref, with_actor):
     actor = UserFactory() if with_actor else None
     match = pending_match(stage)

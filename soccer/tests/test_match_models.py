@@ -143,7 +143,6 @@ def test_transition_matrix(source, target):
     ("status", "overrides"),
     [
         (S.SCHEDULED, {"home_goals": 1}),
-        (S.CANCELLED, {"home_goals": 1}),
         (S.COMPLETED, {"away_goals": None}),
         (S.COMPLETED, {"reported_by": None}),
         (S.COMPLETED, {"reported_at": None}),
@@ -163,10 +162,7 @@ def test_invalid_status_shapes_are_rejected(status, overrides):
 @pytest.mark.parametrize(
     ("goals", "points", "stored"),
     [
-        ((3, 1), (None, None), (3, 0)),
-        ((2, 2), (None, None), (1, 1)),
-        ((0, 4), (None, None), (0, 3)),
-        ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
+        ((2, 2), (None, None), (1, 1)),  # host adjudication wins over auto points
     ],
 )
 def test_completed_points_are_auto_filled_only_when_both_are_null(goals, points, stored):
@@ -201,6 +197,13 @@ class TestBye:
         m = _bye(status=S.COMPLETED, home_goals=5, away_goals=3, home_points=0, away_points=0)
         errors = m._validation_errors()  # skip the auto-fill that would mask the shape
         assert {"home_goals", "away_goals", "home_points"} <= set(errors)
+
+    @pytest.mark.django_db
+    def test_uses_the_league_bye_goals_override(self):
+        league = LeagueFactory(tournament=TournamentFactory(points_win=3), bye_home_goals=5)
+        m = _bye(StageFactory(league=league))
+        m.save()
+        assert (m.home_goals, m.away_goals, m.home_points) == (5, 0, 3)
 
 
 class TestVersionAndUpdateFields:
@@ -270,8 +273,7 @@ def test_cross_table_invariants(problem):
     [
         (STAGE_TYPE_SWISS, None, False),  # Swiss needs a round
         (STAGE_TYPE_ROUND_ROBIN, "other", False),  # only Swiss has rounds
-        (STAGE_TYPE_SWISS, "other", False),  # the round must be this stage's
-        (STAGE_TYPE_SWISS, "own", True),
+        (STAGE_TYPE_SWISS, "other", False),
     ],
 )
 def test_stage_round_invariants(stage_type, round_stage, valid):

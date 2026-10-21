@@ -58,10 +58,8 @@ def test_read_views_public_to_anon(client, public_tournament, league, field):
 @pytest.mark.parametrize(
     "name,with_field,with_window",
     [
-        ("field_create", False, False),
         ("field_edit", True, False),
         ("field_delete", True, False),
-        ("availability_create", True, False),
         ("availability_edit", True, True),
         ("availability_delete", True, True),
     ],
@@ -93,6 +91,18 @@ def test_create_pins_league_and_redirects_to_list(host_client, tournament, leagu
     assert response.url == _url("field_list", league)
     field = tournament.fields.get(name="Field 01")
     assert list(field.leagues.values_list("pk", flat=True)) == [league.pk]
+
+
+def test_update_keeps_multi_league_membership(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    field = FieldFactory(tournament=tournament, name="Shared 1")
+    field.leagues.set([league, vis])
+    data = {"name": "Shared 2", "short_name": "S2"}
+    response = host_client.post(_url("field_edit", league, field), data)
+    assert response.status_code == 302
+    field.refresh_from_db()
+    assert field.name == "Shared 2"
+    assert set(field.leagues.values_list("pk", flat=True)) == {league.pk, vis.pk}
 
 
 def test_delete_cascades_availability(host_client, league, window):
@@ -133,17 +143,6 @@ def test_availability_create_warns_outside_range(
     assert len(warnings) == int(warns)
     if warns:
         assert "outside the tournament window" in str(warnings[0])
-
-
-def test_availability_update_and_delete(host_client, tournament, league, field, window):
-    data = {"date": tournament.start_date.isoformat(), "starts_at": "10:00", "ends_at": "11:30"}
-    response = host_client.post(_url("availability_edit", league, field, window), data)
-    assert response.url == _url("field_detail", league, field)
-    window.refresh_from_db()
-    assert (window.starts_at, window.ends_at) == (datetime.time(10, 0), datetime.time(11, 30))
-    response = host_client.post(_url("availability_delete", league, field, window))
-    assert response.url == _url("field_detail", league, field)
-    assert not FieldAvailability.objects.filter(pk=window.pk).exists()
 
 
 @pytest.fixture
@@ -197,6 +196,15 @@ def test_field_update_carries_next_to_detail(host_client, league, field):
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.url.startswith(_url("field_detail", league, field))
     assert BACK_ENCODED in response.url
+
+
+@pytest.mark.parametrize("next_value,expected", [(BACK, BACK), ("//evil.com/phish", None)])
+def test_availability_create_consumes_safe_next(
+    host_client, tournament, league, field, next_value, expected
+):
+    data = _window_data(tournament.start_date, next=next_value)
+    response = host_client.post(_url("availability_create", league, field), data)
+    assert response.url == (expected or _url("field_detail", league, field))
 
 
 def test_list_and_detail_links_carry_next(host_client, league, field):

@@ -451,6 +451,20 @@ def test_existing_rescue_league_of_other_subleague_is_refused(mongo_fixture):
     assert not Team.objects.filter(league=league).exists()
 
 
+def test_existing_matching_rescue_league_is_reused_unchanged(mongo_fixture):
+    tournament = TournamentFactory()
+    league = LeagueFactory(
+        tournament=tournament, name="Rescue Line", abbrev="RL", league_type=League.Type.RESCUE
+    )
+    provision_rescue_league(league, RescueLeagueConfig.Subleague.LINE)
+    _run_import(mongo_fixture, tournament.slug)
+
+    league.refresh_from_db()
+    assert league.abbrev == "RL"
+    assert Team.objects.filter(league=league).count() == 2
+    assert RescueRun.objects.filter(stage__league=league).count() == 1
+
+
 def test_duplicate_team_name_is_skipped_without_aborting(mongo_db):
     db, competition_id = mongo_db
     db.teams.insert_one(

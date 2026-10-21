@@ -32,6 +32,24 @@ def _window(ref, day, hour, hours):
     )
 
 
+@pytest.mark.parametrize(
+    "day, hour, hours, ok",
+    [
+        (-3, 9, 2, False),
+        (5, 9, 2, False),
+        (2, 22, 6, True),  # starts on the last day, ends after it
+    ],
+)
+def test_availability_must_overlap_tournament(day, hour, hours, ok):
+    window = _window(RefereeFactory(), day, hour, hours)
+    if ok:
+        window.full_clean()
+        return
+    with pytest.raises(ValidationError) as exc:
+        window.full_clean()
+    assert "starts_at" in exc.value.error_dict
+
+
 def test_availability_end_must_follow_start():
     window = _window(RefereeFactory(), 0, 10, 0)
     with pytest.raises(IntegrityError):

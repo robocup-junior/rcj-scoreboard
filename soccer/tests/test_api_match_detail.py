@@ -205,21 +205,6 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     assert body["away_inspection_status"] == "ok"
 
 
-def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
-    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
-    match = _match(stage, home=None)
-    robot = RobotFactory(team=match.away_team, number=1)
-    InspectionFactory(robot=robot, inspection_date=tournament_today(stage.league.tournament))
-    body = get_detail(match)
-    assert body["home_team"] is None
-    assert body["home_module_macs"] == []
-    assert body["home_inspection_status"] == "missing"
-    assert body["home_inspection_notes"] == []
-    assert body["home_inspection_robots"] == []
-    assert body["away_inspection_status"] == "ok"
-    assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
-
-
 def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
     """soccer-referee-app still reads ``venue``; both keys carry the field's short name."""
     match = _match(stage)

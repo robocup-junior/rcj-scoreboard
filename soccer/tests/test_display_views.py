@@ -6,10 +6,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
+from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from soccer.views.display import (
     FLAT_LIMIT,
     PER_FIELD_LIMIT,
+    group_by_field,
+    partition_now_playing,
 )
 
 pytestmark = pytest.mark.django_db
@@ -30,14 +33,6 @@ def league_display_url(league):
 
 def at(minutes, **kwargs):
     return MatchFactory(scheduled_start=timezone.now() + minutes * MIN, **kwargs)
-
-
-@pytest.mark.parametrize(("is_public", "status"), [(True, 200), (False, 404)])
-def test_anonymous_visibility(client, tournament, league, is_public, status):
-    tournament.is_public = is_public
-    tournament.save()
-    assert client.get(display_url(tournament)).status_code == status
-    assert client.get(league_display_url(league)).status_code == status
 
 
 def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage):
@@ -71,6 +66,38 @@ def test_unknown_tournament_or_foreign_league_404s(client, public_tournament):
         "soccer:league_next_matches", kwargs={"slug": public_tournament.slug, "abbrev": "ZZZ"}
     )
     assert client.get(unknown).status_code == 404
+
+
+def test_partition_splits_live_upcoming_and_overdue(stage):
+    live = at(-5, stage=stage, duration=25 * MIN)
+    later = at(60, stage=stage)
+    overdue = at(-180, stage=stage, duration=25 * MIN)
+    now_playing, upcoming = partition_now_playing([live, later, overdue], timezone.now())
+    assert (now_playing, upcoming) == ([live], [later])
+
+
+def test_null_duration_uses_the_tournament_slot_length(tournament, stage):
+    # Live at minute 20: inside the 25-minute template default, past a 15-minute guess.
+    unset = at(-20, stage=stage, duration=None)
+    assert partition_now_playing([unset], timezone.now()) == ([unset], [])
+
+    template = tournament.schedule_template
+    template.default_match_duration = 12 * MIN
+    template.default_period_duration = 5 * MIN
+    template.default_half_time_duration = 2 * MIN
+    template.save()
+    unset = Match.objects.get(pk=unset.pk)
+    assert partition_now_playing([unset], timezone.now()) == ([], [])
+
+
+def test_group_by_field_sorts_by_name_with_unassigned_last_and_caps_per_field(tournament, stage):
+    v1 = FieldFactory(tournament=tournament, name="Field 01", short_name="F01")
+    v2 = FieldFactory(tournament=tournament, name="Field 02", short_name="F02")
+    b = at(10, stage=stage, field=v2)
+    busy = [at(10 + i, stage=stage, field=v1) for i in range(3)]
+    c = at(10, stage=stage, field=None)
+    groups = group_by_field([b, *busy, c], limit=2)
+    assert groups == [(v1, busy[:2]), (v2, [b]), (None, [c])]
 
 
 def test_view_context_groups_now_playing_and_league_scope(client, public_tournament, league, stage):

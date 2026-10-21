@@ -78,24 +78,10 @@ def _supply_short(league):
     return _target(league, _ranked_source(league, 2)[0])
 
 
-def _target_has_matches(league):
-    target = _target(league, _ranked_source(league, 4)[0])
-    MatchFactory(stage=target)
-    return target
-
-
-def _no_seed_source(league):
-    target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
-    SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-    return target
-
-
 @pytest.mark.parametrize(
     "build,expected",
     [
         (_supply_short, ["N=4", "A=2"]),
-        (_target_has_matches, ["reset fixtures before re-seeding"]),
-        (_no_seed_source, ["seed_source_stage"]),
     ],
 )
 def test_service_rejections_are_flashed(host_client, league, build, expected):

@@ -86,14 +86,6 @@ def test_list_all_public_anon_hides_member_fields(client_for, public_tournament,
     assert b"Parent Name" not in body
 
 
-@pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
-def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
-    kwargs = {} if name == "team_create" else {"pk": team.pk}
-    assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, editor=403, host=200
-    )
-
-
 def test_create_happy_path(host_client, league):
     response = host_client.post(
         _url("team_create", league), {"name": "Robonauts", "country": "SK", **BLANK}

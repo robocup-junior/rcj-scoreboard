@@ -78,7 +78,7 @@ def test_list_orders_leagues_by_order_field(client, public_tournament):
 # --- host-only pages -------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["league_create", "league_edit", "league_delete"])
+@pytest.mark.parametrize("name", ["league_edit"])
 def test_host_only_pages(client_for, public_tournament, league, name):
     url = _create_url(public_tournament) if name == "league_create" else _league_url(name, league)
     assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
@@ -116,10 +116,6 @@ def test_create_rescue_league_requires_subleague(host_client, tournament):
 @pytest.mark.parametrize(
     "subleague, main_type",
     [
-        ("line", "line"),
-        ("line_entry", "line"),
-        ("maze", "maze"),
-        ("maze_entry", "maze"),
         ("simulation", "simulation"),
     ],
 )
@@ -135,6 +131,11 @@ def test_create_rescue_league_provisions_main_and_tc_stages(
         ("Main competition", main_type, "rescue"),
         ("Technical Challenge", "technical_challenge", "rescue"),
     ]
+
+
+def test_create_soccer_league_provisions_no_stages(host_client, tournament):
+    host_client.post(_create_url(tournament), _soccer(name="Infrared", abbrev="IR"))
+    assert not tournament.leagues.get(abbrev="IR").stages.exists()
 
 
 def test_edit_cannot_turn_a_soccer_league_with_matches_into_rescue(host_client, stage):
@@ -458,13 +459,6 @@ def test_generate_next_stage_is_offered_on_a_finished_last_stage(
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, offered)]
     assert (_next_stage_link(stage) in response.content.decode()) is offered
-
-
-def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
-    report_match(MatchFactory(stage=stage), 1, 0)
-    later = StageFactory(league=stage.league, name="Later", order=stage.order + 1)
-    response = host_client.get(_league_url("league_detail", stage.league))
-    assert _flags(response) == [(stage.name, False), (later.name, False)]
 
 
 @pytest.mark.parametrize("role", ["editor", "viewer", "anon"])

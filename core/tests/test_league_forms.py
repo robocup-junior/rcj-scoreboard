@@ -29,8 +29,6 @@ def _soccer(**overrides):
     ("data", "field"),
     [
         ({"name": "X", "abbrev": "E1-SK"}, "abbrev"),
-        ({"name": "X", "abbrev": ""}, "abbrev"),
-        ({"name": "", "abbrev": "IR"}, "name"),
     ],
 )
 def test_invalid(data, field):
@@ -43,6 +41,11 @@ def test_soccer_league_requires_every_scoring_field():
     form = LeagueForm(data={"name": "Infrared", "abbrev": "IR", "league_type": "soccer"})
     assert not form.is_valid()
     assert set(SCORING) <= form.errors.keys()
+
+
+def test_rescue_league_requires_a_subleague():
+    form = LeagueForm(data={"name": "Rescue", "abbrev": "RS", "league_type": "rescue"})
+    assert "rescue_subleague" in form.errors
 
 
 @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])

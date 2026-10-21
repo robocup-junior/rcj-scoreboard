@@ -458,6 +458,22 @@ def test_cancel_after_deadline_is_rejected(client):
     assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
 
 
+def test_host_bypasses_deadline_when_visiting_teams_portal_link(client):
+    tournament, _league, team, reservation, profile = _setup(
+        reservation_kwargs={"deadline": timezone.now() - timedelta(days=1)}
+    )
+    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _team_reservation_url(tournament, team, profile.access_token, reservation),
+        {"slot_pk": slot.pk},
+        follow=True,
+    )
+    assert resp.status_code == 200
+    assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
+
+
 # ---------------------------------------------------------------------------
 # Portal card / templatetag
 # ---------------------------------------------------------------------------

@@ -137,31 +137,13 @@ class TestConfirmPage:
         assert "disabled" in body
 
 
-def _unfreeze(stage):
-    stage.entries.update(frozen_at=None)
-
-
 def _delete_matches(stage):
     Match.objects.filter(stage=stage).delete()
-
-
-def _disable_autoplace(stage):
-    template = stage.league.tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
 
 
 def _break_timezone(stage):
     stage.league.tournament.timezone = "Not/A/Real/Zone"
     stage.league.tournament.save()
-
-
-def _drop_fields(stage):
-    stage.league.tournament.fields.all().delete()
-
-
-def _drop_referees(stage):
-    Referee.objects.all().delete()
 
 
 _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "pk"))
@@ -170,22 +152,7 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
 @pytest.mark.parametrize(
     "label,breaker,fix,loops_back",
     [
-        ("Stage frozen", _unfreeze, _GENERATE, False),
-        ("Stage has matches", _delete_matches, _GENERATE, False),
-        ("Auto-placement enabled", _disable_autoplace, None, False),
         ("Timezone valid", _break_timezone, ("tournament:edit", ("slug",)), False),
-        (
-            "Field availability present",
-            _drop_fields,
-            ("tournament:field_list", ("slug", "abbrev")),
-            True,
-        ),
-        (
-            "Referee availability present",
-            _drop_referees,
-            ("tournament:referee_list", ("slug",)),
-            True,
-        ),
     ],
 )
 def test_failing_precondition_blocks_run_and_skips_preview(

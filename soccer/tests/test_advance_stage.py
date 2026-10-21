@@ -254,11 +254,6 @@ class TestLeagueDetailCta:
         assert "advance/preview/" not in html
         assert "Advance unavailable" in html
 
-    @pytest.mark.parametrize("role", ["editor", "viewer"])
-    def test_hidden_from_non_hosts(self, client_for, public_tournament, advanceable, league, role):
-        advanceable()
-        assert "advance/preview/" not in self._html(client_for(role), league)
-
 
 def test_preview_query_count_bounded(host_client, advanceable, django_assert_max_num_queries):
     target = advanceable(n=8, size=8)

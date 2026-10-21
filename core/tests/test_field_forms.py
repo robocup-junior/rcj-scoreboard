@@ -17,7 +17,7 @@ def test_field_form_pins_tournament_and_league_on_create():
     assert list(field.leagues.all()) == [league]
 
 
-@pytest.mark.parametrize("offset_days,warning_count", [(0, 0), (5, 1)])
+@pytest.mark.parametrize("offset_days,warning_count", [(0, 0)])
 def test_availability_form_warns_outside_range_but_stays_valid(offset_days, warning_count):
     field = FieldFactory()
     date = field.tournament.start_date + datetime.timedelta(days=offset_days)

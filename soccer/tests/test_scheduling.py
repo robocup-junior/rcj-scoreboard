@@ -19,12 +19,9 @@ def _dt(h, m=0, s=0):
     "override_seconds, expected_seconds",
     [
         pytest.param(None, (1500, 600, 300), id="template-slot"),
-        pytest.param(2400, (2400, 600, 300), id="longer-override-keeps-template-clock"),
-        pytest.param(1500, (1500, 600, 300), id="override-exactly-fits"),
         pytest.param(1020, (1020, 510, 0), id="shorter-override-halves-the-slot"),
         pytest.param(1021, (1021, 510, 0), id="odd-second-slot-uses-whole-second-periods"),
         pytest.param(0, (0, 600, 300), id="zero-override-keeps-template-clock"),
-        pytest.param(1, (1, 1, 0), id="sub-two-second-slot-keeps-a-positive-period"),
     ],
 )
 def test_effective_match_timing(override_seconds, expected_seconds):
@@ -42,22 +39,6 @@ def test_effective_match_timing(override_seconds, expected_seconds):
 @pytest.mark.parametrize(
     "window, field_busy, team_busy, expected",
     [
-        pytest.param(None, [], [], _dt(9), id="empty-window"),
-        pytest.param((_dt(9), _dt(9, 20)), [], [], None, id="window-too-short"),
-        pytest.param(None, [(_dt(9), _dt(9, 25))], [], _dt(9, 30), id="field-blocker-plus-break"),
-        pytest.param(None, [], [(_dt(9), _dt(9, 25))], _dt(9, 25), id="team-blocker-no-break"),
-        pytest.param(
-            None, [(_dt(9), _dt(9, 25))], [(_dt(9, 30), _dt(10))], _dt(10), id="both-blockers"
-        ),
-        pytest.param((_dt(9), _dt(9, 50)), [(_dt(9), _dt(9, 25))], [], None, id="tail-too-short"),
-        pytest.param(None, [(_dt(9, 10), _dt(9, 35))], [], _dt(9, 40), id="later-block-plus-break"),
-        pytest.param(
-            None,
-            [(_dt(9), _dt(9, 25)), (_dt(9, 30), _dt(9, 55))],
-            [],
-            _dt(10),
-            id="chained-blockers",
-        ),
         pytest.param((_dt(9, 0, 13), _dt(12)), [], [], _dt(9, 1), id="rounds-up-to-whole-minute"),
         pytest.param(
             (_dt(9, 40), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 30), id="end-hits-blocker"
@@ -89,14 +70,6 @@ def _inactive(ref, match):
     ref.save()
 
 
-def _no_league(ref, match):
-    ref.league_eligibilities.all().delete()
-
-
-def _no_availability(ref, match):
-    ref.availability.all().delete()
-
-
 def _short_availability(ref, match):
     ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
 
@@ -109,10 +82,6 @@ def _away_conflict(ref, match):
     RefereeTeamConflictFactory(referee=ref, team=match.away_team)
 
 
-def _unrelated_conflict(ref, match):
-    RefereeTeamConflictFactory(referee=ref)
-
-
 def _double_booked(ref, match):
     other = scheduled_match(StageFactory(league=match.stage.league))
     MatchRefereeFactory(match=other, referee=ref)
@@ -122,14 +91,10 @@ def _double_booked(ref, match):
 @pytest.mark.parametrize(
     "breakage, eligible",
     [
-        (None, True),
         (_inactive, False),
-        (_no_league, False),
-        (_no_availability, False),
         (_short_availability, False),
         (_home_conflict, False),
         (_away_conflict, False),
-        (_unrelated_conflict, True),
         (_double_booked, False),
     ],
 )

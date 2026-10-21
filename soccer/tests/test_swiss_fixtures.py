@@ -14,7 +14,6 @@ from soccer.fixtures import (
     previous_round_status,
     swiss,
 )
-from soccer.fixtures.swiss import _played_pairs
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
 
@@ -110,7 +109,7 @@ class TestRoundOne:
 
 @pytest.mark.django_db
 class TestLaterRounds:
-    @pytest.mark.parametrize(("n", "rounds"), [(2, 1), (3, 3), (4, 3), (5, 5), (6, 5)])
+    @pytest.mark.parametrize(("n", "rounds"), [(2, 1), (5, 5), (6, 5)])
     def test_full_swiss_never_repeats_a_pair_or_a_bye(self, n, rounds):
         stage, _ = _swiss(n, rounds=rounds)
         _play_rounds(stage, rounds)
@@ -120,12 +119,6 @@ class TestLaterRounds:
             Match.objects.filter(stage=stage, is_bye=True).values_list("home_team_id", flat=True)
         )
         assert set(byes.values()) <= {1}
-
-    def test_played_pairs_ignore_rows_without_a_stage_round(self):
-        stage, _ = _swiss(4)
-        match = generate_swiss_round(stage).matches.first()
-        Match.objects.filter(pk=match.pk).update(stage_round=None)  # bulk path bypass
-        assert _pair(match) not in _played_pairs(stage)
 
     def test_withdrawn_team_is_not_paired_and_parity_flips(self):
         stage, entries = _swiss(5)

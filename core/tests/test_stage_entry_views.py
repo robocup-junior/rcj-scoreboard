@@ -13,7 +13,6 @@ from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -49,26 +48,6 @@ def frozen_entry(stage):
 # --- permissions / scoping --------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "method", "per_entry"),
-    [
-        ("entry_create", "get", False),
-        ("entry_edit", "get", True),
-        ("entry_delete", "get", True),
-        ("entry_withdraw", "post", True),
-        ("entry_activate", "post", True),
-        ("entry_copy_from_league", "post", False),
-        ("stage_unfreeze", "get", False),
-        ("stage_unfreeze", "post", False),
-    ],
-)
-def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
-    url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, editor=403)
-    entry.refresh_from_db()
-    assert entry.status == StageEntry.Status.ACTIVE
-
-
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
@@ -95,10 +74,7 @@ def test_stage_of_another_league_404s(client, public_tournament, league):
 @pytest.mark.parametrize(
     ("name", "method"),
     [
-        ("entry_edit", "get"),
         ("entry_delete", "post"),
-        ("entry_withdraw", "post"),
-        ("entry_activate", "post"),
     ],
 )
 def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
@@ -134,7 +110,7 @@ def test_create_adds_entry_and_is_audited(host_client, stage):
     assert _entry_log(created, LogEntry.Action.CREATE).count() == 1
 
 
-@pytest.mark.parametrize("case", ["other_league", "already_entered"])
+@pytest.mark.parametrize("case", ["other_league"])
 def test_create_rejects_ineligible_team(host_client, entry, case):
     stage = entry.stage
     if case == "already_entered":

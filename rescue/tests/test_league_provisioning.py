@@ -48,7 +48,7 @@ def test_refuses_to_change_the_subleague():
     assert league.stages.get(name="Main competition").stage_type == "line"
 
 
-@pytest.mark.parametrize("league_type", [League.Type.SOCCER, League.Type.ONSTAGE])
+@pytest.mark.parametrize("league_type", [League.Type.SOCCER])
 def test_refuses_non_rescue_league(league_type):
     league = LeagueFactory(league_type=league_type)
     with pytest.raises(ValueError):

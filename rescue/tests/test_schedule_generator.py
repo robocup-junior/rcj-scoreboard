@@ -23,6 +23,13 @@ def test_validate_requires_maps():
         validate_schedule_inputs(teams=["A"], rounds=["R1"], fields=["F1"], maps=[], days=1)
 
 
+def test_validate_rounds_must_match_maps_count():
+    with pytest.raises(ValueError, match="rounds must match"):
+        validate_schedule_inputs(
+            teams=["A"], rounds=["R1", "R2"], fields=["F1"], maps=["M1"], days=2
+        )
+
+
 def test_validate_rounds_must_be_divisible_by_fields():
     with pytest.raises(ValueError, match="divisible by"):
         validate_schedule_inputs(
@@ -80,6 +87,13 @@ def test_generate_schedule_fixed_map_uses_one_map_per_round_for_every_field():
         assert len(maps_used) == 1, (round_name, maps_used)
 
 
-def test_generate_schedule_raises_on_invalid_input():
-    with pytest.raises(ValueError):
-        generate_schedule(**_base_kwargs(rounds=["R1"]))
+def test_generate_schedule_field_slots_share_start_time_within_a_round():
+    runs = generate_schedule(**_base_kwargs(schedule_mode=SCHEDULE_MODE_SCRAMBLED))
+    by_round = {}
+    for run in runs:
+        by_round.setdefault(run.round_name, []).append(run)
+    for round_runs in by_round.values():
+        # 2 fields, 4 teams -> 2 teams per field slot; within one round the
+        # two fields' first slot share a start time.
+        first_slot_times = {r.start_time for r in round_runs[:2]}
+        assert len(first_slot_times) == 1

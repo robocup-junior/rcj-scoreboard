@@ -95,6 +95,20 @@ def test_scores_normalize_against_league_max():
     assert result[team_b.id] == {"raw": Decimal(100), "score": Decimal(1)}
 
 
+def test_scores_treat_missing_row_as_zero():
+    """A team with no RescueTechnicalChallengeScore row yet still appears,
+    at raw 0 -- mirrors the source's auto-created score:0 row per team."""
+    stage = _tc_stage()
+    league = stage.league
+    scored_team = TeamFactory(league=league, name="Scored")
+    unscored_team = TeamFactory(league=league, name="Unscored")
+    RescueTechnicalChallengeScore.objects.create(stage=stage, team=scored_team, score=Decimal(40))
+
+    result = compute_technical_challenge_scores(stage)
+    assert result[unscored_team.id] == {"raw": Decimal(0), "score": Decimal(0)}
+    assert result[scored_team.id] == {"raw": Decimal(40), "score": Decimal(1)}
+
+
 def test_scores_all_zero_normalizes_everyone_to_one():
     """Source quirk-to-keep: when every raw score in the league is 0
     (nobody scored yet), getTechnicalChallengeScore returns 1 for

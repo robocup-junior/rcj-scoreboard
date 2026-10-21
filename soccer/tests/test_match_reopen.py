@@ -3,6 +3,7 @@
 import logging
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -80,6 +81,24 @@ def test_stale_version_is_version_mismatch(match, actor):
     assert (outcome.ok, outcome.reason) == (False, "version_mismatch")
 
 
+def test_nested_atomic_caller_is_refused(match, actor):
+    with pytest.raises(RuntimeError), transaction.atomic():
+        reopen_match(match=match, actor=actor, submitted_version=match.version)
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_toast_queued_for_original_reporter(match, actor, reporter):
+    outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
+
+    assert outcome.toast_queued is True
+    toast = PendingToast.objects.get(recipient=reporter)
+    assert toast.level == "warning"
+    assert match.code in toast.text
+    assert actor.email in toast.text
+    assert "re-submission" in toast.text.lower()
+
+
 def test_no_toast_when_actor_is_reporter(match, reporter):
     outcome = reopen_match(match=match, actor=reporter, submitted_version=match.version)
     assert outcome.toast_queued is False
@@ -112,6 +131,12 @@ def test_stale_feeder_skips_propagation(match, actor, caplog):
 
 
 # -- views ---------------------------------------------------------------------
+
+
+def test_confirm_page_access(client_for, public_tournament, match):
+    assert_access(
+        client_for, _url("match_reopen_confirm", match), host=200, editor=403, anon="login"
+    )
 
 
 def test_confirm_page_carries_version(host_client, match):

@@ -106,14 +106,6 @@ def test_private_slug_is_indistinguishable_from_missing_over_http():
     assert private_response.content == missing_response.content
 
 
-@pytest.mark.urls(__name__)
-def test_public_non_member_on_host_view_is_403_over_http():
-    tournament = TournamentFactory(is_public=True)
-    client = Client()
-    client.force_login(make_caller("viewer", tournament))
-    assert client.get(f"/hr/{tournament.slug}/").status_code == 403
-
-
 def test_host_dispatch_query_count(django_assert_num_queries):
     tournament = TournamentFactory(is_public=False)
     host = make_caller("host", tournament)

@@ -1,21 +1,9 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from core.forms.team import TeamForm, TeamImportUploadForm
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.forms.team import TeamImportUploadForm
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.mark.parametrize(
-    "data",
-    [{"name": "Existing", "country": "SK"}, {"name": "New", "country": "SK", "start_number": 7}],
-)
-def test_team_form_surfaces_league_uniqueness(data):
-    league = LeagueFactory()
-    TeamFactory(league=league, name="Existing", start_number=7)
-    form = TeamForm(data=data, league=league)
-    assert not form.is_valid()
 
 
 @pytest.mark.parametrize(

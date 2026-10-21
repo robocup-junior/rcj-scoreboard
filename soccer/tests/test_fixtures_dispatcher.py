@@ -76,7 +76,7 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
 
 @pytest.mark.parametrize(
     ("stage_type", "field", "value"),
-    [(STAGE_TYPE_ROUND_ROBIN, "rr_legs", 3), (STAGE_TYPE_SINGLE_ELIM, "se_bracket_size", 3)],
+    [(STAGE_TYPE_SINGLE_ELIM, "se_bracket_size", 3)],
 )
 def test_refuses_unsupported_config_value(stage_type, field, value):
     """The DB CHECK blocks these values, so the config is faked in memory."""

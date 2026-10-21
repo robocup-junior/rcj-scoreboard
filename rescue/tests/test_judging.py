@@ -20,6 +20,17 @@ from rescue.judging import calculate_line_score, calculate_maze_score, calculate
 # ---------------------------------------------------------------------------
 
 
+def test_simulation_plain_entry_passes_through_unclamped():
+    """A normal run: nothing near either clamp boundary.
+
+    7:23 = 443s, well under the 600s cap; -1000 <= 340.
+    Expect a straight passthrough: raw_score == score == 340,
+    time_seconds == 7*60+23 == 443.
+    """
+    result = calculate_simulation_score(score=340, minutes=7, seconds=23)
+    assert result == {"raw_score": 340, "score": 340, "time_seconds": 443}
+
+
 def test_simulation_score_floor_clamps_at_minus_1000():
     """Source: models/simRun.js:24 -- ``score: {type: Number, min: -1000}``.
 
