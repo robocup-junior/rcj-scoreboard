@@ -376,11 +376,12 @@ def test_portal_home_hides_cabinet_card_without_files(client):
     assert b"Cabinet" not in resp.content
 
 
-def test_portal_home_shows_cabinet_card_with_league_file(client):
+@pytest.mark.parametrize("scope", ["league", "team"])
+def test_portal_home_shows_cabinet_card_with_file(client, scope):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     team = TeamFactory(league=league)
-    CabinetFileFactory(tournament=tournament, league=league)
+    CabinetFileFactory(tournament=tournament, **{scope: league if scope == "league" else team})
     token = _team_token(team)
 
     resp = client.get(_portal_home_url(tournament, team, token))
@@ -388,19 +389,6 @@ def test_portal_home_shows_cabinet_card_with_league_file(client):
     assert resp.status_code == 200
     assert b"Cabinet" in resp.content
     assert _portal_url(tournament, team, token).encode() in resp.content
-
-
-def test_portal_home_shows_cabinet_card_with_team_file(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    CabinetFileFactory(tournament=tournament, team=team)
-    token = _team_token(team)
-
-    resp = client.get(_portal_home_url(tournament, team, token))
-
-    assert resp.status_code == 200
-    assert b"Cabinet" in resp.content
 
 
 # ---------------------------------------------------------------------------

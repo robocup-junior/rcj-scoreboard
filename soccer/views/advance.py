@@ -14,14 +14,13 @@ from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.run_state import CutInfo
+from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
 from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
-    _detect_cut_tie,
     auto_seed_from_source,
 )
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
@@ -104,23 +103,16 @@ def _advance_state(target: Stage) -> _AdvanceState:
 
     rows = state.rows = standings.compute(source)
     state.under_supply = len(rows) < size
-    tied = tuple(t.pk for t in _detect_cut_tie(rows, n=size))  # [] when under-supplied
-    state.cut = CutInfo(
-        capacity=size,
-        qualifying_team_ids=tuple(r.team.pk for r in rows[:size]),
-        nonqualifying_team_ids=tuple(r.team.pk for r in rows[size:]),
-        tied_team_ids=tied,
-        tie_at_cut=bool(tied),
-    )
+    state.cut = cut_at(rows, size)
     if state.under_supply:
         return state.block(
             Reason.UNDER_SUPPLY,
             f"Under-supply: {len(rows)} teams available, bracket wants {size}.",
         )
-    if tied:
+    if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
             cut_position=size,
-            tied_ids=frozenset(tied),
+            tied_ids=frozenset(state.cut.tied_team_ids),
             qualifying_ids=frozenset(state.cut.qualifying_team_ids),
         )
     state.is_eligible = True

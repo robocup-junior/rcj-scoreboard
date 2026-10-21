@@ -4,6 +4,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+# Per-row Plan lists counted by Plan.summary() (and shown as preview table rows).
+SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "referees")
+
 
 class Action(StrEnum):
     CREATE = "create"
@@ -127,7 +130,7 @@ class Plan:
 
     def summary(self):
         out = {}
-        for attr in ("leagues", "stages", "teams", "fields", "matches", "referees"):
+        for attr in SUMMARY_ROWS:
             c = Counter(row.action.value for row in getattr(self, attr))
             out[attr] = {"create": c["create"], "update": c["update"], "skip": c["skip"]}
         out["stage_entries"] = len(self.stage_entries)

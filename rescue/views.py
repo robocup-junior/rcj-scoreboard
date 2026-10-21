@@ -108,6 +108,13 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
+def _tournament_names(model, stage):
+    """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
+    return list(
+        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+    )
+
+
 class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
     """Tournament-level Rescue entry point: the "Common" (Teams / Rounds /
     Fields) + "Leagues" card-grid dashboard from the CMS migration plan,
@@ -751,6 +758,14 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
     def _session_key(self, stage):
         return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
 
+    def _schedule_redirect(self, stage):
+        return redirect(
+            "rescue:stage_schedule",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = _require_run_stage(_require_rescue_stage(self.stage))
@@ -765,17 +780,9 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 or RescueScheduleGeneratorForm(stage=stage),
                 "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
                 "preview": self.request.session.get(self._session_key(stage)),
-                "round_names": list(
-                    RescueRound.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
+                "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": list(
-                    RescueField.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
+                "field_names": _tournament_names(RescueField, stage),
             }
         )
         return ctx
@@ -829,12 +836,7 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
         ]
         request.session[self._session_key(stage)] = preview
         messages.info(request, f"Generated {len(preview)} runs. Review, then Execute to commit.")
-        return redirect(
-            "rescue:stage_schedule",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return self._schedule_redirect(stage)
 
     def _import_csv(self, request, stage):
         form = RescueCsvImportForm(request.POST, request.FILES)
@@ -882,24 +884,14 @@ class RescueScheduleView(EditorRequiredMixin, StageScopedMixin, TemplateView):
 
         request.session[self._session_key(stage)] = preview
         messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")
-        return redirect(
-            "rescue:stage_schedule",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return self._schedule_redirect(stage)
 
     def _execute(self, request, stage):
         key = self._session_key(stage)
         preview = request.session.get(key)
         if not preview:
             messages.error(request, "Nothing to execute -- generate or import a schedule first.")
-            return redirect(
-                "rescue:stage_schedule",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-            )
+            return self._schedule_redirect(stage)
 
         tournament_id = stage.league.tournament_id
         rounds_by_name = {
@@ -1005,16 +997,8 @@ class RescueRunOverviewView(EditorRequiredMixin, StageScopedMixin, TemplateView)
                 "can_edit_signed": can_edit_tournament(self.request.user, self.tournament),
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
-                "round_names": list(
-                    RescueRound.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
-                "field_names": list(
-                    RescueField.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
+                "round_names": _tournament_names(RescueRound, stage),
+                "field_names": _tournament_names(RescueField, stage),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,

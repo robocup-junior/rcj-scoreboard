@@ -89,13 +89,8 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View
                 "team_id", flat=True
             )
         )
-        tied_ids = frozenset(team.pk for team in exc.tied_teams)
+        tied_ids = exc.snapshot.tied_ids
         cut = exc.cut_position
-        snapshot = ConfirmedCutSnapshot(
-            cut_position=cut,
-            tied_ids=tied_ids,
-            qualifying_ids=frozenset(r.team.pk for r in exc.source_rows if r.rank <= cut),
-        )
         return {
             **self.scope_context(),
             "source_stage": source_stage,
@@ -114,5 +109,5 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View
                 for r in exc.source_rows
                 if r.team.pk in tied_ids
             ],
-            "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
+            "confirmed_cut_token": _serialize_cut_snapshot(exc.snapshot),
         }

@@ -15,16 +15,15 @@ from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
 from core.mail_views import render_template
-from core.models import MailTemplate, OutboundEmail, TournamentMembership
+from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
     MailTemplateFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
 )
 from rescue.models import RescueTeamProfile
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -32,12 +31,6 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _member(tournament, role):
-    user = UserFactory()
-    TournamentMembershipFactory(user=user, tournament=tournament, role=role)
-    return user
 
 
 def _compose_url(tournament):
@@ -118,43 +111,35 @@ def test_compose_anon_404_on_private_tournament(client):
     assert resp.status_code == 404
 
 
-def test_compose_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_compose_url(tournament))
+def test_compose_editor_forbidden(editor_client, tournament):
+    resp = editor_client.get(_compose_url(tournament))
     assert resp.status_code == 403
 
 
-def test_compose_host_get_ok(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_host_get_ok(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     TeamFactory(league=league, name="Alpha Team")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    resp = client.get(_compose_url(tournament))
+    resp = host_client.get(_compose_url(tournament))
     assert resp.status_code == 200
     assert b"Alpha Team" in resp.content
 
 
-def test_compose_get_prefills_from_template_query_param(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_get_prefills_from_template_query_param(host_client, tournament):
     template = MailTemplateFactory(
         tournament=tournament, subject="A Unique Subject Line", html_body="Unique body text"
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    resp = client.get(_compose_url(tournament), {"template": template.pk})
+    resp = host_client.get(_compose_url(tournament), {"template": template.pk})
     assert resp.status_code == 200
     assert b"A Unique Subject Line" in resp.content
     assert b"Unique body text" in resp.content
 
 
-def test_compose_get_ignores_template_from_other_tournament(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_get_ignores_template_from_other_tournament(host_client, tournament):
     other = TournamentFactory(is_public=False)
     foreign_template = MailTemplateFactory(
         tournament=other, subject="Should Not Appear Anywhere", html_body="nope"
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    resp = client.get(_compose_url(tournament), {"template": foreign_template.pk})
+    resp = host_client.get(_compose_url(tournament), {"template": foreign_template.pk})
     assert resp.status_code == 200
     assert b"Should Not Appear Anywhere" not in resp.content
 
@@ -164,14 +149,12 @@ def test_compose_get_ignores_template_from_other_tournament(client):
 # ---------------------------------------------------------------------------
 
 
-def test_compose_post_sends_to_each_selected_team_with_email(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_post_sends_to_each_selected_team_with_email(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     t1 = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
     t2 = TeamFactory(league=league, name="Team Two", mentor_email="two@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
+    resp = host_client.post(
         _compose_url(tournament),
         {
             "teams": [t1.pk, t2.pk],
@@ -190,14 +173,12 @@ def test_compose_post_sends_to_each_selected_team_with_email(client):
         assert row.events[-1]["event"] == "sent"
 
 
-def test_compose_post_skips_team_with_no_email_and_reports_count(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_post_skips_team_with_no_email_and_reports_count(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     has_email = TeamFactory(league=league, mentor_email="has@example.test")
     no_email = TeamFactory(league=league, mentor_email="")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
+    resp = host_client.post(
         _compose_url(tournament),
         {
             "teams": [has_email.pk, no_email.pk],
@@ -218,7 +199,7 @@ def test_compose_post_substitutes_variables_differently_per_team(client):
     league = LeagueFactory(tournament=tournament, name="Infrared")
     t1 = TeamFactory(league=league, name="Falcons", mentor_email="falcons@example.test")
     t2 = TeamFactory(league=league, name="Hawks", mentor_email="hawks@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    client.force_login(make_caller("host", tournament))
 
     client.post(
         _compose_url(tournament),
@@ -244,13 +225,11 @@ def test_compose_post_substitutes_variables_differently_per_team(client):
     assert bodies["falcons@example.test"] != bodies["hawks@example.test"]
 
 
-def test_compose_post_portal_url_variable_is_click_tracked(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_post_portal_url_variable_is_click_tracked(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league, mentor_email="mentor@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    client.post(
+    host_client.post(
         _compose_url(tournament),
         {
             "teams": [team.pk],
@@ -272,13 +251,11 @@ def test_compose_post_portal_url_variable_is_click_tracked(client):
     assert "/mail/click/" in html_alt
 
 
-def test_compose_post_omits_portal_url_tracking_when_not_referenced(client):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_post_omits_portal_url_tracking_when_not_referenced(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     team = TeamFactory(league=league, mentor_email="mentor@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    client.post(
+    host_client.post(
         _compose_url(tournament),
         {"teams": [team.pk], "subject": "No links here", "html_body": "<p>Just text</p>"},
     )
@@ -288,12 +265,12 @@ def test_compose_post_omits_portal_url_tracking_when_not_referenced(client):
     assert not RescueTeamProfile.objects.filter(team=team).exists()
 
 
-def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(client, monkeypatch):
-    tournament = TournamentFactory(is_public=False)
+def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(
+    host_client, tournament, monkeypatch
+):
     league = LeagueFactory(tournament=tournament)
     good_team = TeamFactory(league=league, mentor_email="good@example.test")
     bad_team = TeamFactory(league=league, mentor_email="bad@example.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     original_send = EmailMultiAlternatives.send
 
@@ -304,7 +281,7 @@ def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(clien
 
     monkeypatch.setattr(EmailMultiAlternatives, "send", flaky_send)
 
-    resp = client.post(
+    resp = host_client.post(
         _compose_url(tournament),
         {
             "teams": [good_team.pk, bad_team.pk],
@@ -358,19 +335,19 @@ class FlakyBackend(BaseEmailBackend):
         return len(email_messages)
 
 
-def test_compose_bulk_send_reuses_connection_and_continues_after_failure(client, settings):
+def test_compose_bulk_send_reuses_connection_and_continues_after_failure(
+    host_client, tournament, settings
+):
     settings.EMAIL_BACKEND = "core.tests.test_mail.FlakyBackend"
     FlakyBackend.opens = 0
     FlakyBackend.sent_to = []
-    tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
     teams = [
         TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
         for i in range(4)
     ]
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    client.post(
+    host_client.post(
         _compose_url(tournament),
         {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
     )
@@ -389,19 +366,19 @@ def test_smtp_backend_uses_bounded_email_timeout():
     assert connection.timeout is not None and connection.timeout > 0
 
 
-def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settings, monkeypatch):
+def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
+    host_client, tournament, settings, monkeypatch
+):
     settings.MAIL_BATCH_SECONDS = 5
     clock = iter(range(0, 1000, 4))  # deadline at t=0+5; checks at t=4, 8, 12
     monkeypatch.setattr("core.mail_views.time.monotonic", lambda: next(clock))
-    tournament = TournamentFactory(is_public=False)
     league = LeagueFactory(tournament=tournament)
     teams = [
         TeamFactory(league=league, name=f"T{i}", mentor_email=f"t{i}@example.test")
         for i in range(3)
     ]
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
+    resp = host_client.post(
         _compose_url(tournament),
         {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
         follow=True,
@@ -418,15 +395,12 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(client, settin
 # ---------------------------------------------------------------------------
 
 
-def test_sent_log_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_sent_log_url(tournament))
+def test_sent_log_editor_forbidden(editor_client, tournament):
+    resp = editor_client.get(_sent_log_url(tournament))
     assert resp.status_code == 403
 
 
-def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
-    tournament = TournamentFactory(is_public=False)
+def test_sent_log_lists_rows_and_filters_by_team_and_subject(host_client, tournament):
     league = LeagueFactory(tournament=tournament)
     t1 = TeamFactory(league=league, name="Alpha")
     t2 = TeamFactory(league=league, name="Beta")
@@ -436,36 +410,32 @@ def test_sent_log_lists_rows_and_filters_by_team_and_subject(client):
         tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test"
     )
     OutboundEmailFactory(tournament=tournament, team=t2, subject="Reminder", to_email="b@x.test")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_sent_log_url(tournament))
+    resp = host_client.get(_sent_log_url(tournament))
     assert resp.status_code == 200
     assert b"Welcome pack" in resp.content
     assert b"Reminder" in resp.content
 
-    resp = client.get(_sent_log_url(tournament), {"team": t1.pk})
+    resp = host_client.get(_sent_log_url(tournament), {"team": t1.pk})
     assert b"Welcome pack" in resp.content
     assert b"Reminder" not in resp.content
 
-    resp = client.get(_sent_log_url(tournament), {"q": "remind"})
+    resp = host_client.get(_sent_log_url(tournament), {"q": "remind"})
     assert b"Reminder" in resp.content
     assert b"Welcome pack" not in resp.content
 
 
-def test_sent_log_only_shows_this_tournaments_rows(client):
-    tournament = TournamentFactory(is_public=False)
+def test_sent_log_only_shows_this_tournaments_rows(host_client, tournament):
     other = TournamentFactory(is_public=False)
     from core.tests.factories import OutboundEmailFactory
 
     OutboundEmailFactory(tournament=other, subject="Foreign email")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_sent_log_url(tournament))
+    resp = host_client.get(_sent_log_url(tournament))
     assert b"Foreign email" not in resp.content
 
 
-def test_detail_view_shows_body_and_events(client):
-    tournament = TournamentFactory(is_public=False)
+def test_detail_view_shows_body_and_events(host_client, tournament):
     from core.tests.factories import OutboundEmailFactory
 
     row = OutboundEmailFactory(
@@ -474,24 +444,21 @@ def test_detail_view_shows_body_and_events(client):
         plain_body="Unique plain marker",
     )
     row.record_event("queued")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_detail_url(tournament, row))
+    resp = host_client.get(_detail_url(tournament, row))
     assert resp.status_code == 200
     assert b"Unique HTML marker" in resp.content
     assert b"Unique plain marker" in resp.content
     assert b"queued" in resp.content
 
 
-def test_detail_view_404s_for_other_tournaments_row(client):
-    tournament = TournamentFactory(is_public=False)
+def test_detail_view_404s_for_other_tournaments_row(host_client, tournament):
     other = TournamentFactory(is_public=False)
     from core.tests.factories import OutboundEmailFactory
 
     row = OutboundEmailFactory(tournament=other)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_detail_url(tournament, row))
+    resp = host_client.get(_detail_url(tournament, row))
     assert resp.status_code == 404
 
 
@@ -500,12 +467,10 @@ def test_detail_view_404s_for_other_tournaments_row(client):
 # ---------------------------------------------------------------------------
 
 
-def test_template_list_shows_system_and_tournament_templates(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_list_shows_system_and_tournament_templates(host_client, tournament):
     MailTemplateFactory(tournament=tournament, name="My Custom Template")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_template_list_url(tournament))
+    resp = host_client.get(_template_list_url(tournament))
     assert resp.status_code == 200
     assert b"My Custom Template" in resp.content
     # Seeded system templates (migration 0022) should be visible too.
@@ -514,11 +479,9 @@ def test_template_list_shows_system_and_tournament_templates(client):
         assert name.encode() in resp.content
 
 
-def test_template_create_view_host_creates_tournament_scoped_template(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+def test_template_create_view_host_creates_tournament_scoped_template(host_client, tournament):
 
-    resp = client.post(
+    resp = host_client.post(
         _template_create_url(tournament),
         {"name": "New Tpl", "subject": "Subject ${team_name}", "html_body": "<p>Body</p>"},
         follow=True,
@@ -529,12 +492,10 @@ def test_template_create_view_host_creates_tournament_scoped_template(client):
     assert template.is_system is False
 
 
-def test_template_edit_view_updates_own_tournament_template(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_edit_view_updates_own_tournament_template(host_client, tournament):
     template = MailTemplateFactory(tournament=tournament, name="Old Name")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(
+    resp = host_client.post(
         _template_edit_url(tournament, template),
         {"name": "New Name", "subject": template.subject, "html_body": template.html_body},
         follow=True,
@@ -544,52 +505,42 @@ def test_template_edit_view_updates_own_tournament_template(client):
     assert template.name == "New Name"
 
 
-def test_template_edit_view_blocks_system_template(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_edit_view_blocks_system_template(host_client, tournament):
     system_template = MailTemplate.objects.filter(is_system=True).first()
     assert system_template is not None
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_template_edit_url(tournament, system_template))
+    resp = host_client.get(_template_edit_url(tournament, system_template))
     assert resp.status_code == 403
 
 
-def test_template_edit_view_404s_for_other_tournaments_template(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_edit_view_404s_for_other_tournaments_template(host_client, tournament):
     other = TournamentFactory(is_public=False)
     foreign_template = MailTemplateFactory(tournament=other)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.get(_template_edit_url(tournament, foreign_template))
+    resp = host_client.get(_template_edit_url(tournament, foreign_template))
     assert resp.status_code == 404
 
 
-def test_template_delete_view_deletes_own_tournament_template(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_delete_view_deletes_own_tournament_template(host_client, tournament):
     template = MailTemplateFactory(tournament=tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_template_delete_url(tournament, template), follow=True)
+    resp = host_client.post(_template_delete_url(tournament, template), follow=True)
     assert resp.status_code == 200
     assert not MailTemplate.objects.filter(pk=template.pk).exists()
 
 
-def test_template_delete_view_blocks_system_template(client):
-    tournament = TournamentFactory(is_public=False)
+def test_template_delete_view_blocks_system_template(host_client, tournament):
     system_template = MailTemplate.objects.filter(is_system=True).first()
     assert system_template is not None
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
-    resp = client.post(_template_delete_url(tournament, system_template))
+    resp = host_client.post(_template_delete_url(tournament, system_template))
     assert resp.status_code == 403
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
-def test_template_views_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    assert client.get(_template_list_url(tournament)).status_code == 403
-    assert client.get(_template_create_url(tournament)).status_code == 403
+def test_template_views_editor_forbidden(editor_client, tournament):
+    assert editor_client.get(_template_list_url(tournament)).status_code == 403
+    assert editor_client.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------

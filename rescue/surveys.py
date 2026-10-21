@@ -80,7 +80,6 @@ from django.views.generic import TemplateView, View
 
 from core.mixins import HostRequiredMixin
 from core.models import Team
-from core.scopes import can_edit_tournament
 from core.storage import delete_storage_file_on_commit
 from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
 from rescue.portal import TeamPortalMixin
@@ -650,15 +649,11 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         answer, _created = SurveyAnswer.objects.get_or_create(survey=survey, team=self.team)
         return answer
 
-    def _caller_is_host(self, request):
-        # A host revisiting a team's portal link is not blocked by the
-        # opens_at/deadline/fixed gates that apply to the team itself --
-        # mirrors RescueDocumentFormView._caller_is_host exactly.
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
-
     def get(self, request, *args, **kwargs):
         survey = self._survey()
         answer = self._answer(survey)
+        # Hosts bypass the opens_at/deadline/fixed gates (see
+        # ``TeamPortalMixin._caller_is_host``).
         is_host = self._caller_is_host(request)
         if not is_host and not survey.is_open():
             return self._render_not_open(request, survey)

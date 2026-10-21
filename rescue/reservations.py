@@ -51,7 +51,6 @@ from django.views.generic import TemplateView, View
 
 from core.mixins import HostRequiredMixin
 from core.models import League, Team
-from core.scopes import can_edit_tournament
 from rescue.portal import TeamPortalMixin
 
 # ---------------------------------------------------------------------------
@@ -264,9 +263,6 @@ class RescueReservationBuilderForm(forms.ModelForm):
         fields = ["name", "description", "enabled", "deadline", "leagues", "teams"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):
@@ -306,9 +302,6 @@ class RescueReservationSlotForm(forms.ModelForm):
     class Meta:
         model = RescueReservationSlot
         fields = ["start", "duration_minutes", "capacity"]
-        widgets = {
-            "start": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         from rescue.forms import localize_datetime_fields
@@ -552,19 +545,13 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             .first()
         )
 
-    def _caller_is_host(self, request):
-        # A host revisiting a team's portal link bypasses the deadline
-        # gate below -- mirrors RescueSurveyFormView._caller_is_host
-        # exactly. Does NOT bypass the enabled/targeting 404s above (same
-        # as Survey: the host bypass only relaxes the *write* gate on an
-        # otherwise-resolvable object).
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
-
     def get(self, request, *args, **kwargs):
         return self._render(request, self._reservation())
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
+        # The host bypass relaxes only the deadline gate below, not the
+        # enabled/targeting 404s in ``_reservation()`` (same as Survey).
         is_host = self._caller_is_host(request)
         if not is_host and reservation.deadline_passed():
             return HttpResponseForbidden("The booking deadline for this reservation has passed.")

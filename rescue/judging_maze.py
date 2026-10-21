@@ -24,8 +24,8 @@ from django.contrib import messages
 from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import normalize_maze_map_definition
 from rescue.judging import calculate_maze_score
-from rescue.judging_line import JudgeRunViewBase, _map_count
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, InvalidJudgeLog
+from rescue.judging_views import JudgeRunViewBase, _map_count
+from rescue.run_writes import InvalidJudgeLog
 
 
 def _ordered_scoring_tiles(definition):
@@ -152,13 +152,10 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
         definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
         ordered_cells = _ordered_scoring_tiles(definition)
         saved_log = run.judge_log or {}
-        return {
-            "tournament": self.tournament,
-            "league": stage.league,
-            "stage": stage,
-            "run": run,
-            "map_definition": definition,
-            "ordered_tile_keys": [key for key, _tile in ordered_cells],
-            "judge_log": saved_log,
-            "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
-        }
+        return self._run_context(
+            stage,
+            run,
+            map_definition=definition,
+            ordered_tile_keys=[key for key, _tile in ordered_cells],
+            judge_log=saved_log,
+        )

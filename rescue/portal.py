@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.views.generic import View
 
 from core.models import Team, Tournament
+from core.scopes import can_edit_tournament
 from rescue.models import RescueTeamProfile
 
 
@@ -61,6 +62,14 @@ class TeamPortalMixin:
         except RescueTeamProfile.DoesNotExist:
             raise Http404 from None
         return super().dispatch(request, *args, **kwargs)
+
+    def _caller_is_host(self, request):
+        # A host revisiting a team's portal link (e.g. to fix a submission
+        # after the deadline) is not blocked by the deadline/enabled gates
+        # that apply to the team itself -- the acceptance contract for the
+        # document slice calls this out explicitly ("... unless the caller
+        # is a host"). The portal itself stays token-gated for everyone else.
+        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):

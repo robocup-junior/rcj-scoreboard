@@ -1,7 +1,6 @@
 """Assigned referees may edit (and mint app links for) their own match, and nothing else."""
 
 import datetime
-import zoneinfo
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -18,22 +17,15 @@ from core.tests.factories import (
 from soccer.api.auth import authenticate_capability_token
 from soccer.models import MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+from soccer.tests.scheduling_helpers import scheduled_match
 
 pytestmark = pytest.mark.django_db
 
 
 def _scheduled_match(tournament):
     # MatchReferee.clean() needs a timezone-aware scheduled_start.
-    stage = StageFactory(league=LeagueFactory(tournament=tournament))
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    return MatchFactory(
-        stage=stage,
-        scheduled_start=datetime.datetime.combine(
-            tournament.start_date, datetime.time(9, 0), tzinfo=tz
-        ),
-        duration=datetime.timedelta(minutes=25),
-    )
+    return scheduled_match(StageFactory(league=LeagueFactory(tournament=tournament)))
 
 
 @pytest.fixture

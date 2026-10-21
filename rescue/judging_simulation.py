@@ -40,8 +40,7 @@ from django.shortcuts import redirect, render
 
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
-from rescue.judging_line import JudgeRunViewBase
-from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES
+from rescue.judging_views import JudgeRunViewBase
 
 
 class SimulationJudgeForm(forms.Form):
@@ -136,12 +135,6 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
     def _context(self, stage, run, form=None):
         if form is None:
             form = SimulationJudgeForm(initial=self._initial_from_run(run))
-        return {
-            "tournament": self.tournament,
-            "league": stage.league,
-            "stage": stage,
-            "run": run,
-            "form": form,
-            "max_time_seconds": SIMULATION_MAX_TIME_SECONDS,
-            "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
-        }
+        return self._run_context(
+            stage, run, form=form, max_time_seconds=SIMULATION_MAX_TIME_SECONDS
+        )

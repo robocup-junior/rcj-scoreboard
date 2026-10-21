@@ -365,15 +365,12 @@ class RescueReviewConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView)
 
     template_name = "rescue/document_review_config.html"
 
-    def _league(self):
-        return _require_rescue_league(self.league)
-
     def get(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         return render(request, self.template_name, self._context(league))
 
     def post(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         raw = request.POST.get("blocks_json") or "[]"
         try:
             payload = json.loads(raw)
@@ -474,15 +471,12 @@ class RescueDocumentReviewerListView(HostRequiredMixin, LeagueScopedMixin, Templ
 
     template_name = "rescue/document_reviewers.html"
 
-    def _league(self):
-        return _require_rescue_league(self.league)
-
     def get(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         return render(request, self.template_name, self._context(league))
 
     def post(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         roster = self._roster(league)
         candidate_ids = {row["user"].id for row in roster}
         checked_ids = {int(v) for v in request.POST.getlist("reviewer") if v.isdigit()}
@@ -595,9 +589,6 @@ class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateV
 
     template_name = "rescue/document_review_assignments.html"
 
-    def _league(self):
-        return _require_rescue_league(self.league)
-
     def _session_key(self, league):
         return f"rescue_review_assignment_import:{league.id}"
 
@@ -607,11 +598,11 @@ class RescueReviewAssignmentView(HostRequiredMixin, LeagueScopedMixin, TemplateV
         )
 
     def get(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         return render(request, self.template_name, self._context(league))
 
     def post(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         action = request.POST.get("action")
         if action == "add":
             return self._add(request, league)
@@ -778,15 +769,12 @@ class RescueReviewStatusView(HostRequiredMixin, LeagueScopedMixin, View):
 
     template_name = "rescue/document_review_status.html"
 
-    def _league(self):
-        return _require_rescue_league(self.league)
-
     def get(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         return render(request, self.template_name, self._context(league))
 
     def post(self, request, *args, **kwargs):
-        league = self._league()
+        league = _require_rescue_league(self.league)
         reviewer = get_object_or_404(
             RescueDocumentReviewer, pk=request.POST.get("reviewer_pk"), league=league
         )

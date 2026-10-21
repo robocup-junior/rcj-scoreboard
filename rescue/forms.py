@@ -69,7 +69,8 @@ class TournamentDateTimeField(forms.DateTimeField):
 def localize_datetime_fields(form, tournament, *names):
     """Swap each named ``DateTimeField`` of ``form`` for a
     ``TournamentDateTimeField`` in the tournament's timezone (parsing posted
-    values and showing initial values there) and label it with the zone."""
+    values and showing initial values there), rendered as a
+    ``datetime-local`` input, and label it with the zone."""
     tz = tournament_tz(tournament)
     for name in names:
         old = form.fields[name]
@@ -78,7 +79,7 @@ def localize_datetime_fields(form, tournament, *names):
             required=old.required,
             label=old.label,
             initial=old.initial,
-            widget=old.widget,
+            widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
             input_formats=DATETIME_LOCAL_INPUT_FORMATS,
             help_text=f"Time zone: {tz.key}.",
         )
@@ -672,10 +673,7 @@ class RescueRunForm(forms.ModelForm):
     for one-off stragglers and edits from the run overview page."""
 
     #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(
-        required=False,
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-    )
+    start_time = forms.DateTimeField(required=False)
 
     class Meta:
         model = RescueRun
@@ -777,9 +775,7 @@ class RescueScheduleGeneratorForm(forms.Form):
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
     lunch_minutes = forms.IntegerField(min_value=0, initial=90)
     #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-    )
+    start_time = forms.DateTimeField()
     schedule_mode = forms.ChoiceField(
         choices=SCHEDULE_MODE_CHOICES, initial=SCHEDULE_MODE_SCRAMBLED
     )
@@ -941,11 +937,6 @@ class RescueDocumentConfigForm(forms.ModelForm):
     class Meta:
         model = RescueDocumentConfig
         fields = ["enabled", "default_deadline", "max_length"]
-        widgets = {
-            "default_deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -977,11 +968,6 @@ class RescueTeamDocumentForm(forms.ModelForm):
     class Meta:
         model = RescueTeamDocument
         fields = ["enabled", "public", "deadline", "penalty_percent"]
-        widgets = {
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1140,12 +1126,6 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         ]
         widgets = {
             "top_description": forms.Textarea(attrs={"rows": 3}),
-            "opens_at": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):
