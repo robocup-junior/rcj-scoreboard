@@ -13,6 +13,18 @@ from django.utils import timezone as dj_timezone
 
 from soccer.models.match import Match
 
+#: What the audit log shows in place of host-only free text.
+REDACTED = "[redacted]"
+
+
+def redact_for_audit(value: str) -> str:
+    """auditlog ``mask_callable``: the default one keeps the second half of the text.
+
+    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
+    visible so the trail tells adding or clearing the text apart from editing it.
+    """
+    return value if value in ("", "None") else REDACTED
+
 
 class Referee(models.Model):
     """``notes`` is host-only free text; keep it out of list/search views."""
