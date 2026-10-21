@@ -156,8 +156,35 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
     assert (match.home_confirmed, match.away_confirmed) == (False, False)
     token.refresh_from_db()
     assert token.consumed_at is not None
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
+    entry = LogEntry.objects.get_for_object(match).latest("id")
+    _assert_from_the_referee_app(entry, token, match, editor)
+
+
+def _assert_from_the_referee_app(entry, token, match, editor):
+    """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == editor.pk
+    assert entry.remote_addr == "127.0.0.1"
+    assert entry.additional_data == {
+        "via_token": {"id": token.pk, "match": match.code},
+        "tournament_id": match.stage.league.tournament_id,
+    }
+
+
+def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
+    submit, match, token, editor
+):
+    dependent = MatchFactory(
+        stage=match.stage,
+        home_team=None,
+        home_placeholder=f"Winner of {match.code}",
+    )
+    assert submit().status_code == 200
+    dependent.refresh_from_db()
+    assert dependent.home_team_id == match.home_team_id
+    entry = LogEntry.objects.get_for_object(dependent).latest("id")
+    assert "home_team" in entry.changes_dict
+    # The marker names the submitted match, not the dependent one.
+    _assert_from_the_referee_app(entry, token, match, editor)
 
 
 @pytest.mark.parametrize("home, away", [(True, True), (True, False)])
@@ -397,6 +424,15 @@ def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons):
     modules[0].refresh_from_db()
     assert modules[0].mac_address == NEW_MAC
     assert "applied" in reasons()
+
+
+def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
+    submit, match, modules, token, editor
+):
+    assert submit(actual_modules=_modules_report()).status_code == 200
+    entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
+    assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
+    _assert_from_the_referee_app(entry, token, match, editor)
 
 
 @pytest.mark.parametrize(

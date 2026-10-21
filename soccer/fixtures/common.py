@@ -2,12 +2,11 @@
 
 from contextlib import nullcontext
 
-from auditlog.context import set_actor
 from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
-from core.audit import log_bulk, updated_changes
+from core.audit import audit_context, log_bulk, updated_changes
 from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
@@ -26,8 +25,11 @@ _TYPE_LABEL = {
 
 
 def actor_context(actor):
-    """auditlog ``set_actor`` when an actor is given, else a no-op context."""
-    return nullcontext() if actor is None else set_actor(actor)
+    """``audit_context`` attributing writes to ``actor`` when given, else a no-op context.
+
+    Unlike auditlog's ``set_actor`` it keeps the request's address and outer markers.
+    """
+    return nullcontext() if actor is None else audit_context(actor=actor)
 
 
 def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):

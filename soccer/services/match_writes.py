@@ -108,12 +108,10 @@ def log_result_change(match, before, actor, *, additional_data=None):
     )
 
 
-def commit_match_result_cas(
-    *, match, payload, submitted_version, actor, extra_filters=None, extra=None
-):
+def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
     """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
 
-    ``extra`` is merged into the log entry's ``additional_data``.
+    Markers for the log entry come from the caller's ``core.audit.audit_context``.
     """
     before = snapshot(match)
     filters = {"pk": match.pk, "version": submitted_version, **(extra_filters or {})}
@@ -124,7 +122,7 @@ def commit_match_result_cas(
         if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
-        log_result_change(match, before, actor, additional_data=extra)
+        log_result_change(match, before, actor)
     return True
 
 

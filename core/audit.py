@@ -3,11 +3,15 @@
 Each audited model declares the FK path to its tournament with ``audit_scope``. The
 installed ``get_additional_data`` hook stamps signal-written entries; ``log_change``
 stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything else.
+``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 """
 
 import copy
 from collections.abc import Callable, Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 
+from auditlog.context import auditlog_value, set_extra_data
 from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
@@ -17,6 +21,11 @@ from django.db.models.signals import pre_delete, pre_save
 from django.dispatch import receiver
 
 _SCOPES: dict[type[Model], str] = {}
+
+# Markers from the enclosing ``audit_context`` blocks, merged into every entry's
+# ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
+# context: its ``pre_save`` receiver would overwrite the whole ``additional_data``.
+_MARKERS: ContextVar[dict | None] = ContextVar("audit_markers", default=None)
 
 # Models deliberately left out of the audit log (``app_label.model_name``): personal UI
 # state, not tournament data. test_audit_scope checks each names a live, unaudited model.
@@ -55,7 +64,8 @@ def _get_additional_data(self) -> dict:
     # pre_delete caches the id while the parent rows of a cascade still exist.
     tournament_id = getattr(self, "_audit_tournament_id", None)
     return {
-        "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self)
+        **(_MARKERS.get() or {}),
+        "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
     }
 
 
@@ -92,6 +102,44 @@ def audit_register(model: type[Model], *, tournament: str, **auditlog_kwargs) ->
     auditlog.register(model, **auditlog_kwargs)
 
 
+def _is_live(context) -> bool:
+    """Whether auditlog ``context``'s block is still open.
+
+    auditlog never resets its ContextVar, so a finished request's actor and address stay
+    readable afterwards. Its block disconnects its ``pre_save`` receiver on exit, which
+    tells a live context from a leftover one.
+    """
+    duid = (context or {}).get("signal_duid")
+    return duid is not None and any(key[0] == duid for key, *_ in pre_save.receivers)
+
+
+@contextmanager
+def audit_context(*, additional_data: dict | None = None, **context):
+    """Attribute and mark every entry written inside the block, signal-written or not.
+
+    ``context`` (``actor``, ``remote_addr``...) layers on the active auditlog context and
+    that context is restored on exit: auditlog's own ``set_actor``/``set_extra_data``
+    replace the request's context (dropping its address) and never restore it. A context
+    left behind by an exited block is not inherited. ``additional_data`` merges into the
+    enclosing block's markers; an explicit ``log_change(extra=...)`` wins over both, and
+    ``tournament_id`` always comes from the object.
+    """
+    if "tournament_id" in (additional_data or {}):
+        raise AuditScopeError("tournament_id is derived from the object, not passed in")
+    if "additional_data" in context:
+        raise TypeError("pass additional_data as a keyword, not inside the auditlog context")
+    outer = auditlog_value.get(None)
+    inherited = {k: v for k, v in outer.items() if k != "signal_duid"} if _is_live(outer) else {}
+    context_reset = auditlog_value.set(outer)
+    markers_reset = _MARKERS.set({**(_MARKERS.get() or {}), **(additional_data or {})})
+    try:
+        with set_extra_data({**inherited, **context}):
+            yield
+    finally:
+        _MARKERS.reset(markers_reset)
+        auditlog_value.reset(context_reset)
+
+
 def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | None = None):
     """Hand-written ``LogEntry`` for writes that skip the auditlog signals."""
     extra = extra or {}
@@ -105,7 +153,11 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         # one; without it Activity reads "System" once the account is deleted.
         actor_email=getattr(actor, "email", None),
         changes=changes,
-        additional_data={**extra, "tournament_id": tournament_id_for(obj)},
+        additional_data={
+            **(_MARKERS.get() or {}),
+            **extra,
+            "tournament_id": tournament_id_for(obj),
+        },
     )
 
 
@@ -149,6 +201,11 @@ def log_bulk(
 def _require_tournament(sender, instance, **kwargs):
     if instance.pk:
         return
+    # A live auditlog context's own ``pre_save`` receiver runs after this one (it connects
+    # later) and would replace ``additional_data`` wholesale, dropping ``tournament_id``.
+    context = auditlog_value.get(None)
+    if _is_live(context) and "additional_data" in context:
+        raise AuditScopeError("Set audit markers with core.audit.audit_context, not auditlog's")
     data = instance.additional_data
     if not isinstance(data, dict) or not isinstance(data.get("tournament_id"), int):
         raise AuditScopeError(f"Audit entry for {instance.object_repr!r} has no tournament_id")
