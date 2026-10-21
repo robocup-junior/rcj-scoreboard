@@ -446,3 +446,19 @@ def test_update_rows_leave_out_auto_timestamps(host_client, tournament, league, 
     html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
     assert b"home goals" in html
     assert b"updated at" not in html
+
+
+def test_field_league_link_changes_render_on_page_and_csv(host_client, tournament, league):
+    from core.tests.factories import FieldFactory
+
+    field = FieldFactory(tournament=tournament)
+    field.leagues.set([league])
+    field.leagues.remove(league)
+    kwargs = {"slug": tournament.slug}
+    html = host_client.get(reverse("tournament:activity", kwargs=kwargs)).content.decode()
+    assert f"added {league}" in html
+    assert f"removed {league}" in html
+    body = b"".join(
+        host_client.get(reverse("tournament:activity_csv", kwargs=kwargs)).streaming_content
+    )
+    assert f"added {league}".encode() in body

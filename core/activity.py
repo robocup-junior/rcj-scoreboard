@@ -151,7 +151,22 @@ def change_rows(
     for field, label, _ in _labelled_fields(entry):
         if getattr(field, "auto_now", False):
             display.pop(label, None)
-    return [(field, _blank(old), _blank(new)) for field, (old, new) in display.items()]
+    # Link (m2m) changes are stored as {"type", "operation", "objects"}, not as an old/new
+    # pair, and changes_display_dict flattens that dict into its keys; read them raw.
+    links = {
+        label: values
+        for _, label, values in _labelled_fields(entry)
+        if isinstance(values, dict) and values.get("type") == "m2m"
+    }
+    rows = []
+    for label, values in display.items():
+        if label in links:
+            verb = "added" if links[label].get("operation") == "add" else "removed"
+            rows.append((label, BLANK, f"{verb} {', '.join(links[label].get('objects', []))}"))
+        else:
+            old, new = values
+            rows.append((label, _blank(old), _blank(new)))
+    return rows
 
 
 def snapshot_rows(
