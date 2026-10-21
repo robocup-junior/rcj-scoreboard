@@ -526,6 +526,24 @@ def test_advanced_save_grants_and_revokes_roles(client, tournament, rl):
     assert all(g.granted_by == admin for g in roles)
 
 
+def test_advanced_save_adds_no_role_to_a_deactivated_account(client, tournament, rl):
+    person = UserFactory(is_active=False)
+    grant(person, tournament, "rescue.judge")
+    grant(person, tournament, "rescue.reviewer")
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, ["rescue.judge", "soccer.scorekeeper"])
+    assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
+        "rescue.judge",
+        "rescue.reviewer",
+    }
+
+    _set_roles(client, tournament, person, ["rescue.judge"])
+    assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
+        "rescue.judge"
+    }
+
+
 def test_advanced_unchecking_everything_removes_the_person(client, tournament, rl):
     person = UserFactory()
     grant(person, tournament, "rescue.judge")

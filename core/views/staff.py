@@ -358,6 +358,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         removed = held.keys() - wanted
         if any(key not in self.grantable for key in added | removed):
             raise PermissionDenied("You cannot change one of these roles.")
+        # Same rule as _grant; removing a deactivated person's roles stays allowed.
+        if added and not person.is_active:
+            messages.error(request, f"{person.email} is deactivated. Roles can only be removed.")
+            return redirect(self.url("tournament:staff_roles") + "?view=people")
 
         newly_granted = []
         with transaction.atomic():
