@@ -1,10 +1,11 @@
 """Hardcoded staff roles: capability checks, scoping and who may grant what."""
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from core.models import League, StaffGrant, TournamentMembership
-from core.roles import Cap
+from core.roles import ROLES, Cap
 from core.scopes import (
     SPORT_WIDE,
     GrantScope,
@@ -12,6 +13,7 @@ from core.scopes import (
     can_grant,
     grantable_scopes,
     leagues_with,
+    rescue_group_abbrevs,
     tournaments_visible_to,
 )
 from core.tests.factories import (
@@ -102,9 +104,12 @@ def test_host_grants_every_role_including_committee(tournament, rl, so):
         user=host, tournament=tournament, role=TournamentMembership.Role.HOST
     )
     scopes = grantable_scopes(host, tournament)
-    # Rescue roles go by sub-league, never one rescue league; soccer roles by league.
+    # Committee and reviewer: whole sport only. Other rescue roles go by sub-league,
+    # never one rescue league; other soccer roles by league.
     assert scopes["rescue.committee"] == [SPORT_WIDE]
-    assert scopes["soccer.committee"] == [SPORT_WIDE, GrantScope(league=so)]
+    assert scopes["soccer.committee"] == [SPORT_WIDE]
+    assert scopes["rescue.reviewer"] == [SPORT_WIDE]
+    assert scopes["soccer.scorekeeper"] == [SPORT_WIDE, GrantScope(league=so)]
     assert GrantScope(league=rl) not in scopes["rescue.judge"]
 
 
@@ -120,14 +125,28 @@ def test_committee_grants_own_sport_but_never_committee(tournament, rl, so):
     assert not can_grant(chair, tournament, "rescue.field_builder", GrantScope(league=rl))
 
 
-def test_league_committee_grants_only_in_its_league(tournament, so):
-    other = LeagueFactory(tournament=tournament, abbrev="SLW", league_type=League.Type.SOCCER)
+@pytest.mark.parametrize(
+    ("role", "scope"),
+    [
+        ("rescue.committee", {"subleague": "line"}),
+        ("rescue.reviewer", {"subleague": "maze"}),
+        ("soccer.committee", {"league": "so"}),
+    ],
+)
+def test_committee_and_reviewer_are_whole_sport_only(tournament, so, role, scope):
+    if "league" in scope:
+        scope = {"league": so}
+    narrow = StaffGrant(user=UserFactory(), tournament=tournament, role=role, **scope)
+    with pytest.raises(ValidationError):
+        narrow.clean()
+
+
+def test_narrow_committee_grant_grants_nothing(tournament, so):
+    """A committee grant narrower than the sport (not creatable any more) is no chair."""
     chair = UserFactory()
     grant(chair, tournament, "soccer.committee", so)
 
-    assert can_grant(chair, tournament, "soccer.scorekeeper", GrantScope(league=so))
-    assert not can_grant(chair, tournament, "soccer.scorekeeper", GrantScope(league=other))
-    assert not can_grant(chair, tournament, "soccer.scorekeeper", SPORT_WIDE)
+    assert grantable_scopes(chair, tournament) == {}
 
 
 def _provision(tournament, abbrev, subleague):
@@ -152,23 +171,12 @@ def test_subleague_grant_covers_its_leagues_including_later_ones(tournament):
     assert can(judge, tournament, Cap.RESULTS_ENTER, league=later)
 
 
-def test_subleague_committee_grants_and_edits_only_within_its_group(client, tournament):
-    line = _provision(tournament, "RL", "line")
-    sim = _provision(tournament, "RS", "simulation")
-    chair = UserFactory()
-    StaffGrant.objects.create(
-        user=chair, tournament=tournament, role="rescue.committee", subleague="simulation"
-    )
-
-    assert can_grant(chair, tournament, "rescue.judge", GrantScope(group="simulation"))
-    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=sim))
-    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(group="line"))
-    assert not can_grant(chair, tournament, "rescue.judge", GrantScope(league=line))
-    assert not can_grant(chair, tournament, "rescue.judge", SPORT_WIDE)
-    # Rounds and fields serve every rescue league: a sub-league chair reads, not changes.
-    client.force_login(chair)
-    fields = reverse("rescue:fields", kwargs={"slug": tournament.slug})
-    assert client.post(fields, {"name": "F9"}).status_code == 403
+def test_subleague_scope_labels_carry_league_short_names(tournament):
+    _provision(tournament, "RL", "line")
+    _provision(tournament, "RLE", "line_entry")
+    label = GrantScope(group="line").label(ROLES["rescue.judge"], rescue_group_abbrevs(tournament))
+    assert label == "RL, RLE · Rescue Line"
+    assert GrantScope(group="maze").label(ROLES["rescue.judge"]) == "Rescue Maze"
 
 
 def test_rescue_wide_reviewer_covers_every_rescue_league_until_revoked(client, tournament):
@@ -294,19 +302,13 @@ def test_one_account_holds_several_roles(client, tournament, rl):
     assert "My reviews" in page.content.decode()
 
 
-def test_one_league_committee_cannot_change_tournament_wide_objects(client, tournament, rl, so):
+def test_one_league_staff_cannot_change_tournament_wide_objects(client, tournament, rl, so):
     """Rescue rounds/fields and the referee roster serve every league of the sport."""
-    rescue_chair = UserFactory()
-    grant(rescue_chair, tournament, "rescue.committee", rl)
-    soccer_chair = UserFactory()
-    grant(soccer_chair, tournament, "soccer.committee", so)
+    coordinator = UserFactory()
+    grant(coordinator, tournament, "soccer.referee_coordinator", so)
     slug = {"slug": tournament.slug}
 
-    client.force_login(rescue_chair)
-    assert client.post(reverse("rescue:fields", kwargs=slug), {"name": "F9"}).status_code == 403
-    assert client.post(reverse("rescue:rounds", kwargs=slug), {"name": "R9"}).status_code == 403
-    assert client.get(reverse("rescue:fields", kwargs=slug)).status_code == 200  # still reads
-    client.force_login(soccer_chair)
+    client.force_login(coordinator)
     assert client.get(reverse("tournament:referee_create", kwargs=slug)).status_code == 403
 
     sport_wide = UserFactory()

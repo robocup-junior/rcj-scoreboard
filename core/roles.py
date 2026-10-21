@@ -94,11 +94,12 @@ class Role:
     summary: str  # one line for the Users & roles panel
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
+    whole_sport: bool = False  # granted for the whole sport only, never narrower
 
     @property
     def league_grants(self) -> bool:
         """Whether one league can be granted; rescue grants go by sub-league instead."""
-        return self.sport != Sport.RESCUE
+        return self.sport != Sport.RESCUE and not self.whole_sport
 
     def __post_init__(self):
         foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
@@ -119,6 +120,7 @@ ROLES: dict[str, Role] = {
             "Runs rescue: leagues, schedules, maps, documents, results; grants rescue roles.",
             _RESCUE_ALL,
             committee=True,
+            whole_sport=True,
         ),
         Role(
             "rescue.judge",
@@ -152,8 +154,9 @@ ROLES: dict[str, Role] = {
             "rescue.reviewer",
             Sport.RESCUE,
             "Document reviewer",
-            "Reviews the team documents assigned to them (My reviews).",
+            "Reviews the team documents assigned to them in every rescue league (My reviews).",
             frozenset({Cap.RESCUE_DOCS_REVIEW}),
+            whole_sport=True,
         ),
         Role(
             "soccer.committee",
@@ -162,6 +165,7 @@ ROLES: dict[str, Role] = {
             "Runs soccer: leagues, fixtures, referees, inspection, results; grants soccer roles.",
             _SOCCER_ALL,
             committee=True,
+            whole_sport=True,
         ),
         Role(
             "soccer.scorekeeper",

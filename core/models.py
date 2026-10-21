@@ -289,8 +289,8 @@ class StaffGrant(models.Model):
         if self.league_id:
             return f"{self.league.abbrev} · {self.league.name}"
         if self.subleague:
-            return f"All {RESCUE_GROUPS[self.subleague]} leagues"
-        return f"All {self.role_def.sport.value.title()} leagues"
+            return f"Rescue {RESCUE_GROUPS[self.subleague]}"
+        return f"All {self.role_def.sport.value.title()}"
 
     def clean(self):
         from core.roles import RESCUE_GROUPS, ROLES, Sport
@@ -298,6 +298,8 @@ class StaffGrant(models.Model):
         if self.role not in ROLES:
             raise ValidationError({"role": "Unknown role."})
         role = ROLES[self.role]
+        if (self.subleague or self.league_id is not None) and role.whole_sport:
+            raise ValidationError({"role": f"{role.label} is granted for the whole sport only."})
         if self.subleague and (self.subleague not in RESCUE_GROUPS or role.sport != Sport.RESCUE):
             raise ValidationError({"subleague": "Sub-leagues exist for rescue roles only."})
         if self.league_id is not None:

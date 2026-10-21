@@ -335,25 +335,40 @@ class GrantScope:
             return str(self.league.pk)
         return f"g:{self.group}" if self.group else "*"
 
-    def label(self, role: Role) -> str:
+    def label(self, role: Role, group_abbrevs: dict[str, str] | None = None) -> str:
+        """``SO · Soccer Open``, ``RL, RLE · Rescue Line`` or ``All Rescue``.
+
+        ``group_abbrevs`` (from :func:`rescue_group_abbrevs`) names a sub-league's
+        leagues like a soccer league's short name; without it the sub-league stands alone.
+        """
         if self.league is not None:
             return f"{self.league.abbrev} · {self.league.name}"
         if self.group:
-            return RESCUE_GROUPS[self.group]
+            name = f"Rescue {RESCUE_GROUPS[self.group]}"
+            abbrevs = (group_abbrevs or {}).get(self.group)
+            return f"{abbrevs} · {name}" if abbrevs else name
         return f"All {role.sport.value.title()}"
 
 
 SPORT_WIDE = GrantScope()
 
 
+def rescue_group_abbrevs(tournament: Tournament) -> dict[str, str]:
+    """``{sub-league group: "RL, RLE"}``: the short names of each group's leagues."""
+    groups = rescue_league_groups(tournament=tournament)
+    names: dict[str, list[str]] = {}
+    for league in League.objects.filter(pk__in=groups).order_by("order", "name"):
+        names.setdefault(groups[league.pk], []).append(league.abbrev)
+    return {group: ", ".join(abbrevs) for group, abbrevs in names.items()}
+
+
 def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[GrantScope]]:
     """``{role_key: [GrantScope, …]}`` the caller may grant and revoke.
 
-    Hosts and admins: every role, for its whole sport, any rescue sub-league present
-    in the tournament (rescue roles), or any league of its sport (soccer roles).
-    Committee members: the non-committee roles of their sport within their own scope:
-    a sport-wide chair everywhere, a sub-league chair in that group and its leagues,
-    a one-league chair in that league only.
+    Hosts and admins: every role. Committee roles and the document reviewer go to the
+    whole sport only; other rescue roles to all of rescue or one sub-league present in
+    the tournament; other soccer roles to all of soccer or one soccer league.
+    A committee member (always sport-wide) grants the non-committee roles of their sport.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
@@ -361,14 +376,12 @@ def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[Gr
     leagues = list(League.objects.filter(tournament=tournament).order_by("order", "name"))
     groups = rescue_league_groups(tournament=tournament)
 
-    def scopes_for(role: Role, chair: GrantScope) -> list[GrantScope]:
+    def scopes_for(role: Role) -> list[GrantScope]:
+        options = [SPORT_WIDE]
+        if role.whole_sport:
+            return options
         own = [lg for lg in leagues if lg.league_type == role.sport]
-        if chair.league is not None:
-            own = [lg for lg in own if lg.pk == chair.league.pk]
-        elif chair.group:
-            own = [lg for lg in own if groups.get(lg.pk) == chair.group]
-        options = [SPORT_WIDE] if chair == SPORT_WIDE else []
-        if role.sport == Sport.RESCUE and chair.league is None:
+        if role.sport == Sport.RESCUE:
             present = {groups.get(lg.pk) for lg in own}
             options += [GrantScope(group=g) for g in RESCUE_GROUPS if g in present]
         if role.league_grants:
@@ -376,24 +389,23 @@ def grantable_scopes(user_or_token, tournament: Tournament) -> dict[str, list[Gr
         return options
 
     if staff_snapshot(user, tournament).everything:
-        result = {key: scopes_for(role, SPORT_WIDE) for key, role in ROLES.items()}
-        return {k: v for k, v in result.items() if v}
+        return {key: scopes_for(role) for key, role in ROLES.items()}
 
-    chairs = StaffGrant.objects.filter(
-        user=user,
-        tournament=tournament,
-        role__in=[r.key for r in ROLES.values() if r.committee and Cap.STAFF_GRANT in r.caps],
-    ).select_related("league")
-    result: dict[str, list[GrantScope]] = {}
-    for grant in chairs:
-        sport = ROLES[grant.role].sport
-        chair = GrantScope(league=grant.league, group=grant.subleague)
-        for key, role in ROLES.items():
-            if role.sport != sport or role.committee:
-                continue
-            merged = result.setdefault(key, [])
-            merged.extend(o for o in scopes_for(role, chair) if o not in merged)
-    return {k: v for k, v in result.items() if v}
+    chair_sports = {
+        ROLES[key].sport
+        for key in StaffGrant.objects.filter(
+            user=user,
+            tournament=tournament,
+            league__isnull=True,
+            subleague="",
+            role__in=[r.key for r in ROLES.values() if r.committee and Cap.STAFF_GRANT in r.caps],
+        ).values_list("role", flat=True)
+    }
+    return {
+        key: scopes_for(role)
+        for key, role in ROLES.items()
+        if role.sport in chair_sports and not role.committee
+    }
 
 
 def can_grant(user_or_token, tournament: Tournament, role_key: str, scope: GrantScope) -> bool:

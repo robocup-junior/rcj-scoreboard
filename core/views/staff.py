@@ -25,6 +25,7 @@ from core.scopes import (
     GrantScope,
     can_manage_members,
     grantable_scopes,
+    rescue_group_abbrevs,
     rescue_league_groups,
 )
 from core.views.auth import _get_or_create_user
@@ -110,6 +111,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         user = self.request.user
         tournament = self.tournament
         scopes = grantable_scopes(user, tournament)
+        abbrevs = rescue_group_abbrevs(tournament)
         is_host = can_manage_members(user, tournament)
 
         grant_rows = []
@@ -129,7 +131,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "pk": grant.pk,
                     "user": grant.user,
                     "role": role,
-                    "scope": scope.label(role),
+                    "scope": scope.label(role, abbrevs),
                     "granted_by": grant.granted_by,
                     "can_revoke": scope in scopes.get(grant.role, []),
                 }
@@ -181,7 +183,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         for key, options in scopes.items():
             role = ROLES[key]
             option_groups.append(
-                (role.label, [(f"{key}|{scope.value}", scope.label(role)) for scope in options])
+                (
+                    role.label,
+                    [(f"{key}|{scope.value}", scope.label(role, abbrevs)) for scope in options],
+                )
             )
 
         known_accounts = _known_accounts(tournament)
@@ -277,7 +282,8 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             )
             if role_key == REVIEWER_ROLE:
                 sync_reviewer_rows(tournament)
-        label = f"{ROLES[role_key].label} ({scope.label(ROLES[role_key])})"
+        role = ROLES[role_key]
+        label = f"{role.label} ({scope.label(role, rescue_group_abbrevs(tournament))})"
         if created:
             messages.success(request, f"{person.email} is now {label}.")
             _notify(request, person, tournament, label)
