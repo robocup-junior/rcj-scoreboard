@@ -1,7 +1,7 @@
 name: assign-linked-issues
 
 # People claim an issue by assigning themselves before they start (see
-# CLAUDE.md). As a safety net, assign every issue a PR links to the PR's
+# AGENTS.md). As a safety net, assign every issue a PR links to the PR's
 # author, so nothing being worked on stays unassigned. "Linked" means GitHub's
 # closing references (including manual links in the PR sidebar) plus
 # "Closes #N" and friends or "Refs #N" in the body.
