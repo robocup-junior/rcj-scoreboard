@@ -19,7 +19,7 @@ from core.tests.factories import StageFactory, TournamentFactory, UserFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -50,11 +50,11 @@ def _judge_url(tournament, league, stage, run):
     )
 
 
-def test_judge_simulation_get_renders_for_editor(client):
+def test_judge_simulation_get_renders_for_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -156,7 +156,7 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
     run = _simulation_run(stage, status=RescueRun.Status.RUNNING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
     assert client.get(url).context["locked"] is False
 
@@ -176,12 +176,12 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
 
 def test_judge_simulation_get_rejected_for_non_simulation_stage(client):
     """The simulation judge view must 404 on a Line-typed stage."""
-    from rescue.tests.test_views import _run_stage
+    from rescue.tests.test_views import _run_stage, _staff
 
     tournament = TournamentFactory(is_public=False)
     line_stage = _run_stage(tournament)
     run = RescueRunFactory(stage=line_stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, line_stage.league, line_stage, run))
     assert resp.status_code == 404
@@ -196,7 +196,7 @@ def test_judge_simulation_get_resumes_prior_manual_entry(client):
         score=88,
         judge_log={"manual_entry": True, "score": 88, "minutes": 2, "seconds": 5},
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200

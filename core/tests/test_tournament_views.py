@@ -40,14 +40,14 @@ class TestHomeView:
     def test_anonymous_is_prompted_to_sign_in(self, client):
         assert b"Sign in" in client.get("/").content
 
-    def test_lists_only_visible_tournaments(self, client, host, tournament):
+    def test_signed_in_user_sees_private_tournaments_too(self, client, host, tournament):
         TournamentFactory(is_public=True, name="Public One")
-        TournamentFactory(is_public=False, name="Hidden")
+        TournamentFactory(is_public=False, name="Unrelated Private")
         client.force_login(host)
         body = client.get("/").content
         assert tournament.name.encode() in body
         assert b"Public One" in body
-        assert b"Hidden" not in body
+        assert b"Unrelated Private" in body
 
     @pytest.mark.parametrize(("role", "shown"), [("region_admin", True), ("viewer", False)])
     def test_create_button_only_for_region_admins(self, client_for, role, shown):
@@ -56,8 +56,8 @@ class TestHomeView:
 
 
 class TestDashboard:
-    def test_private_tournament_is_hidden_from_outsiders(self, client_for, tournament):
-        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=404, host=200)
+    def test_private_tournament_needs_login(self, client_for, tournament):
+        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=200, host=200)
 
     def test_unknown_slug_404s(self, client):
         assert client.get("/t/does-not-exist/").status_code == 404
@@ -67,7 +67,7 @@ class TestDashboard:
         [
             ("anon", False, False),
             ("viewer", False, False),
-            ("editor", False, True),
+            ("scorer", False, True),
             ("host", True, True),
         ],
     )
@@ -102,14 +102,14 @@ class TestDashboard:
         assert b'method="post"' in body
 
     @pytest.mark.parametrize("known", [True, False])
-    def test_jump_to_match(self, editor_client, public_tournament, stage, known):
+    def test_jump_to_match(self, scorer_client, public_tournament, stage, known):
         slug = public_tournament.slug
         match = MatchFactory(
             stage=stage,
             home_team=TeamFactory(league=stage.league),
             away_team=TeamFactory(league=stage.league),
         )
-        response = editor_client.post(
+        response = scorer_client.post(
             reverse("soccer:dashboard_jump_to_match", kwargs={"slug": slug}),
             {"code": match.code if known else "NOPE#1:01"},
         )
@@ -224,7 +224,7 @@ class TestTournamentUpdateView:
         return f"/t/{tournament.slug}/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
 
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
@@ -277,7 +277,7 @@ class TestScheduleSettingsView:
         return f"/t/{tournament.slug}/schedule/edit/"
 
     def test_access(self, client_for, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -348,9 +348,9 @@ class TestTournamentDeleteView:
         return f"/t/{tournament.slug}/delete/"
 
     def test_access(self, client_for, tournament, url):
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200)
         confirm = {"confirm_slug": tournament.slug}
-        assert_access(client_for, url, method="post", data=confirm, viewer=404, editor=403)
+        assert_access(client_for, url, method="post", data=confirm, viewer=403, scorer=403)
         assert Tournament.objects.filter(pk=tournament.pk).exists()
 
     def test_host_deletes_with_typed_slug_and_delete_is_audited(

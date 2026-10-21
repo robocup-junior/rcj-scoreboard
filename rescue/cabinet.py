@@ -15,9 +15,10 @@ the filesystem live.
 
 Two folder kinds share one flat namespace: per-**league** ("bulk
 distribution", every team in that league can read it) and per-**team**
-("individual distribution", only that team can read it). Host views manage
-both (``HostRequiredMixin`` -- the source gates cabinet at
-``ACCESSLEVELS.ADMIN`` only, no lesser tier); the team portal gets a
+("individual distribution", only that team can read it). Staff views manage
+both (``CapabilityRequiredMixin`` with ``Cap.RESCUE_TEAM_SERVICES``: hosts and the
+rescue committee, the latter only in rescue leagues; the source gates cabinet at
+``ACCESSLEVELS.ADMIN`` only); the team portal gets a
 read-only merged view of "my league's folder + my own team's folder".
 
 Deliberate improvements over the source, not silent parity: real upload
@@ -30,7 +31,7 @@ pattern) instead of the source's three-different-route ad hoc
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
 from django.db.models import Count, Q
 from django.db.models.signals import post_delete
@@ -39,10 +40,9 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin
 from core.models import League, Team
 from core.storage import delete_storage_file_on_commit
-from rescue.portal import TeamPortalMixin
+from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 
 def cabinet_file_path(instance, filename):
@@ -167,12 +167,28 @@ from rescue.forms import CabinetFileUploadForm  # noqa: E402, I001
 # ---------------------------------------------------------------------------
 
 
-class CabinetBrowseView(HostRequiredMixin, TemplateView):
+class CabinetCapabilityMixin(TeamServicesRequiredMixin):
+    """Staff guard for every Cabinet view.
+
+    The class-level check passes for anyone holding ``Cap.RESCUE_TEAM_SERVICES`` in some
+    rescue league; ``require_folder_access`` then narrows it to the league a folder
+    belongs to, so a non-host never reaches another sport's folder.
+    """
+
+    def require_folder_access(self, league):
+        if not self.can_use_league(league):
+            raise PermissionDenied(
+                f"You do not manage cabinet folders for {league.name} in {self.tournament.name}."
+            )
+
+
+class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
     """Tournament-wide folder picker: one card per league, one card per
     team -- mirrors the source's two-grid ``admin.pug`` cabinet page.
 
     Tournament-scoped, not league-scoped: Cabinet spans every league in
-    the tournament at once, unlike most other Rescue admin pages.
+    the tournament at once, unlike most other Rescue admin pages. Callers who are
+    not hosts only get the folders of the leagues they hold the capability in.
     """
 
     template_name = "rescue/cabinet_browse.html"
@@ -190,11 +206,14 @@ class CabinetBrowseView(HostRequiredMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
+        leagues = [league for league in leagues if self.can_use_league(league)]
+        allowed = {league.pk for league in leagues}
+        teams = [team for team in teams if team.league_id in allowed]
         ctx.update({"tournament": self.tournament, "leagues": leagues, "teams": teams})
         return ctx
 
 
-class CabinetFolderView(HostRequiredMixin, TemplateView):
+class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     """One league's or one team's Cabinet folder: file list (size/
     uploader/date), upload (multipart POST), delete (POST).
 
@@ -203,7 +222,7 @@ class CabinetFolderView(HostRequiredMixin, TemplateView):
     exactly one is set per request, matching CabinetFile's own
     exactly-one-of invariant. Delete shares the folder's POST endpoint
     (discriminated by a ``delete`` field) rather than a fourth route,
-    since the assignment's route inventory only lists three host routes.
+    since the assignment's route inventory only lists three staff routes.
     """
 
     template_name = "rescue/cabinet_folder.html"
@@ -219,6 +238,7 @@ class CabinetFolderView(HostRequiredMixin, TemplateView):
                 Team, pk=self.kwargs["team_pk"], league__tournament=self.tournament
             )
             self.league = None
+        self.require_folder_access(self.league or self.team.league)
 
     def get(self, request, *args, **kwargs):
         self._resolve_folder()
@@ -293,8 +313,8 @@ def _file_response(cabinet_file):
         raise Http404("Cabinet file is missing from storage.") from exc
 
 
-class CabinetServeView(HostRequiredMixin, View):
-    """Stream a Cabinet file to a host. Mirrors RobotPhotoServeView: a
+class CabinetServeView(CabinetCapabilityMixin, View):
+    """Stream a Cabinet file to staff. Mirrors RobotPhotoServeView: a
     direct MEDIA_URL link would bypass authorization entirely, and
     production has no media route outside DEBUG.
 
@@ -306,8 +326,11 @@ class CabinetServeView(HostRequiredMixin, View):
 
     def get(self, request, *args, **kwargs):
         cabinet_file = get_object_or_404(
-            CabinetFile, pk=kwargs["file_pk"], tournament=self.tournament
+            CabinetFile.objects.select_related("league", "team__league"),
+            pk=kwargs["file_pk"],
+            tournament=self.tournament,
         )
+        self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
         return _file_response(cabinet_file)
 
 

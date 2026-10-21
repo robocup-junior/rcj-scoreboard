@@ -22,8 +22,8 @@ def bearer_credentials(request) -> tuple[str, str] | None:
 def authenticate_capability_token(request) -> MatchCapabilityToken | None:
     """The live token for a ``Bearer <selector>.<secret>`` header, or None.
 
-    The minter's edit right is re-checked per call, so a revoked editor or unassigned
-    referee loses the token before its TTL expires.
+    The minter's edit right is re-checked per call, so a revoked results-entry role or
+    unassigned referee loses the token before its TTL expires.
     """
     credentials = bearer_credentials(request)
     if credentials is None:

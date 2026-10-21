@@ -14,6 +14,18 @@ def assert_access(client_for, url, *, method="get", data=None, **expected):
             assert response.status_code == want, (role, response.status_code, want)
 
 
+def make_scorer(tournament, user=None):
+    """What a former EDITOR became (migration ``core/0026``): a sport-wide Rescue judge
+    plus a sport-wide soccer Scorekeeper. Returns the user."""
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    user = user or UserFactory()
+    for role in ("rescue.judge", "soccer.scorekeeper"):
+        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    return user
+
+
 def assert_not_saved(response, field_id=None):
     """Assert a failed save: status 400 and the "Not saved" summary, linking ``field_id`` if set."""
     html = response.content.decode()
@@ -44,9 +56,10 @@ def make_caller(kind, tournament):
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
         RegionAdminFactory(user=user, region=RegionFactory())
-    elif kind in ("host", "editor", "inactive_host"):
-        role = "editor" if kind == "editor" else "host"
-        Membership(user=user, tournament=tournament, role=role)
+    elif kind == "scorer":
+        make_scorer(tournament, user)
+    elif kind in ("host", "inactive_host"):
+        Membership(user=user, tournament=tournament, role="host")
     return user
 
 
@@ -54,7 +67,7 @@ CALLER_KINDS = (
     "anon",
     "none",
     "viewer",  # authenticated, no membership anywhere
-    "editor",
+    "scorer",  # sport-wide Rescue judge + Scorekeeper: what an EDITOR became
     "host",
     "inactive_host",
     "region_admin",

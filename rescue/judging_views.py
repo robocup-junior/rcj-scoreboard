@@ -16,7 +16,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.models import RescueRun
 from rescue.run_writes import LOCKED_JUDGE_RUN_STATUSES, JudgeRunLocked, lock_run_for_judging
 from rescue.views import _require_rescue_stage
@@ -29,16 +30,18 @@ def _map_count(value):
         return 0
 
 
-class JudgeRunViewBase(EditorRequiredMixin, StageScopedMixin, View):
+class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
 
     Same permission/scoping as :class:`rescue.views.RescueRunEditView`
-    (``EditorRequiredMixin`` + ``StageScopedMixin``, run looked up
+    (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
     scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
     guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
     Subclasses set ``template_name``/``stage_type``/``judge_url_name`` and
     implement ``_score`` and ``_context``.
     """
+
+    required_caps = Cap.RESULTS_ENTER
 
     stage_type: str
     judge_url_name: str

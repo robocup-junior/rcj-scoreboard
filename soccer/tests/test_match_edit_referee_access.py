@@ -7,18 +7,13 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import reverse
 
-from core.tests.factories import (
-    LeagueFactory,
-    StageFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
-)
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
 from soccer.api.auth import authenticate_capability_token
 from soccer.models import MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -48,10 +43,8 @@ def _assigned_user(match, role="main"):
 def _make_user(kind, match):
     """A caller of the given kind relative to ``match``."""
     tournament = match.stage.league.tournament
-    if kind == "editor":
-        user = UserFactory()
-        TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-        return user
+    if kind == "scorer":
+        return make_scorer(tournament)
     if kind == "assigned":
         return _assigned_user(match)
     if kind == "unassigned_referee":
@@ -87,7 +80,7 @@ def _mint_url(match):
 @pytest.mark.parametrize(
     ("kind", "allowed"),
     [
-        ("editor", True),
+        ("scorer", True),
         ("assigned", True),
         ("unassigned_referee", False),
         ("other_match_referee", False),
@@ -116,7 +109,7 @@ def test_revoked_assigned_referee_cannot_edit(match, revoke):
 
 @pytest.mark.parametrize(
     ("kind", "status"),
-    [("assigned", 200), ("editor", 200), ("unassigned_referee", 403), ("plain", 403)],
+    [("assigned", 200), ("scorer", 200), ("unassigned_referee", 403), ("plain", 403)],
 )
 def test_edit_view_access(client, match, kind, status):
     client.force_login(_make_user(kind, match))
@@ -135,18 +128,25 @@ def test_mint_access(client, match, kind, status):
 
 
 def test_assigned_referee_reaches_private_match(client, private_match):
-    # Referees usually have no membership, so the private tournament is otherwise invisible.
+    # Referees usually have no membership; the referee link alone grants the edit page.
     client.force_login(_assigned_user(private_match))
     assert client.get(_edit_url(private_match)).status_code == 200
     assert client.post(_mint_url(private_match)).status_code == 200
     assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
-@pytest.mark.parametrize("kind", ["unassigned_referee", "anon"])
-def test_private_match_is_404_for_everyone_else(client, private_match, kind):
-    if kind != "anon":
-        client.force_login(_make_user(kind, private_match))
+def test_private_match_is_404_for_anonymous(client, private_match):
     assert client.get(_edit_url(private_match)).status_code == 404
+
+
+def test_signed_in_plain_user_is_denied_on_a_private_match(client, private_match):
+    client.force_login(_make_user("plain", private_match))
+    assert client.get(_edit_url(private_match)).status_code == 403
+
+
+def test_unassigned_referee_sees_the_private_tournament_but_not_the_match(client, private_match):
+    client.force_login(_make_user("unassigned_referee", private_match))
+    assert client.get(_edit_url(private_match)).status_code == 403
 
 
 def _delete_assignment(user):

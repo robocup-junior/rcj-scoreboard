@@ -90,7 +90,7 @@
                 <td>{{ run.time_display }}</td>
                 <td><span class="pill mute">{{ run.get_status_display }}</span></td>
                 <td>
-                  {% if run.status != "signed" or can_edit_signed %}<a class="btn btn-sm" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>{% endif %}
+                  <a class="btn btn-sm" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
                   {% if stage.stage_type == "line" %}
                     <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
                   {% elif stage.stage_type == "maze" %}

@@ -7,8 +7,14 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import StageEntry, StageRound
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.models import League, StaffGrant, StageEntry, StageRound
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
 from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
@@ -36,13 +42,23 @@ def _entry_log(entry, action):
     return LogEntry.objects.filter(content_type=ct, object_pk=str(entry.pk), action=action)
 
 
+def _burn_entry_id(league):
+    """With entry.pk == stage.pk a view reading the wrong URL kwarg still passes."""
+    burnt = StageEntryFactory(stage=StageFactory(league=league))
+    burnt.delete()
+    burnt.team.delete()
+    burnt.stage.delete()
+
+
 @pytest.fixture
 def entry(stage):
+    _burn_entry_id(stage.league)
     return StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name="Entered"))
 
 
 @pytest.fixture
 def frozen_entry(stage):
+    _burn_entry_id(stage.league)
     return StageEntryFactory(stage=stage, frozen_at=FROZEN)
 
 
@@ -64,21 +80,43 @@ def frozen_entry(stage):
 )
 def test_host_only_endpoints(client_for, public_tournament, entry, name, method, per_entry):
     url = _url(name, entry.stage, entry if per_entry else None)
-    assert_access(client_for, url, method=method, anon="login", viewer=403, editor=403)
+    assert_access(client_for, url, method=method, anon="login", viewer=403, scorer=403)
     entry.refresh_from_db()
     assert entry.status == StageEntry.Status.ACTIVE
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, editor=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
 
 
-@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
+@pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
     assert (b"Add team" in body) is chrome
     assert (b"Copy all teams" in body) is chrome
+
+
+@pytest.mark.parametrize("app", ["soccer", "rescue"])
+@pytest.mark.parametrize("frozen", [False, True])
+def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app, frozen):
+    # StageActionView is soccer-only: on a rescue stage both buttons would lead to a 404.
+    league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
+    league = LeagueFactory(tournament=tournament, abbrev="XX", league_type=league_type)
+    stage = StageFactory(league=league, league_app=app)
+    StageEntryFactory(
+        stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN if frozen else None
+    )
+    # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
+    Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
+    client.force_login(committee)
+
+    body = client.get(_url("entry_list", stage)).content.decode()
+
+    action = "stage_autoplace_confirm" if frozen else "stage_generate_fixtures_confirm"
+    assert (_url(action, stage) in body) is (app == "soccer")
 
 
 def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
@@ -350,7 +388,7 @@ def _add_match(stage):
         ("host", _no_seed_source),
         ("host", _make_round_robin),
         ("host", _add_match),
-        ("editor", None),
+        ("scorer", None),
     ],
 )
 def test_populate_button_hidden(client_for, se_target, role, tweak):
@@ -365,7 +403,7 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
     [
         ("host", 4, False, True),
         ("host", 1, True, False),
-        ("editor", 4, False, False),
+        ("scorer", 4, False, False),
         ("host", 0, False, False),
     ],
 )

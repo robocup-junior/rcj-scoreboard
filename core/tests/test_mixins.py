@@ -7,7 +7,6 @@ from django.urls import path
 from django.views.generic import View
 
 from core.mixins import (
-    EditorRequiredMixin,
     HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
@@ -34,10 +33,6 @@ class PublicProbe(PublicOrMemberMixin, _Probe):
     pass
 
 
-class EditorProbe(EditorRequiredMixin, _Probe):
-    pass
-
-
 class HostProbe(HostRequiredMixin, _Probe):
     pass
 
@@ -57,23 +52,15 @@ def _call(view_cls, slug, user, method="get", **kwargs):
     [
         (PublicProbe, True, "anon", 200),
         (PublicProbe, False, "anon", 404),
-        (PublicProbe, False, "viewer", 404),
+        (PublicProbe, False, "viewer", 200),
         (PublicProbe, False, "host", 200),
         (PublicProbe, False, "region_admin", 200),
         (PublicProbe, False, "superuser", 200),
-        (EditorProbe, False, "anon", 404),
-        (EditorProbe, False, "viewer", 404),
-        (EditorProbe, True, "anon", "login"),
-        (EditorProbe, True, "viewer", 403),
-        (EditorProbe, False, "editor", 200),
-        (EditorProbe, False, "host", 200),
-        (EditorProbe, False, "region_admin", 200),
-        (EditorProbe, False, "superuser", 200),
         (HostProbe, False, "anon", 404),
-        (HostProbe, False, "viewer", 404),
+        (HostProbe, False, "viewer", 403),
         (HostProbe, True, "anon", "login"),
         (HostProbe, True, "viewer", 403),
-        (HostProbe, False, "editor", 403),
+        (HostProbe, False, "scorer", 403),
         (HostProbe, False, "host", 200),
         (HostProbe, False, "region_admin", 200),
         (HostProbe, False, "superuser", 200),

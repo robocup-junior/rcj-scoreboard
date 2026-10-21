@@ -12,13 +12,10 @@ from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from core.crud import FormPageMixin
-from core.mixins import (
-    EditorRequiredMixin,
-    HostRequiredMixin,
-    LeagueScopedMixin,
-)
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import Team, tournament_tz
 from core.nav import safe_next_url
+from core.roles import Cap, Sport
 from soccer.inspection import (
     MAC_PATTERN,
     day_bounds,
@@ -57,9 +54,12 @@ def _form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
 
 
-class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPageMixin, FormView):
+class LeagueInspectionProfileView(
+    CapabilityRequiredMixin, LeagueScopedMixin, FormPageMixin, FormView
+):
     template_name = "soccer/inspection/profile_form.html"
     form_class = LeagueInspectionProfileForm
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_form_title(self):
         return f"Inspection profile — {self.league.name}"
@@ -82,8 +82,9 @@ class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPage
         return self.url("soccer:inspection_dashboard")
 
 
-class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, TemplateView):
+class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     template_name = "soccer/inspection/dashboard.html"
+    required_caps = Cap.SOCCER_INSPECT
 
     def get_context_data(self, **kwargs):
         tz = tournament_tz(self.tournament)
@@ -123,8 +124,10 @@ class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, Temp
         )
 
 
-class InspectionScanRobotView(EditorRequiredMixin, LeagueScopedMixin, View):
+class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Resolve a scanned module MAC to the league's robot page, or bounce to the dashboard."""
+
+    required_caps = Cap.SOCCER_INSPECT
 
     def get(self, request, *args, **kwargs):
         found = self._find_robot(request.GET.get("mac_address", ""))
@@ -163,8 +166,10 @@ class InspectionScanRobotView(EditorRequiredMixin, LeagueScopedMixin, View):
         return robot
 
 
-class _RobotScopedMixin(EditorRequiredMixin, LeagueScopedMixin):
+class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     """Resolve the URL's robot within this league's profile; anything foreign 404s."""
+
+    required_caps = Cap.SOCCER_INSPECT
 
     @cached_property
     def profile(self):
@@ -300,7 +305,7 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
 
 
 class RobotPhotoServeView(_RobotScopedMixin, View):
-    """Stream a photo behind the editor gate; MEDIA_URL is not served in production."""
+    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production."""
 
     def get(self, request, *args, **kwargs):
         photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
@@ -363,10 +368,12 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         return self.redirect_to_robot()
 
 
-class _ModuleFormView(EditorRequiredMixin, View):
+class _ModuleFormView(CapabilityRequiredMixin, View):
     """GET renders ``ModuleForm`` for ``module``; POST saves it, surfacing a duplicate MAC."""
 
     template_name = None
+    required_caps = Cap.SOCCER_INSPECT
+    capability_sport = Sport.SOCCER
     module = None
 
     def get_success_url(self):
@@ -429,7 +436,10 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
         return super().get_context_data(next_url=safe_next_url(self.request), **kwargs)
 
 
-class ModuleDeleteView(EditorRequiredMixin, View):
+class ModuleDeleteView(CapabilityRequiredMixin, View):
+    required_caps = Cap.SOCCER_INSPECT
+    capability_sport = Sport.SOCCER
+
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
         messages.success(request, "Module deleted.")

@@ -111,8 +111,8 @@ def test_compose_anon_404_on_private_tournament(client):
     assert resp.status_code == 404
 
 
-def test_compose_editor_forbidden(editor_client, tournament):
-    resp = editor_client.get(_compose_url(tournament))
+def test_compose_scorer_forbidden(scorer_client, tournament):
+    resp = scorer_client.get(_compose_url(tournament))
     assert resp.status_code == 403
 
 
@@ -395,8 +395,8 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
 # ---------------------------------------------------------------------------
 
 
-def test_sent_log_editor_forbidden(editor_client, tournament):
-    resp = editor_client.get(_sent_log_url(tournament))
+def test_sent_log_scorer_forbidden(scorer_client, tournament):
+    resp = scorer_client.get(_sent_log_url(tournament))
     assert resp.status_code == 403
 
 
@@ -538,9 +538,9 @@ def test_template_delete_view_blocks_system_template(host_client, tournament):
     assert MailTemplate.objects.filter(pk=system_template.pk).exists()
 
 
-def test_template_views_editor_forbidden(editor_client, tournament):
-    assert editor_client.get(_template_list_url(tournament)).status_code == 403
-    assert editor_client.get(_template_create_url(tournament)).status_code == 403
+def test_template_views_scorer_forbidden(scorer_client, tournament):
+    assert scorer_client.get(_template_list_url(tournament)).status_code == 403
+    assert scorer_client.get(_template_create_url(tournament)).status_code == 403
 
 
 # ---------------------------------------------------------------------------

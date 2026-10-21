@@ -29,7 +29,7 @@ from rescue.tests.factories import (
     RescueReservationFactory,
     RescueReservationSlotFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -225,9 +225,9 @@ def test_host_can_create_reservation_and_lands_in_editor(client):
     assert reservation.deadline > timezone.now()
 
 
-def test_editor_role_cannot_create_reservation(client):
+def test_judge_cannot_create_reservation(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_list_url(tournament))
     assert resp.status_code == 403

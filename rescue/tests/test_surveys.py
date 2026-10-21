@@ -25,7 +25,7 @@ from rescue.models import Survey, SurveyAnswer, SurveyFileAnswer
 from rescue.portal import get_or_create_team_profile
 from rescue.surveys import validate_questions_shape
 from rescue.tests.factories import SurveyAnswerFactory, SurveyFactory, SurveyFileAnswerFactory
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -310,9 +310,9 @@ def test_host_create_survey_redirects_to_builder(client):
     assert survey.questions == []
 
 
-def test_editor_forbidden_from_survey_list(client):
+def test_judge_forbidden_from_survey_list(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_list_url(tournament))
     assert resp.status_code == 403
@@ -494,10 +494,10 @@ def test_host_gets_clear_error_for_deadline_before_opens_at(client):
     assert b"Deadline must be after" in resp.content
 
 
-def test_editor_forbidden_from_survey_builder(client):
+def test_judge_forbidden_from_survey_builder(client):
     tournament = TournamentFactory(is_public=False)
     survey = SurveyFactory(tournament=tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_edit_url(tournament, survey))
     assert resp.status_code == 403
@@ -551,10 +551,10 @@ def test_host_can_delete_a_team_answer(client):
     assert not SurveyAnswer.objects.filter(pk=answer.pk).exists()
 
 
-def test_editor_forbidden_from_survey_answers(client):
+def test_judge_forbidden_from_survey_answers(client):
     tournament = TournamentFactory(is_public=False)
     survey = SurveyFactory(tournament=tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_answers_url(tournament, survey))
     assert resp.status_code == 403
@@ -600,7 +600,7 @@ def test_survey_file_download_denied_to_non_hosts(client, settings, tmp_path):
     url = _survey_file_url(tournament, survey, file_answer)
 
     assert client.get(url).status_code == 404  # anonymous, private tournament
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
     assert client.get(url).status_code == 403
 
 
