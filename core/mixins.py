@@ -19,7 +19,6 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
-    can_edit_tournament,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -78,12 +77,10 @@ class TournamentScopedMixin:
         the view's ``capability_sport``, else anywhere in the tournament):
         ``{% if "league.configure" in caps %}``.
         """
-        user = self.request.user
         league = self.league if isinstance(self, LeagueScopedMixin) else None
         sport = self.capability_sport
         return {
             "tournament": self.tournament,
-            "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
             "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
         }
 

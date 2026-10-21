@@ -387,7 +387,6 @@ def _add_match(stage):
     [
         ("host", _no_seed_source),
         ("host", _make_round_robin),
-        ("host", _add_match),
         ("scorer", None),
     ],
 )
@@ -396,6 +395,21 @@ def test_populate_button_hidden(client_for, se_target, role, tweak):
         tweak(se_target)
     body = client_for(role).get(_url("entry_list", se_target)).content
     assert b"Populate from" not in body
+
+
+def test_populate_button_disabled_with_reason_once_matches_exist(client_for, se_target):
+    _add_match(se_target)
+    body = client_for("host").get(_url("entry_list", se_target)).content.decode()
+    assert "Populate from" in body
+    assert 'aria-describedby="populate-help"' in body
+    assert 'id="populate-help"' in body
+
+
+def test_frozen_stage_shows_disabled_add_and_copy_with_reason(client_for, frozen_entry):
+    body = client_for("host").get(_url("entry_list", frozen_entry.stage)).content.decode()
+    assert body.count('aria-describedby="frozen-help"') == 2
+    assert 'id="frozen-help"' in body
+    assert _url("entry_create", frozen_entry.stage) not in body
 
 
 @pytest.mark.parametrize(
@@ -415,6 +429,8 @@ def test_generate_fixtures_button(
     for _ in range(entries):
         StageEntryFactory(stage=stage, frozen_at=FROZEN if frozen else None)
     body = client_for(role).get(_url("entry_list", stage)).content
-    assert (b"Generate fixtures" in body) is shown
-    if shown:
-        assert _url("stage_generate_fixtures_confirm", stage).encode() in body
+    assert (_url("stage_generate_fixtures_confirm", stage).encode() in body) is shown
+    if role == "host" and not entries:
+        assert b'aria-describedby="generate-help"' in body
+    else:
+        assert b"generate-help" not in body

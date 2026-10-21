@@ -78,7 +78,7 @@
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if nav_can_manage_leagues %}
+      {% if "tournament.leagues.manage" in caps %}
         Create a league first, then add teams to it from the league page.
       {% endif %}
     </div>

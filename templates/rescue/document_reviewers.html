@@ -27,7 +27,7 @@
     Listed: hosts, inherited site and region admins, rescue staff-role holders and
     every referee with a linked login account. Check who should be able to review
     {{ league.abbrev }} document submissions, then save.
-    {% if nav_can_manage_staff %}
+    {% if "staff.grant" in caps %}
       Someone else? <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Add a document reviewer by email under Users &amp; roles</a>.
     {% endif %}
   </div>
@@ -72,7 +72,7 @@
     <div class="panel-body">
       <div class="alert alert-info mb-2">
         These referees have no linked account, so they cannot be granted review access yet --
-        link an email for them on the Referees screen first{% if nav_can_manage_staff %}, or
+        link an email for them on the Referees screen first{% if "staff.grant" in caps %}, or
         <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">add them by email under Users &amp; roles</a>{% endif %}.
       </div>
       <ul class="mb-0">

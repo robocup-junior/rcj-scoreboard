@@ -547,7 +547,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         is_maze = _is_maze_stage(stage)
         normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
-        can_save_as = Cap.TOURNAMENT_MAPS_COPY in self.staff.caps(stage.league)
+        caps = self.staff.caps(stage.league)
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -556,10 +556,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "form": form,
             "map_definition": normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
-            "can_save_as": can_save_as,
+            "caps": caps,
             "save_as_stages": (
                 _eligible_save_as_stages(self.request.user, stage.stage_type)
-                if can_save_as
+                if Cap.TOURNAMENT_MAPS_COPY in caps
                 else Stage.objects.none()
             ),
         }
@@ -1179,7 +1179,8 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         config = getattr(stage, "rescue_ranking_config", None)
         disclose = config.disclose if config else False
-        can_edit = Cap.LEAGUE_CONFIGURE in self.staff.caps(stage.league)
+        caps = self.staff.caps(stage.league)
+        can_configure = Cap.LEAGUE_CONFIGURE in caps
         if not _can_view_ranking(self.staff, stage.league, disclose):
             raise Http404
         rows, mode, best_n = compute_ranking(stage, config=config)
@@ -1195,8 +1196,8 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
                 "mode_label": RescueRankingConfig.Mode(mode).label,
                 "best_n": best_n,
                 "disclose": disclose,
-                "can_edit": can_edit,
-                "config_form": RescueRankingConfigForm(instance=config) if can_edit else None,
+                "caps": caps,
+                "config_form": RescueRankingConfigForm(instance=config) if can_configure else None,
             },
         )
 

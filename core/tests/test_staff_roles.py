@@ -452,8 +452,7 @@ def test_host_keeps_full_navigation(client, tournament, rl, so):
     client.force_login(user)
     ctx = client.get(_dashboard_url(tournament)).context
     assert len(ctx["nav_tournament_leagues"]) == 2
-    assert ctx["nav_can_send_mail"]
-    assert ctx["nav_can_manage_leagues"]
+    assert {Cap.MAIL_SEND, Cap.TOURNAMENT_LEAGUES_MANAGE} <= ctx["nav_caps"]
 
 
 def _sidebar(client, tournament):
@@ -465,7 +464,7 @@ def test_committee_without_any_league_still_sees_users_and_roles(client, tournam
     grant(chair, tournament, "rescue.committee")
     client.force_login(chair)
 
-    assert _sidebar(client, tournament)["nav_can_manage_staff"]
+    assert Cap.STAFF_GRANT in _sidebar(client, tournament)["nav_caps"]
     assert client.get(_panel(tournament)).status_code == 200
 
 

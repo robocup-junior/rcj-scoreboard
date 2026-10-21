@@ -2,26 +2,28 @@
 {% load tz %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
-    {% if is_catigoal_import %}
-      <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
-            class="d-inline">
-        {% csrf_token %}
-        <button type="submit" class="btn"
-                title="Re-fetch the latest data from CatiGoal and sync it here">
-          ↻ Refresh from CatiGoal
-        </button>
-      </form>
-    {% endif %}
+  {% endif %}
+  {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
+    <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
+          class="d-inline">
+      {% csrf_token %}
+      <button type="submit" class="btn"
+              title="Re-fetch the latest data from CatiGoal and sync it here">
+        ↻ Refresh from CatiGoal
+      </button>
+    </form>
+  {% endif %}
+  {% if "tournament.settings" in caps %}
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
-{% if nav_can_enter_results %}
+{% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">
@@ -80,7 +82,7 @@
     <div class="panel-title">
       Leagues <span class="muted">· {{ leagues|length }}</span>
     </div>
-    {% if can_edit %}
+    {% if "tournament.leagues.manage" in caps %}
       <a class="btn btn-sm btn-primary"
          href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
     {% endif %}
@@ -99,7 +101,7 @@
   {% else %}
     <div class="panel-empty">
       No leagues yet.
-      {% if can_edit %}
+      {% if "tournament.leagues.manage" in caps %}
         <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create one</a>.
       {% endif %}
     </div>
