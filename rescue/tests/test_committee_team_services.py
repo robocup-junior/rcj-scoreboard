@@ -18,7 +18,9 @@ from rescue.tests.factories import (
     CabinetFileFactory,
     RescueReservationFactory,
     RescueReservationSlotFactory,
+    SurveyAnswerFactory,
     SurveyFactory,
+    SurveyFileAnswerFactory,
 )
 from rescue.tests.test_views import _member, _rescue_league, _staff
 
@@ -210,6 +212,26 @@ def test_committee_cannot_open_untargeted_or_soccer_surveys(client, world):
             ).status_code
             == 403
         )
+
+
+def test_committee_cannot_reach_answers_of_teams_no_longer_targeted(
+    client, world, settings, tmp_path
+):
+    """An untargeted survey later narrowed to rescue keeps the soccer team's answers."""
+    settings.MEDIA_ROOT = tmp_path
+    survey = SurveyFactory(tournament=world["tournament"], leagues=[world["rescue"]])
+    answer = SurveyAnswerFactory(survey=survey, team=world["soccer_team"])
+    file_answer = SurveyFileAnswerFactory(answer=answer)
+    client.force_login(_committee(world))
+
+    file_url = reverse(
+        "rescue:survey_answer_file", kwargs=_kw(world, pk=survey.pk, file_pk=file_answer.pk)
+    )
+    assert client.get(file_url).status_code == 404
+    client.post(
+        _survey_url("survey_answers", world, survey), {"delete_team_pk": world["soccer_team"].pk}
+    )
+    assert survey.answers.filter(pk=answer.pk).exists()
 
 
 def test_committee_edits_rescue_survey_and_must_keep_a_target(client, world):

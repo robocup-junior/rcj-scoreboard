@@ -491,7 +491,10 @@ class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
         survey = self._survey()
         team_pk = request.POST.get("delete_team_pk")
         if team_pk:
-            SurveyAnswer.objects.filter(survey=survey, team_id=team_pk).delete()
+            # Only current targets: a retargeted survey keeps answers of teams no longer shown.
+            SurveyAnswer.objects.filter(
+                survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
+            ).delete()
             messages.success(request, "Answer deleted.")
         return redirect("rescue:survey_answers", slug=self.tournament.slug, pk=survey.pk)
 
@@ -553,12 +556,12 @@ class RescueSurveyFileServeView(RescueSurveyStaffMixin, View):
     another tournament (or another survey) 404s."""
 
     def get(self, request, *args, **kwargs):
-        self.manageable_survey(kwargs["pk"])
+        survey = self.manageable_survey(kwargs["pk"])
         file_answer = get_object_or_404(
             SurveyFileAnswer,
             pk=kwargs["file_pk"],
-            answer__survey_id=kwargs["pk"],
-            answer__survey__tournament=self.tournament,
+            answer__survey=survey,
+            answer__team__in=survey.targeted_teams(),
         )
         try:
             return FileResponse(
