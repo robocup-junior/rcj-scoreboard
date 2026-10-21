@@ -143,18 +143,23 @@ def test_mint_access(client, match, kind, status):
 
 
 def test_assigned_referee_reaches_private_match(client, private_match):
-    # Referees usually have no membership, so the private tournament is otherwise invisible.
+    # Referees usually have no membership; their referee link makes the tournament visible.
     client.force_login(_assigned_user(private_match))
     assert client.get(_edit_url(private_match)).status_code == 200
     assert client.post(_mint_url(private_match)).status_code == 200
     assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
-@pytest.mark.parametrize("kind", ["unassigned_referee", "anon"])
+@pytest.mark.parametrize("kind", ["plain", "anon"])
 def test_private_match_is_404_for_everyone_else(client, private_match, kind):
     if kind != "anon":
         client.force_login(_make_user(kind, private_match))
     assert client.get(_edit_url(private_match)).status_code == 404
+
+
+def test_unassigned_referee_sees_the_private_tournament_but_not_the_match(client, private_match):
+    client.force_login(_make_user("unassigned_referee", private_match))
+    assert client.get(_edit_url(private_match)).status_code == 403
 
 
 def _delete_assignment(user):

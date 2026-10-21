@@ -48,6 +48,7 @@ def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
         | Q(pk__in=member_of)
         | Q(pk__in=granted)
         | Q(pk__in=_reviewer_tournaments(user))
+        | Q(pk__in=_referee_tournaments(user))
     )
 
 
@@ -55,6 +56,13 @@ def _reviewer_tournaments(user):
     from rescue.models import RescueDocumentReviewer
 
     return RescueDocumentReviewer.objects.filter(user=user).values("league__tournament")
+
+
+def _referee_tournaments(user):
+    # Visibility only: a linked referee reaches "My matches"; internal data stays capability-gated.
+    from soccer.models import Referee
+
+    return Referee.objects.filter(user=user).values("tournament")
 
 
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:

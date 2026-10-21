@@ -1,6 +1,6 @@
 # Hardcoded staff roles
 
-**Status:** implemented on `feat/role-access-demo`, for discussion
+**Status:** implemented on `feat/staff-roles`, for discussion
 **Date:** 2026-10-20
 **Issues:** #235 (matrix and roles), #238 (capability registry), #241 (links follow access), #242 (soccer vs rescue), #245 (users panel), #280 (hardcoded, sport-scoped roles)
 **Builds on:** `2026-09-30-league-scoped-access-navigation-design.md`, the access-roles design notes on `docs/spec-access-roles`, PR #338 (403 page, editor-only rescue tools) and PR #336 (My reviews), both merged into this branch.
@@ -19,7 +19,7 @@ Who holds what:
 | Document reviewer | `rescue.RescueDocumentReviewer` (per league) | review queue (assignments hang off that row) |
 | Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
 
-Any staff grant or reviewer grant makes a private tournament visible; internal pages still need their capability.
+Any staff grant, reviewer grant or referee link makes a private tournament visible (D-ACCESS-03-1 option B: derived from links and grants, no extra membership row); internal pages still need their capability.
 
 ## Roles
 
@@ -50,7 +50,8 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 
 - Hosts and admins grant every role in any scope, and can add or remove hosts.
 - A committee member grants the **non-committee** roles of their own sport; sport-wide only if their own committee grant is sport-wide, else only in their league. They can revoke only what they could grant.
-- A new email gets a passwordless account (`core.views.auth._get_or_create_user`); they sign in with the normal login link. No invitation mail is sent yet.
+- A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
+- The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email.
 - The panel also lists every grant with its source and the role catalogue generated from `core/roles.py`.
 
 ## Focus mode (what a role holder sees)
@@ -70,9 +71,12 @@ Hosts, editors, admins and public visitors keep the full navigation. Focus mode 
 - `core/mixins.py`: `CapabilityRequiredMixin` (`required_caps = Cap.X` or `{"GET": …, "POST": …}`; checks in `self.league`, else `capability_sport`), `self.staff`, and `caps` in every scoped template context (`{% if "rescue.maps.edit" in caps %}`).
 - `core/context_processors.py`: sidebar links from per-league capabilities.
 
+## Tests
+
+- `core/tests/test_role_link_crawl.py`: per role, follows every tournament link two levels deep from the dashboard and fails on any 403, 404 or login bounce.
+
 ## Open points
 
-- Invitation mail on grant (#245).
-- Tablet accounts (#281) and rescue run assignment for referees (#296) are not covered yet.
-- A URL × role test generated from the registry (#239).
+- Tablet accounts (#281) and rescue run assignment for referees (#296) are not covered.
+- A full URL × role status matrix generated from the registry (#239); the crawl test covers links only.
 - Whether committee members may create leagues of their own sport (D-ACCESS-00-2).

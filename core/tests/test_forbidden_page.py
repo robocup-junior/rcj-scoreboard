@@ -74,8 +74,8 @@ def test_top_bar_names_the_signed_in_account(client, tournament):
     assert f'<span class="topbar-account-email">{host.email}</span>' in body
 
 
-def test_403_for_assigned_referee_outside_private_tournament_links_home(client, stage):
-    """The referee may open their match but not the dashboard, so the way back goes home."""
+def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client, stage):
+    """A linked referee sees their private tournament (#240), so the way back goes there."""
     match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
     user = UserFactory()
     referee = RefereeFactory(tournament=stage.league.tournament, user=user)
@@ -88,8 +88,7 @@ def test_403_for_assigned_referee_outside_private_tournament_links_home(client, 
     response = client.post(url, {})
     assert response.status_code == 403
     body = response.content.decode()
-    assert "Back to the tournament" not in body
-    assert f'href="{reverse("core:home")}"' in body
+    assert "Back to the tournament" in body
 
 
 def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):

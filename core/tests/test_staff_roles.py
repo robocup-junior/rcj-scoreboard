@@ -175,6 +175,20 @@ def test_new_role_holder_is_emailed_once(client, tournament, rl, mailoutbox):
     assert reverse("accounts:login") in mail.body
 
 
+def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tournament, rl):
+    from soccer.tests.factories import RefereeFactory
+
+    user = UserFactory()
+    RefereeFactory(tournament=tournament, user=user)
+    client.force_login(user)
+    slug = tournament.slug
+
+    assert client.get(reverse("tournament:my_matches", kwargs={"slug": slug})).status_code == 200
+    # Seeing the tournament grants no internal data.
+    assert client.get(reverse("tournament:staff_roles", kwargs={"slug": slug})).status_code == 403
+    assert client.get(reverse("rescue:fields", kwargs={"slug": slug})).status_code == 403
+
+
 def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
     chair = UserFactory()
     grant(chair, tournament, "rescue.committee")
