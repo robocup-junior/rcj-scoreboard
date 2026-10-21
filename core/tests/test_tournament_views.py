@@ -19,6 +19,7 @@ from core.tests.factories import (
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +54,12 @@ class TestHomeView:
 
 
 class TestDashboard:
+    def test_private_tournament_is_hidden_from_outsiders(self, client_for, tournament):
+        assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=404, host=200)
+
+    def test_unknown_slug_404s(self, client):
+        assert client.get("/t/does-not-exist/").status_code == 404
+
     @pytest.mark.parametrize(
         ("role", "admin_links", "results_cta"),
         [
@@ -125,6 +132,9 @@ def _create_payload(home_region, **overrides):
 
 
 class TestTournamentCreateView:
+    def test_access(self, client_for):
+        assert_access(client_for, CREATE_URL, anon="login", viewer=403, region_admin=200)
+
     def test_region_admin_becomes_host_and_create_is_audited(
         self, client, region_admin, tournament
     ):
@@ -190,6 +200,9 @@ class TestTournamentUpdateView:
     def url(self, tournament):
         return f"/t/{tournament.slug}/edit/"
 
+    def test_access(self, client_for, url):
+        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+
     def test_host_saves_changes_and_update_is_audited(self, host_client, host, tournament, url):
         content = host_client.get(url).content
         assert tournament.name.encode() in content
@@ -209,6 +222,12 @@ class TestTournamentUpdateView:
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.region == original_region
+
+    def test_end_before_start_re_renders(self, host_client, tournament, url):
+        payload = _update_payload(tournament, start_date="2026-06-03", end_date="2026-06-01")
+        assert host_client.post(url, payload).status_code == 200
+        tournament.refresh_from_db()
+        assert tournament.start_date.isoformat() != "2026-06-03"
 
     def test_slug_race_re_renders_instead_of_500(self, host_client, tournament, url, monkeypatch):
         monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)
@@ -233,6 +252,9 @@ class TestScheduleSettingsView:
     @pytest.fixture
     def url(self, tournament):
         return f"/t/{tournament.slug}/schedule/edit/"
+
+    def test_access(self, client_for, url):
+        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
 
     def test_get_is_seeded_from_the_stored_template(self, host_client, tournament, url):
         template = tournament.schedule_template
@@ -301,6 +323,12 @@ class TestTournamentDeleteView:
     @pytest.fixture
     def url(self, tournament):
         return f"/t/{tournament.slug}/delete/"
+
+    def test_access(self, client_for, tournament, url):
+        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200)
+        confirm = {"confirm_slug": tournament.slug}
+        assert_access(client_for, url, method="post", data=confirm, viewer=404, editor=403)
+        assert Tournament.objects.filter(pk=tournament.pk).exists()
 
     def test_host_deletes_with_typed_slug_and_delete_is_audited(
         self, host_client, host, tournament, url

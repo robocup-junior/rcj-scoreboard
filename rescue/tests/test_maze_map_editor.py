@@ -10,10 +10,11 @@ import io
 import json
 
 import pytest
+from django.core.exceptions import ValidationError
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from core.tests.factories import StageFactory, TournamentFactory
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
@@ -105,6 +106,12 @@ def test_normalize_maze_definition_drops_out_of_bounds_cells():
     assert "1,1,0" in definition["cells"]
 
 
+def test_normalize_maze_definition_rejects_invalid_start_as_sentinel():
+    data = _cms_maze_map_definition(startTile={"x": 2, "y": 2, "z": 0})  # even/even: illegal
+    definition = normalize_maze_map_definition(data)
+    assert definition["startTile"] == {"x": 0, "y": 0, "z": 0}
+
+
 def test_normalize_maze_definition_entry_league_strips_elevated_terrain():
     data = _cms_maze_map_definition()
     data["cells"]["3,3,0"]["tile"] = {
@@ -120,6 +127,39 @@ def test_normalize_maze_definition_entry_league_strips_elevated_terrain():
     assert tile["blue"] is False
 
 
+def test_normalize_maze_definition_entry_league_clears_victims_and_cognitive_targets():
+    """Entry league drops the whole victim/cognitive-target placement UI,
+    not just elevated terrain (source: ``maze_editor_modal_2026.html``'s
+    ``ng-if="leagueType == 'standard'"`` around the entire victim table)."""
+    data = _cms_maze_map_definition(leagueType="entry")
+    definition = normalize_maze_map_definition(data)
+    tile = definition["cells"]["3,1,0"]["tile"]
+    assert tile["victims"]["top"] == "None"
+    assert tile["cognitiveTargets"]["top"] is None
+
+
+def test_normalize_maze_definition_parses_cognitive_target_rings():
+    data = _cms_maze_map_definition()
+    data["cells"]["3,1,0"]["tile"] = {
+        "victims": {"top": "Cognitive"},
+        "cognitiveTargets": {
+            "top": {"rings": {"ring1": "K", "ring2": "R", "ring3": "Y", "ring4": "G", "ring5": "B"}}
+        },
+    }
+    definition = normalize_maze_map_definition(data)
+    tile = definition["cells"]["3,1,0"]["tile"]
+    assert tile["victims"]["top"] == "Cognitive"
+    assert tile["cognitiveTargets"]["top"]["rings"] == {
+        "ring1": "K",
+        "ring2": "R",
+        "ring3": "Y",
+        "ring4": "G",
+        "ring5": "B",
+    }
+    # Only the Cognitive-typed edge gets a rings payload; the rest stay None.
+    assert tile["cognitiveTargets"]["right"] is None
+
+
 def test_normalize_maze_definition_invalid_ring_color_defaults_to_yellow():
     data = _cms_maze_map_definition()
     data["cells"]["3,1,0"]["tile"] = {
@@ -131,6 +171,24 @@ def test_normalize_maze_definition_invalid_ring_color_defaults_to_yellow():
     assert rings["ring1"] == "Y"
     assert rings["ring2"] == "Y"
     assert rings["ring3"] == "Y"  # missing key also defaults
+
+
+def test_normalize_maze_definition_non_cognitive_victim_has_no_rings():
+    data = _cms_maze_map_definition()
+    definition = normalize_maze_map_definition(data)
+    tile = definition["cells"]["3,1,0"]["tile"]
+    assert tile["victims"]["top"] == "PHI"
+    assert tile["cognitiveTargets"]["top"] is None
+
+
+def test_normalize_maze_definition_accepts_legacy_victim_values():
+    """Older CMS exports may still carry retired H/S/U/Red/Yellow/Green
+    values -- they must round-trip without being coerced away, even though
+    the editor no longer offers them as placement options."""
+    data = _cms_maze_map_definition()
+    data["cells"]["3,1,0"]["tile"] = {"victims": {"top": "H"}}
+    definition = normalize_maze_map_definition(data)
+    assert definition["cells"]["3,1,0"]["tile"]["victims"]["top"] == "H"
 
 
 @pytest.mark.parametrize(
@@ -342,6 +400,35 @@ def test_maze_map_editor_rejects_victim_on_tile_with_active_elevator(client):
     assert b"floor transition" in resp.content
 
 
+def test_maze_map_editor_saves_cognitive_target_rings(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, width=2, length=2)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    definition = _cms_maze_map_definition()
+    definition["cells"]["3,1,0"]["tile"] = {
+        "victims": {"top": "Cognitive"},
+        "cognitiveTargets": {
+            "top": {"rings": {"ring1": "B", "ring2": "Y", "ring3": "Y", "ring4": "Y", "ring5": "Y"}}
+        },
+    }
+    resp = client.post(
+        _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
+    )
+    assert resp.status_code in (302, 303), (
+        client.get(_map_editor_url(tournament, stage.league, stage, map_)).context["form"].errors
+        if resp.status_code == 200
+        else None
+    )
+    map_.refresh_from_db()
+    tile = map_.definition["cells"]["3,1,0"]["tile"]
+    assert tile["victims"]["top"] == "Cognitive"
+    rings = tile["cognitiveTargets"]["top"]["rings"]
+    assert rings["ring1"] == "B"
+    assert cognitive_ring_status(rings) == "harmed"  # single ring2 value B == +2
+
+
 # ---------------------------------------------------------------------------
 # Export / Import
 # ---------------------------------------------------------------------------
@@ -446,3 +533,10 @@ def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
 # ---------------------------------------------------------------------------
 # Model-level validation still governs Maze stages
 # ---------------------------------------------------------------------------
+
+
+def test_maze_map_rejects_non_run_stage():
+    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
+    map_ = RescueMap(stage=stage, name="Bad", width=1, length=1)
+    with pytest.raises(ValidationError):
+        map_.full_clean()

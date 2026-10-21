@@ -7,7 +7,7 @@ from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StageEntry, StageRound
+from core.models import Stage, StageEntry, StageRound
 from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
@@ -16,7 +16,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.fixtures import FixtureGenerationError
-from soccer.models import STAGE_TYPE_SWISS, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
 
@@ -137,6 +137,11 @@ class TestConfirmPage:
         assert "auto-bye" in body
         assert "auto-completed" in body
 
+    def test_bye_skips_team_with_prior_bye(self, swiss):
+        stage, (a, b, c) = swiss(names=["A", "B", "C"], rounds=4)
+        play_round(stage, 1, [(a, b)], byes=[c])
+        assert build_next_round_plan(stage).bye_recipient_name in ("A", "B")
+
     def test_withdrawn_team_left_out_of_standings_preview(self, host_client, swiss):
         stage, (winner, *others) = swiss(names=["A_winner", "B_active", "C_active", "D_active"])
         play_round(stage, 1, [(winner, others[0]), (others[1], others[2])])
@@ -151,6 +156,36 @@ class TestConfirmPage:
 
 
 class TestPreconditions:
+    def test_non_swiss_stage(self, league):
+        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        plan = build_next_round_plan(stage)
+        assert _row(plan, "Stage is Swiss").status == "fail"
+        assert not plan.can_run
+
+    def test_missing_config(self, swiss):
+        stage, _teams = swiss()
+        SoccerStageConfig.objects.filter(stage=stage).delete()
+        stage = Stage.objects.get(pk=stage.pk)
+        assert _row(build_next_round_plan(stage), "Number of Swiss rounds").status == "fail"
+
+    def test_fewer_than_two_active(self, swiss):
+        stage, _teams = swiss(1)
+        assert _row(build_next_round_plan(stage), "At least 2 active entries").status == "fail"
+
+    def test_round_1_not_generated(self, swiss):
+        stage, _teams = swiss()
+        plan = build_next_round_plan(stage)
+        assert _row(plan, "Round 1 has been generated").status == "fail"
+        assert "Previous round complete" not in [p.label for p in plan.preconditions]
+
+    def test_previous_round_incomplete(self, swiss):
+        stage, teams = swiss()
+        play_round(stage, 1, [teams[:2]], completed=False)
+        row = _row(build_next_round_plan(stage), "Previous round complete")
+        assert row.status == "fail"
+        assert "Round 1 has 1 scheduled match outstanding" in row.detail
+
     def test_empty_previous_round(self, swiss):
         stage, _teams = swiss()
         StageRoundFactory(stage=stage, index=1)

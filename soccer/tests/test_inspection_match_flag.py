@@ -4,6 +4,8 @@ import datetime
 import zoneinfo
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import TeamFactory
@@ -50,3 +52,18 @@ def test_results_entry_marks_uninspected_team(
     resp = editor_client.get(_results_url(stage), {"date": day.isoformat()})
     assert resp.status_code == 200
     assert (b"inspection-missing" in resp.content) is flagged
+
+
+def test_results_entry_inspection_queries_do_not_grow_with_grid(editor_client, stage):
+    LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
+
+    def grid_queries():
+        with CaptureQueriesContext(connection) as ctx:
+            assert editor_client.get(_results_url(stage)).status_code == 200
+        return len(ctx)
+
+    _uninspected_match(stage, DAY)
+    baseline = grid_queries()
+    for offset in range(1, 4):
+        _uninspected_match(stage, DAY + datetime.timedelta(days=offset))
+    assert grid_queries() == baseline

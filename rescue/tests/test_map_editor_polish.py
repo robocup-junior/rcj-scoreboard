@@ -12,12 +12,14 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.test_views import (
     _cms_map_definition,
     _map_editor_url,
     _member,
+    _rescue_league,
     _run_stage,
 )
 
@@ -126,6 +128,35 @@ def test_save_as_rejects_locked_target_stage(client):
     )
     assert resp.status_code in (302, 303)
     assert RescueMap.objects.filter(stage=target_stage).count() == 1  # only the pre-seeded one
+
+
+def test_save_as_rejects_mismatched_rescue_type(client):
+    tournament = TournamentFactory(is_public=False)
+    line_stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
+    maze_league = _rescue_league(tournament, abbrev="MAZ2")
+    maze_stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=maze_league)
+    map_ = RescueMapFactory(stage=line_stage, definition=_cms_map_definition())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _save_as_url(tournament, line_stage.league, line_stage, map_),
+        {"name": "Wrong type", "target_stage": maze_stage.pk},
+    )
+    assert resp.status_code in (302, 303)
+    assert not RescueMap.objects.filter(stage=maze_stage).exists()
+
+
+def test_save_as_requires_host_not_just_editor(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition())
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+
+    resp = client.post(
+        _save_as_url(tournament, stage.league, stage, map_),
+        {"name": "Nope", "target_stage": stage.pk},
+    )
+    assert resp.status_code == 403
 
 
 def test_map_editor_context_exposes_save_as_stages_for_host(client):

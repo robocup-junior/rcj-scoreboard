@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.models import Stage
 from core.tests.factories import (
     FieldFactory,
+    LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -25,6 +26,7 @@ from soccer.tests.factories import (
     make_swiss_stage_with_completed_round_1,
 )
 from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
+from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -67,6 +69,23 @@ def cell(html, label):
     found = re.search(rf'<td\b[^>]*data-label="{re.escape(label)}"[^>]*>([\s\S]*?)</td>', html)
     assert found, label
     return " ".join(re.sub(r"<[^>]+>", " ", found.group(1)).split())
+
+
+def test_access_on_private_tournament(client_for, stage):
+    assert_access(client_for, progress_url(stage), anon=404, viewer=404, editor=200, host=200)
+
+
+def test_access_on_public_tournament(client_for, public_tournament, stage):
+    assert_access(client_for, progress_url(stage), anon="login", viewer=403)
+
+
+def test_stage_under_another_league_404s(editor_client, tournament, stage):
+    other = LeagueFactory(tournament=tournament)
+    url = reverse(
+        "soccer:stage_progress",
+        kwargs={"slug": tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
+    )
+    assert editor_client.get(url).status_code == 404
 
 
 def test_header_counts_skip_byes_and_treat_cancelled_as_reported(editor_client, stage):
@@ -207,6 +226,14 @@ def test_unresolved_teams_show_placeholders(editor_client, league):
     )
     html = get_html(editor_client, stage)
     assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
+
+
+def test_query_count_does_not_grow_per_match(editor_client, stage, django_assert_max_num_queries):
+    for sequence in range(1, 11):
+        MatchFactory(stage=stage, group=1, sequence=sequence)
+    editor_client.get(progress_url(stage))
+    with django_assert_max_num_queries(32):
+        editor_client.get(progress_url(stage))
 
 
 class TestNextRoundCta:

@@ -16,6 +16,23 @@ def _dt(h, m=0, s=0):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
+    "match_minutes, template_minutes, expected",
+    [(17, None, 17), (None, None, 25), (None, 30, 30), (17, 30, 17)],
+)
+def test_effective_match_duration(match_minutes, template_minutes, expected):
+    match = MatchFactory(
+        duration=datetime.timedelta(minutes=match_minutes) if match_minutes else None
+    )
+    if template_minutes:
+        template = match.stage.league.tournament.schedule_template
+        template.default_match_duration = datetime.timedelta(minutes=template_minutes)
+        template.save()
+        match.refresh_from_db()
+    assert scheduling.effective_match_duration(match) == datetime.timedelta(minutes=expected)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
     "override_seconds, expected_seconds",
     [
         pytest.param(None, (1500, 600, 300), id="template-slot"),

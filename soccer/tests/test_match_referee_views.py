@@ -70,6 +70,12 @@ def test_non_host_cannot_assign(client_for, client, match, referee, who):
     assert _assignments(match) == before
 
 
+def test_editor_cannot_remove(editor_client, match, referee):
+    mr = assignments.assign_referee(match, referee)
+    assert editor_client.post(_remove_url(match, mr)).status_code == 403
+    assert _assignments(match) == [(mr.pk, referee.pk)]
+
+
 def _make_non_scheduled(match, status):
     updates = {"status": status}
     if status == Match.Status.COMPLETED:

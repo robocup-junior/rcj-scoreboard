@@ -124,6 +124,12 @@ def test_judge_maze_non_numeric_counts_score_as_zero(client, noise):
     assert run.score == baseline.score
 
 
+def test_judge_maze_non_object_scored_victims_count_nothing(client):
+    resp, run = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": ["top"]}}})
+    assert resp.status_code in (302, 303)
+    assert run.score == 0
+
+
 @pytest.mark.parametrize("tile_events", [["scored_checkpoint"], "x", 1])
 def test_judge_maze_rejects_non_object_tile(client, tile_events):
     resp, run = _post_maze(client, {"tiles": {"1,1,0": tile_events}})

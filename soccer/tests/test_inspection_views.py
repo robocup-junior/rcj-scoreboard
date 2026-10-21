@@ -6,6 +6,8 @@ from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -79,6 +81,14 @@ class TestProfile:
         url = league_url("soccer:inspection_profile", league)
         assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
 
+    def test_host_creates_profile(self, host_client, league):
+        resp = host_client.post(
+            league_url("soccer:inspection_profile", league),
+            {"category": "vision", "robots_per_team": 2},
+        )
+        assert resp.status_code == 302
+        assert LeagueInspectionProfile.objects.get(league=league).category == "vision"
+
     @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
     def test_non_soccer_profile_is_derived_from_league_type(
         self, host_client, tournament, league_type
@@ -91,6 +101,14 @@ class TestProfile:
         assert host_client.post(url, {}).status_code == 302
         profile = LeagueInspectionProfile.objects.get(league=league)
         assert (profile.category, profile.robots_per_team) == (league_type, 1)
+
+    def test_soccer_profile_requires_category(self, host_client, league):
+        resp = host_client.post(
+            league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
+        )
+        assert resp.status_code == 200
+        assert "category" in resp.context["form"].errors
+        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
 
     def test_derived_category_change_blocked_once_inspected(self, host_client, league):
         profile = LeagueInspectionProfileFactory(league=league, category="infrared")
@@ -127,6 +145,10 @@ class TestProfile:
 
 
 class TestDashboard:
+    def test_access(self, client_for, public_tournament, profile):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        assert_access(client_for, url, anon="login", viewer=403, editor=200)
+
     def test_today_mints_robots_and_links_editable_pages(self, client_for, profile, team):
         profile.robots_per_team = 2
         profile.save()
@@ -186,6 +208,23 @@ class TestDashboard:
         assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-ok"', page)
         assert "✓ Cleared" in page
 
+    def test_robot_queries_do_not_grow_with_team_count(self, editor_client, profile):
+        profile.robots_per_team = 2
+        profile.save()
+        url = league_url("soccer:inspection_dashboard", profile.league)
+
+        def robot_queries(team_count):
+            while profile.league.teams.count() < team_count:
+                TeamFactory(league=profile.league)
+            editor_client.get(url)  # the first visit mints robots one audited insert at a time
+            with CaptureQueriesContext(connection) as ctx:
+                editor_client.get(url)
+            tables = ('"soccer_robot"', '"soccer_inspection"')
+            return sum(any(t in q["sql"] for t in tables) for q in ctx.captured_queries)
+
+        one = robot_queries(1)
+        assert robot_queries(5) == one
+
     def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
         page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
         assert 'class="table stack"' in page
@@ -242,6 +281,16 @@ class TestDashboardFirstMatch:
         assert re.search(r'data-label="First match">\s*<span>12:00', page)
         assert "09:00" not in page and "10:00" not in page
 
+    def test_flags_started_matches_only_today(self, editor_client, tokyo, league, team):
+        self.match(tokyo, team, TeamFactory(league=league), 2026, 6, 28, 1, 0)
+        for now, started in [
+            (self.utc(2026, 6, 28, 2, 0), True),
+            (self.utc(2026, 6, 28, 0, 30), False),
+            (self.utc(2026, 6, 29, 2, 0), False),  # a past day: everything has started
+        ]:
+            with mock.patch("soccer.inspection.timezone.now", return_value=now):
+                assert ("Started" in self.page(editor_client, league)) is started
+
     def test_started_pill_is_amber_until_the_team_is_cleared(self, editor_client, tokyo, league):
         cleared, pending = TeamFactory(league=league), TeamFactory(league=league)
         self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
@@ -252,6 +301,15 @@ class TestDashboardFirstMatch:
         assert page.count('pill mute">Started') == 1
         assert page.count('pill warn">Started') == 1
         assert page.index('pill mute">Started') < page.index(f'"stack-title">{pending.name}<')
+
+    def test_match_times_are_one_query_for_the_whole_league(self, editor_client, tokyo, league):
+        teams = [TeamFactory(league=league) for _ in range(4)]
+        self.match(tokyo, teams[0], teams[1], 2026, 6, 28, 0, 0)
+        self.match(tokyo, teams[2], teams[3], 2026, 6, 28, 1, 0)
+        with CaptureQueriesContext(connection) as ctx:
+            self.page(editor_client, league)
+        match_queries = [q for q in ctx.captured_queries if '"soccer_match"' in q["sql"]]
+        assert len(match_queries) == 1
 
 
 class TestScanForward:
@@ -362,6 +420,11 @@ class TestRecording:
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
 
+    def test_missing_result_rerenders(self, editor_client, profile, team):
+        resp = editor_client.post(robot_url(team), {"crit_weight_g": "1400"})
+        assert resp.status_code == 200
+        assert not Inspection.objects.exists()
+
     def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):
         foreign = TeamFactory()
         assert editor_client.get(robot_url(foreign, league=profile.league)).status_code == 404
@@ -370,6 +433,18 @@ class TestRecording:
         assert not team.robots.exists()
         unprofiled = TeamFactory(league=LeagueFactory(tournament=profile.league.tournament))
         assert editor_client.get(robot_url(unprofiled)).status_code == 404
+
+    def test_post_with_past_date_still_writes_today(self, editor_client, profile, team):
+        robot = RobotFactory(team=team, number=1)
+        today = tournament_today(profile.league.tournament)
+        past = InspectionFactory(robot=robot, inspection_date=today - datetime.timedelta(days=1))
+        editor_client.post(
+            robot_url(team) + f"?date={past.inspection_date.isoformat()}",
+            {"crit_weight_g": "1400", "result": FAIL},
+        )
+        past.refresh_from_db()
+        assert past.result == PASS
+        assert robot.inspections.filter(inspection_date=today).count() == 1
 
     def test_past_day_is_read_only_with_that_days_record(
         self, editor_client, profile, team, media_root

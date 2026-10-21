@@ -220,6 +220,73 @@ def test_review_config_anonymous_get_denied(client):
 # ---------------------------------------------------------------------------
 
 
+def test_reviewer_roster_referee_with_eligibility_and_account_appears_with_referee_label(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    referee_user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, user=referee_user)
+    RefereeLeagueEligibilityFactory(referee=referee, league=league)
+    client.force_login(host_user)
+
+    resp = client.get(_reviewers_url(tournament, league))
+    assert resp.status_code == 200
+    roster_by_user = {row["user"]: row for row in resp.context["roster"]}
+
+    referee_row = roster_by_user[referee_user]
+    assert "Referee" in referee_row["role_label"]
+    assert referee_row["reviewer"] is None
+
+
+def test_reviewer_roster_referee_can_be_toggled_to_reviewer(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    referee_user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, user=referee_user)
+    RefereeLeagueEligibilityFactory(referee=referee, league=league)
+    client.force_login(host_user)
+
+    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(referee_user.pk)]})
+    assert resp.status_code in (302, 303)
+    assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
+
+
+def test_reviewer_roster_includes_referee_without_any_league_eligibility(client):
+    """The roster's referee pool is every ``Referee`` with a linked account
+    in the tournament -- eligibility no longer gates it at all, not merely
+    loosened to "eligible for some league"."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    referee_user = UserFactory()
+    RefereeFactory(tournament=tournament, user=referee_user)  # no eligibility rows at all
+    client.force_login(host_user)
+
+    resp = client.get(_reviewers_url(tournament, league))
+    assert resp.status_code == 200
+    roster_by_user = {row["user"]: row for row in resp.context["roster"]}
+    referee_row = roster_by_user[referee_user]
+    assert "Referee" in referee_row["role_label"]
+
+
+def test_reviewer_roster_referee_without_account_listed_as_unlinked_not_in_roster(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    referee = RefereeFactory(tournament=tournament, user=None)
+    RefereeLeagueEligibilityFactory(referee=referee, league=league)
+    client.force_login(host_user)
+
+    resp = client.get(_reviewers_url(tournament, league))
+    assert resp.status_code == 200
+    assert list(resp.context["unlinked_referees"]) == [referee]
+    # Only the logged-in host's own membership row shows up in the roster --
+    # the userless referee must not contribute a row there.
+    assert len(resp.context["roster"]) == 1
+    assert resp.context["roster"][0]["user"] == host_user
+
+
 def test_reviewer_roster_combines_membership_and_referee_roles_for_same_user(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

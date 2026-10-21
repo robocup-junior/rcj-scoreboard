@@ -12,9 +12,12 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import (
+    LeagueInspectionProfile,
     Match,
     Referee,
     RefereeTeamConflict,
+    ScheduleTemplate,
+    SoccerStageConfig,
 )
 from soccer.tests import factories
 
@@ -47,6 +50,20 @@ def test_admin_pages_render(admin_client, model, factory):
         assert admin_client.get(url).status_code == 200, url
 
 
+@pytest.mark.parametrize(
+    "model, field, factory",
+    [
+        (SoccerStageConfig, "stage", factories.SoccerStageConfigFactory),
+        (ScheduleTemplate, "tournament", _schedule_template),
+        (LeagueInspectionProfile, "league", factories.LeagueInspectionProfileFactory),
+    ],
+)
+def test_one_to_one_target_is_frozen_after_creation(model, field, factory):
+    model_admin = admin.site._registry[model]
+    assert field in model_admin.get_readonly_fields(request=None, obj=factory())
+    assert field not in model_admin.get_readonly_fields(request=None, obj=None)
+
+
 def test_match_confirmations_are_readonly():
     readonly = admin.site._registry[Match].get_readonly_fields(request=None, obj=None)
     assert {"home_confirmed", "away_confirmed"} <= set(readonly)
@@ -73,6 +90,25 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     assert admin_client.post(url, {**data, "_save": "Save"}).status_code == 302
     obj.refresh_from_db()
     assert getattr(obj, f"{field}_id") == original
+
+
+@pytest.mark.parametrize("field_name", ["stage", "seed_source_stage"])
+def test_stage_autocomplete_filters_by_term_and_league_app(admin_client, field_name):
+    match = StageFactory(name="Group Round", league_app="soccer")
+    other_term = StageFactory(name="Bracket Round", league_app="soccer")
+    other_app = StageFactory(name="Group Round", league_app="rescue")
+    response = admin_client.get(
+        reverse("admin:autocomplete"),
+        {
+            "app_label": "soccer",
+            "model_name": "soccerstageconfig",
+            "field_name": field_name,
+            "term": "Group",
+        },
+    )
+    ids = {int(row["id"]) for row in response.json()["results"]}
+    assert match.pk in ids
+    assert not {other_term.pk, other_app.pk} & ids
 
 
 def _new_referee(tournament, text):

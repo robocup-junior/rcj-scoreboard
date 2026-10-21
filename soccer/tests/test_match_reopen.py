@@ -3,6 +3,8 @@
 import logging
 
 import pytest
+from auditlog.models import LogEntry
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -75,9 +77,37 @@ def test_reopen_clears_result(stage, actor, status):
     assert match.version == pre_version + 1
 
 
+@pytest.mark.parametrize(
+    "status", [Match.Status.SCHEDULED, Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
+)
+def test_non_reopenable_status_is_terminal_mismatch(match, actor, status):
+    Match.objects.filter(pk=match.pk).update(status=status)
+    match.refresh_from_db()
+    outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
+    assert (outcome.ok, outcome.reason) == (False, "terminal_mismatch")
+
+
 def test_stale_version_is_version_mismatch(match, actor):
     outcome = reopen_match(match=match, actor=actor, submitted_version=match.version + 99)
     assert (outcome.ok, outcome.reason) == (False, "version_mismatch")
+
+
+def test_nested_atomic_caller_is_refused(match, actor):
+    with pytest.raises(RuntimeError), transaction.atomic():
+        reopen_match(match=match, actor=actor, submitted_version=match.version)
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_toast_queued_for_original_reporter(match, actor, reporter):
+    outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
+
+    assert outcome.toast_queued is True
+    toast = PendingToast.objects.get(recipient=reporter)
+    assert toast.level == "warning"
+    assert match.code in toast.text
+    assert actor.email in toast.text
+    assert "re-submission" in toast.text.lower()
 
 
 def test_no_toast_when_actor_is_reporter(match, reporter):
@@ -98,6 +128,17 @@ def test_null_reporter_logs_and_skips_toast(match, actor, caplog):
     assert any("reported_by" in rec.getMessage() for rec in caplog.records)
 
 
+def test_reopen_audit_entry_is_tagged(match, actor):
+    pre_version = match.version
+    reopen_match(match=match, actor=actor, submitted_version=pre_version)
+
+    entry = LogEntry.objects.get(actor=actor)
+    assert entry.additional_data == {"event": "match_reopen"}
+    assert "__action__" not in entry.changes_dict
+    assert entry.changes_dict["status"][1] == Match.Status.SCHEDULED
+    assert entry.changes_dict["version"][1] == str(pre_version + 1)
+
+
 def test_stale_feeder_skips_propagation(match, actor, caplog):
     # A newer writer owns downstream state; propagating from our snapshot would undo it.
     Match.objects.filter(pk=match.pk).update(version=match.version + 2)
@@ -112,6 +153,12 @@ def test_stale_feeder_skips_propagation(match, actor, caplog):
 
 
 # -- views ---------------------------------------------------------------------
+
+
+def test_confirm_page_access(client_for, public_tournament, match):
+    assert_access(
+        client_for, _url("match_reopen_confirm", match), host=200, editor=403, anon="login"
+    )
 
 
 def test_confirm_page_carries_version(host_client, match):
@@ -150,6 +197,13 @@ def test_post_access(client_for, public_tournament, match):
     assert match.status == Match.Status.SCHEDULED
 
 
+def test_host_post_reopens(host_client, match):
+    response = host_client.post(_url("match_reopen", match), {"version": match.version})
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
 @pytest.mark.parametrize("data", [{"version": "STALE"}, {}, {"version": 10**20}])
 def test_bad_version_renders_409(host_client, match, data):
     if data.get("version") == "STALE":
@@ -159,6 +213,17 @@ def test_bad_version_renders_409(host_client, match, data):
     assert b"updated by someone else" in response.content
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
+
+
+def test_reopen_works_under_atomic_requests(host_client, match, settings):
+    settings.DATABASES["default"]["ATOMIC_REQUESTS"] = True
+    try:
+        response = host_client.post(_url("match_reopen", match), {"version": match.version})
+    finally:
+        settings.DATABASES["default"]["ATOMIC_REQUESTS"] = False
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
 
 
 def test_propagation_failure_does_not_fail_reopen(host_client, match, monkeypatch):

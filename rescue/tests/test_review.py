@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from rescue.models import (
+    RescueDocumentReviewer,
     RescueRankingConfig,
     RescueReviewAssignment,
     RescueReviewBlock,
@@ -200,6 +201,14 @@ def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
     with pytest.raises(ValidationError) as exc:
         question.full_clean()
     assert "scale_most" in exc.value.error_dict
+
+
+def test_review_question_clean_accepts_valid_scale_range():
+    block = RescueReviewBlockFactory()
+    question = RescueReviewQuestion(
+        review_block=block, client_key="q1", title="Q", scale_least=1, scale_most=6
+    )
+    question.full_clean()  # must not raise
 
 
 def test_review_assignment_clean_rejects_team_from_different_league():
@@ -471,6 +480,29 @@ def test_document_score_normalizes_against_league_max_raw_score():
     assert result_b["score"] == Decimal("0.5")
 
 
+def test_document_score_ignores_review_from_reviewer_since_revoked():
+    league, _block, question = _score_setup()
+    team = TeamFactory(league=league)
+    document = _document_for(team)
+    reviewer_user = _submit_review(document, question, 10, league=league)
+    RescueDocumentReviewer.objects.filter(user=reviewer_user, league=league).delete()
+
+    result = compute_document_scores(league)[team.id]
+    assert result["block_titles"][0]["raw_score"] == Decimal(0)
+    assert result["score"] == Decimal(0)
+
+
+def test_document_score_ignores_draft_review_without_submitted_at():
+    league, _block, question = _score_setup()
+    team = TeamFactory(league=league)
+    document = _document_for(team)
+    _submit_review(document, question, 10, league=league, submitted=False)
+
+    result = compute_document_scores(league)[team.id]
+    assert result["block_titles"][0]["raw_score"] == Decimal(0)
+    assert result["score"] == Decimal(0)
+
+
 def test_document_score_zero_weight_block_contributes_nothing():
     league, _block, question = _score_setup(weight=0)
     team = TeamFactory(league=league)
@@ -495,6 +527,18 @@ def test_document_score_team_without_any_document_gets_zero_result_not_a_crash()
 
     # the team that does have a document is unaffected by its neighbor.
     assert compute_document_scores(league)[team_with_doc.id]["score"] == Decimal(1)
+
+
+def test_document_score_applies_penalty_percent_multiplier():
+    league, _block, question = _score_setup()
+    team = TeamFactory(league=league)
+    document = _document_for(team, penalty_percent=20)
+    _submit_review(document, question, 10, league=league)
+
+    result = compute_document_scores(league)[team.id]
+    # 10 * (100 - 20) / 100 == 8; sole team -> normalizes to itself -> 1.0
+    assert result["block_titles"][0]["raw_score"] == Decimal(8)
+    assert result["score"] == Decimal(1)
 
 
 def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():

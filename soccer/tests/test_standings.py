@@ -5,10 +5,11 @@ Default scoring is win 3 / loss 0 and a bye is 10:0.
 
 import pytest
 
+from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.standings import Row, compute
-from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -57,6 +58,13 @@ def test_row_defaults_and_slots():
     assert row.resolved_by_fallback is False
     with pytest.raises(AttributeError):
         row.typo = 1
+
+
+def test_empty_stage_and_unplayed_entry():
+    assert compute(StageFactory()) == []
+    stage, _ = _stage("A")
+    [row] = compute(stage)
+    assert (row.team.name, row.rank, row.played, row.qualifies) == ("A", 1, 0, False)
 
 
 @pytest.mark.parametrize(
@@ -153,12 +161,32 @@ def test_tiebreak_ladder(teams, results, order, fallback, h2h):
         assert {name: got[name] for name in h2h} == h2h
 
 
+def test_points_only_ranking_folds_every_counter():
+    stage, teams = _stage("A", "B")
+    _play(stage, teams, ("A", "B", 3, 1))
+    rows = _by_name(stage)
+    assert _stats(rows["A"]) == (1, 1, 0, 0, 3, 1, WIN)
+    assert _stats(rows["B"]) == (1, 0, 0, 1, 1, 3, LOSS)
+    assert (rows["A"].goal_diff, rows["B"].goal_diff) == (2, -2)
+
+
 def test_bye_counts_as_a_ten_nil_win():
     stage, teams = _stage("A", "B")
     _bye(stage, teams["A"])
     row = _by_name(stage)["A"]
     assert _stats(row) == (1, 1, 0, 0, 10, 0, WIN)
     assert row.goal_diff == 10
+
+
+def test_byes_are_not_head_to_head():
+    stage, teams = _stage("A", "B", "C", A={"start_number": 1}, B={"start_number": 2})
+    _play(stage, teams, ("A", "C", 0, 0), ("B", "C", 0, 0))
+    _bye(stage, teams["A"], 9000)
+    _bye(stage, teams["B"], 9001)
+    rows = _by_name(stage)
+    assert rows["A"].rank < rows["B"].rank
+    assert rows["A"].h2h_points == rows["B"].h2h_points == 0
+    assert (rows["A"].resolved_by_fallback, rows["B"].resolved_by_fallback) == (False, True)
 
 
 @pytest.mark.parametrize(
@@ -188,6 +216,25 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
 
+def test_withdrawn_team_stays_in_the_table():
+    stage, teams = _stage("A", "B")
+    StageEntry.objects.filter(team=teams["B"]).update(status=StageEntry.Status.WITHDRAWN)
+    _play(stage, teams, ("A", "B", 3, 0))
+    match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
+    report_match(match, 0, 0, status=Match.Status.WITHDRAWN_FORFEIT, home_points=WIN, away_points=0)
+    rows = _by_name(stage)
+    assert _stats(rows["A"]) == (2, 2, 0, 0, 3, 0, 2 * WIN)
+    assert _stats(rows["B"]) == (2, 0, 0, 2, 0, 3, LOSS)
+
+
+def test_cancelled_match_does_not_count():
+    stage, teams = _stage("A", "B")
+    match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
+    match.status = Match.Status.CANCELLED
+    match.save()
+    assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
+
+
 def test_group_filter_isolates_entries_and_matches():
     stage = StageFactory()
     teams = {}
@@ -199,6 +246,14 @@ def test_group_filter_isolates_entries_and_matches():
     assert [row.team.name for row in compute(stage, group=1)] == ["A", "B"]
     assert [row.team.name for row in compute(stage, group=2)] == ["C", "D"]
     assert _by_name(stage, group=1)["A"].goals_for == 2
+
+
+def test_qualifies_follows_num_qualifiers():
+    stage, teams = _stage("A", "B", "C")
+    _play(stage, teams, ("A", "B", 2, 0), ("A", "C", 2, 0), ("B", "C", 2, 0))
+    assert [row.qualifies for row in compute(stage)] == [False] * 3
+    SoccerStageConfigFactory(stage=stage, num_qualifiers=2)
+    assert [row.qualifies for row in compute(stage)] == [True, True, False]
 
 
 def test_goals_decide_wdl_when_the_scheme_awards_no_points():

@@ -1,5 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -10,14 +11,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
     StageFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError
-from soccer.models import Match
-from soccer.tests.factories import MatchFactory
+from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -81,6 +84,12 @@ def _cancel_elsewhere(match):
 
 
 # -- GET ------------------------------------------------------------------------------
+
+
+def test_url_shape(match):
+    slug = match.stage.league.tournament.slug
+    # ``#`` is always percent-encoded; these sub-delimiters are not.
+    assert _url(match) == f"/t/{slug}/matches/{quote(match.code, safe="!$&'()*+,;=/~:@")}/edit/"
 
 
 def test_get_renders_form_with_allowed_statuses(editor_client, match):
@@ -151,6 +160,42 @@ def test_match_is_scoped_to_url_tournament(client, match):
 # -- Successful writes ------------------------------------------------------------------
 
 
+def test_completed_submit_persists_result_and_audits(editor_client, editor, match, tournament):
+    before = match.updated_at
+    response = _post(editor_client, match, home_goals=3, away_goals=1)
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+    assert (match.home_goals, match.away_goals) == (3, 1)
+    assert (match.home_points, match.away_points) == (tournament.points_win, tournament.points_loss)
+    assert match.reported_by == editor
+    assert match.reported_at is not None
+    assert match.version == 1
+    # The CAS bypasses auto_now and the auditlog signal, so both are written explicitly.
+    assert before < match.updated_at
+    assert timezone.now() - match.updated_at < timedelta(seconds=5)
+    entry = (
+        LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(Match), object_pk=str(match.pk)
+        )
+        .order_by("-timestamp")
+        .first()
+    )
+    assert entry.action == LogEntry.Action.UPDATE
+    assert entry.actor == editor
+    assert {"version", "updated_at", "status"} <= set(entry.changes_dict)
+
+
+def test_amend_clears_referee_confirmations(editor_client, editor, match):
+    _write_elsewhere(match, editor, home_confirmed=True, away_confirmed=True)
+    match.refresh_from_db()
+    assert _post(editor_client, match, home_goals=3, away_goals=1).status_code == 302
+    match.refresh_from_db()
+    assert match.home_goals == 3
+    assert match.home_confirmed is False
+    assert match.away_confirmed is False
+
+
 def test_cancel_clears_result_fields(editor_client, match):
     response = _post(editor_client, match, status="cancelled", home_goals="", away_goals="")
     assert response.status_code == 302
@@ -158,6 +203,18 @@ def test_cancel_clears_result_fields(editor_client, match):
     assert match.status == Match.Status.CANCELLED
     assert match.home_goals is match.away_goals is None
     assert match.home_points is match.away_points is None
+
+
+@pytest.mark.parametrize(("side", "home_wins"), [("home", False), ("away", True)])
+def test_forfeit_awards_points_to_the_other_side(editor_client, match, tournament, side, home_wins):
+    response = _post(
+        editor_client, match, status="forfeited", forfeit_side=side, home_goals="0", away_goals="0"
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.FORFEITED
+    win = tournament.points_win
+    assert (match.home_points, match.away_points) == ((win, 0) if home_wins else (0, win))
 
 
 @pytest.mark.parametrize(
@@ -171,6 +228,26 @@ def test_propagation_failure_keeps_feeder_result(editor_client, match, error):
     assert match.status == Match.Status.COMPLETED
     assert match.home_goals == 3
     assert match.version == 1
+
+
+def test_completed_submit_propagates_to_real_downstream_match(client):
+    tournament = TournamentFactory(is_public=True, has_third_place_match=False)
+    stage = StageFactory(
+        league=LeagueFactory(tournament=tournament), stage_type=STAGE_TYPE_SINGLE_ELIM
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+    for seed in range(1, 5):
+        StageEntryFactory(stage=stage, seed=seed)
+    by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_single_elim(stage)}
+    semi, final = by_label["SF1"], by_label["F"]
+    assert final.home_team is None
+    editor = UserFactory()
+    TournamentMembershipFactory(user=editor, tournament=tournament, role="editor")
+    client.force_login(editor)
+
+    assert _post(client, semi, home_goals="3", away_goals="1").status_code == 302
+    final.refresh_from_db()
+    assert final.home_team_id == semi.home_team_id
 
 
 # -- Validation -------------------------------------------------------------------------
@@ -247,6 +324,19 @@ def test_conflict_banner_never_names_the_viewer(editor_client, editor, match):
     assert "updated by <strong>" + editor.email not in content
 
 
+@pytest.mark.parametrize("resolution", ["manual", "keep_mine"])
+def test_resubmit_at_current_version_saves(editor_client, editor, match, resolution):
+    _write_elsewhere(match, editor)
+    match.refresh_from_db()
+    response = _post(
+        editor_client, match, home_goals="9", away_goals="0", comment="mine", resolution=resolution
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals, match.comment) == (9, 0, "mine")
+    assert match.version == 2
+
+
 def test_use_theirs_writes_nothing(editor_client, editor, match):
     _write_elsewhere(match, editor)
     match.refresh_from_db()
@@ -314,6 +404,15 @@ def test_stale_submit_to_now_cancelled_match_is_a_conflict(editor_client, match)
     assert response.status_code == 409
     assert b"I wanted to complete this!" in response.content
     assert b"cancelled" in response.content.lower()
+
+
+@pytest.mark.parametrize("version", ["not-a-number", ""])
+def test_unusable_version_is_a_form_error_not_a_conflict(editor_client, match, version):
+    response = _post(editor_client, match, version=version)
+    assert response.status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert match.version == 0
 
 
 def test_unusable_version_on_terminal_match_redirects(editor_client, match):

@@ -7,12 +7,13 @@ import pathlib
 import pytest
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from django.urls import reverse
 from PIL import Image
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.inspection_forms import RobotPhotoForm
-from soccer.inspection_photos import normalize_robot_photo_upload
+from soccer.inspection_photos import ROBOT_PHOTO_MAX_EDGE, normalize_robot_photo_upload
 from soccer.models import RobotPhoto
 from soccer.tests.factories import LeagueInspectionProfileFactory, RobotPhotoFactory
 
@@ -52,6 +53,24 @@ def _url(team, name, number=1, **extra):
 
 
 class TestNormalisation:
+    def test_large_photo_becomes_bounded_smaller_jpeg(self):
+        upload = _upload(Image.new("RGB", (2600, 1800), "red"), "big.jpg", "JPEG", quality=95)
+        normalized = normalize_robot_photo_upload(upload)
+        assert normalized.name == "big.jpg"
+        assert normalized.size < upload.size
+        with Image.open(normalized) as stored:
+            assert stored.format == "JPEG"
+            assert max(stored.size) <= ROBOT_PHOTO_MAX_EDGE
+
+    def test_exif_orientation_is_applied(self):
+        image = Image.new("RGB", (120, 60), "blue")
+        exif = image.getexif()
+        exif[274] = 6  # rotate 90 degrees clockwise on display
+        upload = _upload(image, "sideways.jpg", "JPEG", exif=exif.tobytes())
+        with Image.open(normalize_robot_photo_upload(upload)) as stored:
+            assert stored.size == (60, 120)
+            assert stored.getexif().get(274) is None
+
     def test_palette_transparency_composites_on_white(self):
         palette = Image.new("P", (20, 20))
         palette.putpalette([255, 0, 0, 0, 255, 0] + [0] * (256 * 3 - 6))  # 0 red, 1 green
@@ -127,6 +146,15 @@ class TestStorageCleanup:
         with django_capture_on_commit_callbacks(execute=True):
             photo.robot.delete()
         assert not stored.exists()
+
+    def test_rolled_back_delete_keeps_file(self):
+        photo = RobotPhotoFactory()
+        pk, stored = photo.pk, pathlib.Path(photo.image.path)
+        with pytest.raises(RuntimeError), transaction.atomic():
+            photo.delete()
+            raise RuntimeError
+        assert RobotPhoto.objects.filter(pk=pk).exists()
+        assert stored.exists()
 
     def test_storage_failure_is_logged_not_raised(
         self, monkeypatch, caplog, django_capture_on_commit_callbacks

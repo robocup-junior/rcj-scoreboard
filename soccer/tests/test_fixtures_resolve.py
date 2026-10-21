@@ -129,6 +129,18 @@ class TestResolve:
         assert (final.home_team, final.away_team) == (None, None)
 
     @pytest.mark.parametrize(
+        ("status", "goals"), [(S.FORFEITED, (None, None)), (S.WITHDRAWN_FORFEIT, (0, 0))]
+    )
+    def test_forfeit_points_decide_the_routing(self, status, goals):
+        m = _bracket()
+        sf1 = m["SF1"]
+        points_win = sf1.stage.league.tournament.points_win
+        report_match(sf1, *goals, status=status, home_points=points_win, away_points=0)
+        resolve_downstream_placeholders(sf1)
+        final, bronze = _fresh(m["F"], m["3RD"])
+        assert (final.home_team_id, bronze.home_team_id) == (sf1.home_team_id, sf1.away_team_id)
+
+    @pytest.mark.parametrize(
         "rollback", [{"status": S.SCHEDULED, **_CLEARED}, {"status": S.CANCELLED, **_CLEARED}]
     )
     def test_reopened_or_cancelled_feeder_clears_scheduled_dependents(self, rollback):

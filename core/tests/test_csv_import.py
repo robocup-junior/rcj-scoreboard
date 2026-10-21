@@ -27,6 +27,11 @@ def _parse(league, *rows):
     return parse_teams_csv(_csv(*rows), league)
 
 
+def test_empty_file_parses_to_nothing(league):
+    result = _parse(league)
+    assert (result.rows, result.file_errors, result.summary) == ([], [], EMPTY_SUMMARY)
+
+
 @pytest.mark.parametrize(
     "body, expected",
     [
@@ -43,6 +48,13 @@ def test_whole_file_errors_short_circuit(league, body, expected):
     assert result.rows == []
     assert result.summary == EMPTY_SUMMARY
     assert expected in " ".join(result.file_errors)
+
+
+def test_accepts_500_rows_and_a_utf8_bom(league):
+    assert len(_parse(league, *[f"Team {i:03d},SK,,,,," for i in range(500)]).rows) == 500
+    result = parse_teams_csv(io.BytesIO(b"\xef\xbb\xbf" + _csv("Alice,SK,,,,,").getvalue()), league)
+    assert result.file_errors == []
+    assert result.rows[0].data["name"] == "Alice"
 
 
 def test_valid_rows_normalise_and_number_from_two(league):
@@ -102,6 +114,20 @@ def test_upsert_classification_is_per_league(league):
 
 
 @pytest.mark.parametrize(
+    "row, data",
+    [
+        ("Robonauts,,,,,,", {"mentor_email": ""}),
+        ("Robonauts,,,,,new@example.test,", {"mentor_email": "new@example.test"}),
+    ],
+)
+def test_update_rows_allow_blank_required_cells(league, row, data):
+    parsed = _parse(league, row).rows[0]
+    assert (parsed.action, parsed.errors) == ("update", {})
+    assert "country" not in parsed.data
+    assert parsed.data["mentor_email"] == data["mentor_email"]
+
+
+@pytest.mark.parametrize(
     "rows, field",
     [
         (["Alice,SK,,,,,", "Alice,US,,,,,"], "name"),
@@ -113,3 +139,10 @@ def test_within_file_duplicates_flag_every_copy(league, rows, field):
     assert first.action == second.action == "error"
     assert "3" in first.errors[field]
     assert "2" in second.errors[field]
+
+
+def test_blank_start_numbers_are_not_duplicates(league):
+    assert [r.action for r in _parse(league, "Alice,SK,,,,,", "Bob,US,,,,,").rows] == [
+        "create",
+        "create",
+    ]

@@ -255,6 +255,15 @@ def test_judge_line_unscored_checkpoint_still_advances_segment(client):
     assert run.raw_score == 20
 
 
+def test_judge_line_unscored_checkpoint_charges_lops_to_its_own_segment(client):
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    _post(client, tournament, stage, run, {"tiles": {"4": ["checkpoint"]}, "LoPs": [3, 0]})
+    run.refresh_from_db()
+    # CP1's 3 LoPs do not reduce CP2's segment: 15 + 5.
+    assert run.raw_score == 20
+
+
 def test_judge_line_tile_crossed_twice_scores_per_visit(client):
     definition = _cms_map_definition(
         tiles={
@@ -299,6 +308,15 @@ def test_judge_line_rejects_items_not_on_the_map(client, tiles):
     assert run.status == RescueRun.Status.PENDING
 
 
+def test_judge_line_malformed_lops_do_not_error(client):
+    tournament, stage, run = _scored_setup(client, _map_with_two_checkpoints())
+
+    resp = _post(client, tournament, stage, run, {"tiles": {"1": ["checkpoint"]}, "LoPs": {"0": 1}})
+    assert resp.status_code in (302, 303)
+    run.refresh_from_db()
+    assert run.raw_score == 10
+
+
 def test_judge_line_caps_rescues_at_map_victim_counts(client):
     definition = _map_with_two_checkpoints()
     definition["victims"] = {"live": 1, "dead": 1}
@@ -339,6 +357,22 @@ def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
 
     assert ramp_positions(build_line_path_tiles(definition)) == [1, 2]
     assert ramp_positions(build_line_path_tiles(definition, entry_rules=True)) == [2]
+
+
+def test_judge_line_post_rejected_for_non_editor(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
+    client.force_login(_anonymous_user())
+
+    resp = client.post(
+        _judge_url(tournament, stage.league, stage, run),
+        {"judge_log_json": json.dumps({"tiles": {}, "LoPs": [], "rescueOrder": []})},
+    )
+    assert resp.status_code in (403, 404)
+    run.refresh_from_db()
+    assert run.score == 0
 
 
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])

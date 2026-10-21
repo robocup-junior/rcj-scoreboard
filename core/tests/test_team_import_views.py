@@ -96,6 +96,19 @@ def test_confirm_without_stash_redirects_to_upload(host_client, league):
     assert response.url == _url("team_import", league)
 
 
+def test_confirm_creates_rows_with_audit_log(host_client, league):
+    response = _import(
+        host_client, league, "Alice,SK,,,,,", "Bob,US,1,7,Mentor,bob@example.test,Jr"
+    )
+    assert response.redirect_chain == [(_url("team_list", league), 302)]
+    bob = Team.objects.get(league=league, name="Bob")
+    assert (bob.seed, bob.start_number, bob.mentor_email) == (1, 7, "bob@example.test")
+    alice = Team.objects.get(league=league, name="Alice")
+    actions = {e.action for e in LogEntry.objects.get_for_object(alice)}
+    assert LogEntry.Action.CREATE in actions
+    assert _stash_key(league) not in host_client.session
+
+
 def test_confirm_sparse_update_keeps_blank_cells(host_client, league):
     existing = TeamFactory(
         league=league, name="Alice", country="JP", mentor_name="Keep Me", start_number=42

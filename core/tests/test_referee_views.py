@@ -69,6 +69,18 @@ def assigned_league(tour, referee):
     return league
 
 
+@pytest.mark.parametrize("name", ["referee_list", "referee_detail"])
+def test_read_views_follow_tournament_visibility(client, tournament, name):
+    referee = RefereeFactory(tournament=tournament, last_name="Lovelace")
+    url = _url(name, tournament, **({"pk": referee.pk} if name == "referee_detail" else {}))
+    assert client.get(url).status_code == 404
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Lovelace" in response.content
+
+
 @pytest.mark.parametrize(
     "name, kind",
     [
@@ -215,6 +227,32 @@ def test_availability_create_stores_aware_window(host_client, tour, referee, nex
     detail = _url("referee_detail", tour, pk=referee.pk)
     assert response.url == (BACK if next_value == BACK else detail)
     assert referee.availability.get().starts_at == _local(tour, tour.start_date, 9)
+
+
+def test_availability_create_outside_range_rerenders(host_client, tour, referee):
+    outside = (tour.end_date + datetime.timedelta(days=5)).isoformat()
+    response = host_client.post(
+        _url("referee_availability_create", tour, pk=referee.pk), _window_data(tour, date=outside)
+    )
+    assert response.status_code == 200
+    assert referee.availability.count() == 0
+    errors = response.context["form"].errors.values()
+    assert any("date range" in " ".join(errs) for errs in errors)
+
+
+def test_availability_edit_and_delete(host_client, tour, referee, window):
+    kwargs = {"pk": referee.pk, "aid": window.pk}
+    response = host_client.post(
+        _url("referee_availability_edit", tour, **kwargs),
+        _window_data(tour, starts_at="10:00", ends_at="11:30"),
+    )
+    assert response.status_code == 302
+    window.refresh_from_db()
+    assert window.starts_at == _local(tour, tour.start_date, 10)
+    assert window.ends_at == _local(tour, tour.start_date, 11, 30)
+    response = host_client.post(_url("referee_availability_delete", tour, **kwargs))
+    assert response.status_code == 302
+    assert not RefereeAvailability.objects.filter(pk=window.pk).exists()
 
 
 @pytest.mark.parametrize("name", ["referee_detail", "referee_edit"])

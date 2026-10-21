@@ -268,6 +268,28 @@ def test_dry_run_creates_nothing(mongo_fixture):
     assert not RescueMap.objects.filter(stage__league__tournament=tournament).exists()
 
 
+def test_unresolvable_team_reference_skipped_not_crashed_by_default(mongo_fixture):
+    tournament = TournamentFactory()
+    _run_import(mongo_fixture, tournament.slug)  # must not raise
+
+    line_league = League.objects.get(tournament=tournament, name="Rescue Line")
+    line_map = RescueMap.objects.get(stage__league=line_league, name="Line Map 1")
+    # Only the resolvable run (score=220) was created; the dangling-team
+    # run (score=10) was skipped and reported, not silently dropped.
+    assert RescueRun.objects.filter(map=line_map).count() == 1
+    assert RescueRun.objects.filter(map=line_map).first().score == 220
+
+
+def test_strict_mode_aborts_on_unresolvable_reference(mongo_fixture):
+    tournament = TournamentFactory()
+    with pytest.raises(CommandError):
+        _run_import(mongo_fixture, tournament.slug, strict=True)
+
+    # Whole import rolled back inside the same transaction.atomic() --
+    # nothing partially committed.
+    assert not League.objects.filter(tournament=tournament).exists()
+
+
 def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
     with pytest.raises(CommandError):
         _run_import(mongo_fixture, "nonexistent-slug-xyz")
@@ -286,6 +308,14 @@ def test_invalid_competition_id_raises_command_error():
             competition_id="not-a-valid-objectid",
             tournament_slug=tournament.slug,
         )
+
+
+def test_stamps_tournament_provenance(mongo_fixture):
+    tournament = TournamentFactory()
+    _run_import(mongo_fixture, tournament.slug)
+
+    tournament.refresh_from_db()
+    assert tournament.external_ref.get("cms_competition_id") == str(mongo_fixture)
 
 
 def test_relinking_tournament_to_different_competition_rejected(mongo_fixture):
@@ -308,6 +338,22 @@ def test_relinking_tournament_to_different_competition_rejected(mongo_fixture):
 
     tournament.refresh_from_db()
     assert tournament.external_ref.get("cms_competition_id") == str(mongo_fixture)
+
+
+def test_same_competition_can_be_reimported_into_a_different_tournament(mongo_fixture):
+    """Unlike relinking to a *different* competition, importing the SAME
+    competition into a second, never-before-linked Tournament is
+    allowed -- the guard only protects one Tournament from being
+    silently relinked, not one Competition from feeding multiple
+    Tournaments (e.g. a re-run against a freshly created Tournament
+    after a mistake)."""
+    tournament_a = TournamentFactory()
+    tournament_b = TournamentFactory()
+    _run_import(mongo_fixture, tournament_a.slug)
+    _run_import(mongo_fixture, tournament_b.slug)  # must not raise
+
+    tournament_b.refresh_from_db()
+    assert tournament_b.external_ref.get("cms_competition_id") == str(mongo_fixture)
 
 
 @pytest.fixture
@@ -340,6 +386,17 @@ def _add_second_line_run_on_same_slot(db, competition_id, *, score):
         }
     )
     return run_id
+
+
+def test_runs_sharing_round_field_map_are_imported_separately(mongo_db):
+    db, competition_id = mongo_db
+    _add_second_line_run_on_same_slot(db, competition_id, score=180)
+    tournament = TournamentFactory()
+    _run_import(competition_id, tournament.slug)
+
+    line_map = RescueMap.objects.get(stage__league__tournament=tournament, name="Line Map 1")
+    scores = {run.team.name: run.score for run in RescueRun.objects.filter(map=line_map)}
+    assert scores == {"Line Alpha": 220, "Line Beta": 180}
 
 
 def test_reimport_updates_the_same_run_without_duplicating(mongo_db):
@@ -393,6 +450,16 @@ def test_existing_soccer_league_with_same_name_is_not_converted(mongo_fixture):
     assert Team.objects.filter(league__tournament=tournament, league__name="Rescue Maze").exists()
 
 
+def test_existing_soccer_league_with_same_name_aborts_in_strict_mode(mongo_db):
+    db, competition_id = mongo_db
+    db.lineruns.delete_many({"score": 10})  # drop the dangling-team run
+    tournament = TournamentFactory()
+    LeagueFactory(tournament=tournament, name="Rescue Line")
+    with pytest.raises(CommandError):
+        _run_import(competition_id, tournament.slug, strict=True)
+    assert not League.objects.filter(tournament=tournament, name="Rescue Maze").exists()
+
+
 def test_existing_rescue_league_of_other_subleague_is_refused(mongo_fixture):
     tournament = TournamentFactory()
     league = LeagueFactory(
@@ -404,6 +471,20 @@ def test_existing_rescue_league_of_other_subleague_is_refused(mongo_fixture):
     league.refresh_from_db()
     assert league.rescue_config.subleague == RescueLeagueConfig.Subleague.LINE_ENTRY
     assert not Team.objects.filter(league=league).exists()
+
+
+def test_existing_matching_rescue_league_is_reused_unchanged(mongo_fixture):
+    tournament = TournamentFactory()
+    league = LeagueFactory(
+        tournament=tournament, name="Rescue Line", abbrev="RL", league_type=League.Type.RESCUE
+    )
+    provision_rescue_league(league, RescueLeagueConfig.Subleague.LINE)
+    _run_import(mongo_fixture, tournament.slug)
+
+    league.refresh_from_db()
+    assert league.abbrev == "RL"
+    assert Team.objects.filter(league=league).count() == 2
+    assert RescueRun.objects.filter(stage__league=league).count() == 1
 
 
 def test_duplicate_team_name_is_skipped_without_aborting(mongo_db):

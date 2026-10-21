@@ -85,6 +85,17 @@ def _open_url(token):
 # ---------------------------------------------------------------------------
 
 
+def test_render_template_substitutes_known_vars():
+    out = render_template(
+        "Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"}
+    )
+    assert out == "Hi Foo from IR"
+
+
+def test_render_template_blanks_unknown_vars():
+    assert render_template("Hi ${nope}", {}) == "Hi "
+
+
 def test_render_template_handles_empty_text():
     assert render_template("", {"a": "b"}) == ""
     assert render_template(None, {}) == ""
@@ -93,6 +104,18 @@ def test_render_template_handles_empty_text():
 # ---------------------------------------------------------------------------
 # MailComposeView -- permissions
 # ---------------------------------------------------------------------------
+
+
+def test_compose_anon_redirected_on_public_tournament(client):
+    tournament = TournamentFactory(is_public=True)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 302
+
+
+def test_compose_anon_404_on_private_tournament(client):
+    tournament = TournamentFactory(is_public=False)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 404
 
 
 def test_compose_editor_forbidden(client):
@@ -247,6 +270,22 @@ def test_compose_post_portal_url_variable_is_click_tracked(client):
     sent = mail.outbox[0]
     html_alt = sent.alternatives[0][0]
     assert "/mail/click/" in html_alt
+
+
+def test_compose_post_omits_portal_url_tracking_when_not_referenced(client):
+    tournament = TournamentFactory(is_public=False)
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, mentor_email="mentor@example.test")
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(
+        _compose_url(tournament),
+        {"teams": [team.pk], "subject": "No links here", "html_body": "<p>Just text</p>"},
+    )
+
+    row = OutboundEmail.objects.get(team=team)
+    assert row.click_map == {}
+    assert not RescueTeamProfile.objects.filter(team=team).exists()
 
 
 def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(client, monkeypatch):
@@ -587,6 +626,16 @@ def test_click_tracking_does_not_downgrade_already_clicked_row(client):
     assert len(row.events) == event_count_before + 1
 
 
+def test_click_tracking_does_not_promote_error_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="error", click_map={"lk1": "https://example.test/x/"})
+
+    client.get(_click_url(row.tracking_token, "lk1"))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.ERROR
+
+
 def test_click_tracking_garbage_token_redirects_gracefully(client):
     resp = client.get(_click_url("does-not-exist", "lk1"))
     assert resp.status_code == 302
@@ -620,6 +669,16 @@ def test_open_tracking_returns_pixel_and_bumps_status(client):
     row.refresh_from_db()
     assert row.status == OutboundEmail.Status.OPENED
     assert row.events[-1]["event"] == "opened"
+
+
+def test_open_tracking_does_not_downgrade_clicked_row(client):
+    from core.tests.factories import OutboundEmailFactory
+
+    row = OutboundEmailFactory(status="clicked")
+
+    client.get(_open_url(row.tracking_token))
+    row.refresh_from_db()
+    assert row.status == OutboundEmail.Status.CLICKED
 
 
 def test_open_tracking_does_not_re_downgrade_opened_row_but_logs_event(client):

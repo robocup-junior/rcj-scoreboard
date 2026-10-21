@@ -55,6 +55,11 @@ def test_str_shows_name_and_public_path():
     assert str(link) == "Docs (/s/docs/)"
 
 
+def test_default_click_count_is_zero():
+    link = ShortLinkFactory()
+    assert link.click_count == 0
+
+
 def test_code_rejects_non_slug_characters():
     from django.core.exceptions import ValidationError
 
@@ -132,6 +137,18 @@ def test_create_superuser_creates_link_with_creator(client):
     assert link.created_by == admin
 
 
+def test_create_duplicate_code_rejected_with_form_error_not_500(client):
+    ShortLinkFactory(code="dup")
+    client.force_login(_superuser())
+    resp = client.post(
+        _create_url(),
+        {"name": "Second", "code": "dup", "target_url": "https://example.test/second"},
+    )
+    assert resp.status_code == 200
+    assert "code" in resp.context["form"].errors
+    assert ShortLink.objects.filter(code="dup").count() == 1
+
+
 def test_create_invalid_code_rejected_with_form_error(client):
     client.force_login(_superuser())
     resp = client.post(
@@ -183,6 +200,12 @@ def test_edit_post_duplicate_code_rejected(client):
     assert other.code == "mine"
 
 
+def test_edit_unknown_pk_404s(client):
+    client.force_login(_superuser())
+    resp = client.get(reverse("core:shortlink_edit", kwargs={"pk": 999999}))
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Delete
 # ---------------------------------------------------------------------------
@@ -208,9 +231,21 @@ def test_delete_get_not_allowed(client):
 # ---------------------------------------------------------------------------
 
 
+def test_redirect_no_auth_required(client):
+    ShortLinkFactory(code="go", target_url="https://example.test/dest")
+    resp = client.get(_redirect_url("go"))
+    assert resp.status_code == 302
+    assert resp["Location"] == "https://example.test/dest"
+
+
 def test_redirect_increments_click_count(client):
     link = ShortLinkFactory(code="ctr")
     client.get(_redirect_url("ctr"))
     client.get(_redirect_url("ctr"))
     link.refresh_from_db()
     assert link.click_count == 2
+
+
+def test_redirect_unknown_code_404s(client):
+    resp = client.get(_redirect_url("does-not-exist"))
+    assert resp.status_code == 404

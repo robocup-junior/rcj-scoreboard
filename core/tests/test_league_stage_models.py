@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
 from core.models import League, Stage
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -37,6 +37,27 @@ def test_league_abbrev_uniqueness_is_case_insensitive_in_the_db():
         League.objects.filter(pk=sibling.pk).update(abbrev="ir")
 
 
+def test_league_str():
+    league = LeagueFactory(tournament=TournamentFactory(name="Worlds 2026"), name="Infrared")
+    assert str(league) == "Infrared (Worlds 2026)"
+
+
+def test_stage_defaults_to_draft_and_accepts_free_form_app_and_type():
+    stage = StageFactory(league_app="rescue", stage_type="heats")
+    stage.refresh_from_db()
+    assert (stage.status, stage.league_app, stage.stage_type) == ("draft", "rescue", "heats")
+
+
+def test_stages_order_by_league_then_order(tournament):
+    league_a = LeagueFactory(tournament=tournament, order=1)
+    league_b = LeagueFactory(tournament=tournament, order=2)
+    a2 = StageFactory(league=league_a, order=2)
+    b1 = StageFactory(league=league_b, order=1)
+    a1 = StageFactory(league=league_a, order=1)
+    b2 = StageFactory(league=league_b, order=2)
+    assert list(Stage.objects.all()) == [a1, a2, b1, b2]
+
+
 def test_stage_order_is_unique_per_league():
     stage = StageFactory(order=1)
     StageFactory(order=1)  # another league is fine
@@ -48,3 +69,14 @@ def test_stage_status_check_constraint():
     stage = StageFactory()
     with pytest.raises(IntegrityError):
         Stage.objects.filter(pk=stage.pk).update(status="garbage")
+
+
+def test_tournament_delete_cascades_to_leagues_and_stages():
+    StageFactory().league.tournament.delete()
+    assert not League.objects.exists()
+    assert not Stage.objects.exists()
+
+
+def test_league_delete_cascades_to_stages():
+    StageFactory().league.delete()
+    assert not Stage.objects.exists()

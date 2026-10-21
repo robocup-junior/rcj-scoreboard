@@ -171,6 +171,33 @@ def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
     assert entry.changes_dict["home_confirmed"] == ["False", "True"]
 
 
+@pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
+def test_same_key_replay_returns_the_stored_response(submit, token, extra):
+    first = submit(**extra)
+    second = submit(**extra)
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ({}, {"home_goals": 5, "away_goals": 5}),
+        (
+            {"home_confirmed": True, "away_confirmed": True},
+            {"home_confirmed": True, "away_confirmed": False},
+        ),
+        ({"actual_modules": _modules_report(OLD_MAC)}, {"actual_modules": _modules_report()}),
+    ],
+)
+def test_same_key_different_payload_is_409_reuse(submit, first, second):
+    assert submit(**first).status_code == 200
+    resp = submit(**second)
+    assert resp.status_code == 409
+    assert resp.json() == {"ok": False, "reason": "idempotency_key_reused"}
+
+
 @pytest.mark.parametrize(
     "stored_hash, extra, replayed",
     [
@@ -189,6 +216,11 @@ def test_historical_hash_shapes(submit, token, stored_hash, extra, replayed):
         assert resp.status_code == 409
         assert resp.json()["reason"] == "idempotency_key_reused"
     assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+def test_request_hash_ignores_modules_unless_present():
+    modules = _modules_report()
+    assert _request_hash(2, 1, "", actual_modules=modules) == _request_hash(2, 1, "")
 
 
 # -- single use ------------------------------------------------------------------
@@ -467,6 +499,16 @@ def test_report_older_than_a_later_submitted_match_is_skipped(
     modules[0].refresh_from_db()
     assert modules[0].mac_address == OLD_MAC
     assert "skipped_stale_report" in reasons()
+
+
+def test_replay_does_not_reconcile_again(submit, modules):
+    home = modules[0]
+    assert submit(actual_modules=_modules_report()).status_code == 200
+    home.mac_address = "AA:BB:CC:DD:EF:02"
+    home.save(update_fields=["mac_address", "updated_at"])
+    assert submit(actual_modules=_modules_report()).status_code == 200
+    home.refresh_from_db()
+    assert home.mac_address == "AA:BB:CC:DD:EF:02"
 
 
 def test_record_race_rechecks_the_hash_before_reconciling(submit, modules, monkeypatch):
