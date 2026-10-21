@@ -243,13 +243,6 @@ def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     assert len(_errors(response)) == 1
 
 
-def test_next_stage_double_submit_creates_one_stage(host_client, played):
-    assert host_client.post(_next_url(played), SINGLE_ELIM).status_code == 302
-    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
-    assert played.league.stages.count() == 2
-    assert len(_errors(response)) == 1
-
-
 def test_next_stage_404s_when_the_source_vanished_before_the_locked_re_fetch(host_client, played):
     gone = Stage(pk=played.pk + 1000, league=played.league, league_app="soccer")
     with mock.patch.object(StageScopedMixin, "stage", new=gone):

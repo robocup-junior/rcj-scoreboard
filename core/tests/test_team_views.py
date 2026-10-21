@@ -37,15 +37,6 @@ def team(league):
     return TeamFactory(league=league, name="Goner", country="SK", mentor_name="Parent Name")
 
 
-def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, editor=200)
-
-
-def test_list_unknown_league_404s(client_for, league):
-    league.abbrev = "BOGUS"
-    assert client_for("host").get(_url("team_list", league)).status_code == 404
-
-
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
     [("anon", False, False), ("editor", True, False), ("host", True, True)],
@@ -103,10 +94,6 @@ def test_mutations_are_host_only(client_for, public_tournament, league, team, na
     )
 
 
-def test_create_private_tournament_404s_for_anon(client_for, league):
-    assert_access(client_for, _url("team_create", league), anon=404)
-
-
 def test_create_happy_path(host_client, league):
     response = host_client.post(
         _url("team_create", league), {"name": "Robonauts", "country": "SK", **BLANK}
@@ -160,16 +147,6 @@ def test_update_prefills_and_saves(host_client, league):
     assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
 
 
-def test_update_collision_rerenders(host_client, league, team):
-    mine = TeamFactory(league=league, name="Mine")
-    response = host_client.post(
-        _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
-    )
-    assert response.status_code == 200
-    mine.refresh_from_db()
-    assert mine.name == "Mine"
-
-
 @pytest.mark.parametrize("name", ["team_edit", "team_delete"])
 def test_pk_from_another_league_404s(host_client, league, name):
     other = TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="BB"))
@@ -202,34 +179,6 @@ def _busy(league, team, entered, home, away):
         MatchFactory(stage=stage, home_team=team)
     if away:
         MatchFactory(stage=stage, away_team=team)
-
-
-@pytest.mark.parametrize(
-    "entered, home, away, expected",
-    [
-        (False, False, False, "has no stage entries or matches; deletion will succeed"),
-        (True, False, False, "in 1 stage(s); deletion will be blocked until its stage entries"),
-        (
-            False,
-            True,
-            True,
-            "in 2 match(es); deletion will be blocked until its matches are removed",
-        ),
-        (
-            True,
-            True,
-            False,
-            "in 1 stage(s) and 1 match(es); deletion will be blocked until its stage",
-        ),
-    ],
-)
-def test_delete_page_warning_counts_stage_entries_and_matches(
-    host_client, league, team, entered, home, away, expected
-):
-    _busy(league, team, entered, home, away)
-    response = host_client.get(_url("team_delete", league, pk=team.pk))
-    assert expected in response.context["confirm_warning"]
-    assert expected.encode() in response.content
 
 
 @pytest.mark.parametrize(

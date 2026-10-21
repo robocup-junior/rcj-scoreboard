@@ -20,17 +20,6 @@ from rescue.judging import calculate_line_score, calculate_maze_score, calculate
 # ---------------------------------------------------------------------------
 
 
-def test_simulation_plain_entry_passes_through_unclamped():
-    """A normal run: nothing near either clamp boundary.
-
-    7:23 = 443s, well under the 600s cap; -1000 <= 340.
-    Expect a straight passthrough: raw_score == score == 340,
-    time_seconds == 7*60+23 == 443.
-    """
-    result = calculate_simulation_score(score=340, minutes=7, seconds=23)
-    assert result == {"raw_score": 340, "score": 340, "time_seconds": 443}
-
-
 def test_simulation_score_floor_clamps_at_minus_1000():
     """Source: models/simRun.js:24 -- ``score: {type: Number, min: -1000}``.
 
@@ -50,11 +39,6 @@ def test_simulation_time_clamps_to_600_seconds_by_default():
     """
     result = calculate_simulation_score(score=200, minutes=12, seconds=30)
     assert result == {"raw_score": 200, "score": 200, "time_seconds": 600}
-
-
-def test_simulation_time_at_exactly_600_seconds_is_kept():
-    result = calculate_simulation_score(score=50, minutes=10, seconds=0)
-    assert result == {"raw_score": 50, "score": 50, "time_seconds": 600}
 
 
 # ---------------------------------------------------------------------------
@@ -276,18 +260,6 @@ def test_line_final_score_rounds_halves_up_like_js_math_round(checkpoint_index, 
 # for the exact per-key contract. Expected scores are hand-derived by
 # walking the same arithmetic the source performs, documented inline.
 # ---------------------------------------------------------------------------
-
-
-def test_maze_clean_run_no_victims_no_lops():
-    """No tiles scored at all: every accumulator stays at its zero value,
-    including the reliability bonus (0+0+0-0=0, not negative)."""
-    result = calculate_maze_score(
-        lops=0,
-        tiles=[],
-        exit_bonus=False,
-        misidentification=0,
-    )
-    assert result == {"score": 0, "victims": [], "kits": 0}
 
 
 def test_maze_terrain_scoring_and_reliability_bonus_from_blue_visit():

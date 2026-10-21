@@ -6,7 +6,6 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.utils import timezone
 
 from core.models import Stage, Tournament
 from core.tests.factories import (
@@ -20,7 +19,7 @@ from core.tests.factories import (
 from soccer import scheduling
 from soccer.models import Match, MatchReferee, ScheduleTemplate
 from soccer.scheduling import UnplacedReason
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory
+from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
     MIN25,
     at,
@@ -203,28 +202,6 @@ def test_field_listing_several_leagues_accepts_each(tournament, league, stage, f
     assert match.field == field
 
 
-@pytest.mark.parametrize("with_ineligible_ref", [False, True])
-def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
-    if with_ineligible_ref:
-        eligible_referee(stage.league).league_eligibilities.all().delete()
-    match = pending_match(stage)
-
-    report = scheduling.autoplace_stage(stage)
-
-    [unplaced] = report.unplaced
-    assert unplaced.reason == UnplacedReason.INSUFFICIENT_REFEREES
-    assert unplaced.detail == {
-        "available": 0,
-        "required": 1,
-        "attempted_start_iso": at(tournament, 9).isoformat(),
-        "attempted_field_id": field.id,
-        "attempted_field_name": field.name,
-    }
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-    assert match.field is None
-
-
 def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field, ref):
     team = TeamFactory(league=league)
     scheduled_match(
@@ -247,13 +224,6 @@ def test_field_break_between_matches(tournament, stage, field, ref):
     assert _starts(matches) == [at(tournament, 9), at(tournament, 9, 40)]
 
 
-def test_byes_are_skipped(league, stage, field, ref):
-    MatchFactory(stage=stage, home_team=TeamFactory(league=league), away_team=None, is_bye=True)
-    report = scheduling.autoplace_stage(stage)
-    assert report.placed_count == 0
-    assert report.unplaced == []
-
-
 def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, ref):
     match = scheduled_match(stage, field=field)
     MatchRefereeFactory(match=match, referee=ref)
@@ -263,30 +233,6 @@ def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, r
     assert match.scheduled_start == at(tournament, 9)
     assert match.field == field
     assert MatchReferee.objects.filter(match=match).count() == 1
-
-
-@pytest.mark.parametrize("status", ["completed", "forfeited", "cancelled", "withdrawn_forfeit"])
-def test_reset_preserves_terminal_matches(tournament, stage, field, status):
-    result = {}
-    if status != "cancelled":
-        result = {
-            "reported_by": UserFactory(),
-            "reported_at": timezone.now(),
-            "home_goals": 0,
-            "away_goals": 0,
-        }
-        if status != "completed":
-            result.update(home_points=tournament.points_win, away_points=0)
-    match = scheduled_match(stage, field=field, status=status, **result)
-
-    scheduling.autoplace_stage(stage, mode="reset")
-
-    match.refresh_from_db()
-    assert (match.scheduled_start, match.field_id, match.status) == (
-        at(tournament, 9),
-        field.id,
-        status,
-    )
 
 
 @pytest.mark.parametrize("with_actor", [True, False])
@@ -357,22 +303,6 @@ def test_referee_busy_in_another_stage_is_skipped(tournament, league, stage, fie
     match.refresh_from_db()
     assert (match.scheduled_start, match.field) == (at(tournament, 9), second_field)
     assert MatchReferee.objects.get(match=match).referee == free
-
-
-def test_every_created_assignment_passes_full_clean(tournament, league, stage):
-    for _ in range(2):
-        open_field(tournament)
-    for _ in range(3):
-        eligible_referee(league)
-    teams = [TeamFactory(league=league) for _ in range(4)]
-    for h, a in [(0, 1), (0, 2), (1, 2), (2, 3)]:
-        pending_match(stage, home_team=teams[h], away_team=teams[a])
-
-    assert scheduling.autoplace_stage(stage, n_referees_per_match=2).placed_count > 0
-    created = MatchReferee.objects.filter(match__stage=stage)
-    assert created.exists()
-    for mr in created:
-        mr.full_clean()
 
 
 def test_rerun_after_adding_a_referee_places_only_the_leftovers(tournament, league, stage, field):

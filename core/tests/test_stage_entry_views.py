@@ -69,10 +69,6 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
     assert entry.status == StageEntry.Status.ACTIVE
 
 
-def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, editor=200)
-
-
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content

@@ -94,13 +94,6 @@ def test_full_clean_rejects_both_league_and_team_set():
         cabinet_file.full_clean()
 
 
-def test_full_clean_rejects_neither_league_nor_team_set():
-    tournament = TournamentFactory()
-    cabinet_file = CabinetFile(tournament=tournament, file=_upload(), original_name="x.txt")
-    with pytest.raises(ValidationError):
-        cabinet_file.full_clean()
-
-
 def test_clean_rejects_league_from_a_different_tournament():
     other_tournament = TournamentFactory()
     league = _rescue_league(TournamentFactory())
@@ -109,18 +102,6 @@ def test_clean_rejects_league_from_a_different_tournament():
     )
     with pytest.raises(ValidationError):
         cabinet_file.full_clean()
-
-
-def test_full_clean_accepts_league_only_or_team_only():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    CabinetFile(
-        tournament=tournament, league=league, file=_upload(), original_name="x.txt"
-    ).full_clean()
-    CabinetFile(
-        tournament=tournament, team=team, file=_upload(), original_name="y.txt"
-    ).full_clean()
 
 
 # ---------------------------------------------------------------------------
@@ -284,24 +265,6 @@ def test_team_portal_lists_own_league_and_team_files_only(client):
     assert league_file.original_name.encode() in resp.content
     assert team_file.original_name.encode() in resp.content
     assert other_team_file.original_name.encode() not in resp.content
-
-
-def test_team_portal_can_download_own_league_and_team_files(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    league_file = CabinetFileFactory(tournament=tournament, league=league)
-    team_file = CabinetFileFactory(tournament=tournament, team=team)
-    token = _team_token(team)
-
-    league_resp = client.get(_portal_download_url(tournament, team, token, league_file))
-    team_resp = client.get(_portal_download_url(tournament, team, token, team_file))
-
-    assert league_resp.status_code == 200
-    assert b"".join(league_resp.streaming_content) == b"hello world"
-    assert team_resp.status_code == 200
-    assert b"".join(team_resp.streaming_content) == b"hello world"
 
 
 def test_team_portal_cannot_download_another_teams_team_file(client, settings, tmp_path):

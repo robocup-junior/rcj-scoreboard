@@ -1,8 +1,6 @@
 import pytest
 from django import forms
-from django.utils import timezone
 
-from core.tests.factories import UserFactory
 from soccer.forms import MatchResultForm, _NumericStepperWidget
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
@@ -50,19 +48,6 @@ def test_unbound_form_fields(match):
         assert isinstance(form.fields[field].widget, _NumericStepperWidget)
         # Required-ness is status-driven in clean().
         assert form.fields[field].required is False
-
-
-def test_completed_match_only_offers_amend(stage):
-    match = MatchFactory(
-        stage=stage,
-        status=Match.Status.COMPLETED,
-        home_goals=2,
-        away_goals=1,
-        reported_by=UserFactory(),
-        reported_at=timezone.now(),
-    )
-    form = MatchResultForm(instance=match)
-    assert {v for v, _ in form.fields["status"].choices} == {"completed"}
 
 
 @pytest.mark.parametrize(

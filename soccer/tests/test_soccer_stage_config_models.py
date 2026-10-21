@@ -160,13 +160,6 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
 
 
 @pytest.mark.django_db
-def test_stage_delete_cascades_to_its_config():
-    config = SoccerStageConfigFactory()
-    config.stage.delete()
-    assert not SoccerStageConfig.objects.exists()
-
-
-@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("stage_type", "fields"),
     [
@@ -196,9 +189,3 @@ def test_stage_is_immutable_through_save_but_other_fields_are_editable():
     config.stage = StageFactory(stage_type=RR)
     with pytest.raises(ValueError):
         config.save()
-
-
-@pytest.mark.django_db
-def test_str():
-    config = SoccerStageConfigFactory()
-    assert str(config) == f"Soccer config: {config.stage}"

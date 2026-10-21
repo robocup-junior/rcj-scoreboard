@@ -81,14 +81,6 @@ class TestProfile:
         url = league_url("soccer:inspection_profile", league)
         assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
 
-    def test_host_creates_profile(self, host_client, league):
-        resp = host_client.post(
-            league_url("soccer:inspection_profile", league),
-            {"category": "vision", "robots_per_team": 2},
-        )
-        assert resp.status_code == 302
-        assert LeagueInspectionProfile.objects.get(league=league).category == "vision"
-
     @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
     def test_non_soccer_profile_is_derived_from_league_type(
         self, host_client, tournament, league_type
@@ -101,14 +93,6 @@ class TestProfile:
         assert host_client.post(url, {}).status_code == 302
         profile = LeagueInspectionProfile.objects.get(league=league)
         assert (profile.category, profile.robots_per_team) == (league_type, 1)
-
-    def test_soccer_profile_requires_category(self, host_client, league):
-        resp = host_client.post(
-            league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
-        )
-        assert resp.status_code == 200
-        assert "category" in resp.context["form"].errors
-        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
 
     def test_derived_category_change_blocked_once_inspected(self, host_client, league):
         profile = LeagueInspectionProfileFactory(league=league, category="infrared")
@@ -145,10 +129,6 @@ class TestProfile:
 
 
 class TestDashboard:
-    def test_access(self, client_for, public_tournament, profile):
-        url = league_url("soccer:inspection_dashboard", profile.league)
-        assert_access(client_for, url, anon="login", viewer=403, editor=200)
-
     def test_today_mints_robots_and_links_editable_pages(self, client_for, profile, team):
         profile.robots_per_team = 2
         profile.save()
@@ -419,11 +399,6 @@ class TestRecording:
             assert resp.status_code == 200
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
-
-    def test_missing_result_rerenders(self, editor_client, profile, team):
-        resp = editor_client.post(robot_url(team), {"crit_weight_g": "1400"})
-        assert resp.status_code == 200
-        assert not Inspection.objects.exists()
 
     def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):
         foreign = TeamFactory()

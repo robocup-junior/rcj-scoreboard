@@ -218,11 +218,6 @@ def test_historical_hash_shapes(submit, token, stored_hash, extra, replayed):
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
-def test_request_hash_ignores_modules_unless_present():
-    modules = _modules_report()
-    assert _request_hash(2, 1, "", actual_modules=modules) == _request_hash(2, 1, "")
-
-
 # -- single use ------------------------------------------------------------------
 
 

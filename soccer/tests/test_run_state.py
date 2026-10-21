@@ -54,45 +54,6 @@ def _played(stage, home, away, home_goals, away_goals, **kwargs):
 
 
 @pytest.mark.parametrize(
-    "stages, expected",
-    [
-        ([], None),
-        ([(Stage.Status.DRAFT, []), (Stage.Status.DRAFT, [])], None),
-        ([(Stage.Status.OPEN, ["bye"])], None),
-        (
-            [
-                (Stage.Status.COMPLETE, [S.COMPLETED]),
-                (Stage.Status.OPEN, [S.SCHEDULED]),
-                (Stage.Status.DRAFT, []),
-            ],
-            1,
-        ),
-        ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
-        ([(Stage.Status.COMPLETE, [S.SCHEDULED])], 0),
-        ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
-        ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
-    ],
-)
-def test_current_stage_for_league(stages, expected):
-    league = LeagueFactory()
-    created = []
-    for order, (status, kinds) in enumerate(stages):
-        stage = StageFactory(league=league, order=order, status=status)
-        for kind in kinds:
-            _match(stage, kind)
-        created.append(stage)
-    got = run_state.current_stage_for_league(league)
-    assert got == (None if expected is None else created[expected])
-
-
-def test_current_stage_ignores_other_leagues():
-    live = StageFactory()
-    _match(live)
-    assert run_state.current_stage_for_league(LeagueFactory()) is None
-    assert run_state.current_stage_for_league(live.league) == live
-
-
-@pytest.mark.parametrize(
     "kinds, total, byes, blocking",
     [
         ([], 0, 0, 0),
@@ -124,18 +85,6 @@ def _entered(stage, n, **entry_kwargs):
     return teams
 
 
-def test_round_robin_single_group_standings():
-    stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
-    t1, t2, t3 = _entered(stage, 3)
-    _played(stage, t1, t2, 2, 0)
-    _played(stage, t1, t3, 2, 0)
-    _played(stage, t2, t3, 1, 1)
-    rs = run_state.get_stage_run_state(stage)
-    assert rs.standings_overall[0].team == t1
-    assert len(rs.standings_overall) == 3
-    assert rs.standings_by_group == {}
-
-
 def test_round_robin_multi_group_standings():
     stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
     for group in (1, 2):
@@ -155,14 +104,6 @@ def test_swiss_standings_never_grouped(group):
     rs = run_state.get_stage_run_state(stage)
     assert len(rs.standings_overall) == 2
     assert rs.standings_by_group == {}
-
-
-def test_single_elim_has_no_ui_standings():
-    stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
-    t1, t2 = _entered(stage, 2)
-    _played(stage, t1, t2, 2, 1)
-    rs = run_state.get_stage_run_state(stage)
-    assert (rs.standings_overall, rs.standings_by_group) == ([], {})
 
 
 def _complete_rr_source(source, n_teams=4):

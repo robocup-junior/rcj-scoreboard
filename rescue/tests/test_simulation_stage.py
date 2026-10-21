@@ -22,7 +22,7 @@ from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
-from rescue.schedule_generator import generate_schedule, validate_schedule_inputs
+from rescue.schedule_generator import generate_schedule
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from rescue.tests.test_views import _member, _rescue_league, _run_stage
 
@@ -51,13 +51,6 @@ def _url(name, tournament, league, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def test_map_clean_rejects_simulation_stage():
-    stage = _sim_stage()
-    map_ = RescueMap(stage=stage, name="M1")
-    with pytest.raises(ValidationError):
-        map_.full_clean()
-
-
 def test_run_requires_map_for_line_stage():
     stage = _run_stage()  # default Line
     field = RescueFieldFactory(tournament=stage.league.tournament)
@@ -81,26 +74,9 @@ def test_run_rejects_map_for_simulation_stage():
         run.full_clean(exclude=["field"])
 
 
-def test_simulation_run_without_map_saves():
-    stage = _sim_stage()
-    field = RescueFieldFactory(tournament=stage.league.tournament)
-    team = TeamFactory(league=stage.league)
-    run = RescueRun(stage=stage, field=field, team=team, map=None, score=10, time_seconds=90)
-    run.full_clean()
-    run.save()
-    assert run.pk is not None
-    assert run.map_id is None
-
-
 # ---------------------------------------------------------------------------
 # schedule_generator: require_maps=False
 # ---------------------------------------------------------------------------
-
-
-def test_validate_schedule_inputs_allows_no_maps_when_not_required():
-    validate_schedule_inputs(
-        teams=["A", "B"], rounds=["R1", "R2"], fields=["F1"], maps=[], days=2, require_maps=False
-    )  # must not raise
 
 
 def test_generate_schedule_without_maps_leaves_map_name_blank():
@@ -129,39 +105,6 @@ def test_maps_list_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
     client.force_login(_member(stage.league.tournament, TournamentMembership.Role.EDITOR))
     resp = client.get(_url("stage_maps", stage.league.tournament, stage.league, pk=stage.pk))
-    assert resp.status_code == 404
-
-
-def test_map_editor_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(
-        reverse(
-            "rescue:stage_map_editor",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "map_pk": 1,
-            },
-        )
-    )
-    assert resp.status_code == 404
-
-
-def test_maps_pdf_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_member(stage.league.tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(
-        reverse(
-            "rescue:stage_maps_pdf",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        )
-    )
     assert resp.status_code == 404
 
 

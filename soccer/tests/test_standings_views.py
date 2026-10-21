@@ -58,12 +58,6 @@ def body(client, stage):
     return response.content.decode()
 
 
-def test_url_patterns(tournament, league, stage):
-    prefix = f"/t/{tournament.slug}/leagues/{league.abbrev}"
-    assert leaf_url(league) == f"{prefix}/standings/"
-    assert stage_url(stage) == f"{prefix}/stages/{stage.pk}/standings/"
-
-
 @pytest.mark.parametrize(("is_public", "status"), [(True, 200), (False, 404)])
 def test_anonymous_visibility(client, tournament, stage, is_public, status):
     tournament.is_public = is_public

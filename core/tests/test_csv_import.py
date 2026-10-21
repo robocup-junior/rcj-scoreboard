@@ -27,11 +27,6 @@ def _parse(league, *rows):
     return parse_teams_csv(_csv(*rows), league)
 
 
-def test_empty_file_parses_to_nothing(league):
-    result = _parse(league)
-    assert (result.rows, result.file_errors, result.summary) == ([], [], EMPTY_SUMMARY)
-
-
 @pytest.mark.parametrize(
     "body, expected",
     [

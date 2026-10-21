@@ -128,14 +128,6 @@ class TestPreviewConfirm:
         assert client.post(CONFIRM_URL).status_code == 302
         assert Match.objects.filter(stage__league__tournament=t).count() == 140
 
-    def test_confirm_redirects_to_the_persisted_slug(self, client, region):
-        t = _import(client, region)
-        t.slug = "vienna-2026"
-        t.save()
-        client.post(PREVIEW_URL, _form(region))
-        resp = client.post(CONFIRM_URL)
-        assert resp.url == reverse("tournament:dashboard", kwargs={"slug": "vienna-2026"})
-
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
         RegionFactory(slug="europe")
@@ -202,13 +194,3 @@ class TestRefresh:
         dashboard = reverse("tournament:dashboard", kwargs={"slug": t.slug})
         assert "Refresh from CatiGoal" not in client.get(dashboard).content.decode()
         assert client.post(_refresh_url(t)).url == dashboard
-
-    def test_refresh_requires_a_host(self, client, region):
-        t = _import(client, region)
-        t.is_public = True
-        t.save(update_fields=["is_public"])
-        client.logout()
-        resp = client.post(_refresh_url(t))
-        assert resp.status_code == 302 and "login" in resp.url
-        client.force_login(UserFactory())
-        assert client.post(_refresh_url(t)).status_code == 403

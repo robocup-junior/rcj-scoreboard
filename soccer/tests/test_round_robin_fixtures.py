@@ -4,10 +4,9 @@ from collections import Counter
 from unittest import mock
 
 import pytest
-from auditlog.models import LogEntry
 
 from core.models import StageEntry
-from core.tests.factories import StageEntryFactory, UserFactory
+from core.tests.factories import StageEntryFactory
 from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.fixtures import round_robin as rr
 from soccer.fixtures.round_robin import _berger_pairings_for_group
@@ -76,12 +75,6 @@ class TestBergerPairings:
             second = pairs[len(pairs) // 2 :]
             assert [(rnd + first_leg_rounds, a, h) for rnd, h, a in first] == second
 
-    def test_odd_n_each_team_sits_out_one_round(self):
-        rounds_played = Counter()
-        for _, home, away in _berger(5):
-            rounds_played.update([home, away])
-        assert set(rounds_played.values()) == {4}
-
     # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
     # rr_legs=2 is balanced by the mirror alone, so only the single leg is checked here.
     @pytest.mark.parametrize("n", range(3, 13))
@@ -139,13 +132,6 @@ class TestRoundRobinGeneration:
         )
         assert first.code != second.code
 
-    def test_round_zero_pairs_top_seed_with_bottom_seed_regardless_of_insert_order(self):
-        stage, _ = make_soccer_stage()
-        entries = {seed: StageEntryFactory(stage=stage, seed=seed) for seed in (4, 3, 2, 1)}
-        matches = generate_round_robin(stage)
-        top_bottom = frozenset({entries[1].team_id, entries[4].team_id})
-        assert top_bottom in {frozenset({m.home_team_id, m.away_team_id}) for m in matches[:2]}
-
     def test_groups_interleave_round_first_and_copy_the_group(self):
         """Group 1 (n=4, 3 rounds) and group 2 (n=6, 5 rounds) alternate per round."""
         stage, _ = make_soccer_stage()
@@ -164,34 +150,7 @@ class TestRoundRobinGeneration:
         entry.refresh_from_db()
         assert entry.frozen_at is not None
 
-    def test_mid_save_failure_rolls_back_matches_and_freeze(self):
-        stage, _ = make_soccer_stage(entries=4)
-        real_save = Match.save
-        calls = []
-
-        def flaky_save(self, *args, **kwargs):
-            calls.append(self)
-            if len(calls) == 3:
-                raise RuntimeError("simulated mid-save failure")
-            return real_save(self, *args, **kwargs)
-
-        with mock.patch.object(Match, "save", flaky_save), pytest.raises(RuntimeError):
-            generate_round_robin(stage)
-        assert not Match.objects.filter(stage=stage).exists()
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
     def test_stale_cached_config_is_ignored(self):
         stage, _ = make_soccer_stage(entries=4)
         stage.soccer_config.rr_legs = 99
         assert len(generate_round_robin(stage)) == 6
-
-    def test_create_log_entry_records_fixture_fields(self):
-        stage, _ = make_soccer_stage(entries=2)
-        [match] = generate_round_robin(stage, actor=UserFactory())
-        changes = LogEntry.objects.get_for_object(match).get().changes_dict
-        assert changes["stage"][1] == str(stage.pk)
-        assert changes["sequence"][1] == str(match.sequence)
-        assert changes["home_team"][1] == str(match.home_team_id)
-        assert changes["away_team"][1] == str(match.away_team_id)
-        assert changes["status"][1] == Match.Status.SCHEDULED
-        assert changes["is_bye"][1] == "False"

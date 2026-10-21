@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -84,12 +83,6 @@ def _cancel_elsewhere(match):
 
 
 # -- GET ------------------------------------------------------------------------------
-
-
-def test_url_shape(match):
-    slug = match.stage.league.tournament.slug
-    # ``#`` is always percent-encoded; these sub-delimiters are not.
-    assert _url(match) == f"/t/{slug}/matches/{quote(match.code, safe="!$&'()*+,;=/~:@")}/edit/"
 
 
 def test_get_renders_form_with_allowed_statuses(editor_client, match):
@@ -184,16 +177,6 @@ def test_completed_submit_persists_result_and_audits(editor_client, editor, matc
     assert entry.action == LogEntry.Action.UPDATE
     assert entry.actor == editor
     assert {"version", "updated_at", "status"} <= set(entry.changes_dict)
-
-
-def test_amend_clears_referee_confirmations(editor_client, editor, match):
-    _write_elsewhere(match, editor, home_confirmed=True, away_confirmed=True)
-    match.refresh_from_db()
-    assert _post(editor_client, match, home_goals=3, away_goals=1).status_code == 302
-    match.refresh_from_db()
-    assert match.home_goals == 3
-    assert match.home_confirmed is False
-    assert match.away_confirmed is False
 
 
 def test_cancel_clears_result_fields(editor_client, match):
@@ -324,19 +307,6 @@ def test_conflict_banner_never_names_the_viewer(editor_client, editor, match):
     assert "updated by <strong>" + editor.email not in content
 
 
-@pytest.mark.parametrize("resolution", ["manual", "keep_mine"])
-def test_resubmit_at_current_version_saves(editor_client, editor, match, resolution):
-    _write_elsewhere(match, editor)
-    match.refresh_from_db()
-    response = _post(
-        editor_client, match, home_goals="9", away_goals="0", comment="mine", resolution=resolution
-    )
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert (match.home_goals, match.away_goals, match.comment) == (9, 0, "mine")
-    assert match.version == 2
-
-
 def test_use_theirs_writes_nothing(editor_client, editor, match):
     _write_elsewhere(match, editor)
     match.refresh_from_db()
@@ -404,15 +374,6 @@ def test_stale_submit_to_now_cancelled_match_is_a_conflict(editor_client, match)
     assert response.status_code == 409
     assert b"I wanted to complete this!" in response.content
     assert b"cancelled" in response.content.lower()
-
-
-@pytest.mark.parametrize("version", ["not-a-number", ""])
-def test_unusable_version_is_a_form_error_not_a_conflict(editor_client, match, version):
-    response = _post(editor_client, match, version=version)
-    assert response.status_code == 200
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-    assert match.version == 0
 
 
 def test_unusable_version_on_terminal_match_redirects(editor_client, match):

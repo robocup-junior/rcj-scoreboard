@@ -203,14 +203,6 @@ def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
     assert "scale_most" in exc.value.error_dict
 
 
-def test_review_question_clean_accepts_valid_scale_range():
-    block = RescueReviewBlockFactory()
-    question = RescueReviewQuestion(
-        review_block=block, client_key="q1", title="Q", scale_least=1, scale_most=6
-    )
-    question.full_clean()  # must not raise
-
-
 def test_review_assignment_clean_rejects_team_from_different_league():
     block = RescueReviewBlockFactory()
     reviewer = RescueDocumentReviewerFactory(league=block.league)

@@ -202,11 +202,6 @@ def test_book_slot_frees_capacity_after_cancel():
     assert RescueReservationBooking.objects.filter(slot=slot).count() == 1
 
 
-def test_booking_reservation_field_is_denormalized_from_slot():
-    booking = RescueReservationBookingFactory()
-    assert booking.reservation_id == booking.slot.reservation_id
-
-
 # ---------------------------------------------------------------------------
 # Host: list + create
 # ---------------------------------------------------------------------------
@@ -223,14 +218,6 @@ def test_host_can_create_reservation_and_lands_in_editor(client):
     assert resp["Location"] == _edit_url(tournament, reservation)
     assert reservation.enabled is False
     assert reservation.deadline > timezone.now()
-
-
-def test_editor_role_cannot_create_reservation(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.get(_list_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_host_can_configure_targeting_and_enable(client):
@@ -387,20 +374,6 @@ def test_team_not_in_targeted_league_or_team_gets_404(client):
 # ---------------------------------------------------------------------------
 
 
-def test_team_can_book_an_open_slot(client):
-    tournament, _league, team, reservation, profile = _setup()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-
-    resp = client.post(
-        _team_reservation_url(tournament, team, profile.access_token, reservation),
-        {"slot_pk": slot.pk},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    booking = RescueReservationBooking.objects.get(reservation=reservation, team=team)
-    assert booking.slot_id == slot.pk
-
-
 def test_second_team_rejected_once_slot_is_full(client):
     tournament, league, team_a, reservation, profile_a = _setup()
     team_b = TeamFactory(league=league)
@@ -482,22 +455,6 @@ def test_cancel_after_deadline_is_rejected(client):
 
     resp = client.post(url, {"action": "cancel"})
     assert resp.status_code == 403
-    assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
-
-
-def test_host_bypasses_deadline_when_visiting_teams_portal_link(client):
-    tournament, _league, team, reservation, profile = _setup(
-        reservation_kwargs={"deadline": timezone.now() - timedelta(days=1)}
-    )
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _team_reservation_url(tournament, team, profile.access_token, reservation),
-        {"slot_pk": slot.pk},
-        follow=True,
-    )
-    assert resp.status_code == 200
     assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
 
 

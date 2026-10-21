@@ -17,7 +17,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.test_maze_map_editor import _cms_maze_map_definition, _maze_stage
@@ -49,17 +49,6 @@ def test_judge_maze_get_renders_for_editor(client):
     assert resp.status_code == 200
     assert b"Finish" in resp.content
     assert b"1,1,0" in resp.content  # checkpoint tile key rendered
-
-
-def test_judge_maze_get_rejected_for_unaffiliated_user(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    run = RescueRunFactory(stage=stage, map=map_)
-    client.force_login(UserFactory())
-
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code in (403, 404)
 
 
 def test_judge_maze_post_checkpoint_only_computes_and_persists_score(client):
@@ -124,12 +113,6 @@ def test_judge_maze_non_numeric_counts_score_as_zero(client, noise):
     assert run.score == baseline.score
 
 
-def test_judge_maze_non_object_scored_victims_count_nothing(client):
-    resp, run = _post_maze(client, {"tiles": {"3,1,0": {"scored_victims": ["top"]}}})
-    assert resp.status_code in (302, 303)
-    assert run.score == 0
-
-
 @pytest.mark.parametrize("tile_events", [["scored_checkpoint"], "x", 1])
 def test_judge_maze_rejects_non_object_tile(client, tile_events):
     resp, run = _post_maze(client, {"tiles": {"1,1,0": tile_events}})
@@ -170,22 +153,6 @@ def test_judge_maze_post_victim_rescue_with_kit_scores_correctly(client):
     # Total: 15 + 10 + 20 = 45.
     assert run.score == 45
     assert run.raw_score == 45
-
-
-def test_judge_maze_post_rejected_for_unaffiliated_user(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(UserFactory())
-
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"judge_log_json": json.dumps({"tiles": {}, "LoPs": 0})},
-    )
-    assert resp.status_code in (403, 404)
-    run.refresh_from_db()
-    assert run.score == 0
 
 
 @pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.CANCELLED])

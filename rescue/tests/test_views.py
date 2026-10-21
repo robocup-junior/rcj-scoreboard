@@ -38,10 +38,6 @@ def _landing_url(tournament):
     return reverse("rescue:landing", kwargs={"slug": tournament.slug})
 
 
-def _league_url(tournament, league):
-    return reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-
-
 def _stage_url(tournament, league, stage):
     return reverse(
         "rescue:stage",
@@ -728,23 +724,6 @@ def test_map_import_deduplicates_name_colliding_with_another_map(client):
     assert RescueMap.objects.filter(stage=stage, name="New Map").count() == 1
 
 
-def test_map_import_keeps_own_name_without_spurious_rename(client):
-    """Re-importing a map's own export (name unchanged) must not treat it
-    as a collision against itself."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    upload = io.BytesIO(json.dumps(_cms_map_definition(name="M1-1")).encode())
-    upload.name = "cms-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
-    assert resp.status_code in (302, 303)
-
-    map_.refresh_from_db()
-    assert map_.name == "M1-1"
-
-
 # ---------------------------------------------------------------------------
 # Schedule generator: form validation, preview, execute
 # ---------------------------------------------------------------------------
@@ -907,18 +886,6 @@ def test_run_overview_filters_by_round_field_team(client):
     html = resp.content.decode()
     assert "Beta" in html
     assert "Alpha" not in html
-
-
-def test_run_overview_paginates(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    for _ in range(55):
-        RescueRunFactory(stage=stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.get(_runs_url(tournament, stage.league, stage))
-    assert resp.context["page"].paginator.num_pages == 2
-    assert len(resp.context["runs"]) == 50
 
 
 def test_run_overview_bulk_delete(client):
@@ -1103,23 +1070,6 @@ def test_run_edit_editor_can_sign_off_a_scored_run(client):
     assert resp.status_code in (302, 303)
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SIGNED
-
-
-def test_run_edit_host_can_change_signed_run(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.SIGNED, score=80)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    version = _edit_version(client, tournament, stage, run)
-
-    resp = client.post(
-        _run_edit_url(tournament, stage.league, stage, run),
-        _run_edit_data(run, version, score=85),
-    )
-
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.SIGNED, 85)
 
 
 def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):

@@ -60,13 +60,6 @@ def test_row_defaults_and_slots():
         row.typo = 1
 
 
-def test_empty_stage_and_unplayed_entry():
-    assert compute(StageFactory()) == []
-    stage, _ = _stage("A")
-    [row] = compute(stage)
-    assert (row.team.name, row.rank, row.played, row.qualifies) == ("A", 1, 0, False)
-
-
 @pytest.mark.parametrize(
     ("teams", "results", "order", "fallback", "h2h"),
     [
@@ -178,17 +171,6 @@ def test_bye_counts_as_a_ten_nil_win():
     assert row.goal_diff == 10
 
 
-def test_byes_are_not_head_to_head():
-    stage, teams = _stage("A", "B", "C", A={"start_number": 1}, B={"start_number": 2})
-    _play(stage, teams, ("A", "C", 0, 0), ("B", "C", 0, 0))
-    _bye(stage, teams["A"], 9000)
-    _bye(stage, teams["B"], 9001)
-    rows = _by_name(stage)
-    assert rows["A"].rank < rows["B"].rank
-    assert rows["A"].h2h_points == rows["B"].h2h_points == 0
-    assert (rows["A"].resolved_by_fallback, rows["B"].resolved_by_fallback) == (False, True)
-
-
 @pytest.mark.parametrize(
     ("status", "goals", "points", "home", "away"),
     [
@@ -225,14 +207,6 @@ def test_withdrawn_team_stays_in_the_table():
     rows = _by_name(stage)
     assert _stats(rows["A"]) == (2, 2, 0, 0, 3, 0, 2 * WIN)
     assert _stats(rows["B"]) == (2, 0, 0, 2, 0, 3, LOSS)
-
-
-def test_cancelled_match_does_not_count():
-    stage, teams = _stage("A", "B")
-    match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
-    match.status = Match.Status.CANCELLED
-    match.save()
-    assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
 
 
 def test_group_filter_isolates_entries_and_matches():

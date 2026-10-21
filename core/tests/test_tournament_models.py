@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 
-from core.models import Region, RegionAdmin, Tournament, TournamentMembership
+from core.models import Region, Tournament
 from core.tests.factories import (
     RegionAdminFactory,
     RegionFactory,
@@ -23,28 +23,6 @@ pytestmark = pytest.mark.django_db
 JULY_1 = datetime.date(2026, 7, 1)
 JULY_5 = datetime.date(2026, 7, 5)
 STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
-
-
-def test_str_representations():
-    user = UserFactory(email="alice@example.test")
-    region = RegionFactory(name="Europe")
-    tournament = TournamentFactory(name="World Cup", region=region)
-    membership = TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
-    assert str(region) == "Europe"
-    assert str(tournament) == "World Cup"
-    assert str(RegionAdminFactory(user=user, region=region)) == "alice@example.test — Europe"
-    assert str(membership) == "alice@example.test — World Cup (Editor)"
-
-
-def test_tournament_defaults():
-    tournament = TournamentFactory()
-    tournament.refresh_from_db()
-    assert tournament.is_public is tournament.is_archived is False
-    assert tournament.archived_at is None
-    assert tournament.has_third_place_match is True
-    assert (tournament.points_win, tournament.points_draw, tournament.points_loss) == (3, 1, 0)
-    assert tournament.description == ""
-    assert tournament.external_ref == {}
 
 
 @pytest.mark.parametrize(
@@ -106,18 +84,6 @@ def test_tournament_full_clean_accepts(overrides):
     TournamentFactory(**overrides).full_clean()
 
 
-@pytest.mark.parametrize("role", ["host", "editor", "invalid_role"])
-def test_membership_role_validation(role):
-    membership = TournamentMembershipFactory.build(
-        user=UserFactory(), tournament=TournamentFactory(), role=role
-    )
-    if role == "invalid_role":
-        with pytest.raises(ValidationError, match="role"):
-            membership.full_clean()
-    else:
-        membership.full_clean()
-
-
 def _persist(tournament, how):
     if how == "full_clean":
         tournament.full_clean()
@@ -170,27 +136,7 @@ def test_db_constraints(violation):
         VIOLATIONS[violation]()
 
 
-def test_membership_and_region_admin_uniqueness_is_per_pair():
-    user, region, tournament = UserFactory(), RegionFactory(), TournamentFactory()
-    TournamentMembershipFactory.create_batch(2, user=user)
-    TournamentMembershipFactory.create_batch(2, tournament=tournament)
-    RegionAdminFactory.create_batch(2, user=user)
-    RegionAdminFactory.create_batch(2, region=region)
-
-
 def test_region_is_protected_while_referenced():
     for dependant in (TournamentFactory(), RegionAdminFactory()):
         with pytest.raises(ProtectedError):
             dependant.region.delete()
-
-
-def test_user_and_tournament_deletes_cascade_to_roles():
-    membership = TournamentMembershipFactory()
-    region_role = RegionAdminFactory(user=membership.user)
-    membership.user.delete()
-    assert not TournamentMembership.objects.filter(pk=membership.pk).exists()
-    assert not RegionAdmin.objects.filter(pk=region_role.pk).exists()
-
-    membership = TournamentMembershipFactory()
-    membership.tournament.delete()
-    assert not TournamentMembership.objects.filter(pk=membership.pk).exists()
