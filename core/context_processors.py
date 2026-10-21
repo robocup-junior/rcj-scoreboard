@@ -44,7 +44,6 @@ _EMPTY_NAV = {
 # A rescue stage page is worth linking for these (maps, runs, schedule, scoring, setup).
 _RESCUE_STAGE_CAPS = frozenset(
     {
-        Cap.RESCUE_MAPS_VIEW_READY,
         Cap.SCHEDULE_VIEW,
         Cap.RESULTS_ENTER,
         Cap.LEAGUE_CONFIGURE,

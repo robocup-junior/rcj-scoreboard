@@ -1192,7 +1192,7 @@ def test_portal_home_hides_document_card_when_no_config(client):
 # ---------------------------------------------------------------------------
 
 
-def test_admin_hub_editor_forbidden(client):
+def test_admin_hub_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     client.force_login(_staff(tournament, "rescue.judge"))
 
@@ -1347,7 +1347,7 @@ def test_reviewer_roster_toggle_revokes_existing_reviewer(client):
     assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
 
 
-def test_reviewer_roster_editor_forbidden(client):
+def test_reviewer_roster_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
@@ -1356,7 +1356,7 @@ def test_reviewer_roster_editor_forbidden(client):
     assert resp.status_code == 403
 
 
-def test_reviewer_roster_editor_forbidden_post_toggle(client):
+def test_reviewer_roster_judge_forbidden_post_toggle(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     member = _staff(tournament, "rescue.judge")

@@ -8,7 +8,7 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from core.actions import SessionReportMixin, StageReportView
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage, StageEntry
 from core.roles import Cap
 from soccer import standings
@@ -144,7 +144,7 @@ class _AdvanceReport:
 _REPORT_PREFIX = "advance_report_"
 
 
-class AdvancePreviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+class AdvancePreviewView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/preview.html"
     required_caps = Cap.SCHEDULE_EDIT
 
@@ -154,7 +154,9 @@ class AdvancePreviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         return super().get_context_data(state=state, confirmed_cut_token=token, **kwargs)
 
 
-class AdvanceConfirmView(CapabilityRequiredMixin, StageScopedMixin, SessionReportMixin, View):
+class AdvanceConfirmView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, View
+):
     http_method_names = ["post", "options"]
     session_key_prefix = _REPORT_PREFIX
     required_caps = Cap.SCHEDULE_EDIT

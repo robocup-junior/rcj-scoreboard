@@ -329,7 +329,7 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
-def test_assignment_view_editor_forbidden(client):
+def test_assignment_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
@@ -438,7 +438,7 @@ def test_status_post_no_pending_work_sends_no_email_shows_info(client):
     assert any("no pending reviews" in m for m in _messages(resp))
 
 
-def test_status_view_editor_forbidden(client):
+def test_status_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
@@ -586,7 +586,7 @@ def test_form_host_sees_everything_regardless_of_assignment_state(client):
     assert [row["question"] for row in resp.context["questions"]] == [question]
 
 
-def test_queue_editor_without_reviewer_grant_forbidden(client):
+def test_queue_judge_without_reviewer_grant_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
@@ -1012,7 +1012,7 @@ def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
     assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
 
 
-def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, tmp_path):
+def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, _other, document_file = _file_access_setup()
     url = _file_url(tournament, league, team, document_file)

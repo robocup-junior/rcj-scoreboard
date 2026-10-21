@@ -608,30 +608,6 @@ class TestModules:
         assert inspector_client.post(url).status_code == 302
         assert not Module.objects.exists()
 
-    def test_one_league_inspector_reads_but_cannot_change_the_registry(self, client, league, team):
-        tournament = league.tournament
-        module = ModuleFactory(tournament=tournament, mac_address=MAC)
-        user = UserFactory()
-        StaffGrant.objects.create(
-            user=user, tournament=tournament, role="soccer.inspector", league=league
-        )
-        client.force_login(user)
-        listing = client.get(modules_url(tournament))
-        assert listing.status_code == 200
-        assert "Register a module" not in html(listing)
-        edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
-        delete = modules_url(tournament, name="soccer:inspection_module_delete", pk=module.pk)
-        assert edit not in html(listing)
-        assert (
-            client.post(modules_url(tournament), {"mac_address": "AA:AA:AA:AA:AA:AA"}).status_code
-            == 403
-        )
-        assert client.get(edit).status_code == 403
-        assert client.post(edit, {"mac_address": MAC, "module_type": "comm"}).status_code == 403
-        assert client.post(delete).status_code == 403
-        assert Module.objects.filter(pk=module.pk).exists()
-        assert Module.objects.count() == 1
-
 
 class TestPageWiring:
     """Server-rendered hooks the progressive-enhancement scripts need."""

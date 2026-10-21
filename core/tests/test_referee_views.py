@@ -298,9 +298,7 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     assert "Lovelace" in detail and "Lovelace" in listing
 
 
-@pytest.mark.parametrize(
-    "role, sees", [("soccer.referee_coordinator", True), ("soccer.scorekeeper", False)]
-)
+@pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.scorekeeper", False)])
 def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
     from core.models import StaffGrant
     from core.tests.factories import UserFactory

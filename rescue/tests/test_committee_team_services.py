@@ -365,7 +365,12 @@ def test_landing_and_league_pages_link_the_three_areas_for_the_committee_only(cl
     assert all(link in html for link in links)
     assert links[2] in client.get(league).content.decode()
 
-    for role in ("rescue.judge", "rescue.map_designer", "soccer.committee"):
+    for role in ("rescue.judge", "soccer.committee"):
         client.force_login(_staff(world["tournament"], role))
         html = client.get(landing).content.decode()
         assert not any(link in html for link in links), role
+
+    client.force_login(_staff(world["tournament"], "soccer.committee"))
+    html = client.get(landing).content.decode()
+    assert reverse("rescue:rounds", kwargs=_kw(world)) not in html
+    assert reverse("rescue:fields", kwargs=_kw(world)) not in html

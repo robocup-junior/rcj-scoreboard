@@ -8,7 +8,7 @@ from django.template.defaultfilters import pluralize
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
 
 OK = "ok"
@@ -72,7 +72,7 @@ def match_count(n: int) -> str:
     return f"{n} match{pluralize(n, 'es')}"
 
 
-class StageActionView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -135,7 +135,9 @@ class SessionReportMixin:
         return report_cls(**payload) if payload else None
 
 
-class StageReportView(CapabilityRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+class StageReportView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, TemplateView
+):
     """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
 
     required_caps = Cap.SCHEDULE_EDIT

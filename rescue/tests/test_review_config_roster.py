@@ -260,7 +260,7 @@ def test_review_config_failed_raw_editor_save_stays_in_raw_editor(client):
     assert html.unescape(textarea) == "\n" + blocks_json
 
 
-def test_review_config_editor_forbidden(client):
+def test_review_config_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))
@@ -269,7 +269,7 @@ def test_review_config_editor_forbidden(client):
     assert resp.status_code == 403
 
 
-def test_review_config_editor_forbidden_post(client):
+def test_review_config_judge_forbidden_post(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
     client.force_login(_staff(tournament, "rescue.judge"))

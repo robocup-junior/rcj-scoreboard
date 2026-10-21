@@ -14,21 +14,19 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Maps{% endblock %}
 
 {% block tournament_content %}
-{% if "rescue.maps.edit" in caps %}
-  {% include "_error_summary.html" with form=create_form %}
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">Create a new map</div>
-    </div>
-    <form method="post" class="panel-body d-flex gap-2 align-items-end" novalidate>
-      {% csrf_token %}
-      <div class="flex-grow-1">
-        {% include "tournament/_form_field.html" with field=create_form.name %}
-      </div>
-      <button type="submit" class="btn btn-primary">Create &amp; open editor</button>
-    </form>
+{% include "_error_summary.html" with form=create_form %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Create a new map</div>
   </div>
-{% endif %}
+  <form method="post" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    <div class="flex-grow-1">
+      {% include "tournament/_form_field.html" with field=create_form.name %}
+    </div>
+    <button type="submit" class="btn btn-primary">Create &amp; open editor</button>
+  </form>
+</div>
 
 <div class="panel">
   <div class="panel-head">
@@ -37,7 +35,7 @@
       {% if ready_count %}
         <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
       {% endif %}
-      {% if "rescue.maps.view_drafts" in caps and ready_count < maps|length %}
+      {% if ready_count < maps|length %}
         <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?drafts=1">PDF with drafts</a>
       {% endif %}
     </div>
@@ -57,13 +55,11 @@
               <td>{% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</td>
               <td>{{ map.run_count }}</td>
               <td class="stack-actions" style="text-align:right">
-                <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">{% if "rescue.maps.edit" in caps %}Edit{% else %}Open{% endif %}</a>
-                {% if "rescue.maps.edit" in caps %}
-                  <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                  </form>
-                {% endif %}
+                <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Edit</a>
+                <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
               </td>
             </tr>
           {% endfor %}

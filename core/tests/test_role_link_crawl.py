@@ -64,15 +64,10 @@ def world():
     return {"tournament": tournament, "so": so, "rl": rl, "match": match}
 
 
-def _grant(role, league_key=None):
+def _grant(role):
     def make(world):
         user = UserFactory()
-        StaffGrant.objects.create(
-            user=user,
-            tournament=world["tournament"],
-            role=role,
-            league=world[league_key] if league_key else None,
-        )
+        StaffGrant.objects.create(user=user, tournament=world["tournament"], role=role)
         return user
 
     return make
@@ -107,12 +102,9 @@ def _referee(world):
 CALLERS = {
     "rescue.committee": _grant("rescue.committee"),
     "rescue.judge": _grant("rescue.judge"),
-    "rescue.field_builder": _grant("rescue.field_builder"),
-    "rescue.map_designer": _grant("rescue.map_designer", "rl"),
     "soccer.committee": _grant("soccer.committee"),
     "soccer.scorekeeper": _grant("soccer.scorekeeper"),
-    "soccer.referee_coordinator": _grant("soccer.referee_coordinator"),
-    "soccer.inspector": _grant("soccer.inspector", "so"),
+    "soccer.inspector": _grant("soccer.inspector"),
     "reviewer": _reviewer,
     "referee": _referee,
     "host": _membership(TournamentMembership.Role.HOST),

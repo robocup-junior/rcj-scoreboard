@@ -9,8 +9,8 @@ House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-j
 
 ## What it does
 
-A tournament Host configures everything; Editors (scorekeepers) run the
-event day-to-day:
+A tournament Host configures everything and hands out staff roles (committees,
+scorekeepers, inspectors, reviewers) who run the event day-to-day:
 
 - **Tournaments, leagues, stages** — Region → Tournament → League
   (Soccer Infrared / Vision, Entry 1:1 Standard Kit / Infrared) →
@@ -31,8 +31,10 @@ event day-to-day:
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
 - **Auth & audit** — passwordless magic-link login
-  ([django-sesame](https://github.com/aaugustin/django-sesame)), role
-  matrix (Site admin / Region admin / Host / Editor), and
+  ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
+  admins and tournament hosts, plus six hardcoded staff roles granted per
+  tournament (Rescue committee, judge and document reviewer; Soccer committee,
+  scorekeeper and robot inspector), and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 

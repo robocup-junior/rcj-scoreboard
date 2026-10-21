@@ -23,9 +23,6 @@ from core.roles import Cap, Sport
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.models import Referee
 
-# The referee roster serves every soccer league: one-league grants don't change it.
-_ROSTER_CAPS = frozenset({Cap.REFEREES_MANAGE})
-
 
 def _full_name(referee) -> str:
     return f"{referee.first_name} {referee.last_name}"
@@ -33,7 +30,6 @@ def _full_name(referee) -> str:
 
 class _RefereeScopedMixin(TournamentScopedMixin):
     capability_sport = Sport.SOCCER
-    tournament_wide_caps = _ROSTER_CAPS
 
     @cached_property
     def referee(self) -> Referee:
@@ -46,7 +42,6 @@ class _RefereeScopedMixin(TournamentScopedMixin):
 
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
     capability_sport = Sport.SOCCER
-    tournament_wide_caps = _ROSTER_CAPS
     template_name = "referee/list.html"
     context_object_name = "referees"
 
@@ -71,7 +66,7 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
         # Availability is private: roster managers and the referee themself only (#198).
-        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER, sport_wide=True)
+        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
         ctx["can_see_availability"] = manages or (
             self.request.user.is_authenticated and referee.user_id == self.request.user.pk
         )
@@ -125,7 +120,6 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
     form_class = RefereeForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    tournament_wide_caps = _ROSTER_CAPS
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
@@ -162,7 +156,6 @@ class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
 class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    tournament_wide_caps = _ROSTER_CAPS
     protected_message = (
         "This referee cannot be deleted because they are assigned to one or more "
         "matches. Remove those assignments first."
@@ -195,7 +188,6 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
 class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
-    tournament_wide_caps = _ROSTER_CAPS
     pk_url_kwarg = "aid"
     context_object_name = "window"
 

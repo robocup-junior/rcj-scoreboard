@@ -19,17 +19,6 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 ("role", models.CharField(max_length=40)),
-                (
-                    "subleague",
-                    models.CharField(
-                        blank=True,
-                        help_text=(
-                            "Rescue sub-league group (core.roles.RESCUE_GROUPS); "
-                            "only without a league."
-                        ),
-                        max_length=16,
-                    ),
-                ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 (
                     "granted_by",
@@ -39,17 +28,6 @@ class Migration(migrations.Migration):
                         on_delete=django.db.models.deletion.SET_NULL,
                         related_name="+",
                         to=settings.AUTH_USER_MODEL,
-                    ),
-                ),
-                (
-                    "league",
-                    models.ForeignKey(
-                        blank=True,
-                        help_text="Empty: every league of the role's sport (or of ``subleague``).",
-                        null=True,
-                        on_delete=django.db.models.deletion.CASCADE,
-                        related_name="staff_grants",
-                        to="core.league",
                     ),
                 ),
                 (
@@ -72,34 +50,8 @@ class Migration(migrations.Migration):
             options={
                 "constraints": [
                     models.UniqueConstraint(
-                        condition=models.Q(("league__isnull", False)),
-                        fields=("user", "tournament", "role", "league"),
-                        name="core_staffgrant_league_uniq",
-                    ),
-                    models.UniqueConstraint(
-                        condition=models.Q(("league__isnull", True)),
-                        fields=("user", "tournament", "role", "subleague"),
-                        name="core_staffgrant_sport_uniq",
-                    ),
-                    models.CheckConstraint(
-                        condition=models.Q(
-                            ("league__isnull", True), ("subleague", ""), _connector="OR"
-                        ),
-                        name="core_staffgrant_league_or_subleague",
-                    ),
-                    models.CheckConstraint(
-                        condition=models.Q(
-                            models.Q(
-                                (
-                                    "role__in",
-                                    ("rescue.committee", "rescue.reviewer", "soccer.committee"),
-                                ),
-                                _negated=True,
-                            ),
-                            models.Q(("league__isnull", True), ("subleague", "")),
-                            _connector="OR",
-                        ),
-                        name="core_staffgrant_whole_sport_roles",
+                        fields=("user", "tournament", "role"),
+                        name="core_staffgrant_user_tournament_role_uniq",
                     ),
                 ],
             },

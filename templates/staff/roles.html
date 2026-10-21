@@ -4,8 +4,8 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-1">Users &amp; roles</h2>
 <p class="text-muted mb-3">
-  Roles are fixed. Each one belongs to Rescue or Soccer. Committees and the document reviewer cover all of Rescue or all of Soccer; other rescue roles can also cover one rescue sub-league (Line, Maze or Simulation), other soccer roles one soccer league.
-  {% if not is_host %}As a committee member you can grant your sport's other roles within your own scope.{% endif %}
+  Roles are fixed. Each one belongs to Rescue or Soccer and covers all of it, including leagues created later.
+  {% if not is_host %}As a committee member you can grant your sport's other roles.{% endif %}
 </p>
 
 <section class="card mb-4">
@@ -28,7 +28,7 @@
                  placeholder="name@example.org" autocomplete="off" aria-label="Email of someone else">
         </div>
         <div class="col-md-5">
-          <label class="form-label" for="staff-assignment">Role and scope</label>
+          <label class="form-label" for="staff-assignment">Role</label>
           <select class="form-select" id="staff-assignment" name="assignment" required>
             <option value="">Choose…</option>
             {% for group, options in option_groups %}
@@ -67,7 +67,7 @@
 {% if grant_rows %}
   <div class="row g-2 mb-2" id="staff-filter" role="search" aria-label="Filter staff roles">
     <div class="col-md-6">
-      <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email, role or scope" aria-label="Filter by email, role or scope">
+      <input class="form-control" type="search" id="staff-filter-text" placeholder="Filter by email or role" aria-label="Filter by email or role">
     </div>
     <div class="col-md-3">
       <select class="form-select" id="staff-filter-sport" aria-label="League">
@@ -89,7 +89,6 @@
         <th scope="col">Person</th>
         <th scope="col">Role</th>
         <th scope="col">League</th>
-        <th scope="col">Scope</th>
         <th scope="col">Granted by</th>
         <th scope="col" class="text-end">Actions</th>
       </tr>
@@ -98,9 +97,8 @@
       {% for row in grant_rows %}
         <tr data-sport="{{ row.role.sport }}" data-role="{{ row.role.label }}">
           <td class="stack-title">{{ row.user.email }}</td>
-          <td data-label="Role">{{ row.role.label }}</td>
+          <td data-label="Role">{{ row.role.label }}{% if row.league %} <span class="text-muted">· {{ row.league.abbrev }}</span>{% endif %}</td>
           <td data-label="League">{{ row.role.sport|title }}</td>
-          <td data-label="Scope">{{ row.scope }}</td>
           <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if row.can_revoke %}
@@ -197,7 +195,7 @@
               <dt>{{ entry.role.label }}</dt>
               <dd class="mb-2">
                 <div>{{ entry.role.summary }}</div>
-                <div class="small text-muted">{{ entry.caps|join:" · " }}</div>
+                {% if entry.caps %}<div class="small text-muted">{{ entry.caps|join:" · " }}</div>{% endif %}
               </dd>
             {% endfor %}
           </dl>

@@ -11,7 +11,12 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, StageScopedMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    SoccerStageMixin,
+    StageScopedMixin,
+)
 from core.models import League, Stage
 from core.roles import Cap
 from core.views.league import _fixture_summaries, next_stage_ready
@@ -41,15 +46,6 @@ class _SoccerLeagueMixin:
         if league.league_type != League.Type.SOCCER:
             raise Http404
         return league
-
-
-class _SoccerStageMixin:
-    @cached_property
-    def stage(self):
-        stage = super().stage
-        if stage.league_app != "soccer":
-            raise Http404
-        return stage
 
 
 class _StageFormMixin(FormPageMixin):
@@ -119,7 +115,7 @@ class _NextStageMixin:
 
 class StageCreateNextView(
     CapabilityRequiredMixin,
-    _SoccerStageMixin,
+    SoccerStageMixin,
     StageScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
@@ -161,7 +157,7 @@ class StageCreateNextView(
 
 
 class StageUpdateView(
-    CapabilityRequiredMixin, _SoccerStageMixin, StageScopedMixin, _StageFormMixin, UpdateView
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, _StageFormMixin, UpdateView
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
 
@@ -173,7 +169,7 @@ class StageUpdateView(
 
 
 class StageDeleteView(
-    CapabilityRequiredMixin, _SoccerStageMixin, StageScopedMixin, ConfirmDeleteView
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, ConfirmDeleteView
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Delete stage"

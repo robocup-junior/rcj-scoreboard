@@ -22,7 +22,6 @@
 <div
   data-map-editor
   data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"
-  {% if not can_edit_map %}data-readonly{% endif %}
 >
   {{ map_definition|json_script:"map-definition-data" }}
 
@@ -41,22 +40,18 @@
           <label class="map-editor-check">{{ form.is_finished }} Finished</label>
         </div>
         <div class="map-editor-actions">
-          {% if can_edit_map %}
-            <button type="button" class="btn btn-sm" data-map-undo>Undo</button>
-            <button type="button" class="btn btn-sm" data-map-redo>Redo</button>
-            <button type="button" class="btn btn-sm" data-map-copy>Copy</button>
-            <button type="button" class="btn btn-sm" data-map-cut>Cut</button>
-            <button type="button" class="btn btn-sm" data-map-paste>Paste</button>
-            <button type="button" class="btn btn-sm" data-map-rotate>Rotate selection</button>
-            <button type="button" class="btn btn-sm btn-danger" data-map-delete>Delete selection</button>
-          {% endif %}
+          <button type="button" class="btn btn-sm" data-map-undo>Undo</button>
+          <button type="button" class="btn btn-sm" data-map-redo>Redo</button>
+          <button type="button" class="btn btn-sm" data-map-copy>Copy</button>
+          <button type="button" class="btn btn-sm" data-map-cut>Cut</button>
+          <button type="button" class="btn btn-sm" data-map-paste>Paste</button>
+          <button type="button" class="btn btn-sm" data-map-rotate>Rotate selection</button>
+          <button type="button" class="btn btn-sm btn-danger" data-map-delete>Delete selection</button>
           <button type="button" class="btn btn-sm" data-map-maxscore>Max score</button>
           <button type="button" class="btn btn-sm" data-map-png>PNG</button>
-          {% if can_edit_map %}
-            <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-            {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-            <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
-          {% endif %}
+          <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
+          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
         </div>
       </div>
 
@@ -77,18 +72,16 @@
           <div class="map-editor-grid" data-map-grid></div>
         </section>
 
-        {% if can_edit_map %}
-          <aside class="map-editor-palette">
-            <div class="panel-title mb-2">Line tile set</div>
-            <input class="form-control form-control-sm mb-2" type="search" placeholder="Search tiles" data-map-tile-search>
-            <div class="map-editor-palette-grid" data-map-palette></div>
-            <p class="map-editor-hint">
-              Click a palette tile, then click a cell. Click the same tile again to rotate.
-              Ctrl/Cmd-click cells to select; right-click a placed tile for obstacles,
-              speed bumps, checkpoint, starts, and floor transitions.
-            </p>
-          </aside>
-        {% endif %}
+        <aside class="map-editor-palette">
+          <div class="panel-title mb-2">Line tile set</div>
+          <input class="form-control form-control-sm mb-2" type="search" placeholder="Search tiles" data-map-tile-search>
+          <div class="map-editor-palette-grid" data-map-palette></div>
+          <p class="map-editor-hint">
+            Click a palette tile, then click a cell. Click the same tile again to rotate.
+            Ctrl/Cmd-click cells to select; right-click a placed tile for obstacles,
+            speed bumps, checkpoint, starts, and floor transitions.
+          </p>
+        </aside>
       </div>
     </div>
 
@@ -96,16 +89,14 @@
   </form>
 </div>
 
-{% if can_edit_map %}
-  <div class="panel mt-3">
-    <div class="panel-head"><div class="panel-title">Import JSON</div></div>
-    <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
-      {% csrf_token %}
-      {{ import_form.file }}
-      <button type="submit" class="btn">Import &amp; overwrite</button>
-    </form>
-  </div>
-{% endif %}
+<div class="panel mt-3">
+  <div class="panel-head"><div class="panel-title">Import JSON</div></div>
+  <form method="post" action="{% url 'rescue:stage_map_import' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    {{ import_form.file }}
+    <button type="submit" class="btn">Import &amp; overwrite</button>
+  </form>
+</div>
 
 {% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_map_editor.js' %}"></script>

@@ -2,7 +2,7 @@
 
 from django.views.generic import TemplateView
 
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
@@ -83,7 +83,7 @@ def _row(match):
     }
 
 
-class StageProgressView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
+class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
     required_caps = Cap.SCHEDULE_VIEW
 

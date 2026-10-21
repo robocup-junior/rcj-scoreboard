@@ -1,7 +1,6 @@
 """Tournament permission predicates and composable (unordered) visibility querysets."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
@@ -16,8 +15,6 @@ from core.models import (
     User,
 )
 from core.roles import (
-    RESCUE_GROUP_OF,
-    RESCUE_GROUPS,
     REVIEWER_ROLE,
     ROLES,
     WORK_CAPS,
@@ -121,38 +118,19 @@ class StaffSnapshot:
     """
 
     everything: bool = False  # site admin, region admin or host
-    # (role key, league id or None, rescue sub-league group or "")
-    grants: tuple[tuple[str, int | None, str], ...] = ()
+    grants: frozenset[str] = frozenset()  # role keys
     reviewed: frozenset[int] = frozenset()  # league ids with a RescueDocumentReviewer row
-    league_groups: Mapping[int, str] = field(default_factory=dict)  # league id -> group
 
-    def caps(
-        self, league: League | None = None, sport: str | None = None, *, sport_wide: bool = False
-    ) -> frozenset[Cap]:
-        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all).
-
-        ``sport_wide`` counts only grants covering every league of the sport: the rule for
-        tournament-wide objects (rescue rounds and fields, the referee roster), which a
-        narrower grant must not change for the other leagues.
-        """
+    def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
+        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
         if self.everything:
             return frozenset(Cap)
         if league is not None:
             sport = league.league_type
         caps: set[Cap] = set()
-        for role_key, league_id, group in self.grants:
+        for role_key in self.grants:
             role = ROLES.get(role_key)
-            if role is None or (sport is not None and role.sport != sport):
-                continue
-            narrowed = league_id is not None or bool(group)
-            if sport_wide and narrowed:
-                continue
-            if (
-                league is None
-                or not narrowed
-                or league_id == league.pk
-                or (group and self.league_groups.get(league.pk) == group)
-            ):
+            if role is not None and (sport is None or role.sport == sport):
                 caps |= role.caps
         if league is not None:
             reviews = league.pk in self.reviewed
@@ -172,7 +150,7 @@ class StaffSnapshot:
         return bool(self.caps(league) & WORK_CAPS)
 
     def role_labels(self) -> list[str]:
-        keys = {role_key for role_key, *_ in self.grants}
+        keys = set(self.grants)
         if self.reviewed:
             keys.add(REVIEWER_ROLE)
         return [role.label for key, role in ROLES.items() if key in keys]
@@ -212,31 +190,12 @@ def staff_snapshot(
         )
     if is_admin or membership_role == TournamentMembership.Role.HOST:
         return _EVERYTHING
-    grants = tuple(
-        StaffGrant.objects.filter(user=user, **where).values_list("role", "league_id", "subleague")
-    )
     return StaffSnapshot(
-        grants=grants,
+        grants=frozenset(
+            StaffGrant.objects.filter(user=user, **where).values_list("role", flat=True)
+        ),
         reviewed=_reviewed_leagues(user, **where) if with_reviews else frozenset(),
-        league_groups=rescue_league_groups(**where) if any(g for *_, g in grants) else {},
     )
-
-
-def rescue_league_groups(**where) -> dict[int, str]:
-    """``{league id: sub-league group}`` for the rescue leagues of one tournament.
-
-    ``where`` is ``tournament=…`` or ``tournament__slug=…``.
-    """
-    from rescue.models import RescueLeagueConfig
-
-    where = {f"league__{key}": value for key, value in where.items()}
-    return {
-        league_id: RESCUE_GROUP_OF[subleague]
-        for league_id, subleague in RescueLeagueConfig.objects.filter(**where).values_list(
-            "league_id", "subleague"
-        )
-        if subleague in RESCUE_GROUP_OF
-    }
 
 
 def _reviewed_leagues(user: User, **where) -> frozenset[int]:
@@ -298,59 +257,12 @@ def leagues_with(user_or_token, tournament: Tournament, cap: Cap) -> QuerySet[Le
 
 
 # ---------------------------------------------------------------------------
-# Who may grant which role where (Users & roles panel).
+# Who may grant which role (Users & roles panel).
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class GrantScope:
-    """Where one grant applies: a whole sport, a rescue sub-league group or one league."""
-
-    league: League | None = None
-    group: str = ""  # core.roles.RESCUE_GROUPS key
-
-    @property
-    def value(self) -> str:
-        """Form value after ``role|``: ``*``, ``g:<group>`` or the league pk."""
-        if self.league is not None:
-            return str(self.league.pk)
-        return f"g:{self.group}" if self.group else "*"
-
-    def label(self, role: Role, group_abbrevs: dict[str, str] | None = None) -> str:
-        """``SO · Soccer Open``, ``RL, RLE · Rescue Line`` or ``All Rescue``.
-
-        ``group_abbrevs`` (from :func:`rescue_group_abbrevs`) names a sub-league's
-        leagues like a soccer league's short name; without it the sub-league stands alone.
-        """
-        if self.league is not None:
-            return f"{self.league.abbrev} · {self.league.name}"
-        if self.group:
-            name = f"Rescue {RESCUE_GROUPS[self.group]}"
-            abbrevs = (group_abbrevs or {}).get(self.group)
-            return f"{abbrevs} · {name}" if abbrevs else name
-        return f"All {role.sport.value.title()}"
-
-
-SPORT_WIDE = GrantScope()
-
-
-def rescue_group_abbrevs(
-    tournament: Tournament, groups: Mapping[int, str] | None = None
-) -> dict[str, str]:
-    """``{sub-league group: "RL, RLE"}``: the short names of each group's leagues.
-
-    ``groups`` is :func:`rescue_league_groups` when the caller already loaded it.
-    """
-    if groups is None:
-        groups = rescue_league_groups(tournament=tournament)
-    names: dict[str, list[str]] = {}
-    for league in League.objects.filter(pk__in=groups).order_by("order", "name"):
-        names.setdefault(groups[league.pk], []).append(league.abbrev)
-    return {group: ", ".join(abbrevs) for group, abbrevs in names.items()}
-
-
 def _chair_sports(user: User, tournament: Tournament) -> set[str]:
-    """Sports in which ``user`` sits on the committee (committee grants are sport-wide)."""
+    """Sports in which ``user`` sits on the committee."""
     return {
         ROLES[key].sport
         for key in StaffGrant.objects.filter(
@@ -361,57 +273,21 @@ def _chair_sports(user: User, tournament: Tournament) -> set[str]:
     }
 
 
-def can_revoke_role(user_or_token, tournament: Tournament, role_key: str) -> bool:
-    """Whether the caller may remove a grant of ``role_key``, wherever it applies.
+def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
+    """The roles the caller may grant and revoke.
 
-    Hosts and admins: any role. A committee member: the non-committee roles of their
-    sport. Independent of which leagues exist now, so a grant never gets stuck.
-    """
-    role = ROLES.get(role_key)
-    user = _resolve_principal(user_or_token)
-    if role is None or user is None:
-        return False
-    if staff_snapshot(user, tournament).everything:
-        return True
-    return not role.committee and role.sport in _chair_sports(user, tournament)
-
-
-def grantable_scopes(
-    user_or_token, tournament: Tournament, groups: Mapping[int, str] | None = None
-) -> dict[str, list[GrantScope]]:
-    """``{role_key: [GrantScope, …]}`` the caller may grant.
-
-    Hosts and admins: every role. Committee roles and the document reviewer go to the
-    whole sport only; other rescue roles to all of rescue or one sub-league present in
-    the tournament; other soccer roles to all of soccer or one soccer league.
-    A committee member (always sport-wide) grants the non-committee roles of their sport.
-    ``groups`` is :func:`rescue_league_groups` when the caller already loaded it.
+    Hosts and admins: every role. A committee member: the non-committee roles of their
+    sport.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
-        return {}
-    leagues = list(League.objects.filter(tournament=tournament).order_by("order", "name"))
-    if groups is None:
-        groups = rescue_league_groups(tournament=tournament)
-
-    def scopes_for(role: Role) -> list[GrantScope]:
-        options = [SPORT_WIDE]
-        if role.whole_sport:
-            return options
-        own = [lg for lg in leagues if lg.league_type == role.sport]
-        if role.sport == Sport.RESCUE:
-            present = {groups.get(lg.pk) for lg in own}
-            options += [GrantScope(group=g) for g in RESCUE_GROUPS if g in present]
-        if role.league_grants:
-            options += [GrantScope(league=lg) for lg in own]
-        return options
-
+        return []
     if staff_snapshot(user, tournament).everything:
-        return {key: scopes_for(role) for key, role in ROLES.items()}
-
+        return list(ROLES.values())
     chair_sports = _chair_sports(user, tournament)
-    return {
-        key: scopes_for(role)
-        for key, role in ROLES.items()
-        if role.sport in chair_sports and not role.committee
-    }
+    return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
+
+
+def can_revoke_role(user_or_token, tournament: Tournament, role_key: str) -> bool:
+    """Whether the caller may remove a grant of ``role_key``."""
+    return any(r.key == role_key for r in grantable_roles(user_or_token, tournament))

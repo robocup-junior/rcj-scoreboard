@@ -5,7 +5,7 @@ from django.core import signing
 from django.shortcuts import redirect, render
 from django.views import View
 
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
 from core.roles import Cap
 from soccer.services import (
@@ -55,7 +55,9 @@ def _deserialize_cut_snapshot(token):
     )
 
 
-class StageEntryPopulateFromSourceView(CapabilityRequiredMixin, StageScopedMixin, View):
+class StageEntryPopulateFromSourceView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View
+):
     """A tie at the cut renders a confirm page; its signed token lets the re-POST commit
     only if the cut, tied and qualifying teams are unchanged."""
 

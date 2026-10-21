@@ -154,7 +154,7 @@ def test_league_technical_challenge_scores_without_any_stage_are_empty():
 # ---------------------------------------------------------------------------
 
 
-def test_score_view_requires_editor_role(client):
+def test_score_view_requires_login(client):
     tournament = TournamentFactory(is_public=True)
     stage = _tc_stage(tournament)
     url = _stage_technical_challenge_url(tournament, stage.league, stage)
@@ -162,11 +162,11 @@ def test_score_view_requires_editor_role(client):
     assert resp.status_code == 302  # anonymous -> login redirect
 
 
-def test_score_view_renders_team_rows_for_editor(client):
+def test_score_view_renders_team_rows_for_committee(client):
     stage = _tc_stage()
     league = stage.league
     TeamFactory(league=league, name="Alpha")
-    user = _staff(league.tournament, "rescue.judge")
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.get(_stage_technical_challenge_url(league.tournament, league, stage))
@@ -176,7 +176,7 @@ def test_score_view_renders_team_rows_for_editor(client):
 
 def test_score_view_404s_for_non_technical_challenge_stage():
     stage = _run_stage()
-    user = _staff(stage.league.tournament, "rescue.judge")
+    user = _staff(stage.league.tournament, "rescue.committee")
     client = Client()
     client.force_login(user)
 
@@ -189,7 +189,7 @@ def test_score_view_saves_all_team_scores_in_one_post(client):
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
-    user = _staff(league.tournament, "rescue.judge")
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.post(
@@ -210,7 +210,7 @@ def test_score_view_update_overwrites_existing_score(client):
     league = stage.league
     team = TeamFactory(league=league)
     RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(10))
-    user = _staff(league.tournament, "rescue.judge")
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     client.post(

@@ -137,9 +137,9 @@ def _member(tournament, role):
     return user
 
 
-def _staff(tournament, role, league=None):
+def _staff(tournament, role):
     user = UserFactory()
-    StaffGrant.objects.create(user=user, tournament=tournament, role=role, league=league)
+    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
     return user
 
 
@@ -225,13 +225,6 @@ def test_host_can_add_and_delete_round(client):
     )
     assert resp.status_code in (302, 303)
     assert not RescueRound.objects.filter(pk=round_.pk).exists()
-
-
-def test_field_builder_reads_rounds_but_cannot_add_one(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_staff(tournament, "rescue.field_builder"))
-    assert client.get(_rounds_url(tournament)).status_code == 200
-    assert client.post(_rounds_url(tournament), {"name": "R9"}).status_code == 403
 
 
 def test_round_name_unique_per_tournament_surfaces_form_error(client):
@@ -321,7 +314,7 @@ def test_maps_list_shows_existing_maps(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_maps_url(tournament, stage.league, stage))
     assert b"M1-1" in resp.content
@@ -343,7 +336,7 @@ def test_map_delete_removes_row(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -375,7 +368,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
         definition=original_definition,
     )
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -483,7 +476,7 @@ def test_map_editor_get_renders_existing_cells(client):
         stage=stage,
         definition={"width": 4, "length": 4, "cells": {"0,0": {"tile": "straight", "rot": 0}}},
     )
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -624,7 +617,7 @@ def test_map_export_returns_full_cms_definition(client):
         if hasattr(map_, attr):
             setattr(map_, attr, value)
     map_.save()
-    client.force_login(_staff(tournament, "rescue.field_builder"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -954,7 +947,7 @@ def test_run_overview_filters_by_round_field_team(client):
     team_b = TeamFactory(league=stage.league, name="Beta")
     RescueRunFactory(stage=stage, round=round_a, team=team_a)
     RescueRunFactory(stage=stage, round=round_b, team=team_b)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_runs_url(tournament, stage.league, stage), {"round": "R1"})
     html = resp.content.decode()
@@ -972,7 +965,7 @@ def test_run_overview_paginates(client):
     stage = _run_stage(tournament)
     for _ in range(55):
         RescueRunFactory(stage=stage)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_runs_url(tournament, stage.league, stage))
     assert resp.context["page"].paginator.num_pages == 2
@@ -1125,33 +1118,11 @@ def test_run_edit_rejects_post_without_version(client):
     assert run.score == 50
 
 
-def test_run_edit_editor_cannot_change_signed_run(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.SIGNED, score=80)
-    client.force_login(_staff(tournament, "rescue.judge"))
-    url = _run_edit_url(tournament, stage.league, stage, run)
-
-    resp = client.get(url)
-    assert resp.status_code in (302, 303)
-    assert _error_messages(resp)
-
-    version = RescueRun.objects.get(pk=run.pk).updated_at.isoformat()
-    resp = client.post(url, _run_edit_data(run, version, status=RescueRun.Status.SCORED, score=10))
-    assert resp.status_code in (302, 303)
-    assert any("Only a host" in m for m in _error_messages(resp))
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.SIGNED, 80)
-
-    overview = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
-    assert url not in overview
-
-
-def test_run_edit_editor_can_sign_off_a_scored_run(client):
+def test_run_edit_committee_can_sign_off_a_scored_run(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=80)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
     version = _edit_version(client, tournament, stage, run)
 
     resp = client.post(
@@ -1233,8 +1204,8 @@ def test_rescue_write_denial_names_the_role(client, page):
         "runs": lambda: _runs_url(tournament, league, stage),
     }[page]()
     holders = {
-        "maps": "Rescue committee, Map designer and hosts",
-        "map_editor": "Rescue committee, Map designer and hosts",
+        "maps": "Rescue committee and hosts",
+        "map_editor": "Rescue committee and hosts",
         "schedule": "Rescue committee and hosts",
         "runs": "Rescue committee and hosts",
     }[page]
@@ -1347,7 +1318,7 @@ def test_map_delete_refused_when_pending_run_references_it(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",

@@ -722,7 +722,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
     def _caller_is_staff(self, request):
         # Staff who manage surveys in the team's league are not blocked by the
         # opens_at/deadline/fixed gates that apply to the team itself --
-        # mirrors RescueDocumentFormView._caller_is_staff exactly.
+        # mirrors RescueDocumentFormView._caller_is_host exactly.
         return request.user.is_authenticated and can(
             request.user, self.tournament, Cap.RESCUE_TEAM_SERVICES, league=self.team.league
         )

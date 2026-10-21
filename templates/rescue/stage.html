@@ -33,7 +33,7 @@
 
 {% if is_run_stage %}
   <div class="rescue-card-grid">
-    {% if has_maps and "rescue.maps.view_ready" in caps %}
+    {% if has_maps and "league.configure" in caps %}
       <a class="rescue-common-card" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="rescue-common-card-icon">&#128506;</div>
         <div class="rescue-common-card-title">Maps <span class="muted">&middot; {{ map_count }}</span></div>

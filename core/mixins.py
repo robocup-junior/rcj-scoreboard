@@ -75,7 +75,7 @@ class TournamentScopedMixin:
 
         ``caps`` holds the caller's ``core.roles.Cap`` values in this page's league (else in
         the view's ``capability_sport``, else anywhere in the tournament):
-        ``{% if "rescue.maps.edit" in caps %}``.
+        ``{% if "league.configure" in caps %}``.
         """
         user = self.request.user
         league = self.league if isinstance(self, LeagueScopedMixin) else None
@@ -83,7 +83,7 @@ class TournamentScopedMixin:
         return {
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
-            "caps": SimpleLazyObject(lambda: self._template_caps(league, sport)),
+            "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
         }
 
     def get_context_data(self, **kwargs):
@@ -92,13 +92,6 @@ class TournamentScopedMixin:
         for key, value in self.scope_context().items():
             ctx.setdefault(key, value)
         return ctx
-
-    def _template_caps(self, league, sport) -> frozenset:
-        caps = self.staff.caps(league, sport)
-        wide_only = getattr(self, "tournament_wide_caps", frozenset()) & caps
-        if wide_only and league is None:
-            caps -= wide_only - self.staff.caps(None, sport, sport_wide=True)
-        return caps
 
 
 class LeagueScopedMixin(TournamentScopedMixin):
@@ -134,6 +127,17 @@ class StageScopedMixin(LeagueScopedMixin):
 
     def scope_context(self) -> dict:
         return {**super().scope_context(), "stage": self.stage}
+
+
+class SoccerStageMixin:
+    """List before ``StageScopedMixin``: stages of other apps (rescue) 404 on soccer-only views."""
+
+    @cached_property
+    def stage(self) -> Stage:
+        stage = super().stage
+        if stage.league_app != "soccer":
+            raise Http404
+        return stage
 
 
 class PublicOrMemberMixin(TournamentScopedMixin):
@@ -189,8 +193,6 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
 
     required_caps: Cap | dict[str, Cap] | None = None
     capability_sport: str | None = None
-    # Caps that change tournament-wide objects: only sport-wide grants hold them here.
-    tournament_wide_caps: frozenset[Cap] = frozenset()
 
     def required_cap(self, method: str) -> Cap:
         caps = self.required_caps
@@ -206,10 +208,7 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         return self.league if isinstance(self, LeagueScopedMixin) else None
 
     def holds(self, cap: Cap) -> bool:
-        league = self.capability_league()
-        if cap in self.tournament_wide_caps and league is None:
-            return cap in self.staff.caps(None, self.capability_sport, sport_wide=True)
-        return cap in self.staff.caps(league, self.capability_sport)
+        return cap in self.staff.caps(self.capability_league(), self.capability_sport)
 
     def has_required_role(self, user, tournament) -> bool:
         return self.holds(self.required_cap(self.request.method))

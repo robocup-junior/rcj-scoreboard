@@ -1,9 +1,9 @@
 """Retire the tournament-wide EDITOR membership (#235 D-ACCESS-00-1, option C).
 
-Each EDITOR becomes the two scoring roles it was mostly used for: a sport-wide
-Rescue judge and a sport-wide soccer Scorekeeper. Rights an editor had beyond
-scoring (rescue maps and schedules, team contacts, the inspection desk) now come
-from their own roles and must be granted explicitly.
+Each EDITOR becomes two grants: a sport-wide Rescue judge (no rights yet, only
+tournament visibility) and a sport-wide soccer Scorekeeper. Rights an editor had
+beyond that (rescue scoring, maps and schedules, team contacts, the inspection
+desk) now come from their own roles and must be granted explicitly.
 """
 
 from django.db import migrations, models
@@ -21,7 +21,6 @@ def editors_to_grants(apps, schema_editor):
                 user_id=membership.user_id,
                 tournament_id=membership.tournament_id,
                 role=role,
-                league=None,
             )
     editors.delete()
 

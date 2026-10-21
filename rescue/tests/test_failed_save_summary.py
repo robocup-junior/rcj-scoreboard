@@ -121,7 +121,7 @@ def test_simulation_judge(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    _login(client, tournament, "rescue.judge")
+    _login(client, tournament, "rescue.committee")
     response = client.post(
         _judge_url(tournament, stage.league, stage, run),
         {"score": "", "minutes": 1, "seconds": 0},
@@ -151,7 +151,7 @@ def test_stage_create(client):
 def test_map_list_create(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    _login(client, tournament, "rescue.map_designer")
+    _login(client, tournament, "rescue.committee")
     response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
     _assert_not_saved(response, "id_name")
     assert "This field is required." in response.content.decode()
@@ -190,7 +190,7 @@ def test_technical_challenge_scores(client):
         stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
     )
     team = TeamFactory(league=league, name="Alpha")
-    _login(client, tournament, "rescue.judge")
+    _login(client, tournament, "rescue.committee")
     response = client.post(
         reverse(
             "rescue:stage_technical_challenge",

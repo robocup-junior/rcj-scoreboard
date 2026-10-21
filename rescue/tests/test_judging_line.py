@@ -182,12 +182,12 @@ def _scored_setup(client, definition):
     return tournament, stage, run
 
 
-def test_judge_line_get_renders_for_editor(client):
+def test_judge_line_get_renders_for_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
@@ -397,7 +397,7 @@ def test_judge_line_post_refused_when_run_was_signed_after_page_load(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
     assert client.get(url).context["locked"] is False
 
@@ -423,7 +423,7 @@ def test_judge_line_get_locked_run_shows_readonly_notice(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200

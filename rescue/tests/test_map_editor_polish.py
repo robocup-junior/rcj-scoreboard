@@ -172,11 +172,11 @@ def test_save_as_rejects_mismatched_rescue_type(client):
     assert not RescueMap.objects.filter(stage=maze_stage).exists()
 
 
-def test_save_as_requires_host_not_just_editor(client):
+def test_save_as_requires_host_not_just_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _save_as_url(tournament, stage.league, stage, map_),
@@ -210,7 +210,7 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
     RescueMapFactory(
         stage=stage, name="Map B", definition=_cms_map_definition(name="Map B"), is_finished=True
     )
-    client.force_login(_staff(tournament, "rescue.field_builder"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -231,7 +231,7 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
 def test_maps_pdf_export_empty_stage_returns_404_or_empty(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.field_builder"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     # No maps to export -- either a clean 404 or a 200 with zero pages is

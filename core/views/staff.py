@@ -1,8 +1,7 @@
 """Users & roles: hosts and committee members hand out the hardcoded staff roles.
 
 Hosts (and site/region admins) grant any role, including tournament host; a committee
-member grants the non-committee roles of their own sport within their own scope
-(``core.scopes.grantable_scopes``). The reviewer role is written to
+member grants the non-committee roles of their own sport. The reviewer role is written to
 ``rescue.RescueDocumentReviewer`` because review assignments hang off that row.
 """
 
@@ -19,17 +18,9 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
-from core.models import League, RegionAdmin, StaffGrant, TournamentMembership
-from core.roles import CAP_LABELS, RESCUE_GROUPS, REVIEWER_ROLE, ROLES, Cap, Sport, roles_for_sport
-from core.scopes import (
-    SPORT_WIDE,
-    GrantScope,
-    can_manage_members,
-    can_revoke_role,
-    grantable_scopes,
-    rescue_group_abbrevs,
-    rescue_league_groups,
-)
+from core.models import RegionAdmin, StaffGrant, TournamentMembership
+from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Sport, roles_for_sport
+from core.scopes import can_manage_members, can_revoke_role, grantable_roles
 from core.views.auth import _get_or_create_user
 
 HOST_OPTION = "host"
@@ -111,29 +102,27 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         tournament = self.tournament
-        groups = rescue_league_groups(tournament=tournament)
-        scopes = grantable_scopes(user, tournament, groups)
-        abbrevs = rescue_group_abbrevs(tournament, groups)
+        grantable = grantable_roles(user, tournament)
+        grantable_keys = {role.key for role in grantable}
         is_host = can_manage_members(user, tournament)
 
         grant_rows = []
         grants = StaffGrant.objects.filter(tournament=tournament).select_related(
-            "user", "league", "granted_by"
+            "user", "granted_by"
         )
-        for grant in grants.order_by("role", "league__order", "user__email"):
+        for grant in grants.order_by("role", "user__email"):
             role = ROLES.get(grant.role)
             if role is None:
                 continue
-            scope = GrantScope(league=grant.league, group=grant.subleague)
             grant_rows.append(
                 {
                     "kind": "grant",
                     "pk": grant.pk,
                     "user": grant.user,
                     "role": role,
-                    "scope": scope.label(role, abbrevs),
+                    "league": None,
                     "granted_by": grant.granted_by,
-                    "can_revoke": can_revoke_role(user, tournament, grant.role),
+                    "can_revoke": grant.role in grantable_keys,
                 }
             )
         # Per-league reviewer rows the host added on the league's Reviewers page; rows
@@ -149,7 +138,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "pk": reviewer.pk,
                     "user": reviewer.user,
                     "role": ROLES[REVIEWER_ROLE],
-                    "scope": f"{reviewer.league.abbrev} · {reviewer.league.name}",
+                    "league": reviewer.league,
                     "granted_by": None,
                     "can_revoke": Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(reviewer.league),
                 }
@@ -168,14 +157,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         option_groups = []
         if is_host:
             option_groups.append(("Tournament", [(HOST_OPTION, "Host — whole tournament")]))
-        for key, options in scopes.items():
-            role = ROLES[key]
-            option_groups.append(
-                (
-                    role.label,
-                    [(f"{key}|{scope.value}", scope.label(role, abbrevs)) for scope in options],
-                )
-            )
+        for sport in Sport:
+            roles = [r for r in grantable if r.sport == sport]
+            if roles:
+                option_groups.append((sport.value.title(), [(r.key, r.label) for r in roles]))
 
         known_accounts = _known_accounts(tournament)
         ctx.update(
@@ -228,27 +213,17 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         choice = request.POST.get("assignment", "")
 
         # Authorise and validate everything before an account is created for the email.
-        role_key = scope = None
+        role_key = None
         if choice == HOST_OPTION:
             if not can_manage_members(request.user, tournament):
                 raise PermissionDenied("Only hosts can add hosts.")
         else:
-            role_key, _, scope_part = choice.partition("|")
-            if role_key not in ROLES or not scope_part:
+            role_key = choice
+            if role_key not in ROLES:
                 messages.error(request, "Pick a role.")
                 return self.render_to_response(self.get_context_data(email=email), status=400)
-            if scope_part == "*":
-                scope = SPORT_WIDE
-            elif scope_part.startswith("g:") and scope_part[2:] in RESCUE_GROUPS:
-                scope = GrantScope(group=scope_part[2:])
-            elif scope_part.isdigit():
-                scope = GrantScope(
-                    league=get_object_or_404(League, pk=scope_part, tournament=tournament)
-                )
-            else:
-                raise Http404
-            if scope not in grantable_scopes(request.user, tournament).get(role_key, []):
-                raise PermissionDenied("You cannot grant this role in this scope.")
+            if role_key not in {role.key for role in grantable_roles(request.user, tournament)}:
+                raise PermissionDenied("You cannot grant this role.")
 
         with transaction.atomic():
             person = _get_or_create_user(email) if email else None
@@ -267,14 +242,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     user=person,
                     tournament=tournament,
                     role=role_key,
-                    league=scope.league,
-                    subleague=scope.group,
                     defaults={"granted_by": request.user},
                 )
                 if role_key == REVIEWER_ROLE:
                     sync_reviewer_rows(tournament)
-                role = ROLES[role_key]
-                label = f"{role.label} ({scope.label(role, rescue_group_abbrevs(tournament))})"
+                label = ROLES[role_key].label
         if role_key is None:
             messages.success(request, f"{person.email} is now a host.")
             if created:

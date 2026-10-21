@@ -15,7 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
-from core.roles import WHOLE_SPORT_ROLE_KEYS
+from core.roles import ROLES
 
 
 def validate_timezone(value):
@@ -225,13 +225,10 @@ class TournamentMembership(models.Model):
 
 
 class StaffGrant(models.Model):
-    """One hardcoded staff role (``core.roles.ROLES``) for one sport, sub-league or league.
+    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
 
-    ``league`` and ``subleague`` empty mean "every league of the role's sport";
-    ``subleague`` (rescue only) means every league of that sub-league, e.g. all
-    Simulation leagues. Both cover leagues created later. Hosts grant any role;
-    committee members grant the non-committee roles of their own sport within their
-    own scope (``core.scopes.grantable_scopes``).
+    Hosts grant any role; committee members grant the non-committee roles of their own
+    sport.
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
@@ -239,19 +236,6 @@ class StaffGrant(models.Model):
         Tournament, on_delete=models.CASCADE, related_name="staff_grants"
     )
     role = models.CharField(max_length=40)
-    league = models.ForeignKey(
-        "League",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="staff_grants",
-        help_text="Empty: every league of the role's sport (or of ``subleague``).",
-    )
-    subleague = models.CharField(
-        max_length=16,
-        blank=True,
-        help_text="Rescue sub-league group (core.roles.RESCUE_GROUPS); only without a league.",
-    )
     granted_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -260,46 +244,17 @@ class StaffGrant(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "tournament", "role", "league"],
-                name="core_staffgrant_league_uniq",
-                condition=models.Q(league__isnull=False),
-            ),
-            models.UniqueConstraint(
-                fields=["user", "tournament", "role", "subleague"],
-                name="core_staffgrant_sport_uniq",
-                condition=models.Q(league__isnull=True),
-            ),
-            models.CheckConstraint(
-                condition=models.Q(league__isnull=True) | models.Q(subleague=""),
-                name="core_staffgrant_league_or_subleague",
-            ),
-            models.CheckConstraint(
-                condition=~models.Q(role__in=WHOLE_SPORT_ROLE_KEYS)
-                | models.Q(league__isnull=True, subleague=""),
-                name="core_staffgrant_whole_sport_roles",
+                fields=["user", "tournament", "role"],
+                name="core_staffgrant_user_tournament_role_uniq",
             ),
         ]
 
     def __str__(self):
-        return f"{self.user} — {self.role} ({self.league or self.subleague or 'all'})"
+        return f"{self.user} — {self.role}"
 
     def clean(self):
-        from core.roles import RESCUE_GROUPS, ROLES, Sport
-
         if self.role not in ROLES:
             raise ValidationError({"role": "Unknown role."})
-        role = ROLES[self.role]
-        if (self.subleague or self.league_id is not None) and role.whole_sport:
-            raise ValidationError({"role": f"{role.label} is granted for the whole sport only."})
-        if self.subleague and (self.subleague not in RESCUE_GROUPS or role.sport != Sport.RESCUE):
-            raise ValidationError({"subleague": "Sub-leagues exist for rescue roles only."})
-        if self.league_id is not None:
-            if not role.league_grants:
-                raise ValidationError({"league": f"{role.label} is not granted per league."})
-            if self.league.tournament_id != self.tournament_id:
-                raise ValidationError({"league": "League belongs to another tournament."})
-            if self.league.league_type != role.sport:
-                raise ValidationError({"league": "League is not in the role's sport."})
 
 
 @dataclass(frozen=True)

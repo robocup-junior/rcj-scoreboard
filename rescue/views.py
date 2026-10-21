@@ -142,6 +142,8 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
             {
                 "tournament": self.tournament,
                 "leagues": leagues,
+                # ``caps`` unions every sport; the Common cards link to Rescue-only pages.
+                "rescue_caps": self.staff.caps(sport=Sport.RESCUE),
             }
         )
         return ctx
@@ -151,13 +153,7 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
         Maps pill when the stage type actually owns maps -- Simulation is a
         run stage with no map concept, see ``MAP_STAGE_TYPES``), other stage
         types get a single Open pill."""
-        staff_caps = self.staff.caps(league)
-        caps = {
-            "can_configure": Cap.LEAGUE_CONFIGURE in staff_caps,
-            "can_view_maps": Cap.RESCUE_MAPS_VIEW_READY in staff_caps,
-            "can_view_schedule": Cap.SCHEDULE_VIEW in staff_caps,
-            "can_score": Cap.RESULTS_ENTER in staff_caps,
-        }
+        can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
         cards = []
         for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"):
             cards.append(
@@ -166,7 +162,7 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
                     "is_run_stage": _is_run_stage(stage),
                     "has_maps": _is_map_stage(stage),
                     "type_label": RESCUE_STAGE_TYPE_LABELS.get(stage.stage_type, stage.stage_type),
-                    "caps": caps,
+                    "can_configure": can_configure,
                 }
             )
         return cards
@@ -175,9 +171,8 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
 class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
     """Tournament-wide Round management (Common -> Rounds card target)."""
 
-    required_caps = {"GET": Cap.RESCUE_FIELDS_VIEW, "POST": Cap.LEAGUE_CONFIGURE}
+    required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
-    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})  # rounds serve every league
 
     template_name = "rescue/rounds.html"
 
@@ -200,7 +195,6 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
 class RescueRoundDeleteView(CapabilityRequiredMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
-    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})
 
     def post(self, request, *args, **kwargs):
         round_ = get_object_or_404(RescueRound, pk=kwargs["pk"], tournament=self.tournament)
@@ -216,9 +210,8 @@ class RescueRoundDeleteView(CapabilityRequiredMixin, View):
 class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
     """Tournament-wide Field management (Common -> Fields card target)."""
 
-    required_caps = {"GET": Cap.RESCUE_FIELDS_VIEW, "POST": Cap.LEAGUE_CONFIGURE}
+    required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
-    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})  # fields serve every league
 
     template_name = "rescue/fields.html"
 
@@ -241,7 +234,6 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
 class RescueFieldDeleteView(CapabilityRequiredMixin, View):
     required_caps = Cap.LEAGUE_CONFIGURE
     capability_sport = Sport.RESCUE
-    tournament_wide_caps = frozenset({Cap.LEAGUE_CONFIGURE})
 
     def post(self, request, *args, **kwargs):
         field = get_object_or_404(RescueField, pk=kwargs["pk"], tournament=self.tournament)
@@ -310,11 +302,7 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             ctx["field_count"] = RescueField.objects.filter(tournament=league.tournament_id).count()
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
-                maps = stage.rescue_maps.all()
-                # Match the maps list: drafts are hidden from those who cannot see them.
-                if Cap.RESCUE_MAPS_VIEW_DRAFTS not in self.staff.caps(league):
-                    maps = maps.filter(is_finished=True)
-                ctx["map_count"] = maps.count()
+                ctx["map_count"] = stage.rescue_maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         config = getattr(stage, "rescue_ranking_config", None)
@@ -431,7 +419,7 @@ def _eligible_save_as_stages(user, rescue_type):
 
 
 class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView):
-    required_caps = {"GET": Cap.RESCUE_MAPS_VIEW_READY, "POST": Cap.RESCUE_MAPS_EDIT}
+    required_caps = Cap.LEAGUE_CONFIGURE
     template_name = "rescue/maps_list.html"
 
     def get_context_data(self, **kwargs):
@@ -439,8 +427,6 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = _require_rescue_league(self.league)
         maps = stage.rescue_maps.annotate(run_count=Count("runs")).order_by("name")
-        if not self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS):
-            maps = maps.filter(is_finished=True)
         maps = list(maps)
         ctx.update(
             {
@@ -474,7 +460,7 @@ class RescueMapListView(CapabilityRequiredMixin, StageScopedMixin, TemplateView)
 
 
 class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
-    required_caps = Cap.RESCUE_MAPS_EDIT
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
@@ -507,7 +493,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     based on ``stage.stage_type`` -- same URLs and model, different form
     class, template, and JSON contract per the migration plan's D4 note."""
 
-    required_caps = {"GET": Cap.RESCUE_MAPS_VIEW_READY, "POST": Cap.RESCUE_MAPS_EDIT}
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def _get_map(self, stage):
         return get_object_or_404(RescueMap, pk=self.kwargs["map_pk"], stage=stage)
@@ -521,8 +507,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
-        if not map_.is_finished and not self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS):
-            raise Http404
         form = self._form_class(stage)(instance=map_)
         return render(request, self._template_name(stage), self._context(stage, map_, form))
 
@@ -572,10 +556,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
         can_save_as = can_edit_tournament(self.request.user, self.tournament)
-        can_edit = self.holds(Cap.RESCUE_MAPS_EDIT)
-        if not can_edit:
-            for field in form.fields.values():
-                field.disabled = True
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -585,7 +565,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "map_definition": normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
             "can_save_as": can_save_as,
-            "can_edit_map": can_edit,
             "save_as_stages": (
                 _eligible_save_as_stages(self.request.user, stage.stage_type)
                 if can_save_as
@@ -598,13 +577,11 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Download a map's tile/cell definition as JSON (mirrors the CMS
     editor's "Export JSON" toolbar button)."""
 
-    required_caps = Cap.RESCUE_MAPS_VIEW_READY
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
-        if not map_.is_finished and not self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS):
-            raise Http404
         common = {
             "name": map_.name,
             "width": map_.width,
@@ -629,7 +606,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Import a previously exported map JSON into an existing map row
     (mirrors the CMS editor's "Import JSON" toolbar button)."""
 
-    required_caps = Cap.RESCUE_MAPS_EDIT
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
@@ -788,13 +765,13 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
     objects as one multi-page PDF directly.
     """
 
-    required_caps = Cap.RESCUE_MAPS_VIEW_READY
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         league = self.league
         maps = RescueMap.objects.filter(stage=stage).order_by("name")
-        if not (request.GET.get("drafts") == "1" and self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS)):
+        if request.GET.get("drafts") != "1":
             maps = maps.filter(is_finished=True)
         if not maps:
             raise Http404
@@ -823,16 +800,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
     template_name = "rescue/schedule.html"
 
-    def _visible_maps(self, stage):
-        maps = stage.rescue_maps.all()
-        if not self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS):
-            maps = maps.filter(is_finished=True)
-        return maps
-
     def _generator_form(self, stage):
         form = RescueScheduleGeneratorForm(stage=stage)
         if "maps" in form.fields:
-            form.fields["maps"].queryset = self._visible_maps(stage).order_by("name")
+            form.fields["maps"].queryset = stage.rescue_maps.order_by("name")
         return form
 
     def _session_key(self, stage):
@@ -857,7 +828,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                     )
                 ),
                 "team_names": list(stage.league.teams.values_list("name", flat=True)),
-                "map_names": list(self._visible_maps(stage).values_list("name", flat=True)),
+                "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
                 "field_names": list(
                     RescueField.objects.filter(tournament=stage.league.tournament_id).values_list(
                         "name", flat=True
@@ -1091,7 +1062,6 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "has_maps": _is_map_stage(stage),
                 "page": page,
                 "runs": page.object_list,
-                "can_edit_signed": self.holds(Cap.RESULTS_CORRECT),
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
                 "round_names": list(
@@ -1139,13 +1109,10 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
 class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
     """Edit one run's schedule/status/score fields from the run overview.
 
-    A SIGNED run (the team has signed off on the result) can only be
-    changed by a host or the rescue committee. Callers without
-    ``Cap.SCHEDULE_EDIT`` cannot change round, team, field, map or start
-    time. POST re-reads the run under
-    a row lock and refuses a form opened before the run's last save (the
-    hidden ``version``, see :func:`rescue.run_writes.run_version`), so a
-    stale form never overwrites e.g. a judge's score or a sign-off."""
+    POST re-reads the run under a row lock and refuses a form opened before the
+    run's last save (the hidden ``version``, see
+    :func:`rescue.run_writes.run_version`), so a stale form never overwrites e.g. a
+    score or a sign-off."""
 
     required_caps = Cap.RESULTS_ENTER
 
@@ -1153,15 +1120,6 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     def _get_run(self, stage):
         return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def _refuse_signed(self, request, stage, run):
-        """Redirect with an error when the caller cannot correct a signed run."""
-        if run.status != RescueRun.Status.SIGNED or self.holds(Cap.RESULTS_CORRECT):
-            return None
-        messages.error(
-            request, "This run is signed. Only a host or the rescue committee can change it."
-        )
-        return self._runs_redirect(stage)
 
     def _runs_redirect(self, stage):
         return redirect(
@@ -1171,26 +1129,16 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             pk=stage.pk,
         )
 
-    def _form_kwargs(self):
-        return {
-            "can_schedule": self.holds(Cap.SCHEDULE_EDIT),
-            "can_view_draft_maps": self.holds(Cap.RESCUE_MAPS_VIEW_DRAFTS),
-        }
-
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         run = self._get_run(stage)
-        if refused := self._refuse_signed(request, stage, run):
-            return refused
-        form = RescueRunForm(instance=run, stage=stage, **self._form_kwargs())
+        form = RescueRunForm(instance=run, stage=stage)
         return render(request, self.template_name, self._context(stage, run, form))
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         with transaction.atomic():
             run = lock_run(stage, self.kwargs["run_pk"])
-            if refused := self._refuse_signed(request, stage, run):
-                return refused
             if request.POST.get("version") != run_version(run):
                 messages.error(
                     request,
@@ -1198,11 +1146,11 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                     f"{run.get_status_display()}, score {run.score}). Your changes were not "
                     "saved; check the current values and save again.",
                 )
-                form = RescueRunForm(instance=run, stage=stage, **self._form_kwargs())
+                form = RescueRunForm(instance=run, stage=stage)
                 return render(
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
-            form = RescueRunForm(request.POST, instance=run, stage=stage, **self._form_kwargs())
+            form = RescueRunForm(request.POST, instance=run, stage=stage)
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")

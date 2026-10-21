@@ -80,12 +80,12 @@ def test_signed_in_without_edit_role_is_forbidden(client, route, actor):
 @pytest.mark.parametrize(
     ("route", "role"),
     [
-        ("maps", "rescue.field_builder"),
-        ("map_editor", "rescue.field_builder"),
-        ("map_export", "rescue.field_builder"),
-        ("maps_pdf", "rescue.field_builder"),
-        ("schedule", "rescue.judge"),
-        ("runs", "rescue.judge"),
+        ("maps", "rescue.committee"),
+        ("map_editor", "rescue.committee"),
+        ("map_export", "rescue.committee"),
+        ("maps_pdf", "rescue.committee"),
+        ("schedule", "rescue.committee"),
+        ("runs", "rescue.committee"),
     ],
 )
 def test_staff_with_required_capability_can_open(client, route, role):
@@ -131,7 +131,7 @@ def _pdf_page_count(content):
 def test_maps_pdf_leaves_drafts_out_by_default(client):
     tournament, stage, _ = _setup()
     RescueMapFactory(stage=stage, name="Draft", definition=_cms_map_definition(name="Draft"))
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
     assert _pdf_page_count(client.get(url).content) == 1
@@ -142,7 +142,7 @@ def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, definition=_cms_map_definition())
-    client.force_login(_staff(tournament, "rescue.field_builder"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404
 
@@ -166,7 +166,7 @@ def test_maps_list_offers_only_pdf_buttons_that_work(client, finished, show_plai
             definition=_cms_map_definition(name=f"Map {i}"),
             is_finished=is_finished,
         )
-    client.force_login(_staff(tournament, "rescue.map_designer"))
+    client.force_login(_staff(tournament, "rescue.committee"))
     pdf_url = _maps_pdf_url(tournament, stage.league, stage)
 
     html = client.get(_maps_url(tournament, stage.league, stage)).content.decode()

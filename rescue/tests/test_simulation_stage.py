@@ -126,14 +126,14 @@ def test_generate_schedule_without_maps_leaves_map_name_blank():
 
 def test_maps_list_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.field_builder"))
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
     resp = client.get(_url("stage_maps", stage.league.tournament, stage.league, pk=stage.pk))
     assert resp.status_code == 404
 
 
 def test_map_editor_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.field_builder"))
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
     resp = client.get(
         reverse(
             "rescue:stage_map_editor",
@@ -150,7 +150,7 @@ def test_map_editor_view_404s_for_simulation_stage(client):
 
 def test_maps_pdf_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.field_builder"))
+    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
     resp = client.get(
         reverse(
             "rescue:stage_maps_pdf",
@@ -299,7 +299,7 @@ def test_run_overview_hides_map_column_for_simulation(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league, name="Alpha")
     RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_url("stage_runs", tournament, stage.league, pk=stage.pk))
     assert resp.status_code == 200
@@ -313,7 +313,7 @@ def test_run_edit_form_has_no_map_field_for_simulation(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league)
     run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(
         reverse(
@@ -336,7 +336,7 @@ def test_run_edit_updates_simulation_run_without_map(client):
     field = RescueFieldFactory(tournament=tournament)
     team = TeamFactory(league=stage.league)
     run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         reverse(
@@ -381,7 +381,7 @@ def test_run_edit_score_on_unplayed_run_marks_it_scored(client):
     stage = _sim_stage(tournament)
     field = RescueFieldFactory(tournament=tournament)
     run = RescueRun.objects.create(stage=stage, field=field, team=TeamFactory(league=stage.league))
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _edit_url(tournament, stage, run),
@@ -411,7 +411,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
         score=5,
         status=RescueRun.Status.SCORED,
     )
-    client.force_login(_staff(tournament, "rescue.judge"))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _edit_url(tournament, stage, run),

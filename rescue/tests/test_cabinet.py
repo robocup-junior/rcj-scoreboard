@@ -415,7 +415,7 @@ def test_landing_page_links_to_cabinet_browse_for_hosts_only(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     assert _browse_url(tournament).encode() in client.get(landing).content
 
-    # The cabinet is for hosts and the rescue committee, so an editor must not get a link
+    # The cabinet is for hosts and the rescue committee, so a judge must not get a link
     # that 403s (#241).
     client.force_login(_staff(tournament, "rescue.judge"))
     assert _browse_url(tournament).encode() not in client.get(landing).content
