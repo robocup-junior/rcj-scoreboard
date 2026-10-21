@@ -14,6 +14,8 @@ name: assign-linked-issues
 #
 # Linking an issue in the sidebar sends no event, so also rerun on every push
 # (synchronize); a sidebar link is picked up on the next push or edit.
+#
+# It only ever adds assignees: removing a link later does not unassign anyone.
 on:
   pull_request_target:
     types: [opened, reopened, ready_for_review, edited, synchronize]
@@ -43,14 +45,17 @@ jobs:
                   pullRequest(number: $number) {
                     closingIssuesReferences(first: $limit) {
                       nodes { number repository { nameWithOwner } }
+                      pageInfo { hasNextPage }
                     }
                   }
                 }
               }`,
               { owner, repo, number: pr.number, limit },
             );
-            for (const n of repository.pullRequest.closingIssuesReferences.nodes) {
-              if (n.repository.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
+            const refs = repository.pullRequest.closingIssuesReferences;
+            // A node can be null, e.g. a manual link to an issue the token can't read.
+            for (const n of refs.nodes) {
+              if (n?.repository?.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
             }
             // GitHub only turns "Closes #N" into a closing reference when the PR
             // targets the default branch, so read those keywords from the body
@@ -61,8 +66,8 @@ jobs:
               if (Number.isSafeInteger(n) && n > 0) numbers.add(n);
             }
 
-            if (numbers.size > limit) {
-              core.warning(`${numbers.size} linked issues, only the first ${limit} are handled`);
+            if (numbers.size > limit || refs.pageInfo.hasNextPage) {
+              core.warning(`More than ${limit} linked issues, only the first ${limit} are handled`);
             }
             for (const number of [...numbers].slice(0, limit)) {
               let issue;
