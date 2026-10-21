@@ -472,6 +472,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   .toast-stack .toast-item { transition: none; }
 }
 
+/* Users & roles advanced view: a row dims while its autosave is in flight. */
+.staff-people tr.row-saving > * { opacity: .6; }
+
 /* Pills and identifier badges */
 .pill {
   display: inline-flex;

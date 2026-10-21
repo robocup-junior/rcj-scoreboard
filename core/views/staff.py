@@ -13,7 +13,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import send_mail
 from django.db import transaction
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
@@ -338,30 +338,37 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return redirect(self.url("tournament:staff_roles"))
 
     def _set_roles(self, request):
-        """Advanced view: replace one person's staff roles with the checked set."""
+        """Advanced view: replace one person's staff roles with the checked set.
+
+        The table autosaves (``static/js/staff_roles.js``): every change posts the row and
+        wants JSON back. Without JS the row's Save button posts and gets a redirect.
+        """
         tournament = self.tournament
         user_id = request.POST.get("user", "")
-        if not user_id.isdigit():
-            raise Http404
-        held = {
-            g.role: g
-            for g in StaffGrant.objects.filter(
-                tournament=tournament, user_id=user_id
-            ).select_related("user")
-            if g.role in ROLES
-        }
+        held = {}
+        if user_id.isdigit():
+            held = {
+                g.role: g
+                for g in StaffGrant.objects.filter(
+                    tournament=tournament, user_id=user_id
+                ).select_related("user")
+                if g.role in ROLES
+            }
         if not held:
-            raise Http404
+            return self._roles_saved(
+                request, "This person holds no role here any more. Reload the page.", status=404
+            )
         person = next(iter(held.values())).user
         wanted = {key for key in request.POST.getlist("roles") if key in ROLES}
         added = wanted - held.keys()
         removed = held.keys() - wanted
         if any(key not in self.grantable for key in added | removed):
-            raise PermissionDenied("You cannot change one of these roles.")
+            return self._roles_saved(request, "You cannot change one of these roles.", status=403)
         # Same rule as _grant; removing a deactivated person's roles stays allowed.
         if added and not person.is_active:
-            messages.error(request, f"{person.email} is deactivated. Roles can only be removed.")
-            return redirect(self.url("tournament:staff_roles") + "?view=people")
+            return self._roles_saved(
+                request, f"{person.email} is deactivated. Roles can only be removed.", status=400
+            )
 
         newly_granted = []
         with transaction.atomic():
@@ -373,6 +380,29 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 _remove_grant(tournament, held[key])
         for key in newly_granted:
             _notify(request, person, tournament, ROLES[key].label)
-        if added or removed:
-            messages.success(request, f"Roles updated for {person.email}.")
+        if not wanted:
+            message = f"{person.email} holds no roles here any more."
+        elif added or removed:
+            message = f"Roles updated for {person.email}."
+        else:
+            message = ""
+        return self._roles_saved(request, message, gone=not wanted)
+
+    def _roles_saved(self, request, message: str, *, status: int = 200, gone: bool = False):
+        """Answer a ``set_roles`` POST: JSON for the autosave, else the no-JS redirect.
+
+        ``gone``: the person lost their last role, so the table drops their row.
+        """
+        if request.headers.get("X-Requested-With") == "fetch":
+            return JsonResponse(
+                {"ok": status == 200, "message": message, "gone": gone}, status=status
+            )
+        if status == 404:
+            raise Http404
+        if status == 403:
+            raise PermissionDenied(message)
+        if status != 200:
+            messages.error(request, message)
+        elif message:
+            messages.success(request, message)
         return redirect(self.url("tournament:staff_roles") + "?view=people")
