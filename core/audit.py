@@ -15,6 +15,7 @@ from auditlog.context import auditlog_value, set_extra_data
 from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Model
 from django.db.models.signals import pre_delete, pre_save
@@ -195,6 +196,23 @@ def log_bulk(
             log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
         )
     return entries
+
+
+def not_yet_logged(queryset) -> list[Model]:
+    """Rows of ``queryset`` with no CREATE entry yet.
+
+    After ``bulk_create(ignore_conflicts=True)`` a re-read also returns rows a concurrent
+    request inserted through ``save()``; those already have their CREATE entry.
+    """
+    rows = list(queryset)
+    logged = set(
+        LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(queryset.model),
+            action=LogEntry.Action.CREATE,
+            object_pk__in=[str(row.pk) for row in rows],
+        ).values_list("object_pk", flat=True)
+    )
+    return [row for row in rows if str(row.pk) not in logged]
 
 
 @receiver(pre_save, sender=LogEntry, dispatch_uid="audit_require_tournament")

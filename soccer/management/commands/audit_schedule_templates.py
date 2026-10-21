@@ -4,7 +4,7 @@ from auditlog.models import LogEntry
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.audit import created_changes, log_bulk
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.models import Tournament
 from soccer.models import ScheduleTemplate
 
@@ -38,10 +38,14 @@ class Command(BaseCommand):
                     batch_size=500,
                     ignore_conflicts=True,
                 )
-                # ignore_conflicts leaves pks unset, so re-read the rows to log them.
-                created = list(ScheduleTemplate.objects.filter(tournament_id__in=orphan_ids))
-                log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
-            repaired = len(created)
+                # ignore_conflicts leaves pks unset: re-read, skipping rows a racing save logged.
+                repaired_qs = ScheduleTemplate.objects.filter(tournament_id__in=orphan_ids)
+                log_bulk(
+                    not_yet_logged(repaired_qs),
+                    action=LogEntry.Action.CREATE,
+                    changes_for=created_changes,
+                )
+            repaired = repaired_qs.count()
             self.stdout.write(
                 self.style.SUCCESS(
                     f"Attempted {len(orphan_ids)} insert(s); "

@@ -15,7 +15,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core.audit import created_changes, log_bulk
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
@@ -270,9 +270,9 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             # ignore_conflicts covers a racing manual create where the lock is
             # weaker (SQLite); the reported count may then overcount slightly.
             StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
-            # ignore_conflicts leaves the pks unset: re-read the rows that now exist.
+            # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
             log_bulk(
-                stage.entries.filter(team_id__in=[e.team_id for e in new_entries]),
+                not_yet_logged(stage.entries.filter(team_id__in=[e.team_id for e in new_entries])),
                 action=LogEntry.Action.CREATE,
                 actor=request.user,
                 changes_for=created_changes,

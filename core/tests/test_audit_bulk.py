@@ -3,6 +3,7 @@
 import datetime
 import io
 import json
+from unittest.mock import patch
 
 import pytest
 from auditlog.models import LogEntry
@@ -96,6 +97,31 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
 
     host_client.post(url)
     assert new_entries(before, StageEntry, LogEntry.Action.CREATE).count() == 3
+
+
+def test_bulk_copy_does_not_log_a_racing_entry_twice(host_client, stage):
+    racer, other = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
+    real_bulk_create = StageEntry.objects.bulk_create
+
+    def racing_bulk_create(objs, *args, **kwargs):
+        StageEntry.objects.create(stage=stage, team=racer)  # a concurrent manual add
+        return real_bulk_create(objs, *args, **kwargs)
+
+    url = reverse(
+        "tournament:entry_copy_from_league",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+    with patch.object(StageEntry.objects, "bulk_create", side_effect=racing_bulk_create):
+        host_client.post(url)
+
+    for team in (racer, other):
+        entry = stage.entries.get(team=team)
+        creates = LogEntry.objects.get_for_object(entry).filter(action=LogEntry.Action.CREATE)
+        assert creates.count() == 1
 
 
 def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
