@@ -39,17 +39,9 @@ from rescue.tests.test_views import (
     _schedule_url,
     _stage_create_url,
 )
+from tests.helpers import assert_not_saved
 
 pytestmark = pytest.mark.django_db
-
-
-def _assert_not_saved(response, field_id):
-    html = response.content.decode()
-    assert response.status_code == 400
-    assert "data-error-summary" in html
-    assert "Not saved" in html
-    if field_id:
-        assert f'<a href="#{field_id}" class="alert-link">' in html
 
 
 def _login(client, tournament, role=TournamentMembership.Role.HOST):
@@ -76,7 +68,7 @@ def test_line_map_editor_save(client):
             "definition_json": json.dumps(definition),
         },
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_maze_map_editor_save(client):
@@ -88,7 +80,7 @@ def test_maze_map_editor_save(client):
         _map_editor_url(tournament, stage.league, stage, map_),
         _editor_post_data(_cms_maze_map_definition(), name=""),
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_schedule_generator(client):
@@ -96,7 +88,7 @@ def test_schedule_generator(client):
     stage = _run_stage(tournament)
     _login(client, tournament, TournamentMembership.Role.EDITOR)
     response = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    _assert_not_saved(response, "id_teams")
+    assert_not_saved(response, "id_teams")
 
 
 def test_schedule_csv_import(client):
@@ -108,7 +100,7 @@ def test_schedule_csv_import(client):
     response = client.post(
         _schedule_url(tournament, stage.league, stage), {"action": "import_csv", "file": upload}
     )
-    _assert_not_saved(response, "id_file")
+    assert_not_saved(response, "id_file")
 
 
 def test_simulation_judge(client):
@@ -120,7 +112,7 @@ def test_simulation_judge(client):
         _judge_url(tournament, stage.league, stage, run),
         {"score": "", "minutes": 1, "seconds": 0},
     )
-    _assert_not_saved(response, "id_score")
+    assert_not_saved(response, "id_score")
 
 
 def test_survey_list_create(client):
@@ -129,7 +121,7 @@ def test_survey_list_create(client):
     response = client.post(
         reverse("rescue:survey_list", kwargs={"slug": tournament.slug}), {"name": ""}
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_stage_create(client):
@@ -139,7 +131,7 @@ def test_stage_create(client):
     response = client.post(
         _stage_create_url(tournament, league), {"name": "", "stage_type": RESCUE_STAGE_TYPE_LINE}
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_map_list_create(client):
@@ -147,7 +139,7 @@ def test_map_list_create(client):
     stage = _run_stage(tournament)
     _login(client, tournament, TournamentMembership.Role.EDITOR)
     response = client.post(_maps_url(tournament, stage.league, stage), {"name": ""})
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
     assert "This field is required." in response.content.decode()
 
 
@@ -161,7 +153,7 @@ def test_run_edit(client):
         _run_edit_url(tournament, stage.league, stage, run),
         _run_edit_data(run, version, status="bogus"),
     )
-    _assert_not_saved(response, "id_status")
+    assert_not_saved(response, "id_status")
 
 
 def test_reservation_builder(client):
@@ -172,7 +164,7 @@ def test_reservation_builder(client):
         reverse("rescue:reservation_edit", kwargs={"slug": tournament.slug, "pk": reservation.pk}),
         {"name": "", "description": "", "enabled": "on", "deadline": "2026-06-01T10:00"},
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_technical_challenge_scores(client):
@@ -192,7 +184,7 @@ def test_technical_challenge_scores(client):
         ),
         {f"score_{team.id}": "-1"},
     )
-    _assert_not_saved(response, f"id_score_{team.id}")
+    assert_not_saved(response, f"id_score_{team.id}")
     assert "Alpha</a>" in response.content.decode()
 
 
@@ -201,7 +193,7 @@ def test_round_and_field_create(client, url_name):
     tournament = TournamentFactory(is_public=False)
     _login(client, tournament)
     response = client.post(reverse(url_name, kwargs={"slug": tournament.slug}), {"name": ""})
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_reservation_list_create(client):
@@ -210,7 +202,7 @@ def test_reservation_list_create(client):
     response = client.post(
         reverse("rescue:reservation_list", kwargs={"slug": tournament.slug}), {"name": ""}
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def _slots_url(tournament, reservation):
@@ -227,7 +219,7 @@ def test_reservation_slot_create(client):
         _slots_url(tournament, reservation),
         {"start": "", "duration_minutes": 15, "capacity": 1},
     )
-    _assert_not_saved(response, "id_start")
+    assert_not_saved(response, "id_start")
 
 
 def test_reservation_slot_edit(client):
@@ -240,7 +232,7 @@ def test_reservation_slot_edit(client):
         {"slot_pk": slot.pk, "start": "", "duration_minutes": 15, "capacity": 1},
     )
     # The edit row has its own ids, so the link lands on it, not the add form.
-    _assert_not_saved(response, "id_edit_start")
+    assert_not_saved(response, "id_edit_start")
     assert 'id="id_edit_start"' in response.content.decode()
 
 
@@ -255,7 +247,7 @@ def test_team_document_row(client):
         {"team_pk": team.pk, "penalty_percent": "abc"},
     )
     field_id = f"id_team{team.pk}_penalty_percent"
-    _assert_not_saved(response, field_id)
+    assert_not_saved(response, field_id)
     html = response.content.decode()
     assert f'id="{field_id}"' in html
     assert "Beta \u00b7 Penalty" in html
@@ -271,6 +263,6 @@ def test_cabinet_upload(client, settings, tmp_path, monkeypatch):
         reverse("rescue:cabinet_league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}),
         {"file": SimpleUploadedFile("big.txt", b"hello world", content_type="text/plain")},
     )
-    _assert_not_saved(response, "id_file")
+    assert_not_saved(response, "id_file")
     assert "too large" in response.content.decode()
     assert not CabinetFile.objects.exists()

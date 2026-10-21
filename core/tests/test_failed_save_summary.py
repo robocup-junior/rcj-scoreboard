@@ -12,16 +12,9 @@ from core.tests.factories import (
     TournamentMembershipFactory,
     UserFactory,
 )
+from tests.helpers import assert_not_saved
 
 pytestmark = pytest.mark.django_db
-
-
-def _assert_not_saved(response, field_id):
-    html = response.content.decode()
-    assert response.status_code == 400
-    assert "data-error-summary" in html
-    assert "Not saved" in html
-    assert f'<a href="#{field_id}" class="alert-link">' in html
 
 
 def _host_client(client):
@@ -48,7 +41,7 @@ def test_catigoal_import_preview(client):
         reverse("core:catigoal_import"),
         {"slug": "", "region": region.pk, "points_win": 3, "points_draw": 1, "points_loss": 0},
     )
-    _assert_not_saved(response, "id_slug")
+    assert_not_saved(response, "id_slug")
 
 
 def test_tournament_create(client):
@@ -64,7 +57,7 @@ def test_tournament_create(client):
             "timezone": "Europe/Bratislava",
         },
     )
-    _assert_not_saved(response, "id_slug")
+    assert_not_saved(response, "id_slug")
 
 
 def test_mail_compose(client):
@@ -73,7 +66,7 @@ def test_mail_compose(client):
         reverse("tournament:mail_compose", kwargs={"slug": tournament.slug}),
         {"subject": "", "html_body": "<p>Hi</p>"},
     )
-    _assert_not_saved(response, "id_subject")
+    assert_not_saved(response, "id_subject")
 
 
 def test_mail_template_create(client):
@@ -82,7 +75,7 @@ def test_mail_template_create(client):
         reverse("tournament:mail_template_create", kwargs={"slug": tournament.slug}),
         {"name": "", "subject": "S", "html_body": "<p>B</p>"},
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_mail_template_edit(client):
@@ -94,7 +87,7 @@ def test_mail_template_edit(client):
         ),
         {"name": "", "subject": "S", "html_body": "<p>B</p>"},
     )
-    _assert_not_saved(response, "id_name")
+    assert_not_saved(response, "id_name")
 
 
 def test_short_link_create(client):
@@ -103,7 +96,7 @@ def test_short_link_create(client):
         reverse("core:shortlink_create"),
         {"name": "Bad", "code": "not a slug!", "target_url": "https://example.test"},
     )
-    _assert_not_saved(response, "id_code")
+    assert_not_saved(response, "id_code")
 
 
 def test_short_link_edit(client):
@@ -113,4 +106,4 @@ def test_short_link_edit(client):
         reverse("core:shortlink_edit", kwargs={"pk": link.pk}),
         {"name": "Bad", "code": "not a slug!", "target_url": "https://example.test"},
     )
-    _assert_not_saved(response, "id_code")
+    assert_not_saved(response, "id_code")

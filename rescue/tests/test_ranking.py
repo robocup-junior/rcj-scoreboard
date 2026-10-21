@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 
+from core.mixins import role_denied_message
 from core.models import TournamentMembership
 from core.tests.factories import (
     StageFactory,
@@ -342,10 +343,7 @@ def test_ranking_view_non_host_cannot_save_settings(client):
         {"mode": RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, "best_n": 5},
     )
     assert resp.status_code == 403
-    assert (
-        f"This page is only for hosts of {tournament.name}, its region admins and site admins."
-        in resp.content.decode()
-    )
+    assert role_denied_message("hosts", tournament) in resp.content.decode()
     assert not RescueRankingConfig.objects.filter(stage=stage).exists()
 
 

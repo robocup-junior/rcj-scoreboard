@@ -8,6 +8,7 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
+from core.mixins import role_denied_message
 from core.models import League, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
@@ -1178,10 +1179,7 @@ def test_rescue_write_denial_names_the_role(client, page):
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
-    assert (
-        f"This page is only for editors and hosts of {tournament.name}, "
-        "its region admins and site admins." in resp.content.decode()
-    )
+    assert role_denied_message("editors and hosts", tournament) in resp.content.decode()
 
 
 # ---------------------------------------------------------------------------
