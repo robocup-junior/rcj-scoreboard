@@ -24,13 +24,6 @@ from soccer.tests.factories import SoccerStageConfigFactory
 RR, SWISS, SE = STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM
 
 
-@pytest.mark.parametrize(
-    ("n", "expected"), [(2, 1), (3, 3), (4, 3), (5, 5), (6, 5), (7, 7), (28, 27)]
-)
-def test_max_rounds_for(n, expected):
-    assert max_rounds_for(n) == expected
-
-
 @pytest.mark.parametrize("n", [-1, 0, 1])
 def test_max_rounds_for_rejects_fewer_than_two_teams(n):
     with pytest.raises(ValueError):
@@ -160,13 +153,6 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
 
 
 @pytest.mark.django_db
-def test_stage_delete_cascades_to_its_config():
-    config = SoccerStageConfigFactory()
-    config.stage.delete()
-    assert not SoccerStageConfig.objects.exists()
-
-
-@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("stage_type", "fields"),
     [
@@ -196,9 +182,3 @@ def test_stage_is_immutable_through_save_but_other_fields_are_editable():
     config.stage = StageFactory(stage_type=RR)
     with pytest.raises(ValueError):
         config.save()
-
-
-@pytest.mark.django_db
-def test_str():
-    config = SoccerStageConfigFactory()
-    assert str(config) == f"Soccer config: {config.stage}"

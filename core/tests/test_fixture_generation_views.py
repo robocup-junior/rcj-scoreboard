@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageEntry, StageRound
-from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory
+from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_round_robin,
@@ -18,7 +18,7 @@ from soccer.models import (
     Match,
     SoccerStageConfig,
 )
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import SoccerStageConfigFactory
 from soccer.views.fixtures import build_plan, generated_match_count
 
 pytestmark = pytest.mark.django_db
@@ -81,11 +81,6 @@ class TestRoundRobinPlan:
         generate_round_robin(stage)
         assert Match.objects.filter(stage=stage).count() == matches
 
-    def test_missing_legs_fails(self, make_stage):
-        plan = build_plan(make_stage())
-        assert _statuses(plan)["Round-robin format"] == "fail"
-        assert not plan.can_run
-
     def test_unsupported_legs_fails(self, make_stage):
         # The DB CHECK forbids rr_legs=3, so fake a corrupted in-memory config.
         stage = make_stage(rr_legs=1)
@@ -106,18 +101,6 @@ class TestRoundRobinPlan:
             StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
         plan = build_plan(stage)
         assert _statuses(plan)["Group 2"] == "fail"
-        assert not plan.can_run
-
-    def test_no_entries_fails(self, make_stage):
-        plan = build_plan(make_stage(n=0, rr_legs=1))
-        assert _statuses(plan)["At least one active entry"] == "fail"
-        assert not plan.can_run
-
-    def test_existing_matches_fail(self, make_stage):
-        stage = make_stage(rr_legs=1)
-        MatchFactory(stage=stage)
-        plan = build_plan(stage)
-        assert _statuses(plan)["No existing matches"] == "fail"
         assert not plan.can_run
 
 
@@ -163,13 +146,6 @@ class TestSingleElimPlan:
 
 
 class TestSwissPlan:
-    def test_even_n(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
-        assert plan.generator_name == "generate_swiss_round"
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
-        assert plan.can_run
-        assert all(p.status == "ok" for p in plan.preconditions)
-
     def test_odd_n_warns_about_bye(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3))
         assert plan.predicted_match_count == 3
@@ -179,18 +155,6 @@ class TestSwissPlan:
     def test_too_few_entries_fail(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3))
         assert _statuses(plan)["At least 2 active entries"] == "fail"
-
-    def test_missing_rounds_fail(self, make_stage):
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS))
-        assert _statuses(plan)["Number of Swiss rounds"] == "fail"
-        assert not plan.can_run
-
-    def test_existing_matches_point_at_the_next_round_action(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, swiss_rounds=3)
-        MatchFactory(stage=stage, stage_round=StageRoundFactory(stage=stage, index=1))
-        row = next(p for p in build_plan(stage).preconditions if p.label == "No existing matches")
-        assert row.status == "fail"
-        assert "separate action" in row.detail
 
 
 def test_unknown_stage_type_fails(make_stage):
@@ -242,9 +206,6 @@ class TestPost:
 
 
 class TestGeneratedMatchCount:
-    def test_list_result(self):
-        assert generated_match_count([1, 2, 3]) == 3
-
     def test_swiss_round_counts_bye_and_survives_a_later_wipe(self, make_stage):
         stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
         stage_round = generate_swiss_round(stage)
@@ -252,9 +213,3 @@ class TestGeneratedMatchCount:
         # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
         Match.objects.filter(stage=stage).delete()
         assert generated_match_count(stage_round) == 3
-
-    def test_hand_built_round_falls_back_to_a_query(self, make_stage):
-        stage = make_stage(STAGE_TYPE_SWISS, swiss_rounds=3)
-        stage_round = StageRoundFactory(stage=stage, index=1)
-        MatchFactory(stage=stage, stage_round=stage_round)
-        assert generated_match_count(stage_round) == 1

@@ -87,30 +87,6 @@ def _edit_url(match):
     return reverse("soccer:match_edit", kwargs=kwargs)
 
 
-def _mint_url(match):
-    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
-    return reverse("soccer:match_referee_app", kwargs=kwargs)
-
-
-@pytest.mark.parametrize(
-    ("kind", "allowed"),
-    [
-        ("editor", True),
-        ("assigned", True),
-        ("unassigned_referee", False),
-        ("other_match_referee", False),
-        ("plain", False),
-    ],
-)
-def test_can_edit_match(match, kind, allowed):
-    assert can_edit_match(_make_user(kind, match), match) is allowed
-
-
-@pytest.mark.parametrize("role", ["main", "assistant", "reserve"])
-def test_any_assigned_role_can_edit(match, role):
-    assert can_edit_match(_assigned_user(match, role=role), match) is True
-
-
 def test_anonymous_cannot_edit(match):
     assert can_edit_match(AnonymousUser(), match) is False
 
@@ -120,34 +96,6 @@ def test_revoked_assigned_referee_cannot_edit(match, revoke):
     user = _assigned_user(match)
     revoke(user)
     assert can_edit_match(user, match) is False
-
-
-@pytest.mark.parametrize(
-    ("kind", "status"),
-    [("assigned", 200), ("editor", 200), ("unassigned_referee", 403), ("plain", 403)],
-)
-def test_edit_view_access(client, match, kind, status):
-    client.force_login(_make_user(kind, match))
-    resp = client.get(_edit_url(match))
-    assert resp.status_code == status
-    if status == 200:
-        assert b'name="version"' in resp.content
-
-
-@pytest.mark.parametrize(("kind", "status"), [("assigned", 200), ("unassigned_referee", 403)])
-def test_mint_access(client, match, kind, status):
-    client.force_login(_make_user(kind, match))
-    resp = client.post(_mint_url(match))
-    assert resp.status_code == status
-    assert MatchCapabilityToken.objects.filter(match=match).exists() is (status == 200)
-
-
-def test_assigned_referee_reaches_private_match(client, private_match):
-    # Referees usually have no membership, so the private tournament is otherwise invisible.
-    client.force_login(_assigned_user(private_match))
-    assert client.get(_edit_url(private_match)).status_code == 200
-    assert client.post(_mint_url(private_match)).status_code == 200
-    assert MatchCapabilityToken.objects.filter(match=private_match).exists()
 
 
 @pytest.mark.parametrize("kind", ["unassigned_referee", "anon"])

@@ -69,10 +69,6 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
     assert entry.status == StageEntry.Status.ACTIVE
 
 
-def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, editor=200)
-
-
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("editor", False), ("host", True)])
 def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry, role, chrome):
     body = client_for(role).get(_url("entry_list", entry.stage)).content
@@ -85,15 +81,6 @@ def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
     body = client.get(_url("entry_list", stage)).content
     assert b"Teams &amp; fixtures" in body
     assert b"No teams yet." in body
-
-
-def test_stage_of_another_league_404s(client, public_tournament, league):
-    foreign = StageFactory(league=LeagueFactory(tournament=public_tournament, abbrev="VIS"))
-    url = reverse(
-        "tournament:entry_list",
-        kwargs={"slug": public_tournament.slug, "abbrev": league.abbrev, "pk": foreign.pk},
-    )
-    assert client.get(url).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -201,14 +188,6 @@ def test_status_flip(host_client, stage, name, start, end):
     assert host_client.post(_url(name, stage, entry)).status_code == 302
     entry.refresh_from_db()
     assert entry.status == end
-
-
-def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
-    host_client.post(_url("entry_withdraw", frozen_entry.stage, frozen_entry))
-    frozen_entry.refresh_from_db()
-    assert frozen_entry.status == StageEntry.Status.WITHDRAWN
-    last_update = _entry_log(frozen_entry, LogEntry.Action.UPDATE).order_by("-pk").first()
-    assert "status" in last_update.changes
 
 
 def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):

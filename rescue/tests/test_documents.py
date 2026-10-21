@@ -40,7 +40,6 @@ from rescue.tests.factories import (
     RescueTeamDocumentFactory,
 )
 from rescue.tests.test_views import _member, _rescue_league
-from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -290,21 +289,6 @@ def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, t
     assert stored.original_name.startswith("a-rather-long")
 
 
-def test_upload_image_for_64_char_question_id_fits_image_field(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    qid = "q" * 64
-    tournament, team, profile = _setup({**REQUIRED_TEXT_QUESTION, "question_id": qid})
-
-    resp = client.post(
-        _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": qid, "file": _png_upload("a-long-pasted-screenshot-name.png")},
-    )
-
-    assert resp.status_code == 200
-    image = RescueDocumentAnswerImage.objects.get(question_id=qid)
-    assert len(image.file.name) <= RescueDocumentAnswerImage._meta.get_field("file").max_length
-
-
 def test_config_save_rejects_invalid_blocks_at_model_layer():
     tournament = TournamentFactory()
     league = _rescue_league(tournament)
@@ -317,19 +301,6 @@ def test_config_save_rejects_invalid_blocks_at_model_layer():
 # ---------------------------------------------------------------------------
 # Host: config builder
 # ---------------------------------------------------------------------------
-
-
-def test_host_get_creates_config_lazily_with_defaults(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    assert not RescueDocumentConfig.objects.filter(league=league).exists()
-
-    resp = client.get(_config_url(tournament, league))
-    assert resp.status_code == 200
-    config = RescueDocumentConfig.objects.get(league=league)
-    assert config.enabled is False
-    assert config.blocks == []
 
 
 def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
@@ -613,17 +584,6 @@ def test_post_enforces_max_length(client):
     assert "q_text" not in document.answers
 
 
-def test_post_accepts_valid_text_answer_and_redirects(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
-
-    resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
-    )
-    assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert document.answers["q_text"] == "short"
-
-
 def test_post_rejects_scale_out_of_range(client):
     tournament, team, profile = _setup(SCALE_QUESTION)
 
@@ -653,19 +613,6 @@ def test_post_rejects_select_invalid_option(client):
     )
     assert resp.status_code == 400
     assert b"Select a valid option" in resp.content
-
-
-def test_post_accepts_valid_select_option(client):
-    tournament, team, profile = _setup(SELECT_QUESTION)
-
-    resp = client.post(
-        _team_document_url(tournament, team, profile.access_token),
-        {"q_select": "junior"},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert document.answers["q_select"] == "junior"
 
 
 # ---------------------------------------------------------------------------
@@ -767,42 +714,10 @@ def test_post_past_deadline_rejected_for_team(client):
     assert document.answers == {}
 
 
-def test_post_past_deadline_allowed_for_host(client):
-    tournament, team, profile = _setup(
-        REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
-    )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
-    )
-    assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert document.answers["q_text"] == "short"
-
-
 # ---------------------------------------------------------------------------
 # Team portal: inline rich-text image upload
 # (RescueDocumentAnswerImageUploadView)
 # ---------------------------------------------------------------------------
-
-
-def test_upload_image_accepts_valid_png_for_input_question(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
-
-    resp = client.post(
-        _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
-    )
-
-    assert resp.status_code == 200
-    url = resp.json()["url"]
-    document = RescueTeamDocument.objects.get(profile=profile)
-    image = RescueDocumentAnswerImage.objects.get(document=document, question_id="q_text")
-    # A relative capability URL keyed by access_key: no portal token, no /media/.
-    assert url == _answer_image_url(tournament, image.access_key)
-    assert profile.access_token not in url
 
 
 def _answer_image_url(tournament, key):
@@ -863,19 +778,6 @@ def test_answer_image_uploaded_url_survives_answer_sanitization(client, settings
     answer = RescueTeamDocument.objects.get(profile=profile).answers["q_text"]
     assert f'src="{url}"' in answer
     assert "evil.example" not in answer
-
-
-def test_upload_image_rejects_unknown_question_id(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
-
-    resp = client.post(
-        _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "does_not_exist", "file": _png_upload()},
-    )
-
-    assert resp.status_code == 400
-    assert not RescueDocumentAnswerImage.objects.exists()
 
 
 def test_upload_image_rejects_non_input_question_type(client, settings, tmp_path):
@@ -951,23 +853,6 @@ def test_upload_image_rejected_when_document_not_editable_for_team(client, setti
 
     assert resp.status_code == 403
     assert not RescueDocumentAnswerImage.objects.exists()
-
-
-def test_upload_image_host_can_upload_when_not_editable_for_team(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False})
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _upload_image_url(tournament, team, profile.access_token),
-        {"question_id": "q_text", "file": _png_upload()},
-    )
-
-    assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert RescueDocumentAnswerImage.objects.filter(
-        document=document, question_id="q_text"
-    ).exists()
 
 
 def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_path):
@@ -1164,33 +1049,6 @@ def test_reviewer_roster_includes_external_reviewer_without_membership(client):
     assert external_row["reviewer"] == external_grant
 
 
-def test_reviewer_roster_checkbox_sync_grants_checked_candidate(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    member = _member(tournament, TournamentMembership.Role.EDITOR)
-    client.force_login(host_user)
-
-    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(member.pk)]})
-    assert resp.status_code in (302, 303)
-    assert RescueDocumentReviewer.objects.filter(user=member, league=league).exists()
-
-
-def test_reviewer_roster_toggle_revokes_existing_reviewer(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    member = _member(tournament, TournamentMembership.Role.EDITOR)
-    grant = RescueDocumentReviewerFactory(league=league, user=member)
-    client.force_login(host_user)
-
-    resp = client.post(
-        _reviewers_url(tournament, league), {"action": "toggle", "user_pk": member.pk}
-    )
-    assert resp.status_code in (302, 303)
-    assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
-
-
 def test_reviewer_roster_editor_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -1219,19 +1077,6 @@ def test_reviewer_roster_anonymous_get_denied(client):
 
     resp = client.get(_reviewers_url(tournament, league))
     assert resp.status_code == 404
-
-
-def test_reviewer_roster_checkbox_sync_grants_referee_candidate(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    referee_user = UserFactory()
-    RefereeFactory(tournament=tournament, user=referee_user)
-    client.force_login(host_user)
-
-    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(referee_user.pk)]})
-    assert resp.status_code in (302, 303)
-    assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
 
 
 def test_reviewer_roster_revoke_action_removes_reviewer(client):

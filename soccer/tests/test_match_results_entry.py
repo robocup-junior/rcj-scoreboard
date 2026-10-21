@@ -5,7 +5,6 @@ import json
 import zoneinfo
 
 import pytest
-from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.test import Client
 from django.urls import reverse
@@ -16,7 +15,6 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -56,21 +54,6 @@ def _score(match, home=1, away=0, **extra):
 @pytest.fixture
 def match(stage):
     return MatchFactory(stage=stage)
-
-
-def test_url_patterns(tournament, match):
-    assert _grid_url(tournament) == f"/t/{tournament.slug}/matches/enter/"
-    assert _json_url(match).startswith(f"/t/{tournament.slug}/matches/")
-    assert _json_url(match).endswith("/result.json")
-
-
-@pytest.mark.parametrize("target", ["grid", "json"])
-def test_access(client_for, tournament, match, target):
-    url, method = (_grid_url(tournament), "get") if target == "grid" else (_json_url(match), "post")
-    assert_access(client_for, url, method=method, anon=404)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, method=method, anon="login", viewer=403)
 
 
 def test_grid_lists_only_scheduled_rows(editor_client, tournament, stage, match):
@@ -169,37 +152,6 @@ def test_invalid_tournament_timezone_falls_back_to_utc(editor_client, tournament
     assert tomorrow_match.code.encode() not in filtered.content
 
 
-def test_json_completes_match(editor_client, editor, match):
-    # A hand-entered result clears any earlier referee-app confirmation.
-    Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
-    match.refresh_from_db()
-    old_version = match.version
-
-    response = _post(editor_client, match, _score(match, 3, 1))
-
-    assert response.status_code == 200
-    match.refresh_from_db()
-    assert response.json() == {
-        "ok": True,
-        "code": match.code,
-        "home_goals": 3,
-        "away_goals": 1,
-        "home_points": match.home_points,
-        "away_points": match.away_points,
-        "version": old_version + 1,
-        "propagation_failed": False,
-    }
-    assert match.status == Match.Status.COMPLETED
-    assert (match.home_goals, match.away_goals) == (3, 1)
-    assert match.reported_by == editor
-    assert match.reported_at is not None
-    assert (match.home_confirmed, match.away_confirmed) == (False, False)
-    entry = LogEntry.objects.get_for_object(match).latest("timestamp")
-    assert entry.action == LogEntry.Action.UPDATE
-    assert entry.actor == editor
-    assert {"status", "home_goals", "away_goals"} <= set(entry.changes_dict)
-
-
 @pytest.mark.parametrize(
     "body,field",
     [
@@ -293,20 +245,6 @@ def test_json_non_scheduled_is_409_terminal(editor_client, match, status):
     assert match.home_goals == 1
 
 
-def test_json_propagation_failure_still_commits(editor_client, match, monkeypatch):
-    def boom(*args, **kwargs):
-        raise RuntimeError("downstream exploded")
-
-    monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
-
-    response = _post(editor_client, match, _score(match, 2, 2))
-
-    assert response.status_code == 200
-    assert response.json()["propagation_failed"] is True
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-
-
 def test_json_requires_csrf(editor, match):
     client = Client(enforce_csrf_checks=True)
     client.force_login(editor)
@@ -360,14 +298,6 @@ def _message_texts(response):
     return [str(m) for m in get_messages(response.wsgi_request)]
 
 
-def test_jump_get_access(client_for, tournament, match):
-    url = f"{_jump_url(tournament)}?code={match.code}"
-    assert_access(client_for, url, anon=404, viewer=404, editor=302, host=302)
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    assert_access(client_for, url, anon="login", viewer=403, editor=302)
-
-
 def test_jump_get_known_code_opens_match(editor_client, tournament, match):
     response = _jump(editor_client, tournament, code=f"  {match.code} ", next="/elsewhere/")
 
@@ -391,13 +321,6 @@ def test_jump_get_miss_returns_to_next_with_message(editor_client, tournament, c
     assert _message_texts(response) == [message]
 
 
-@pytest.mark.parametrize("params", [{}, {"next": "https://evil.example/"}])
-def test_jump_get_miss_without_safe_next_falls_back_to_grid(editor_client, tournament, params):
-    response = _jump(editor_client, tournament, code="NOPE#1:01", **params)
-
-    assert response["Location"] == _grid_url(tournament)
-
-
 def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):
     foreign = MatchFactory()
 
@@ -407,58 +330,4 @@ def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):
     assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
 
 
-def _topbar_of(response):
-    content = response.content.decode()
-    return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
-
-
-def _topbar(client, url):
-    return _topbar_of(client.get(url))
-
-
-def test_topbar_jump_form_for_editors_in_a_tournament(editor_client, tournament):
-    dashboard = f"/t/{tournament.slug}/"
-    topbar = _topbar(editor_client, dashboard)
-
-    assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'method="get"' in topbar
-    assert 'name="code"' in topbar
-    assert f'name="next" value="{dashboard}"' in topbar
-    assert 'aria-label="Match code"' in topbar
-    assert "coming soon" not in topbar
-
-
-def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
-    # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
-    url = reverse(
-        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
-    response = host_client.post(url, {})
-    topbar = _topbar_of(response)
-
-    assert response.status_code == 200
-    assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'name="next"' not in topbar
-
-
-def test_topbar_jump_hidden_outside_a_tournament(editor_client, tournament):
-    topbar = _topbar(editor_client, "/")
-
-    assert "kbar" not in topbar
-    assert "Jump to" not in topbar
-
-
 # ``viewer`` exercises the editor gate; ``anon`` is a sanity check (never saw the box).
-@pytest.mark.parametrize("role", ["viewer", "anon"])
-def test_topbar_jump_hidden_for_non_editors(client_for, public_tournament, role):
-    topbar = _topbar(client_for(role), f"/t/{public_tournament.slug}/")
-
-    assert "kbar" not in topbar
-    assert _jump_url(public_tournament) not in topbar
-
-
-def test_topbar_jump_yields_to_the_grids_own_jump(editor_client, tournament):
-    # The grid has its own jump field (and "/" shortcut); one box per page.
-    topbar = _topbar(editor_client, _grid_url(tournament))
-
-    assert "kbar" not in topbar

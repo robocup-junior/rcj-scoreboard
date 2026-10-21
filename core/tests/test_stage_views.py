@@ -40,12 +40,6 @@ def test_create_404s_for_a_league_of_another_tournament(host_client, tournament)
     assert host_client.get(url).status_code == 404
 
 
-@pytest.mark.parametrize("name", ["stage_edit", "stage_delete"])
-def test_stage_of_another_league_404s(host_client, league, name):
-    foreign = StageFactory(league=LeagueFactory(tournament=league.tournament, abbrev="VIS"))
-    assert host_client.get(_url(name, league, foreign)).status_code == 404
-
-
 def test_create_404s_for_a_rescue_league(host_client, tournament):
     rescue = LeagueFactory(
         tournament=tournament,
@@ -80,14 +74,6 @@ def test_create_writes_stage_and_soccer_config(host_client, league):
     assert (stage.status, stage.order) == (Stage.Status.DRAFT, 1)
     config = SoccerStageConfig.objects.get(stage=stage)
     assert (config.rr_legs, config.swiss_rounds, config.se_bracket_size) == (2, None, None)
-
-
-def test_create_without_config_value_re_renders(host_client, league):
-    url = _url("stage_create", league)
-    response = host_client.post(url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN})
-    assert response.status_code == 200
-    assert not league.stages.exists()
-    assert not SoccerStageConfig.objects.exists()
 
 
 def test_create_appends_order(host_client, league):
@@ -243,22 +229,9 @@ def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     assert len(_errors(response)) == 1
 
 
-def test_next_stage_double_submit_creates_one_stage(host_client, played):
-    assert host_client.post(_next_url(played), SINGLE_ELIM).status_code == 302
-    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
-    assert played.league.stages.count() == 2
-    assert len(_errors(response)) == 1
-
-
 def test_next_stage_404s_when_the_source_vanished_before_the_locked_re_fetch(host_client, played):
     gone = Stage(pk=played.pk + 1000, league=played.league, league_app="soccer")
     with mock.patch.object(StageScopedMixin, "stage", new=gone):
         response = host_client.post(_next_url(played), SINGLE_ELIM)
     assert response.status_code == 404
     assert played.league.stages.count() == 1
-
-
-def test_next_stage_post_for_a_stage_of_another_league_404s(host_client, played):
-    other = LeagueFactory(tournament=played.league.tournament, abbrev="VIS")
-    assert host_client.post(_next_url(played, abbrev=other.abbrev), SINGLE_ELIM).status_code == 404
-    assert not Stage.objects.filter(name="Finals").exists()

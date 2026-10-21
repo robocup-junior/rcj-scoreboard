@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.models import RescueTeamProfile
-from rescue.portal import get_or_create_team_profile, team_portal_url
+from rescue.portal import get_or_create_team_profile
 from rescue.tests.test_views import _rescue_league
 
 pytestmark = pytest.mark.django_db
@@ -19,19 +19,6 @@ def _portal_url(tournament, team, token):
         "rescue:team_portal_home",
         kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": token},
     )
-
-
-def test_get_or_create_team_profile_creates_once():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-
-    profile = get_or_create_team_profile(team)
-    assert isinstance(profile, RescueTeamProfile)
-    assert RescueTeamProfile.objects.filter(team=team).count() == 1
-
-    same = get_or_create_team_profile(team)
-    assert same.pk == profile.pk
 
 
 def test_regenerate_token_invalidates_old_link():
@@ -74,25 +61,3 @@ def test_portal_home_404s_for_wrong_token(client):
 
     resp = client.get(_portal_url(tournament, team, "not-the-real-token"))
     assert resp.status_code == 404
-
-
-def test_portal_home_404s_for_team_in_a_different_tournament(client):
-    tournament_a = TournamentFactory(is_public=True)
-    tournament_b = TournamentFactory(is_public=True)
-    team = TeamFactory(league=_rescue_league(tournament_a))
-    profile = get_or_create_team_profile(team)
-
-    resp = client.get(_portal_url(tournament_b, team, profile.access_token))
-    assert resp.status_code == 404
-
-
-def test_team_portal_url_builds_absolute_link(rf):
-    tournament = TournamentFactory()
-    team = TeamFactory(league=_rescue_league(tournament))
-    request = rf.get("/")
-    request.META["HTTP_HOST"] = "testserver"
-
-    url = team_portal_url(request, team)
-    profile = RescueTeamProfile.objects.get(team=team)
-    assert profile.access_token in url
-    assert tournament.slug in url

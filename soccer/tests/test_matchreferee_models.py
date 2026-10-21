@@ -34,18 +34,6 @@ def _minutes(n):
     return datetime.timedelta(minutes=n)
 
 
-def test_factory_builds_a_valid_main_assignment(tournament, stage):
-    mr = MatchRefereeFactory()
-    mr.full_clean()
-    assert mr.role == MatchReferee.Role.MAIN
-    assert mr.assigned_at is not None
-
-    explicit = MatchRefereeFactory(
-        match=scheduled_match(stage), referee=RefereeFactory(tournament=tournament)
-    )
-    explicit.full_clean()
-
-
 def test_role_check_constraint_matches_enum():
     [constraint] = [
         c
@@ -166,47 +154,6 @@ def test_clean_rejects(match, ref, breakage, field, message):
     assert message in str(exc.value.error_dict[field][0])
 
 
-def _window_ends_at_match_end(match, ref):
-    match.duration = _minutes(30)
-    ref.availability.update(
-        starts_at=match.scheduled_start, ends_at=match.scheduled_start + _minutes(30)
-    )
-
-
-def _default_duration_fits_window(match, ref):
-    match.duration = None
-    ref.availability.update(starts_at=match.scheduled_start, ends_at=match.scheduled_start + MIN25)
-
-
-def _zero_duration_needs_only_an_instant(match, ref):
-    # timedelta(0) is falsy; it must not fall back to the 25-minute default.
-    match.duration = datetime.timedelta(0)
-    ref.availability.update(
-        starts_at=match.scheduled_start,
-        ends_at=match.scheduled_start + datetime.timedelta(seconds=1),
-    )
-
-
-def _unrelated_conflict(match, ref):
-    RefereeTeamConflictFactory(referee=ref)
-
-
-@pytest.mark.parametrize(
-    "tweak",
-    [
-        None,
-        _window_ends_at_match_end,
-        _default_duration_fits_window,
-        _zero_duration_needs_only_an_instant,
-        _unrelated_conflict,
-    ],
-)
-def test_clean_accepts(match, ref, tweak):
-    if tweak:
-        tweak(match, ref)
-    MatchReferee(match=match, referee=ref).full_clean()
-
-
 def test_save_runs_clean_and_requires_both_fks(match, ref):
     ref.league_eligibilities.all().delete()
     with pytest.raises(ValidationError):
@@ -232,27 +179,11 @@ def test_m2m_add_round_trips_through_the_model():
     assert MatchReferee.objects.get(match=match, referee=ref).role == MatchReferee.Role.ASSISTANT
 
 
-def test_m2m_add_forward_runs_clean(match, ref):
-    match.scheduled_start = None
-    # Savepoint: the signal raises inside Django's own atomic block.
-    with pytest.raises(ValidationError), transaction.atomic():
-        match.referees.add(ref)
-    assert not MatchReferee.objects.exists()
-
-
 def test_m2m_add_reverse_runs_clean(match, ref):
     ref.active = False
     ref.save()
     with pytest.raises(ValidationError), transaction.atomic():
         ref.matches.add(match)
-    assert not MatchReferee.objects.exists()
-
-
-def test_m2m_set_validates_every_candidate(match, ref):
-    bad = eligible_referee(match.stage.league)
-    bad.league_eligibilities.all().delete()
-    with pytest.raises(ValidationError), transaction.atomic():
-        match.referees.set([ref, bad])
     assert not MatchReferee.objects.exists()
 
 

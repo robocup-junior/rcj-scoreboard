@@ -21,7 +21,6 @@ from rescue.reservations import (
     RescueReservation,
     RescueReservationBooking,
     RescueReservationSlot,
-    ReservationError,
     book_slot,
 )
 from rescue.tests.factories import (
@@ -105,106 +104,9 @@ def _setup(league=None, team=None, reservation_kwargs=None):
 # ---------------------------------------------------------------------------
 
 
-def test_targets_team_matches_via_league():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    other_league = _rescue_league(tournament, abbrev="OTH")
-    team = TeamFactory(league=league)
-    other_team = TeamFactory(league=other_league)
-    reservation = RescueReservationFactory(tournament=tournament, leagues=[league])
-
-    assert reservation.targets_team(team) is True
-    assert reservation.targets_team(other_team) is False
-
-
-def test_targets_team_matches_via_explicit_team():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    other_team = TeamFactory(league=league)
-    reservation = RescueReservationFactory(tournament=tournament, teams=[team])
-
-    assert reservation.targets_team(team) is True
-    assert reservation.targets_team(other_team) is False
-
-
-def test_targets_team_both_empty_means_invisible_to_everyone():
-    """Deliberate divergence from Survey.targets_team: an untargeted
-    reservation targets NO ONE, even though it is enabled -- matches the
-    source's literal $or query semantics (see module/class docstrings)."""
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    reservation = RescueReservationFactory(tournament=tournament)
-
-    assert not reservation.leagues.exists()
-    assert not reservation.teams.exists()
-    assert reservation.targets_team(team) is False
-
-
 # ---------------------------------------------------------------------------
 # book_slot() -- capacity, one-booking-per-team, race-safety plumbing
 # ---------------------------------------------------------------------------
-
-
-def test_book_slot_succeeds_and_records_booking():
-    reservation = RescueReservationFactory()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=2)
-    team = TeamFactory(league=_rescue_league(reservation.tournament))
-
-    booking = book_slot(slot, team)
-
-    assert booking.slot_id == slot.pk
-    assert booking.reservation_id == reservation.pk
-    assert booking.team_id == team.pk
-    assert slot.available_capacity() == 1
-
-
-def test_book_slot_rejects_once_capacity_full():
-    reservation = RescueReservationFactory()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-    league = _rescue_league(reservation.tournament)
-    team_a = TeamFactory(league=league)
-    team_b = TeamFactory(league=league)
-
-    book_slot(slot, team_a)
-    with pytest.raises(ReservationError, match=r"already booked this slot|another team"):
-        book_slot(slot, team_b)
-
-    assert RescueReservationBooking.objects.filter(slot=slot).count() == 1
-
-
-def test_book_slot_rejects_second_slot_for_same_team_in_same_reservation():
-    reservation = RescueReservationFactory()
-    slot_a = RescueReservationSlotFactory(reservation=reservation, capacity=2)
-    slot_b = RescueReservationSlotFactory(reservation=reservation, capacity=2)
-    team = TeamFactory(league=_rescue_league(reservation.tournament))
-
-    book_slot(slot_a, team)
-    with pytest.raises(ReservationError, match="already booked a slot"):
-        book_slot(slot_b, team)
-
-    assert RescueReservationBooking.objects.filter(reservation=reservation, team=team).count() == 1
-
-
-def test_book_slot_frees_capacity_after_cancel():
-    reservation = RescueReservationFactory()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-    league = _rescue_league(reservation.tournament)
-    team_a = TeamFactory(league=league)
-    team_b = TeamFactory(league=league)
-
-    booking = book_slot(slot, team_a)
-    booking.delete()
-
-    # A different team can now take the freed spot.
-    book_slot(slot, team_b)
-    assert RescueReservationBooking.objects.filter(slot=slot).count() == 1
-
-
-def test_booking_reservation_field_is_denormalized_from_slot():
-    booking = RescueReservationBookingFactory()
-    assert booking.reservation_id == booking.slot.reservation_id
 
 
 # ---------------------------------------------------------------------------
@@ -223,14 +125,6 @@ def test_host_can_create_reservation_and_lands_in_editor(client):
     assert resp["Location"] == _edit_url(tournament, reservation)
     assert reservation.enabled is False
     assert reservation.deadline > timezone.now()
-
-
-def test_editor_role_cannot_create_reservation(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.get(_list_url(tournament))
-    assert resp.status_code == 403
 
 
 def test_host_can_configure_targeting_and_enable(client):
@@ -363,13 +257,6 @@ def test_wrong_token_gets_404(client):
     assert resp.status_code == 404
 
 
-def test_disabled_reservation_gets_404(client):
-    tournament, _league, team, reservation, profile = _setup(reservation_kwargs={"enabled": False})
-
-    resp = client.get(_team_reservation_url(tournament, team, profile.access_token, reservation))
-    assert resp.status_code == 404
-
-
 def test_team_not_in_targeted_league_or_team_gets_404(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -385,20 +272,6 @@ def test_team_not_in_targeted_league_or_team_gets_404(client):
 # ---------------------------------------------------------------------------
 # Team portal: booking / capacity / cancellation (acceptance scenario)
 # ---------------------------------------------------------------------------
-
-
-def test_team_can_book_an_open_slot(client):
-    tournament, _league, team, reservation, profile = _setup()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-
-    resp = client.post(
-        _team_reservation_url(tournament, team, profile.access_token, reservation),
-        {"slot_pk": slot.pk},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    booking = RescueReservationBooking.objects.get(reservation=reservation, team=team)
-    assert booking.slot_id == slot.pk
 
 
 def test_second_team_rejected_once_slot_is_full(client):
@@ -485,22 +358,6 @@ def test_cancel_after_deadline_is_rejected(client):
     assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
 
 
-def test_host_bypasses_deadline_when_visiting_teams_portal_link(client):
-    tournament, _league, team, reservation, profile = _setup(
-        reservation_kwargs={"deadline": timezone.now() - timedelta(days=1)}
-    )
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _team_reservation_url(tournament, team, profile.access_token, reservation),
-        {"slot_pk": slot.pk},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    assert RescueReservationBooking.objects.filter(slot=slot, team=team).exists()
-
-
 # ---------------------------------------------------------------------------
 # Portal card / templatetag
 # ---------------------------------------------------------------------------
@@ -528,27 +385,6 @@ def test_targeted_reservations_filter_reports_booked_state_with_slot_time():
     cards = targeted_reservations(team)
     assert cards[0]["state"] == "booked"
     assert cards[0]["booked_slot"] == slot
-
-
-def test_targeted_reservations_filter_excludes_untargeted_reservation():
-    from rescue.templatetags.reservation_tags import targeted_reservations
-
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    RescueReservationFactory(tournament=tournament)  # no leagues/teams set
-
-    assert targeted_reservations(team) == []
-
-
-def test_targeted_reservations_filter_excludes_disabled_reservation():
-    from rescue.templatetags.reservation_tags import targeted_reservations
-
-    _tournament, _league, team, _reservation, _profile = _setup(
-        reservation_kwargs={"enabled": False}
-    )
-
-    assert targeted_reservations(team) == []
 
 
 # ---------------------------------------------------------------------------

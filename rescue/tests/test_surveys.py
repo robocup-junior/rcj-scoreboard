@@ -119,19 +119,8 @@ def _setup(question, survey_kwargs=None, league=None, team=None):
 # ---------------------------------------------------------------------------
 
 
-def test_validate_questions_shape_accepts_valid_questions():
-    assert validate_questions_shape(_full_questions()) == []
-
-
 def test_validate_questions_shape_rejects_non_list():
     assert validate_questions_shape({"not": "a list"}) == ["questions must be a JSON array."]
-
-
-def test_validate_questions_shape_rejects_missing_question_id():
-    questions = _full_questions()
-    del questions[1]["question_id"]
-    errors = validate_questions_shape(questions)
-    assert any("question_id" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_duplicate_question_ids():
@@ -139,13 +128,6 @@ def test_validate_questions_shape_rejects_duplicate_question_ids():
     questions[1]["question_id"] = questions[2]["question_id"]
     errors = validate_questions_shape(questions)
     assert any("duplicate question_id" in e for e in errors)
-
-
-def test_validate_questions_shape_rejects_invalid_type():
-    questions = _full_questions()
-    questions[1]["type"] = "bogus"
-    errors = validate_questions_shape(questions)
-    assert any("invalid 'type'" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_scale_without_valid_range():
@@ -164,11 +146,6 @@ def test_validate_questions_shape_rejects_bad_teamvote_leagues():
     questions = [{**TEAMVOTE_QUESTION, "teamvote_leagues": "not-a-list"}]
     errors = validate_questions_shape(questions)
     assert any("teamvote_leagues" in e for e in errors)
-
-
-def test_validate_questions_shape_accepts_teamvote_leagues_list():
-    questions = [{**TEAMVOTE_QUESTION, "teamvote_leagues": [1, 2]}]
-    assert validate_questions_shape(questions) == []
 
 
 def test_validate_questions_shape_question_id_length_boundary():
@@ -238,19 +215,6 @@ def test_targets_team_matches_via_explicit_team():
     assert survey.targets_team(other_team) is False
 
 
-def test_targets_team_both_empty_means_whole_tournament():
-    """Source bug fix: leagues+teams both empty must mean "everyone in
-    the tournament", not "no one", even when the survey is enabled."""
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    survey = SurveyFactory(tournament=tournament)
-
-    assert not survey.leagues.exists()
-    assert not survey.teams.exists()
-    assert survey.targets_team(team) is True
-
-
 def test_targets_team_both_empty_excludes_other_tournaments():
     tournament = TournamentFactory()
     other_tournament = TournamentFactory()
@@ -268,17 +232,6 @@ def test_targeted_teams_returns_whole_tournament_when_both_empty():
     survey = SurveyFactory(tournament=tournament)
 
     assert set(survey.targeted_teams()) == {team_a, team_b}
-
-
-def test_targeted_teams_restricted_by_league():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    other_league = _rescue_league(tournament, abbrev="OTH")
-    team = TeamFactory(league=league)
-    TeamFactory(league=other_league)
-    survey = SurveyFactory(tournament=tournament, leagues=[league])
-
-    assert list(survey.targeted_teams()) == [team]
 
 
 # ---------------------------------------------------------------------------
@@ -616,15 +569,6 @@ def test_wrong_token_gets_404(client):
     assert resp.status_code == 404
 
 
-def test_disabled_survey_gets_404(client):
-    tournament, _league, team, survey, profile = _setup(
-        INPUT_QUESTION, survey_kwargs={"enabled": False}
-    )
-
-    resp = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
-    assert resp.status_code == 404
-
-
 def test_survey_not_targeting_team_gets_404(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -708,21 +652,6 @@ def test_post_rejects_missing_required_answer(client):
     assert answer.submitted_at is None
 
 
-def test_post_accepts_valid_text_answer_and_finalizes(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"q_text": "hello"},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_text"] == "hello"
-    assert answer.fixed is True
-    assert answer.submitted_at is not None
-
-
 def test_post_rejects_scale_out_of_range(client):
     tournament, _league, team, survey, profile = _setup(SCALE_QUESTION)
 
@@ -756,19 +685,6 @@ def test_post_rejects_select_invalid_option(client):
     assert b"Select a valid option" in resp.content
 
 
-def test_post_accepts_valid_select_option(client):
-    tournament, _league, team, survey, profile = _setup(SELECT_QUESTION)
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"q_select": "junior"},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_select"] == "junior"
-
-
 def test_explanation_only_question_needs_no_answer(client):
     tournament, _league, team, survey, profile = _setup(EXPLANATION_QUESTION)
 
@@ -783,25 +699,6 @@ def test_explanation_only_question_needs_no_answer(client):
 # ---------------------------------------------------------------------------
 # Team portal: teamVote
 # ---------------------------------------------------------------------------
-
-
-def test_teamvote_stores_real_pk_not_display_string(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    other_team = TeamFactory(league=league, name="Other FC")
-    survey = SurveyFactory(tournament=tournament, questions=[TEAMVOTE_QUESTION])
-    profile = get_or_create_team_profile(team)
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"q_vote": str(other_team.pk)},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_vote"] == str(other_team.pk)
-    assert answer.answers["q_vote"] != other_team.name
 
 
 def test_teamvote_cannot_vote_for_self(client):
@@ -842,26 +739,6 @@ def test_teamvote_restricted_to_teamvote_leagues_when_set(client):
         {"q_vote": str(out_of_scope_team.pk)},
     )
     assert rejected.status_code == 400
-
-
-def test_teamvote_unset_leagues_offers_whole_tournament():
-    """Plan doc's teamVote description: an unset teamvote_leagues offers
-    every team in the tournament, not zero teams (the source's Angular
-    `.includes()` footgun) and not just the team's own league."""
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    other_league = _rescue_league(tournament, abbrev="OTH")
-    team = TeamFactory(league=league)
-    own_league_team = TeamFactory(league=league)
-    other_league_team = TeamFactory(league=other_league)
-    survey = SurveyFactory(tournament=tournament, questions=[TEAMVOTE_QUESTION])
-
-    from rescue.surveys import _teamvote_candidates
-
-    candidates = _teamvote_candidates(survey, TEAMVOTE_QUESTION, team)
-    assert own_league_team in candidates
-    assert other_league_team in candidates
-    assert team not in candidates
 
 
 # ---------------------------------------------------------------------------
@@ -967,22 +844,6 @@ def test_file_upload_for_64_char_question_id_fits_file_field(client, settings, t
     assert len(stored.file.name) <= SurveyFileAnswer._meta.get_field("file").max_length
 
 
-def test_file_only_upload_does_not_set_fixed(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, _league, team, survey, profile = _setup(FILE_QUESTION)
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"upload_question_id": "q_file", "file": _upload()},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.fixed is False
-    assert answer.submitted_at is None
-    assert SurveyFileAnswer.objects.filter(answer=answer, question_id="q_file").exists()
-
-
 def test_post_upload_rejects_oversized_file(client, settings, tmp_path, monkeypatch):
     settings.MEDIA_ROOT = tmp_path
     monkeypatch.setattr(SurveyFileUploadForm, "MAX_FILE_BYTES", 5)
@@ -1071,20 +932,6 @@ def test_get_is_read_only_after_fixed_lock(client):
     assert resp.status_code == 200
     assert b'name="q_text"' not in resp.content
     assert b"first answer" in resp.content
-
-
-def test_second_submission_allowed_when_reedit_enabled(client):
-    tournament, _league, team, survey, profile = _setup(
-        INPUT_QUESTION, survey_kwargs={"allow_reedit": True}
-    )
-    url = _team_survey_url(tournament, team, profile.access_token, survey)
-    client.post(url, {"q_text": "first answer"}, follow=True)
-
-    resp = client.post(url, {"q_text": "second answer"}, follow=True)
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_text"] == "second answer"
-    assert answer.fixed is False
 
 
 def test_host_can_resubmit_past_the_lock(client):

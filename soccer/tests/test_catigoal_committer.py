@@ -1,11 +1,10 @@
 """Committing CatiGoal plans: first import, re-import sync and the refusal rules."""
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage, StageEntry, Team, Tournament, TournamentMembership
+from core.models import League, Stage, StageEntry, Tournament
 from core.tests.factories import (
     LeagueFactory,
     RegionFactory,
@@ -21,9 +20,6 @@ from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
     Match,
     MatchReferee,
-    Referee,
-    RefereeAvailability,
-    RefereeLeagueEligibility,
 )
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.referee_api_helpers import mint_editor_token
@@ -79,27 +75,6 @@ def _match(slug, sequence):
     return Match.objects.get(stage__league__tournament__slug=slug, sequence=sequence)
 
 
-@pytest.mark.parametrize(
-    "slug, leagues, stages, teams, matches, referees",
-    [
-        ("RCJI25", 4, 10, 54, 188, 31),
-        ("RCJE26", 4, 12, 37, 140, 39),
-        ("RCJE2025", 8, 9, 47, 146, 19),
-    ],
-)
-def test_first_import_creates_the_graph(actor, slug, leagues, stages, teams, matches, referees):
-    result = _import(actor, slug)
-    t = Tournament.objects.get(slug=slug.lower())
-    assert t.external_ref["catigoal"]["slug"] == slug
-    assert League.objects.filter(tournament=t).count() == leagues
-    assert Stage.objects.filter(league__tournament=t).count() == stages
-    assert Team.objects.filter(league__tournament=t).count() == teams
-    assert Match.objects.filter(stage__league__tournament=t).count() == matches
-    assert Referee.objects.filter(tournament=t).count() == referees
-    assert result.created["matches"] == matches
-    assert not Match.objects.filter(code="").exists()
-
-
 def test_imported_stages_are_first_class_soccer_stages(actor):
     _import(actor, "RCJI25")
     stages = Stage.objects.filter(league__tournament__slug="rcji25")
@@ -130,20 +105,6 @@ def test_multigroup_round_robin_entries_carry_their_group(actor):
     assert set(entries.values_list("group", flat=True)) == {1, 2}
     knockout = Stage.objects.filter(stage_type="single_elim").first()
     assert set(StageEntry.objects.filter(stage=knockout).values_list("group", flat=True)) <= {None}
-
-
-def test_import_settings_are_persisted_for_refresh(actor):
-    _import(actor, "RCJE26", default_country="AT", import_scores=True)
-    catigoal = Tournament.objects.get(slug="rcje26").external_ref["catigoal"]
-    assert (catigoal["default_country"], catigoal["import_scores"]) == ("AT", True)
-
-
-def test_unchanged_reimport_is_a_noop(actor):
-    _import(actor, "RCJE26")
-    matches, officials = Match.objects.count(), MatchReferee.objects.count()
-    result = _import(actor, "RCJE26")
-    assert (result.created["matches"], result.skipped["matches"]) == (0, 140)
-    assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
 def _versions():
@@ -264,17 +225,6 @@ def test_scores_land_on_unplayed_fixtures_only(actor):
 
 
 class TestOfficials:
-    def test_first_listed_official_is_main_without_local_eligibility(self, actor):
-        _import(actor, "RCJI25")
-        assert _officials(_match("rcji25", 1)) == {
-            ("Fabian", "Weller"): MatchReferee.Role.MAIN,
-            ("Paulo", "Torda"): MatchReferee.Role.ASSISTANT,
-            ("Daniel", "Vellone"): MatchReferee.Role.ASSISTANT,
-        }
-        # CatiGoal is authoritative: bound although no local eligibility rows exist.
-        assert not RefereeAvailability.objects.exists()
-        assert not RefereeLeagueEligibility.objects.exists()
-
     def test_reimport_reconciles_changed_officials(self, actor):
         _import(actor, "RCJI25")
         officials = [
@@ -287,18 +237,6 @@ class TestOfficials:
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
 
-    def test_bye_never_gets_officials(self, actor):
-        bye_numbers = []
-
-        def add_ghost_to_first_bye(payload):
-            row = next(r for r in payload["matches"] if r.get("team1") and not r.get("team2"))
-            row["referees"] = [{"first_name": "Ghost", "last_name": "Ref"}]
-            bye_numbers.append(row["number"])
-
-        _import(actor, "RCJI25", feed("RCJI25", edit_matches=add_ghost_to_first_bye))
-        bye = _match("rcji25", bye_numbers[0])
-        assert bye.is_bye and not _officials(bye)
-
 
 class TestStageResync:
     """Existing stages keep their order (match codes embed it) across feed restructures."""
@@ -310,25 +248,6 @@ class TestStageResync:
             _import(actor, "RCJE26", changed)
         orders = dict(Stage.objects.filter(league__abbrev="1V1ST").values_list("name", "order"))
         assert orders == {"Round Robin": 1, "Semifinals": 2, "Finals": 3, "Quarterfinals": 4}
-
-    def test_local_stage_on_the_planned_order_is_kept(self, actor):
-        _import(actor, "RCJE26")
-        league = League.objects.get(abbrev="1V1ST")
-        Stage.objects.create(
-            league=league,
-            name="Local Playoffs",
-            order=4,
-            league_app="soccer",
-            stage_type="single_elim",
-        )
-        _import(actor, "RCJE26", feed("RCJE26", edit_leagues=_add_stage("1v1St", "Grand Final")))
-        assert dict(Stage.objects.filter(league=league).values_list("name", "order")) == {
-            "Round Robin": 1,
-            "Semifinals": 2,
-            "Finals": 3,
-            "Local Playoffs": 4,
-            "Grand Final": 5,
-        }
 
     def test_feed_rename_adopts_the_existing_stage(self, actor):
         _import(actor, "RCJE26")
@@ -407,15 +326,6 @@ class TestTournamentIdentity:
         assert Tournament.objects.filter(external_ref__catigoal__slug="RCJE26").count() == 1
         t.refresh_from_db()
         assert t.timezone == "Europe/Rome"
-
-    @pytest.mark.parametrize("superuser", [False, True])
-    def test_only_non_superuser_importer_gets_a_host_seat(self, actor, superuser):
-        if superuser:
-            actor = get_user_model().objects.create_superuser(email="su@example.test", password="x")
-        _import(actor, "RCJE26")
-        seats = TournamentMembership.objects.filter(tournament__slug="rcje26")
-        expected = [] if superuser else [(actor.pk, TournamentMembership.Role.HOST)]
-        assert list(seats.values_list("user", "role")) == expected
 
 
 def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):

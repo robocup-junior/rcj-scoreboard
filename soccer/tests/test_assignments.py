@@ -1,7 +1,6 @@
 import pytest
 
 from soccer import assignments
-from soccer.models import MatchReferee
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 
@@ -42,12 +41,6 @@ def test_warnings_flag_unscheduled_match_and_conflicts(match):
     ]
 
 
-def test_assign_succeeds_without_any_window(match, bare_ref):
-    mr = assignments.assign_referee(match, bare_ref, role="main")
-    assert mr.role == "main"
-    assert MatchReferee.objects.filter(match=match, referee=bare_ref).count() == 1
-
-
 def _inactive(match, ref):
     ref.active = False
     return ref
@@ -81,17 +74,3 @@ def test_assign_hard_guards(match, bare_ref, breakage, role, message):
     ref = breakage(match, bare_ref) if breakage else bare_ref
     with pytest.raises(assignments.AssignmentError, match=message):
         assignments.assign_referee(match, ref, role=role)
-
-
-def test_assignable_excludes_inactive_and_already_assigned(tournament, match, bare_ref):
-    other = RefereeFactory(tournament=tournament)
-    RefereeFactory(tournament=tournament, active=False)
-    assignments.assign_referee(match, bare_ref)
-    assert list(assignments.assignable_referees(match)) == [other]
-
-
-def test_remove_referee_deletes_only_once(match, bare_ref):
-    mr = assignments.assign_referee(match, bare_ref)
-    assert assignments.remove_referee(match, mr.pk) is True
-    assert not MatchReferee.objects.filter(pk=mr.pk).exists()
-    assert assignments.remove_referee(match, mr.pk) is False

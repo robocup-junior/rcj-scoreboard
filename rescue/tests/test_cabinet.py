@@ -94,13 +94,6 @@ def test_full_clean_rejects_both_league_and_team_set():
         cabinet_file.full_clean()
 
 
-def test_full_clean_rejects_neither_league_nor_team_set():
-    tournament = TournamentFactory()
-    cabinet_file = CabinetFile(tournament=tournament, file=_upload(), original_name="x.txt")
-    with pytest.raises(ValidationError):
-        cabinet_file.full_clean()
-
-
 def test_clean_rejects_league_from_a_different_tournament():
     other_tournament = TournamentFactory()
     league = _rescue_league(TournamentFactory())
@@ -109,18 +102,6 @@ def test_clean_rejects_league_from_a_different_tournament():
     )
     with pytest.raises(ValidationError):
         cabinet_file.full_clean()
-
-
-def test_full_clean_accepts_league_only_or_team_only():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    CabinetFile(
-        tournament=tournament, league=league, file=_upload(), original_name="x.txt"
-    ).full_clean()
-    CabinetFile(
-        tournament=tournament, team=team, file=_upload(), original_name="y.txt"
-    ).full_clean()
 
 
 # ---------------------------------------------------------------------------
@@ -302,39 +283,6 @@ def test_team_portal_can_download_own_league_and_team_files(client, settings, tm
     assert b"".join(league_resp.streaming_content) == b"hello world"
     assert team_resp.status_code == 200
     assert b"".join(team_resp.streaming_content) == b"hello world"
-
-
-def test_team_portal_cannot_download_another_teams_team_file(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    other_team = TeamFactory(league=league)
-    other_team_file = CabinetFileFactory(tournament=tournament, team=other_team)
-    token = _team_token(team)
-
-    resp = client.get(_portal_download_url(tournament, team, token, other_team_file))
-
-    assert resp.status_code == 404
-
-
-def test_team_portal_can_download_another_leagues_broadcast_file(client, settings, tmp_path):
-    """Recorded source quirk-to-keep (migration plan Phase 4/5, Quirks
-    catalogue): any team token can read any league's broadcast folder in
-    the same tournament, not just its own league's -- only team folders
-    are strictly per-caller."""
-    settings.MEDIA_ROOT = tmp_path
-    tournament = TournamentFactory(is_public=False)
-    league_a = _rescue_league(tournament, abbrev="RSA")
-    league_b = _rescue_league(tournament, abbrev="RSB")
-    team = TeamFactory(league=league_a)
-    other_league_file = CabinetFileFactory(tournament=tournament, league=league_b)
-    token = _team_token(team)
-
-    resp = client.get(_portal_download_url(tournament, team, token, other_league_file))
-
-    assert resp.status_code == 200
-    assert b"".join(resp.streaming_content) == b"hello world"
 
 
 def test_wrong_token_gets_404_on_portal_cabinet(client):

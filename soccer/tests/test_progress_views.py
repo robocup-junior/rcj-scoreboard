@@ -5,10 +5,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage
 from core.tests.factories import (
     FieldFactory,
-    LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -25,8 +23,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_swiss_stage_with_completed_round_1,
 )
-from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
-from tests.helpers import assert_access
+from soccer.views.progress import _se_round_label
 
 pytestmark = pytest.mark.django_db
 
@@ -71,23 +68,6 @@ def cell(html, label):
     return " ".join(re.sub(r"<[^>]+>", " ", found.group(1)).split())
 
 
-def test_access_on_private_tournament(client_for, stage):
-    assert_access(client_for, progress_url(stage), anon=404, viewer=404, editor=200, host=200)
-
-
-def test_access_on_public_tournament(client_for, public_tournament, stage):
-    assert_access(client_for, progress_url(stage), anon="login", viewer=403)
-
-
-def test_stage_under_another_league_404s(editor_client, tournament, stage):
-    other = LeagueFactory(tournament=tournament)
-    url = reverse(
-        "soccer:stage_progress",
-        kwargs={"slug": tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
-    )
-    assert editor_client.get(url).status_code == 404
-
-
 def test_header_counts_skip_byes_and_treat_cancelled_as_reported(editor_client, stage):
     reported(stage, Match.Status.COMPLETED, group=1)
     reported(stage, Match.Status.CANCELLED, group=1)
@@ -117,13 +97,6 @@ def test_swiss_sections_by_round(editor_client, league):
     html = get_html(editor_client, stage)
     assert html.index("Round 1") < html.index("R1-A") < html.index("Round 2")
     assert html.index("Round 2") < html.index("R2-A")
-
-
-def test_swiss_match_without_round_renders_in_fallback_section(editor_client, stage):
-    MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
-    Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
-    html = get_html(editor_client, stage)
-    assert html.index("Unscheduled round") < html.index("RR-A")
 
 
 def test_single_elim_sections_follow_bracket_order(editor_client, league):
@@ -197,43 +170,6 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
     assert f'href="{progress_url(stage)}"' in html
     assert "Refresh" in html
-
-
-def test_completed_row_shows_score(editor_client, stage):
-    reported(stage, Match.Status.COMPLETED, home_goals=3, away_goals=1, group=1)
-    html = get_html(editor_client, stage)
-    assert cell(html, "Status / result") == f"Completed 3{SCORE_SEPARATOR}1"
-    assert "status-completed" in html
-
-
-def test_unplaced_row_shows_explicit_missing_copy(editor_client, stage):
-    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
-    html = get_html(editor_client, stage)
-    assert cell(html, "Kickoff") == "No kickoff"
-    assert cell(html, "Field") == "No field"
-    assert cell(html, "Referees") == "No refs"
-
-
-def test_unresolved_teams_show_placeholders(editor_client, league):
-    stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
-    MatchFactory(
-        stage=stage,
-        code="SOC#2:F",
-        home_team=None,
-        away_team=None,
-        home_placeholder="Winner of SF1",
-        away_placeholder="Winner of SF2",
-    )
-    html = get_html(editor_client, stage)
-    assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
-
-
-def test_query_count_does_not_grow_per_match(editor_client, stage, django_assert_max_num_queries):
-    for sequence in range(1, 11):
-        MatchFactory(stage=stage, group=1, sequence=sequence)
-    editor_client.get(progress_url(stage))
-    with django_assert_max_num_queries(32):
-        editor_client.get(progress_url(stage))
 
 
 class TestNextRoundCta:

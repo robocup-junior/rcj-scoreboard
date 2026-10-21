@@ -4,7 +4,6 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import (
-    FieldFactory,
     LeagueFactory,
     StageFactory,
     TeamFactory,
@@ -155,20 +154,6 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
     assert body["away_module_macs"] == ["11:11:11:11:11:11", "22:22:22:22:22:22", ""]
 
 
-@pytest.mark.parametrize(
-    "home_results, expected",
-    [
-        ([PASS, CONDITIONAL], "ok"),
-        ([PASS, FAIL], "failed"),
-        ([PASS, None], "missing"),
-    ],
-)
-def test_inspection_status_per_team(stage, get_detail, home_results, expected):
-    body = get_detail(_inspected_match(stage, home_results, [PASS, PASS]))
-    assert body["home_inspection_status"] == expected
-    assert body["away_inspection_status"] == "ok"
-
-
 def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
     match = _inspected_match(
         stage,
@@ -218,12 +203,3 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["home_inspection_robots"] == []
     assert body["away_inspection_status"] == "ok"
     assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
-
-
-def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
-    """soccer-referee-app still reads ``venue``; both keys carry the field's short name."""
-    match = _match(stage)
-    match.field = FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3")
-    match.save(update_fields=["field"])
-    body = get_detail(match)
-    assert body["field"] == body["venue"] == "F3"

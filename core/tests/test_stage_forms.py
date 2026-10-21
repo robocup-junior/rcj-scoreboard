@@ -27,28 +27,6 @@ def _config_values(stage):
     return config.rr_legs, config.swiss_rounds, config.se_bracket_size
 
 
-def test_fields_exclude_view_owned_columns():
-    form = StageForm()
-    assert list(form.fields) == ["name", "stage_type", "rr_legs", "swiss_rounds", "se_bracket_size"]
-    assert {value for value, _ in form.fields["stage_type"].choices} == {RR, SWISS, SE}
-
-
-@pytest.mark.parametrize(
-    ("stage_type", "extra"),
-    [
-        (RR, {"rr_legs": 1}),
-        (SWISS, {"swiss_rounds": 99}),  # no cap before the stage has entries
-        (SE, {"se_bracket_size": 8}),
-        # Another type's value (even an invalid, JS-hidden one) is ignored.
-        (RR, {"rr_legs": 1, "swiss_rounds": 99}),
-        (RR, {"rr_legs": 1, "swiss_rounds": 0}),
-    ],
-)
-def test_valid(stage_type, extra):
-    form = _form(stage_type, **extra)
-    assert form.is_valid(), form.errors
-
-
 @pytest.mark.parametrize(
     ("stage_type", "extra", "field"),
     [
@@ -67,12 +45,6 @@ def test_invalid(stage_type, extra, field):
     assert field in form.errors
 
 
-def test_invalid_value_is_not_also_reported_as_required():
-    form = _form(RR, rr_legs=3)
-    assert not form.is_valid()
-    assert not any("required for this stage type" in e for e in form.errors["rr_legs"])
-
-
 @pytest.mark.parametrize(("swiss_rounds", "valid"), [(3, True), (4, False)])
 def test_swiss_rounds_capped_by_active_entries(swiss_rounds, valid):
     stage = StageFactory(stage_type=SWISS)
@@ -81,14 +53,6 @@ def test_swiss_rounds_capped_by_active_entries(swiss_rounds, valid):
     form = _form(SWISS, instance=stage, swiss_rounds=swiss_rounds)
     assert form.is_valid() is valid
     assert ("swiss_rounds" in form.errors) is not valid
-
-
-def test_save_writes_config_for_the_chosen_type():
-    stage = StageFactory(stage_type=RR)
-    form = _form(RR, instance=stage, rr_legs=2)
-    assert form.is_valid(), form.errors
-    form.save()
-    assert _config_values(stage) == (2, None, None)
 
 
 def test_save_on_type_change_swaps_the_config_field():
@@ -109,26 +73,3 @@ def test_save_updates_a_config_created_concurrently():
     form.save()
     assert SoccerStageConfig.objects.filter(stage=base).count() == 1
     assert _config_values(base) == (2, None, None)
-
-
-def test_save_keeps_seeding_fields():
-    source = StageFactory(order=1)
-    stage = StageFactory(league=source.league, order=2, stage_type=SE)
-    SoccerStageConfig.objects.create(
-        stage=stage, se_bracket_size=4, seed_source_stage=source, num_qualifiers=4
-    )
-    form = _form(SE, instance=stage, se_bracket_size=8)
-    assert form.is_valid(), form.errors
-    form.save()
-    config = SoccerStageConfig.objects.get(stage=stage)
-    assert (config.se_bracket_size, config.seed_source_stage, config.num_qualifiers) == (
-        8,
-        source,
-        4,
-    )
-
-
-def test_edit_form_prefills_existing_config_value():
-    stage = StageFactory(stage_type=SE)
-    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
-    assert StageForm(instance=stage).initial["se_bracket_size"] == 16

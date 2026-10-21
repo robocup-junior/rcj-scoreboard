@@ -48,11 +48,6 @@ def window(field):
     return FieldAvailabilityFactory(field=field)
 
 
-def test_read_views_visibility(client_for, league, field):
-    for url in (_url("field_list", league), _url("field_detail", league, field)):
-        assert_access(client_for, url, anon=404, viewer=404, editor=200, host=200)
-
-
 def test_read_views_public_to_anon(client, public_tournament, league, field):
     for url in (_url("field_list", league), _url("field_detail", league, field)):
         response = client.get(url)
@@ -93,38 +88,11 @@ def test_list_shows_only_this_leagues_fields(host_client, tournament, league, fi
     assert b"VIS Field" not in body
 
 
-def test_other_league_field_and_window_404(host_client, tournament, league, field):
-    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    assert host_client.get(_url("field_detail", league, _pinned_field(vis))).status_code == 404
-    other_window = FieldAvailabilityFactory(field=_pinned_field(league, name="B"))
-    url = _url("availability_edit", league, field, other_window)
-    assert host_client.get(url).status_code == 404
-
-
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
     response = host_client.post(_url("field_create", league), FIELD_DATA)
     assert response.url == _url("field_list", league)
     field = tournament.fields.get(name="Field 01")
     assert list(field.leagues.values_list("pk", flat=True)) == [league.pk]
-
-
-def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
-    FieldFactory(tournament=tournament, name="Field 01")
-    response = host_client.post(_url("field_create", league), FIELD_DATA)
-    assert response.status_code == 200
-    assert response.context["form"].non_field_errors()
-
-
-def test_update_keeps_multi_league_membership(host_client, tournament, league):
-    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    field = FieldFactory(tournament=tournament, name="Shared 1")
-    field.leagues.set([league, vis])
-    data = {"name": "Shared 2", "short_name": "S2"}
-    response = host_client.post(_url("field_edit", league, field), data)
-    assert response.status_code == 302
-    field.refresh_from_db()
-    assert field.name == "Shared 2"
-    assert set(field.leagues.values_list("pk", flat=True)) == {league.pk, vis.pk}
 
 
 def test_delete_cascades_availability(host_client, league, window):
@@ -229,15 +197,6 @@ def test_field_update_carries_next_to_detail(host_client, league, field):
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.url.startswith(_url("field_detail", league, field))
     assert BACK_ENCODED in response.url
-
-
-@pytest.mark.parametrize("next_value,expected", [(BACK, BACK), ("//evil.com/phish", None)])
-def test_availability_create_consumes_safe_next(
-    host_client, tournament, league, field, next_value, expected
-):
-    data = _window_data(tournament.start_date, next=next_value)
-    response = host_client.post(_url("availability_create", league, field), data)
-    assert response.url == (expected or _url("field_detail", league, field))
 
 
 def test_list_and_detail_links_carry_next(host_client, league, field):

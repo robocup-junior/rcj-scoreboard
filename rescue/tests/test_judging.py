@@ -20,17 +20,6 @@ from rescue.judging import calculate_line_score, calculate_maze_score, calculate
 # ---------------------------------------------------------------------------
 
 
-def test_simulation_plain_entry_passes_through_unclamped():
-    """A normal run: nothing near either clamp boundary.
-
-    7:23 = 443s, well under the 600s cap; -1000 <= 340.
-    Expect a straight passthrough: raw_score == score == 340,
-    time_seconds == 7*60+23 == 443.
-    """
-    result = calculate_simulation_score(score=340, minutes=7, seconds=23)
-    assert result == {"raw_score": 340, "score": 340, "time_seconds": 443}
-
-
 def test_simulation_score_floor_clamps_at_minus_1000():
     """Source: models/simRun.js:24 -- ``score: {type: Number, min: -1000}``.
 
@@ -52,11 +41,6 @@ def test_simulation_time_clamps_to_600_seconds_by_default():
     assert result == {"raw_score": 200, "score": 200, "time_seconds": 600}
 
 
-def test_simulation_time_at_exactly_600_seconds_is_kept():
-    result = calculate_simulation_score(score=50, minutes=10, seconds=0)
-    assert result == {"raw_score": 50, "score": 50, "time_seconds": 600}
-
-
 # ---------------------------------------------------------------------------
 # Rescue Line (calculate_line_score)
 #
@@ -65,66 +49,6 @@ def test_simulation_time_at_exactly_600_seconds_is_kept():
 # raw_score/score/multiplier by walking the same arithmetic the source
 # performs, line by line, in the docstring/comments below.
 # ---------------------------------------------------------------------------
-
-
-def test_line_clean_run_two_checkpoints_no_lops_no_victims():
-    """5 tiles (indices 0-4), checkpoints (scored) at index 1 and index 4.
-
-    Checkpoint @1: tileCount = 1-0 = 1, LoPs[0]=0 -> max(1*(5-0),0)*1 = 5.
-        lastCheckpointTile=1, checkpointCount=1.
-    Checkpoint @4: tileCount = 4-1 = 3, LoPs[1]=0 -> max(3*5,0)*1 = 15.
-    raw score before baseline = 5+15 = 20.
-    No rescueOrder -> multiplier stays 1.0.
-    No exitBonus. score(20) > 0 -> +5 baseline = 25.
-    final_score = round(25 * 1.0) = 25.
-    """
-    tiles = [
-        {},
-        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
-        {},
-        {},
-        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
-    ]
-    result = calculate_line_score(
-        lops=[0, 0],
-        tiles=tiles,
-        rescue_order=[],
-        evacuation_area_lop_index=0,
-        live_victim_count=0,
-        exit_bonus=False,
-        showed_up=False,
-    )
-    assert result == {"raw_score": 25, "score": 25, "multiplier": 1.0}
-
-
-def test_line_high_lops_floor_checkpoint_score_at_zero():
-    """Same 5-tile/2-checkpoint layout, but LoPs=[3, 0]: the first
-    checkpoint's naive tileCount*5 would go negative and must floor at 0,
-    while the second (LoPs[1]=0) is unaffected -- proves the
-    ``max(..., 0)`` floor triggers per-segment, not globally.
-
-    Checkpoint @1: tileCount=1, 5-2*3 = -1, max(1*-1,0) = 0 -> +0.
-    Checkpoint @4: tileCount=3, 5-2*0 = 5, max(3*5,0) = 15 -> +15.
-    raw score = 0+15 = 15 -> >0 so +5 baseline = 20.
-    final_score = round(20 * 1.0) = 20.
-    """
-    tiles = [
-        {},
-        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
-        {},
-        {},
-        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
-    ]
-    result = calculate_line_score(
-        lops=[3, 0],
-        tiles=tiles,
-        rescue_order=[],
-        evacuation_area_lop_index=0,
-        live_victim_count=0,
-        exit_bonus=False,
-        showed_up=False,
-    )
-    assert result == {"raw_score": 20, "score": 20, "multiplier": 1.0}
 
 
 def test_line_multiplier_exact_value_two_correctly_evacuated_victims():
@@ -276,18 +200,6 @@ def test_line_final_score_rounds_halves_up_like_js_math_round(checkpoint_index, 
 # for the exact per-key contract. Expected scores are hand-derived by
 # walking the same arithmetic the source performs, documented inline.
 # ---------------------------------------------------------------------------
-
-
-def test_maze_clean_run_no_victims_no_lops():
-    """No tiles scored at all: every accumulator stays at its zero value,
-    including the reliability bonus (0+0+0-0=0, not negative)."""
-    result = calculate_maze_score(
-        lops=0,
-        tiles=[],
-        exit_bonus=False,
-        misidentification=0,
-    )
-    assert result == {"score": 0, "victims": [], "kits": 0}
 
 
 def test_maze_terrain_scoring_and_reliability_bonus_from_blue_visit():

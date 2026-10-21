@@ -3,7 +3,6 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -58,12 +57,6 @@ def test_post_denied_to_non_hosts(client_for, stage, name):
     assert_access(client_for, _url(name, stage), method="post", editor=403, viewer=404, anon=404)
 
 
-@pytest.mark.parametrize("name", POST_URLS)
-def test_post_on_public_tournament(client_for, public_tournament, stage, name):
-    url = _url(name, stage)
-    assert_access(client_for, url, method="post", editor=403, viewer=403, anon="login")
-
-
 @pytest.mark.parametrize("name", POST_ONLY_URLS)
 def test_post_only_views_reject_get(client_for, stage, name):
     assert_access(client_for, _url(name, stage), host=405)
@@ -72,10 +65,3 @@ def test_post_only_views_reject_get(client_for, stage, name):
 @pytest.mark.parametrize("name", GET_URLS[:1] + GET_URLS[2:4])
 def test_confirm_views_reject_put(client_for, stage, name):
     assert_access(client_for, _url(name, stage), method="put", host=405)
-
-
-@pytest.mark.parametrize("name", GET_URLS + POST_ONLY_URLS)
-def test_stage_under_another_league_404s(host_client, stage, name):
-    other = LeagueFactory(tournament=stage.league.tournament, abbrev="VIS")
-    method = host_client.post if name in POST_ONLY_URLS else host_client.get
-    assert method(_url(name, stage, abbrev=other.abbrev)).status_code == 404

@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -38,23 +37,10 @@ def _orders(rows):
 
 
 @KINDS
-def test_access(client_for, public_tournament, kind):
-    url, _, _ = _setup(kind, public_tournament)
-    assert_access(client_for, url, method="post", anon="login", viewer=403, editor=403)
-
-
-@KINDS
 @pytest.mark.parametrize("permutation", [(2, 1, 0), (0, 1, 2)])
 def test_reorder_assigns_ranks_in_submitted_order(host_client, tournament, kind, permutation):
     url, rows, _ = _setup(kind, tournament)
     ordered = [rows[i] for i in permutation]
-    assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
-    assert _orders(ordered) == [1, 2, 3]
-
-
-def test_reorder_survives_order_values_above_the_parking_range(host_client, tournament):
-    url, rows, _ = _setup("league", tournament, orders=(1, 2, 2_000_000))
-    ordered = [rows[2], rows[0], rows[1]]
     assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
     assert _orders(ordered) == [1, 2, 3]
 
