@@ -74,16 +74,18 @@ class TournamentScopedMixin:
     def scope_context(self) -> dict:
         """Scoped rows plus permission flags that only query if a template reads them.
 
-        ``caps`` holds the caller's ``core.roles.Cap`` values in this page's league (or
-        anywhere in the tournament): ``{% if "rescue.maps.edit" in caps %}``.
+        ``caps`` holds the caller's ``core.roles.Cap`` values in this page's league (else in
+        the view's ``capability_sport``, else anywhere in the tournament):
+        ``{% if "rescue.maps.edit" in caps %}``.
         """
         user = self.request.user
         league = self.league if isinstance(self, LeagueScopedMixin) else None
+        sport = getattr(self, "capability_sport", None)
         return {
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
             "can_enter_results": SimpleLazyObject(lambda: can_enter_results(user, self.tournament)),
-            "caps": SimpleLazyObject(lambda: self.staff.caps(league)),
+            "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
         }
 
     def get_context_data(self, **kwargs):

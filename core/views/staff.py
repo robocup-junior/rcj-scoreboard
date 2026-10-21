@@ -6,10 +6,15 @@ member grants the non-committee roles of their own sport within their own scope
 ``rescue.RescueDocumentReviewer`` because review assignments hang off that row.
 """
 
+import logging
+import smtplib
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin
@@ -19,6 +24,34 @@ from core.scopes import can_manage_members, grantable_scopes
 from core.views.auth import _get_or_create_user
 
 HOST_OPTION = "host"
+
+logger = logging.getLogger(__name__)
+
+
+def _notify(request, person, tournament, label: str) -> None:
+    """Tell a newly added person what they got and where to sign in.
+
+    Login links only work in the browser that requested them, so this mail points at
+    the sign-in page instead of carrying a link. A mail failure never undoes the grant.
+    """
+    sign_in = request.build_absolute_uri(reverse("accounts:login"))
+    dashboard = request.build_absolute_uri(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    )
+    try:
+        send_mail(
+            subject=f"You are now {label} at {tournament.name}",
+            message=(
+                f"{request.user.email} made you {label} at {tournament.name}.\n\n"
+                f"Sign in with this email address at {sign_in}\n"
+                f"then open {dashboard}\n"
+            ),
+            from_email=None,
+            recipient_list=[person.email],
+            fail_silently=False,
+        )
+    except (ValueError, smtplib.SMTPException, OSError) as exc:
+        logger.warning("send_mail failed for role notification: %s", exc)
 
 
 def _option_value(role_key: str, league: League | None) -> str:
@@ -153,12 +186,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         if choice == HOST_OPTION:
             if not can_manage_members(request.user, tournament):
                 raise PermissionDenied("Only hosts can add hosts.")
-            TournamentMembership.objects.update_or_create(
+            _, created = TournamentMembership.objects.update_or_create(
                 user=person,
                 tournament=tournament,
                 defaults={"role": TournamentMembership.Role.HOST},
             )
             messages.success(request, f"{person.email} is now a host.")
+            if created:
+                _notify(request, person, tournament, "a host")
             return redirect(self.url("tournament:staff_roles"))
 
         role_key, _, league_part = choice.partition("|")
@@ -187,6 +222,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         label = f"{ROLES[role_key].label} ({_scope_label(role_key, league)})"
         if created:
             messages.success(request, f"{person.email} is now {label}.")
+            _notify(request, person, tournament, label)
         else:
             messages.info(request, f"{person.email} already is {label}.")
         return redirect(self.url("tournament:staff_roles"))

@@ -30,6 +30,8 @@ def _full_name(referee) -> str:
 
 
 class _RefereeScopedMixin(TournamentScopedMixin):
+    capability_sport = Sport.SOCCER
+
     @cached_property
     def referee(self) -> Referee:
         # Scoped to the URL tournament so a foreign referee pk 404s.
@@ -40,6 +42,7 @@ class _RefereeScopedMixin(TournamentScopedMixin):
 
 
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
+    capability_sport = Sport.SOCCER
     template_name = "referee/list.html"
     context_object_name = "referees"
 

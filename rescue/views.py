@@ -314,6 +314,8 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
                 ctx["map_count"] = maps.count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
+        config = getattr(stage, "rescue_ranking_config", None)
+        ctx["ranking_disclosed"] = bool(config and config.disclose)
         return ctx
 
 

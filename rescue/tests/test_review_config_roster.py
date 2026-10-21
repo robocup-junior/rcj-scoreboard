@@ -16,8 +16,13 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import TournamentMembership
-from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
+from core.models import StaffGrant, TournamentMembership
+from core.tests.factories import (
+    RegionAdminFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
 from rescue.models import RescueDocumentReviewer, RescueReviewBlock
 from rescue.tests.factories import (
     RescueDocumentReviewerFactory,
@@ -320,6 +325,28 @@ def test_reviewer_roster_referee_can_be_toggled_to_reviewer(client):
     resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(referee_user.pk)]})
     assert resp.status_code in (302, 303)
     assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
+
+
+def test_reviewer_roster_offers_inherited_admins_and_rescue_role_holders(client):
+    """The creator is often a region admin with no membership row (#247)."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    host_user = _member(tournament, TournamentMembership.Role.HOST)
+    region_admin = RegionAdminFactory(region=tournament.region).user
+    judge = UserFactory()
+    StaffGrant.objects.create(user=judge, tournament=tournament, role="rescue.judge")
+    soccer_keeper = UserFactory()
+    StaffGrant.objects.create(user=soccer_keeper, tournament=tournament, role="soccer.scorekeeper")
+    client.force_login(host_user)
+
+    roster = client.get(_reviewers_url(tournament, league)).context["roster"]
+    labels = {row["user"]: row["role_label"] for row in roster}
+    assert labels[region_admin] == "Region admin"
+    assert labels[judge] == "Rescue judge"
+    assert soccer_keeper not in labels
+
+    client.post(_reviewers_url(tournament, league), {"reviewer": [str(region_admin.pk)]})
+    assert RescueDocumentReviewer.objects.filter(user=region_admin, league=league).exists()
 
 
 def test_reviewer_roster_includes_referee_without_any_league_eligibility(client):

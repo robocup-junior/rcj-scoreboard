@@ -161,6 +161,20 @@ def test_committee_grants_a_new_person_from_the_panel(client, tournament, rl):
     assert new.granted_by == chair
 
 
+def test_new_role_holder_is_emailed_once(client, tournament, rl, mailoutbox):
+    client.force_login(UserFactory(is_superuser=True))
+    data = {"action": "grant", "email": "judge@example.org", "assignment": "rescue.judge|*"}
+
+    client.post(_panel(tournament), data)
+    client.post(_panel(tournament), data)
+
+    assert len(mailoutbox) == 1
+    [mail] = mailoutbox
+    assert mail.to == ["judge@example.org"]
+    assert tournament.name in mail.subject
+    assert reverse("accounts:login") in mail.body
+
+
 def test_committee_cannot_grant_committee_or_other_sport(client, tournament, rl, so):
     chair = UserFactory()
     grant(chair, tournament, "rescue.committee")

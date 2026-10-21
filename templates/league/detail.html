@@ -123,8 +123,10 @@
                   <a class="btn btn-sm"
                      href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Rescue</a>
                 {% else %}
-                  <a class="btn btn-sm"
-                     href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+                  {% if "schedule.view" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
+                  {% endif %}
                   <a class="btn btn-sm"
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}{% if state.is_eligible %}

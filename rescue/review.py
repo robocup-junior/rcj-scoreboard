@@ -453,7 +453,9 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
 
     Candidate pool:
 
-    - Every tournament account (``TournamentMembership`` -- host/editor).
+    - Every tournament account (``TournamentMembership`` -- host/editor),
+      every inherited site or region admin, and every rescue staff-role
+      holder (``StaffGrant``).
     - Every :class:`soccer.models.Referee` in the tournament with a
       linked login account (feature request: couple reviewer assignment
       with the existing Referee model -- deliberately *every* referee in
@@ -463,7 +465,7 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
       referee with no linked account cannot be granted review access --
       there is no request.user to authenticate as -- and is listed
       separately, read-only, with a pointer to link one on the Referees
-      screen first.
+      screen first, or to add them by email under Users & roles.
     - Any already-granted reviewer outside both pools (an external judge
       from the CMS-migration era) still appears in the roster so their
       grant can be revoked from this same screen -- unchecking them
@@ -525,7 +527,21 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
         """Every (user, role_label, reviewer) candidate row -- see class
         docstring for the pool. Excludes referees without a linked
         account (see ``_context``'s ``unlinked_referees``)."""
-        from core.models import TournamentMembership
+        from django.contrib.auth import get_user_model
+
+        from core.models import RegionAdmin, StaffGrant, TournamentMembership
+        from core.roles import ROLES, Sport
+
+        User = get_user_model()
+
+        def add(user, label):
+            row = roster.setdefault(
+                user.pk,
+                {"user": user, "role_label": "", "reviewer": reviewers_by_user.get(user.pk)},
+            )
+            labels = [part for part in row["role_label"].split(", ") if part]
+            if label not in labels:
+                row["role_label"] = ", ".join([*labels, label])
 
         reviewers_by_user = {
             r.user_id: r
@@ -543,20 +559,23 @@ class RescueDocumentReviewerListView(CapabilityRequiredMixin, LeagueScopedMixin,
                 "reviewer": reviewers_by_user.get(membership.user_id),
             }
 
+        # Inherited admins (the tournament's creator is often one) and rescue role holders.
+        for user in User.objects.filter(is_superuser=True, is_active=True).order_by("email"):
+            add(user, "Site admin")
+        for admin in RegionAdmin.objects.filter(region_id=self.tournament.region_id).select_related(
+            "user"
+        ):
+            add(admin.user, "Region admin")
+        for grant in StaffGrant.objects.filter(
+            tournament=self.tournament,
+            role__in=[key for key, role in ROLES.items() if role.sport == Sport.RESCUE],
+        ).select_related("user"):
+            add(grant.user, ROLES[grant.role].label)
+
         for referee in Referee.objects.filter(
             tournament=self.tournament, user__isnull=False
         ).select_related("user"):
-            existing = roster.get(referee.user_id)
-            if existing:
-                existing["role_label"] = (
-                    f"{existing['role_label']}, Referee" if existing["role_label"] else "Referee"
-                )
-            else:
-                roster[referee.user_id] = {
-                    "user": referee.user,
-                    "role_label": "Referee",
-                    "reviewer": reviewers_by_user.get(referee.user_id),
-                }
+            add(referee.user, "Referee")
 
         # Whatever's left in reviewers_by_user was granted to someone with no
         # TournamentMembership row and no linked-account Referee row -- an
