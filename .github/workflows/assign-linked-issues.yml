@@ -39,21 +39,30 @@ jobs:
             // against the repo's shared API budget.
             const limit = 50;
             const numbers = new Set();
-            const { repository } = await github.graphql(
-              `query($owner: String!, $repo: String!, $number: Int!, $limit: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $number) {
-                    closingIssuesReferences(first: $limit) {
-                      nodes { number repository { nameWithOwner } }
-                      pageInfo { hasNextPage }
+            let data;
+            try {
+              data = await github.graphql(
+                `query($owner: String!, $repo: String!, $number: Int!, $limit: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      closingIssuesReferences(first: $limit) {
+                        nodes { number repository { nameWithOwner } }
+                        pageInfo { hasNextPage }
+                      }
                     }
                   }
-                }
-              }`,
-              { owner, repo, number: pr.number, limit },
-            );
-            const refs = repository.pullRequest.closingIssuesReferences;
-            // A node can be null, e.g. a manual link to an issue the token can't read.
+                }`,
+                { owner, repo, number: pr.number, limit },
+              );
+            } catch (err) {
+              // A link to an issue the token can't read comes back as a null node
+              // plus an error, and github.graphql throws on any error. Keep the
+              // part GitHub did return; fail if there is none.
+              if (!err.data?.repository?.pullRequest?.closingIssuesReferences) throw err;
+              core.warning(`Some linked issues could not be read: ${err.message}`);
+              data = err.data;
+            }
+            const refs = data.repository.pullRequest.closingIssuesReferences;
             for (const n of refs.nodes) {
               if (n?.repository?.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
             }
