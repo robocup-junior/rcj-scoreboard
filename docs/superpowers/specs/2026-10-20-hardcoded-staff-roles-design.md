@@ -28,7 +28,7 @@ Any staff grant, reviewer grant or referee link makes a private tournament visib
 
 | Role | Can |
 |---|---|
-| Rescue committee | everything in rescue: league setup, schedules, maps, documents and reviews, results incl. signed runs, undisclosed rankings; grants the other rescue roles |
+| Rescue committee | everything in rescue: league setup, schedules, maps, documents and reviews, cabinet, reservations, surveys (`rescue.team_services`), results incl. signed runs, undisclosed rankings; grants the other rescue roles. Cabinet shows only rescue folders; surveys must target rescue leagues or teams (untargeted or soccer-targeted surveys stay host-only); team-portal previews skip the deadline gates like a host's |
 | Rescue judge | score runs (run edit, Line/Maze/Simulation judge, technical challenge); see the run list. No map or field pages: the judge screen shows the run's map |
 | Field builder | **read-only finished maps** (list, map view, JSON, PDF without drafts); drafts 404; rounds, fields and schedule read |
 | Map designer | create, edit, import, delete maps incl. drafts |
@@ -43,7 +43,7 @@ Any staff grant, reviewer grant or referee link makes a private tournament visib
 | Referee coordinator | referee roster and availability; assign/remove referees on matches |
 | Robot inspector | inspection desk only: dashboard, scan, robot checks, modules, photos |
 
-Host-only stays: tournament settings, visibility and delete, league create/reorder, mail, cabinet, reservations, surveys, shared fields (venues), map Save-As into another tournament.
+Host-only stays: tournament settings, visibility and delete, league create/reorder, mail, shared fields (venues), map Save-As into another tournament, soccer cabinet folders, and surveys that are untargeted or target soccer teams.
 
 ## Granting (Users & roles panel)
 

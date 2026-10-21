@@ -9,8 +9,24 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, render
 from django.views.generic import View
 
+from core.mixins import CapabilityRequiredMixin
 from core.models import Team, Tournament
+from core.roles import Cap, Sport
 from rescue.models import RescueTeamProfile
+
+
+class TeamServicesRequiredMixin(CapabilityRequiredMixin):
+    """Staff pages for cabinet, reservations and surveys: hosts and the rescue committee.
+
+    ``Cap.RESCUE_TEAM_SERVICES`` is checked anywhere in the rescue sport; pages that
+    show or change one league's data narrow it with ``can_use_league``.
+    """
+
+    required_caps = Cap.RESCUE_TEAM_SERVICES
+    capability_sport = Sport.RESCUE
+
+    def can_use_league(self, league):
+        return Cap.RESCUE_TEAM_SERVICES in self.staff.caps(league)
 
 
 def get_or_create_team_profile(team):

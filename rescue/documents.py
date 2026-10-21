@@ -62,7 +62,7 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentSc
 from core.models import League, Team
 from core.richtext import sanitize_answer_html
 from core.roles import Cap, Sport
-from core.scopes import can_edit_tournament
+from core.scopes import can
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
 logger = logging.getLogger(__name__)
@@ -1008,6 +1008,13 @@ def _validate_answers(config, document, request):
     return answers, file_uploads, errors
 
 
+def _caller_configures_documents(request, tournament, team):
+    """Whether the caller may set up documents in ``team``'s league."""
+    return request.user.is_authenticated and can(
+        request.user, tournament, Cap.RESCUE_DOCS_CONFIGURE, league=team.league
+    )
+
+
 class RescueDocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
@@ -1031,12 +1038,12 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         return document
 
     def _caller_is_host(self, request):
-        # A host revisiting a team's portal link (e.g. to fix a submission
-        # after the deadline) is not blocked by the deadline/enabled gates
-        # that apply to the team itself -- the acceptance contract for this
-        # slice calls this out explicitly ("... unless the caller is a
-        # host"). The portal itself stays token-gated for everyone else.
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
+        # Document staff (hosts and the rescue committee) revisiting a team's portal
+        # link (e.g. to fix a submission after the deadline) are not blocked by the
+        # deadline/enabled gates that apply to the team itself -- the acceptance
+        # contract for this slice calls this out explicitly ("... unless the caller
+        # is a host"). The portal itself stays token-gated for everyone else.
+        return _caller_configures_documents(request, self.tournament, self.team)
 
     def get(self, request, *args, **kwargs):
         config = self._config()
@@ -1114,7 +1121,7 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     ``access_key``), never a MEDIA_URL path and never the portal token."""
 
     def _caller_is_host(self, request):
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
+        return _caller_configures_documents(request, self.tournament, self.team)
 
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentAnswerImageUploadForm

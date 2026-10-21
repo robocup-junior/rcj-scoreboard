@@ -42,6 +42,7 @@ class Cap(StrEnum):
     RESCUE_MAPS_EDIT = "rescue.maps.edit"  # create, edit, import, delete maps
     RESCUE_DOCS_CONFIGURE = "rescue.documents.configure"  # document + review setup
     RESCUE_DOCS_REVIEW = "rescue.documents.review"  # review queue and form
+    RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
 
     # Soccer only.
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk
@@ -82,6 +83,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RESCUE_MAPS_EDIT: "Create and edit maps",
     Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
+    Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
     Cap.SOCCER_INSPECT: "Inspect robots",
 }
 
@@ -117,7 +119,8 @@ ROLES: dict[str, Role] = {
             "rescue.committee",
             Sport.RESCUE,
             "Rescue committee",
-            "Runs rescue: leagues, schedules, maps, documents, results; grants rescue roles.",
+            "Runs rescue: leagues, schedules, maps, documents, cabinet, reservations, surveys, "
+            "results; grants rescue roles.",
             _RESCUE_ALL,
             committee=True,
             whole_sport=True,

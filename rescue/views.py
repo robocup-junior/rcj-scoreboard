@@ -142,7 +142,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
             {
                 "tournament": self.tournament,
                 "leagues": leagues,
-                "can_edit": can_edit_tournament(self.request.user, self.tournament),
             }
         )
         return ctx
@@ -273,7 +272,6 @@ class RescueLeagueLandingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateVi
                 "tournament": self.tournament,
                 "league": league,
                 "stages": stages,
-                "can_edit": can_edit_tournament(self.request.user, self.tournament),
             }
         )
         return ctx
