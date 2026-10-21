@@ -519,3 +519,13 @@ def test_duplicate_stored_windows_count_as_a_change(host_client, tournament, lea
 
     _confirm(host_client, tournament, confirm_overwrite="on")
     assert mia.availability.count() == 1
+
+
+def test_confirm_refused_when_the_time_zone_changed_after_preview(host_client, tournament, league):
+    _upload(host_client, tournament, f'Jonas,Weber,yes,,IR,"{_day(tournament)} 09:00-17:00",')
+    tournament.timezone = "America/New_York"
+    tournament.save(update_fields=["timezone"])
+
+    response = _confirm(host_client, tournament)
+    assert any("time zone changed" in m for m in _flash(response))
+    assert not Referee.objects.filter(tournament=tournament).exists()

@@ -184,6 +184,7 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
         if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
                 "preview_id": preview_id,
+                "timezone": self.tournament.timezone,
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -225,6 +226,13 @@ class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
             return self.fail(
                 "This preview is out of date because a newer file was uploaded. "
                 "Confirm the latest preview instead."
+            )
+        if stash["timezone"] != self.tournament.timezone:
+            # Windows were read as local times in the old zone; saving them would shift them.
+            request.session.pop(key)
+            return self.fail(
+                "The tournament's time zone changed since this preview. "
+                "Please upload the file again."
             )
 
         if stash["overwrite_count"] and request.POST.get("confirm_overwrite") != "on":
