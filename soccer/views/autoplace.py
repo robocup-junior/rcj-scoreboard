@@ -193,6 +193,7 @@ def build_plan(stage) -> AutoplacePlan:
             f"Tournament timezone {tournament.timezone!r} is not recognised.",
             fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
             fix_label="Edit tournament settings",
+            host_only=True,
         )
     checks.check(
         windows > 0,
@@ -201,6 +202,7 @@ def build_plan(stage) -> AutoplacePlan:
         "No field windows in the stage's date range; add availability rows.",
         fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
         fix_label="Add field availability",
+        host_only=True,
     )
     checks.check(
         referees > 0,

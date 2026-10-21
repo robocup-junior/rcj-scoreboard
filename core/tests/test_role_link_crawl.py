@@ -119,10 +119,7 @@ def _links(html, prefix):
             yield path
 
 
-@pytest.mark.parametrize("caller", list(CALLERS))
-def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
-    client.force_login(CALLERS[caller](world))
-    tournament = world["tournament"]
+def _crawl(client, tournament):
     prefix = f"/t/{tournament.slug}/"
     start = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     login = reverse("accounts:login")
@@ -145,5 +142,20 @@ def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
             if link not in seen:
                 seen.add(link)
                 queue.append((link, path, depth + 1))
+    return dead
 
-    assert not dead, "\n".join(dead)
+
+@pytest.mark.parametrize("caller", list(CALLERS))
+def test_no_link_leads_a_role_to_a_refusal(client, world, caller):
+    client.force_login(CALLERS[caller](world))
+    assert _crawl(client, world["tournament"]) == []
+
+
+@pytest.mark.parametrize("caller", list(CALLERS))
+def test_no_link_leads_a_role_to_a_refusal_in_a_private_tournament(client, world, caller):
+    # Private means "login required": a signed-in account sees what a visitor sees in a public one.
+    tournament = world["tournament"]
+    tournament.is_public = False
+    tournament.save(update_fields=["is_public"])
+    client.force_login(CALLERS[caller](world))
+    assert _crawl(client, tournament) == []

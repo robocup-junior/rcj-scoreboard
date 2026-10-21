@@ -140,7 +140,7 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 
 def test_private_tournament_access_matrix(client_for, match):
     # Private slugs 404 (never a login redirect) so their existence does not leak.
-    assert_access(client_for, _url(match), anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, _url(match), anon=404, viewer=403, scorer=200, host=200)
 
 
 def test_public_tournament_anonymous_redirects_to_login(client_for, public_tournament, match):

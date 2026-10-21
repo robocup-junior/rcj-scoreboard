@@ -62,8 +62,8 @@ def _create_url(tournament):
 # --- list ------------------------------------------------------------------
 
 
-def test_list_is_hidden_from_outsiders_of_a_private_tournament(client_for, league):
-    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=404, scorer=200)
+def test_list_of_a_private_tournament_needs_login(client_for, league):
+    assert_access(client_for, _list_url(league.tournament), anon=404, viewer=200, scorer=200)
 
 
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])

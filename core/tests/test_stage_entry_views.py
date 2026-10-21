@@ -7,8 +7,14 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.models import StageEntry, StageRound
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.models import League, StaffGrant, StageEntry, StageRound
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
 from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
@@ -80,7 +86,7 @@ def test_host_only_endpoints(client_for, public_tournament, entry, name, method,
 
 
 def test_list_visibility(client_for, entry):
-    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, _url("entry_list", entry.stage), anon=404, viewer=200, scorer=200)
 
 
 @pytest.mark.parametrize(("role", "chrome"), [("anon", False), ("scorer", False), ("host", True)])
@@ -89,6 +95,28 @@ def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry
     assert b"Entered" in body
     assert (b"Add team" in body) is chrome
     assert (b"Copy all teams" in body) is chrome
+
+
+@pytest.mark.parametrize("app", ["soccer", "rescue"])
+@pytest.mark.parametrize("frozen", [False, True])
+def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app, frozen):
+    # StageActionView is soccer-only: on a rescue stage both buttons would lead to a 404.
+    league_type = League.Type.SOCCER if app == "soccer" else League.Type.RESCUE
+    league = LeagueFactory(tournament=tournament, abbrev="XX", league_type=league_type)
+    stage = StageFactory(league=league, league_app=app)
+    StageEntryFactory(
+        stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN if frozen else None
+    )
+    # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
+    Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
+    client.force_login(committee)
+
+    body = client.get(_url("entry_list", stage)).content.decode()
+
+    action = "stage_autoplace_confirm" if frozen else "stage_generate_fixtures_confirm"
+    assert (_url(action, stage) in body) is (app == "soccer")
 
 
 def test_list_empty_state_uses_team_wording(client, public_tournament, stage):

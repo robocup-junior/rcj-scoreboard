@@ -924,9 +924,7 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
     ``RescueDocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
     standalone on the reviewer endpoints -- hosts and the rescue committee
-    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``. A reviewer
-    grant makes the tournament visible even when it is private
-    (``tournaments_visible_to``).
+    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``.
 
     Must combine with ``LeagueScopedMixin`` ahead of this class in the
     bases list -- MRO resolves ``self.league`` from there

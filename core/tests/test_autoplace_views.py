@@ -6,7 +6,14 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.tests.factories import FieldFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.models import StaffGrant
+from core.tests.factories import (
+    FieldFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+)
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import (
@@ -135,6 +142,32 @@ class TestConfirmPage:
         assert "Add referees" in body
         assert "Add field availability" in body
         assert "disabled" in body
+
+    def test_host_only_fix_links_become_hints_for_a_soccer_committee(
+        self, client, host_client, frozen_stage
+    ):
+        _break_timezone(frozen_stage)
+        tournament = frozen_stage.league.tournament
+        committee = UserFactory()
+        StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+        edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+        fields_url = reverse(
+            "tournament:field_list",
+            kwargs={"slug": tournament.slug, "abbrev": frozen_stage.league.abbrev},
+        )
+
+        host_body = host_client.get(_url(frozen_stage)).content.decode()
+        client.force_login(committee)
+        response = client.get(_url(frozen_stage))
+        body = response.content.decode()
+
+        assert response.status_code == 200
+        assert edit_url in host_body and fields_url in host_body
+        assert edit_url not in body and fields_url not in body
+        assert "Ask a host to edit tournament settings." in body
+        assert "Ask a host to add field availability." in body
+        # The committee manages referees itself, so that fix stays a link.
+        assert "Add referees →" in body
 
 
 def _unfreeze(stage):

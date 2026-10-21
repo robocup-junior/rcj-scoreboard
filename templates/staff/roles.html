@@ -63,7 +63,14 @@
   </div>
 </section>
 
-<h3 class="h6">Staff roles</h3>
+<div class="d-flex align-items-center justify-content-between mb-2">
+  <h3 class="h6 mb-0">Staff roles</h3>
+  <nav class="btn-group btn-group-sm" aria-label="Staff roles view">
+    <a class="btn btn-outline-secondary{% if not advanced %} active{% endif %}" href="?"{% if not advanced %} aria-current="page"{% endif %}>List</a>
+    <a class="btn btn-outline-secondary{% if advanced %} active{% endif %}" href="?view=people"{% if advanced %} aria-current="page"{% endif %}>Advanced view</a>
+  </nav>
+</div>
+{% if not advanced %}
 {% if grant_rows %}
   <div class="row g-2 mb-2" id="staff-filter" role="search" aria-label="Filter staff roles">
     <div class="col-md-6">
@@ -141,6 +148,49 @@
   </script>
 {% else %}
   <p class="text-muted">No staff roles granted yet.</p>
+{% endif %}
+{% else %}
+{% if people_rows %}
+  <div class="table-wrap mb-4">
+  <table class="table table-sm align-middle text-center" data-testid="staff-people">
+    <thead>
+      <tr>
+        <th scope="col" rowspan="2" class="text-start align-bottom">Person</th>
+        {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}">{{ group.sport }} roles</th>{% endfor %}
+        <th scope="col" rowspan="2" class="align-bottom"><span class="visually-hidden">Save</span></th>
+      </tr>
+      <tr>
+        {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.label }}</th>{% endfor %}{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in people_rows %}
+        <tr>
+          <th scope="row" class="text-start fw-normal">{{ row.user.email }}</th>
+          {% for cell in row.cells %}
+            <td>
+              <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}>
+              <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.label }}</label>
+              {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
+            </td>
+          {% endfor %}
+          <td>
+            <form method="post" id="people-{{ row.user.pk }}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="set_roles">
+              <input type="hidden" name="user" value="{{ row.user.pk }}">
+              <button class="btn btn-sm btn-primary" type="submit" aria-label="Save roles for {{ row.user.email }}">Save</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="form-text">Unchecking every role removes the person from this table. Greyed-out roles are ones you cannot grant or revoke. Add new people with the form above.</p>
+{% else %}
+  <p class="text-muted">No staff roles granted yet.</p>
+{% endif %}
 {% endif %}
 
 <h3 class="h6">Tournament access</h3>

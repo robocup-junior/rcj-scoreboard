@@ -72,7 +72,7 @@ def cell(html, label):
 
 
 def test_access_on_private_tournament(client_for, stage):
-    assert_access(client_for, progress_url(stage), anon=404, viewer=404, scorer=200, host=200)
+    assert_access(client_for, progress_url(stage), anon=404, viewer=403, scorer=200, host=200)
 
 
 def test_access_on_public_tournament(client_for, public_tournament, stage):

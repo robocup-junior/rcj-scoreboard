@@ -46,9 +46,6 @@ class Cap(StrEnum):
 
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
 SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
-# Capabilities that make a league part of someone's work. Reviewing alone does not:
-# reviewers reach their documents through "My reviews".
-WORK_CAPS = frozenset(Cap) - {Cap.RESCUE_DOCS_REVIEW}
 
 CAP_LABELS: dict[Cap, str] = {
     Cap.LEAGUE_CONFIGURE: "Set up leagues, stages, entries, teams, maps and fields",

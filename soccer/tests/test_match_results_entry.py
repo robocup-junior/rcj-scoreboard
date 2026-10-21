@@ -362,7 +362,7 @@ def _message_texts(response):
 
 def test_jump_get_access(client_for, tournament, match):
     url = f"{_jump_url(tournament)}?code={match.code}"
-    assert_access(client_for, url, anon=404, viewer=404, scorer=302, host=302)
+    assert_access(client_for, url, anon=404, viewer=403, scorer=302, host=302)
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     assert_access(client_for, url, anon="login", viewer=403, scorer=302)

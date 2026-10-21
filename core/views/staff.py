@@ -91,6 +91,30 @@ def _known_accounts(tournament) -> list:
     )
 
 
+def _add_grant(tournament, person, role_key: str, granted_by):
+    """Give ``person`` a staff role; the reviewer role also mirrors per-league rows."""
+    from rescue.documents import sync_reviewer_rows
+
+    grant, created = StaffGrant.objects.get_or_create(
+        user=person,
+        tournament=tournament,
+        role=role_key,
+        defaults={"granted_by": granted_by},
+    )
+    if role_key == REVIEWER_ROLE:
+        sync_reviewer_rows(tournament)
+    return grant, created
+
+
+def _remove_grant(tournament, grant: StaffGrant) -> None:
+    from rescue.documents import sync_reviewer_rows
+
+    with transaction.atomic():
+        grant.delete()
+        if grant.role == REVIEWER_ROLE:
+            sync_reviewer_rows(tournament, revoked=grant)
+
+
 class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     template_name = "staff/roles.html"
     required_caps = Cap.STAFF_GRANT
@@ -163,6 +187,29 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             if roles:
                 option_groups.append((sport.value.title(), [(r.key, r.label) for r in roles]))
 
+        advanced = self.request.GET.get("view") == "people"
+        role_groups = [
+            {"sport": sport.value.title(), "roles": [r for r in ROLES.values() if r.sport == sport]}
+            for sport in Sport
+        ]
+        people_rows = []
+        if advanced:
+            held: dict[int, dict] = {}
+            for grant in grants.order_by("user__email"):
+                if grant.role in ROLES:
+                    entry = held.setdefault(grant.user_id, {"user": grant.user, "roles": set()})
+                    entry["roles"].add(grant.role)
+            role_columns = [role for group in role_groups for role in group["roles"]]
+            for entry in held.values():
+                entry["cells"] = [
+                    {
+                        "role": role,
+                        "checked": role.key in entry["roles"],
+                        "disabled": role.key not in self.grantable,
+                    }
+                    for role in role_columns
+                ]
+                people_rows.append(entry)
         known_accounts = _known_accounts(tournament)
         ctx.update(
             {
@@ -186,6 +233,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     for sport in Sport
                 ],
                 "email": kwargs.get("email", ""),
+                "advanced": advanced,
+                "people_rows": people_rows,
+                "role_groups": role_groups,
             }
         )
         return ctx
@@ -198,11 +248,11 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             return self._grant(request)
         if action == "revoke":
             return self._revoke(request)
+        if action == "set_roles":
+            return self._set_roles(request)
         return redirect(self.url("tournament:staff_roles"))
 
     def _grant(self, request):
-        from rescue.documents import sync_reviewer_rows
-
         tournament = self.tournament
         # A typed email wins over the account list (both are sent when JavaScript is off).
         account = request.POST.get("account", "")
@@ -237,14 +287,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 )
                 label = "a host"
             else:
-                _, created = StaffGrant.objects.get_or_create(
-                    user=person,
-                    tournament=tournament,
-                    role=role_key,
-                    defaults={"granted_by": request.user},
-                )
-                if role_key == REVIEWER_ROLE:
-                    sync_reviewer_rows(tournament)
+                _, created = _add_grant(tournament, person, role_key, request.user)
                 label = ROLES[role_key].label
         if role_key is None:
             messages.success(request, f"{person.email} is now a host.")
@@ -258,7 +301,6 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return redirect(self.url("tournament:staff_roles"))
 
     def _revoke(self, request):
-        from rescue.documents import sync_reviewer_rows
         from rescue.models import RescueDocumentReviewer
 
         tournament = self.tournament
@@ -272,10 +314,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
             if grant.role not in self.grantable:
                 raise PermissionDenied("You cannot revoke this role.")
-            with transaction.atomic():
-                grant.delete()
-                if grant.role == REVIEWER_ROLE:
-                    sync_reviewer_rows(tournament, revoked=grant)
+            _remove_grant(tournament, grant)
         elif kind == "reviewer":
             reviewer = get_object_or_404(
                 RescueDocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
@@ -293,3 +332,39 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             membership.delete()
         messages.success(request, "Access removed.")
         return redirect(self.url("tournament:staff_roles"))
+
+    def _set_roles(self, request):
+        """Advanced view: replace one person's staff roles with the checked set."""
+        tournament = self.tournament
+        user_id = request.POST.get("user", "")
+        if not user_id.isdigit():
+            raise Http404
+        held = {
+            g.role: g
+            for g in StaffGrant.objects.filter(
+                tournament=tournament, user_id=user_id
+            ).select_related("user")
+            if g.role in ROLES
+        }
+        if not held:
+            raise Http404
+        person = next(iter(held.values())).user
+        wanted = {key for key in request.POST.getlist("roles") if key in ROLES}
+        added = wanted - held.keys()
+        removed = held.keys() - wanted
+        if any(key not in self.grantable for key in added | removed):
+            raise PermissionDenied("You cannot change one of these roles.")
+
+        newly_granted = []
+        with transaction.atomic():
+            for key in sorted(added):
+                _, created = _add_grant(tournament, person, key, request.user)
+                if created:
+                    newly_granted.append(key)
+            for key in sorted(removed):
+                _remove_grant(tournament, held[key])
+        for key in newly_granted:
+            _notify(request, person, tournament, ROLES[key].label)
+        if added or removed:
+            messages.success(request, f"Roles updated for {person.email}.")
+        return redirect(self.url("tournament:staff_roles") + "?view=people")

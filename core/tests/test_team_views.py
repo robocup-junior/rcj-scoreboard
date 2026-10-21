@@ -39,7 +39,7 @@ def team(league):
 
 
 def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, scorer=200)
+    assert_access(client_for, _url("team_list", league), anon=404, viewer=200, scorer=200)
 
 
 def test_list_unknown_league_404s(client_for, league):
@@ -72,7 +72,7 @@ def test_list_is_alphabetical_with_empty_state(client_for, league):
 
 def test_list_all_access_and_content(client_for, league):
     url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
-    assert_access(client_for, url, anon=404, viewer=404, host=200)
+    assert_access(client_for, url, anon=404, viewer=200, host=200)
     assert b"No teams yet" in client_for("host").get(url).content
 
     second = LeagueFactory(tournament=league.tournament, abbrev="LB", name="Second", order=2)

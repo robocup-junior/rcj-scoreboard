@@ -86,13 +86,6 @@ class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
 
     required_role = "result staff and this match's referees"
 
-    def ensure_visible(self, request):
-        # An assigned referee usually has no membership, so a private tournament would
-        # 404 before the role check; they may see the one match they officiate.
-        if request.user.is_authenticated and self.has_required_role(request.user, self.tournament):
-            return
-        super().ensure_visible(request)
-
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_match(user, self.get_match())
 

@@ -78,32 +78,14 @@
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">
-      {% if nav_focus %}Your leagues <span class="muted">· {{ nav_visible_leagues|length }}</span>{% else %}Leagues <span class="muted">· {{ leagues|length }}</span>{% endif %}
+      Leagues <span class="muted">· {{ leagues|length }}</span>
     </div>
     {% if can_edit %}
       <a class="btn btn-sm btn-primary"
          href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
     {% endif %}
   </div>
-  {% if nav_focus and nav_visible_leagues %}
-    <div class="leagues-list">
-      {# Focus mode: only the leagues the user's roles work in, linked only to pages they need. #}
-      {% for league in nav_visible_leagues %}
-        {% if league.nav_linked %}
-          <a class="league-row"
-             href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
-        {% else %}
-          <div class="league-row">
-        {% endif %}
-          <span class="lg-code">{{ league.abbrev }}</span>
-          <span class="league-name">{{ league.name }}</span>
-          <span class="league-meta">{{ league.get_league_type_display }}</span>
-        {% if league.nav_linked %}</a>{% else %}</div>{% endif %}
-      {% endfor %}
-    </div>
-  {% elif nav_focus %}
-    <div class="panel-empty">None of your roles work in a league here; use the links in the sidebar.</div>
-  {% elif leagues %}
+  {% if leagues %}
     <div class="leagues-list">
       {% for league in leagues %}
         <a class="league-row"

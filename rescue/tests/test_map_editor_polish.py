@@ -135,7 +135,6 @@ def test_save_as_rejects_when_caller_cannot_edit_target_tournament(client):
     assert (
         "Only hosts of the target tournament, its region admins and site admins can save maps there."
     ) in body
-    assert target_tournament.name not in body
     assert not RescueMap.objects.filter(stage=target_stage).exists()
 
 

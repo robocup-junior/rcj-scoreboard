@@ -17,7 +17,6 @@ from core.models import (
 from core.roles import (
     REVIEWER_ROLE,
     ROLES,
-    WORK_CAPS,
     Cap,
     Role,
     Sport,
@@ -39,34 +38,14 @@ def _admin_regions(user):
 
 
 def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
-    user = _resolve_principal(user_or_token)
-    if user is None:
+    """Anonymous callers see public tournaments; any signed-in account sees them all.
+
+    A private tournament is "login required": a signed-in account without a role sees what a
+    visitor sees in a public one. Internal pages stay behind capabilities (``staff_snapshot``).
+    """
+    if _resolve_principal(user_or_token) is None:
         return Tournament.objects.filter(is_public=True)
-    if user.is_superuser:
-        return Tournament.objects.all()
-    member_of = TournamentMembership.objects.filter(user=user).values("tournament")
-    granted = StaffGrant.objects.filter(user=user).values("tournament")
-    return Tournament.objects.filter(
-        Q(is_public=True)
-        | Q(region__in=_admin_regions(user))
-        | Q(pk__in=member_of)
-        | Q(pk__in=granted)
-        | Q(pk__in=_reviewer_tournaments(user))
-        | Q(pk__in=_referee_tournaments(user))
-    )
-
-
-def _reviewer_tournaments(user):
-    from rescue.models import RescueDocumentReviewer
-
-    return RescueDocumentReviewer.objects.filter(user=user).values("league__tournament")
-
-
-def _referee_tournaments(user):
-    # Visibility only: a linked referee reaches "My matches"; internal data stays capability-gated.
-    from soccer.models import Referee
-
-    return Referee.objects.filter(user=user).values("tournament")
+    return Tournament.objects.all()
 
 
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
@@ -139,15 +118,6 @@ class StaffSnapshot:
         if reviews:
             caps |= ROLES[REVIEWER_ROLE].caps
         return frozenset(caps)
-
-    @property
-    def scoped(self) -> bool:
-        """A staff role holder without host rights: sees only their own pages."""
-        return not self.everything and bool(self.grants or self.reviewed)
-
-    def works_in(self, league: League) -> bool:
-        """Whether ``league`` is part of the caller's work (``core.roles.WORK_CAPS``)."""
-        return bool(self.caps(league) & WORK_CAPS)
 
     def role_labels(self) -> list[str]:
         keys = set(self.grants)

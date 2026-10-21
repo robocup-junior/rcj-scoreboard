@@ -24,7 +24,7 @@ def _grant_advice(exception) -> str:
 
 def permission_denied(request, exception):
     slug = scoped_slug(request)
-    # An assigned referee may be denied inside a private tournament whose dashboard 404s for them.
+    # A private tournament's dashboard is a 404 for anonymous callers: send them home instead.
     if slug is not None and tournaments_visible_to(request.user).filter(slug=slug).exists():
         back_url, back_label = reverse("tournament:dashboard", kwargs={"slug": slug}), "tournament"
     else:

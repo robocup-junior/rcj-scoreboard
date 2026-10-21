@@ -133,9 +133,6 @@ class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
             .order_by("order", "name")
             .prefetch_related("stages")
         )
-        if self.staff.scoped:
-            # Role holders see only the leagues their roles work in.
-            leagues = [league for league in leagues if self.staff.works_in(league)]
         for league in leagues:
             league.rescue_can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
             league.rescue_stage_cards = self._stage_cards(league)

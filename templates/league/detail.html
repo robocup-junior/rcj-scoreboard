@@ -25,17 +25,12 @@
 
 {% block tournament_content %}
 <div class="meta-row">
-  {# Focus mode (role holders): only the pages their roles need. #}
-  {% if league.league_type == "soccer" and not nav_focus or league.league_type == "soccer" and "schedule.view" in caps %}
+  {% if league.league_type == "soccer" %}
     <a class="btn"
        href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">Standings</a>
   {% endif %}
-  {% if not nav_focus or "league.configure" in caps or "teams.pii.view" in caps %}
-    <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
-  {% endif %}
-  {% if not nav_focus %}
-    <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
-  {% endif %}
+  <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
+  <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
     {% if league.inspection_profile %}

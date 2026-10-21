@@ -12,7 +12,6 @@ from core.scopes import (
     can,
     grantable_roles,
     leagues_with,
-    tournaments_visible_to,
 )
 from core.tests.factories import (
     LeagueFactory,
@@ -75,13 +74,6 @@ def test_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, so
     assert not can(keeper, tournament, Cap.RESULTS_ENTER, league=rl)
     assert not can(keeper, tournament, Cap.RESULTS_ENTER, sport="rescue")
     assert set(leagues_with(keeper, tournament, Cap.RESULTS_ENTER)) == {so, later}
-
-
-def test_grant_makes_private_tournament_visible(tournament, rl):
-    judge = UserFactory()
-    assert not tournaments_visible_to(judge).filter(pk=tournament.pk).exists()
-    grant(judge, tournament, "rescue.judge")
-    assert tournaments_visible_to(judge).filter(pk=tournament.pk).exists()
 
 
 def test_former_editor_scores_soccer_but_nothing_more(tournament, rl, so):
@@ -341,46 +333,86 @@ def test_rescue_committee_gets_403_on_soccer_league_setup(client, tournament, rl
     assert client.get(rescue_edit).status_code == 200
 
 
-# -- Focus mode: role holders only see their roles' pages --------------------
+# -- Role holders keep the public navigation a visitor sees ------------------
 
 
-def _sidebar(client, tournament):
-    url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    return client.get(url).context
+def _dashboard_url(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
-def test_judge_sidebar_has_no_work_links(client, tournament, rl, so):
-    judge = UserFactory()
-    grant(judge, tournament, "rescue.judge")
-    client.force_login(judge)
-    ctx = _sidebar(client, tournament)
-
-    assert ctx["nav_focus"]
-    assert ctx["nav_visible_leagues"] == []
-    for hidden in ("nav_show_rescue", "nav_show_setup", "nav_can_enter_results"):
-        assert not ctx[hidden], hidden
+def _aside(client, tournament):
+    html = client.get(_dashboard_url(tournament)).content.decode()
+    start = html.index('<aside class="sidebar"')
+    return html[start : html.index("</aside>", start)]
 
 
-def test_reviewer_only_gets_no_leagues(client, tournament, rl):
+@pytest.mark.parametrize(
+    "role", ["rescue.judge", "rescue.reviewer", "soccer.scorekeeper", "soccer.inspector"]
+)
+def test_role_holder_sidebar_has_the_visitors_navigation(client, tournament, rl, so, role):
+    rescue_stage = StageFactory(league=rl, league_app="rescue", stage_type="line")
+    holder = grant(UserFactory(), tournament, role).user
+    client.force_login(holder)
+    slug = tournament.slug
+
+    aside = _aside(client, tournament)
+
+    expected = [
+        reverse("tournament:league_list", kwargs={"slug": slug}),
+        reverse("tournament:team_list_all", kwargs={"slug": slug}),
+        reverse("rescue:landing", kwargs={"slug": slug}),
+        reverse("tournament:referee_list", kwargs={"slug": slug}),
+        reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev}),
+        reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": so.abbrev}),
+        reverse("rescue:stage", kwargs={"slug": slug, "abbrev": rl.abbrev, "pk": rescue_stage.pk}),
+    ]
+    for url in expected:
+        assert url in aside, url
+
+
+def test_scorekeeper_sidebar_adds_enter_results_to_the_visitors_navigation(
+    client, tournament, rl, so
+):
+    keeper = grant(UserFactory(), tournament, "soccer.scorekeeper").user
+    client.force_login(keeper)
+
+    aside = _aside(client, tournament)
+
+    assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in aside
+    for league in (rl, so):
+        league_page = reverse(
+            "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+        )
+        assert league_page in aside
+
+
+def test_reviewer_keeps_the_league_tree_and_gets_my_reviews(client, tournament, rl):
     from rescue.models import RescueDocumentReviewer
 
     reviewer = UserFactory()
     RescueDocumentReviewer.objects.create(user=reviewer, league=rl)
     client.force_login(reviewer)
-    ctx = _sidebar(client, tournament)
 
-    assert ctx["nav_focus"]
-    assert ctx["nav_visible_leagues"] == []
-    assert ctx["nav_my_reviews_url"]
+    aside = _aside(client, tournament)
+
+    assert reverse("rescue:my_reviews", kwargs={"slug": tournament.slug}) in aside
+    league_page = reverse(
+        "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": rl.abbrev}
+    )
+    assert league_page in aside
 
 
 def test_host_keeps_full_navigation(client, tournament, rl, so):
     user = UserFactory()
     TournamentMembershipFactory(user=user, tournament=tournament, role="host")
     client.force_login(user)
-    ctx = _sidebar(client, tournament)
-    assert not ctx["nav_focus"]
-    assert len(ctx["nav_visible_leagues"]) == 2
+    ctx = client.get(_dashboard_url(tournament)).context
+    assert len(ctx["nav_tournament_leagues"]) == 2
+    assert ctx["nav_can_edit_tournament"]
+
+
+def _sidebar(client, tournament):
+    return client.get(_dashboard_url(tournament)).context
 
 
 def test_committee_without_any_league_still_sees_users_and_roles(client, tournament):
@@ -422,7 +454,7 @@ def test_revoke_with_unknown_kind_is_a_bad_request(client, tournament, rl):
     assert StaffGrant.objects.filter(pk=keep.pk).exists()
 
 
-def test_judge_sees_no_rescue_links_on_dashboard_or_rescue_landing(client, tournament, rl):
+def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tournament, rl):
     StageFactory(league=rl, league_app="rescue", stage_type="line")
     judge = UserFactory()
     grant(judge, tournament, "rescue.judge")
@@ -432,17 +464,123 @@ def test_judge_sees_no_rescue_links_on_dashboard_or_rescue_landing(client, tourn
     dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": slug}))
     landing = client.get(reverse("rescue:landing", kwargs={"slug": slug}))
 
-    assert dashboard.status_code == 200
-    assert landing.status_code == 200
-    rescue_urls = [
-        reverse("rescue:league", kwargs={"slug": slug, "abbrev": rl.abbrev}),
-        reverse("rescue:rounds", kwargs={"slug": slug}),
-        reverse("rescue:fields", kwargs={"slug": slug}),
-        reverse("rescue:survey_list", kwargs={"slug": slug}),
-        reverse("rescue:cabinet_browse", kwargs={"slug": slug}),
-    ]
-    for page in (dashboard, landing):
-        html = page.content.decode()
-        for url in rescue_urls:
-            assert url not in html, url
-    assert reverse("rescue:landing", kwargs={"slug": slug}) not in dashboard.content.decode()
+    assert dashboard.status_code == landing.status_code == 200
+    league_page = reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev})
+    assert league_page in dashboard.content.decode()
+    landing_html = landing.content.decode()
+    assert reverse("rescue:league", kwargs={"slug": slug, "abbrev": rl.abbrev}) in landing_html
+    assert "No Rescue leagues yet" not in landing_html
+    # Setup pages stay hidden: the judge holds no capability to open them.
+    for name in ("rescue:rounds", "rescue:fields", "rescue:survey_list", "rescue:cabinet_browse"):
+        assert reverse(name, kwargs={"slug": slug}) not in landing_html, name
+
+
+def _set_roles(client, tournament, person, roles):
+    return client.post(
+        _panel(tournament),
+        {"action": "set_roles", "user": person.pk, "roles": roles},
+    )
+
+
+def test_advanced_view_is_opt_in_and_lists_one_row_per_person(client, tournament, rl):
+    person = UserFactory(email="both@example.org")
+    grant(person, tournament, "rescue.judge")
+    grant(person, tournament, "rescue.reviewer")
+    client.force_login(UserFactory(is_superuser=True))
+
+    default = client.get(_panel(tournament))
+    advanced = client.get(_panel(tournament) + "?view=people")
+
+    assert 'data-testid="staff-grants"' in default.content.decode()
+    assert 'data-testid="staff-people"' not in default.content.decode()
+    assert [r["user"] for r in advanced.context["people_rows"]] == [person]
+    checked = {c["role"].key for c in advanced.context["people_rows"][0]["cells"] if c["checked"]}
+    assert checked == {"rescue.judge", "rescue.reviewer"}
+
+
+def test_advanced_save_grants_and_revokes_roles(client, tournament, rl):
+    person = UserFactory()
+    grant(person, tournament, "rescue.judge")
+    admin = UserFactory(is_superuser=True)
+    client.force_login(admin)
+
+    response = _set_roles(client, tournament, person, ["rescue.reviewer", "soccer.scorekeeper"])
+
+    assert response.status_code == 302
+    roles = StaffGrant.objects.filter(user=person, tournament=tournament)
+    assert set(roles.values_list("role", flat=True)) == {"rescue.reviewer", "soccer.scorekeeper"}
+    assert all(g.granted_by == admin for g in roles)
+
+
+def test_advanced_unchecking_everything_removes_the_person(client, tournament, rl):
+    person = UserFactory()
+    grant(person, tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, [])
+
+    assert not StaffGrant.objects.filter(user=person, tournament=tournament).exists()
+    assert client.get(_panel(tournament) + "?view=people").context["people_rows"] == []
+
+
+def test_advanced_reviewer_checkbox_mirrors_league_rows(client, tournament):
+    from rescue.models import RescueDocumentReviewer
+
+    line = _provision(tournament, "RL", "line")
+    person = UserFactory()
+    grant(person, tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
+    mirrored = RescueDocumentReviewer.objects.filter(user=person, league=line, via_grant=True)
+    assert mirrored.exists()
+
+    _set_roles(client, tournament, person, ["rescue.judge"])
+    assert not RescueDocumentReviewer.objects.filter(user=person).exists()
+
+
+def test_advanced_save_by_committee_cannot_touch_other_sport_roles(client, tournament, rl, so):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    person = UserFactory()
+    grant(person, tournament, "soccer.scorekeeper")
+    client.force_login(chair)
+
+    response = _set_roles(client, tournament, person, [])
+    assert response.status_code == 403
+    response = _set_roles(client, tournament, person, ["soccer.scorekeeper", "soccer.inspector"])
+    assert response.status_code == 403
+    response = _set_roles(client, tournament, person, ["soccer.scorekeeper", "rescue.committee"])
+    assert response.status_code == 403
+
+    assert set(
+        StaffGrant.objects.filter(user=person, tournament=tournament).values_list("role", flat=True)
+    ) == {"soccer.scorekeeper"}
+
+
+def test_advanced_save_by_committee_ignores_unchanged_locked_roles(client, tournament, rl):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    person = UserFactory()
+    grant(person, tournament, "rescue.committee")
+    grant(person, tournament, "rescue.judge")
+    client.force_login(chair)
+
+    # The committee checkbox is disabled in the browser, so it is not submitted.
+    response = _set_roles(client, tournament, person, ["rescue.committee", "rescue.reviewer"])
+
+    assert response.status_code == 302
+    assert StaffGrant.objects.filter(user=person, tournament=tournament, role="rescue.reviewer")
+    assert not StaffGrant.objects.filter(user=person, role="rescue.judge").exists()
+
+
+def test_advanced_save_for_someone_without_a_grant_here_is_404(client, tournament, rl):
+    outsider = UserFactory()
+    other = TournamentFactory()
+    grant(outsider, other, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    assert _set_roles(client, tournament, outsider, ["rescue.judge"]).status_code == 404
+    response = client.post(_panel(tournament), {"action": "set_roles", "user": "abc"})
+    assert response.status_code == 404
+    assert not StaffGrant.objects.filter(user=outsider, tournament=tournament).exists()

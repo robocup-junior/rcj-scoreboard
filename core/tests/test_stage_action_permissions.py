@@ -35,7 +35,7 @@ def _url(name, stage, abbrev=None):
 
 
 @pytest.mark.parametrize("name", GET_URLS)
-def test_get_is_host_only_and_private_stays_hidden(client_for, stage, name):
+def test_get_is_host_only_and_anonymous_404s_on_private(client_for, stage, name):
     assert_access(
         client_for,
         _url(name, stage),
@@ -43,7 +43,7 @@ def test_get_is_host_only_and_private_stays_hidden(client_for, stage, name):
         region_admin=200,
         superuser=200,
         scorer=403,
-        viewer=404,
+        viewer=403,
         anon=404,
     )
 
@@ -55,7 +55,7 @@ def test_get_on_public_tournament(client_for, public_tournament, stage, name):
 
 @pytest.mark.parametrize("name", POST_URLS)
 def test_post_denied_to_non_hosts(client_for, stage, name):
-    assert_access(client_for, _url(name, stage), method="post", scorer=403, viewer=404, anon=404)
+    assert_access(client_for, _url(name, stage), method="post", scorer=403, viewer=403, anon=404)
 
 
 @pytest.mark.parametrize("name", POST_URLS)
