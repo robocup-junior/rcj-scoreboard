@@ -51,6 +51,66 @@ def test_simulation_time_clamps_to_600_seconds_by_default():
 # ---------------------------------------------------------------------------
 
 
+def test_line_clean_run_two_checkpoints_no_lops_no_victims():
+    """5 tiles (indices 0-4), checkpoints (scored) at index 1 and index 4.
+
+    Checkpoint @1: tileCount = 1-0 = 1, LoPs[0]=0 -> max(1*(5-0),0)*1 = 5.
+        lastCheckpointTile=1, checkpointCount=1.
+    Checkpoint @4: tileCount = 4-1 = 3, LoPs[1]=0 -> max(3*5,0)*1 = 15.
+    raw score before baseline = 5+15 = 20.
+    No rescueOrder -> multiplier stays 1.0.
+    No exitBonus. score(20) > 0 -> +5 baseline = 25.
+    final_score = round(25 * 1.0) = 25.
+    """
+    tiles = [
+        {},
+        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
+        {},
+        {},
+        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
+    ]
+    result = calculate_line_score(
+        lops=[0, 0],
+        tiles=tiles,
+        rescue_order=[],
+        evacuation_area_lop_index=0,
+        live_victim_count=0,
+        exit_bonus=False,
+        showed_up=False,
+    )
+    assert result == {"raw_score": 25, "score": 25, "multiplier": 1.0}
+
+
+def test_line_high_lops_floor_checkpoint_score_at_zero():
+    """Same 5-tile/2-checkpoint layout, but LoPs=[3, 0]: the first
+    checkpoint's naive tileCount*5 would go negative and must floor at 0,
+    while the second (LoPs[1]=0) is unaffected -- proves the
+    ``max(..., 0)`` floor triggers per-segment, not globally.
+
+    Checkpoint @1: tileCount=1, 5-2*3 = -1, max(1*-1,0) = 0 -> +0.
+    Checkpoint @4: tileCount=3, 5-2*0 = 5, max(3*5,0) = 15 -> +15.
+    raw score = 0+15 = 15 -> >0 so +5 baseline = 20.
+    final_score = round(20 * 1.0) = 20.
+    """
+    tiles = [
+        {},
+        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
+        {},
+        {},
+        {"scoredItems": [{"item": "checkpoint", "scored": 1}]},
+    ]
+    result = calculate_line_score(
+        lops=[3, 0],
+        tiles=tiles,
+        rescue_order=[],
+        evacuation_area_lop_index=0,
+        live_victim_count=0,
+        exit_bonus=False,
+        showed_up=False,
+    )
+    assert result == {"raw_score": 20, "score": 20, "multiplier": 1.0}
+
+
 def test_line_multiplier_exact_value_two_correctly_evacuated_victims():
     """No tiles (score comes only from the +5 showedUp baseline) so the
     multiplier's numeric value can be checked in isolation.

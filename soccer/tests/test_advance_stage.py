@@ -1,8 +1,11 @@
+import datetime as dt
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
+    FieldFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -11,7 +14,11 @@ from core.tests.factories import (
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
 from soccer.views.advance import _advance_state
@@ -96,6 +103,11 @@ class TestPreview:
         assert 'name="confirm"' in html
         assert 'name="confirmed_cut_token"' not in html
 
+    def test_under_supply_hides_the_form(self, host_client, advanceable):
+        html = _preview(host_client, advanceable(n=4, size=8))
+        assert "Under-supply: 4 teams available, bracket wants 8." in html
+        assert 'name="confirm"' not in html
+
     def test_tie_at_cut_warns_and_embeds_token(self, host_client, advanceable):
         target = advanceable(size=2, draws=True)
         assert _advance_state(target).tie_at_cut
@@ -113,6 +125,15 @@ class TestPreview:
 
 
 class TestConfirm:
+    def test_seeds_generates_and_reports_without_fields(self, host_client, advanceable):
+        target = advanceable()
+        report = _report(host_client, _advance(host_client, target))
+        assert target.entries.count() == 4
+        assert Match.objects.filter(stage=target).count() == 3
+        assert "4 entries seeded." in report
+        assert "3 matches generated." in report
+        assert "0 matches placed." in report
+
     @pytest.mark.parametrize("data", [{}, {"confirmed_cut_token": "not-a-valid-signed-token"}])
     def test_tie_without_valid_token_returns_to_preview(self, host_client, advanceable, data):
         target = advanceable(size=2, draws=True)
@@ -131,6 +152,12 @@ class TestConfirm:
         report = _report(host_client, _advance(host_client, target))
         assert "<strong>seed</strong>" in report
         assert "N=8" in report and "A=4" in report
+        assert not target.entries.exists()
+
+    def test_target_with_matches_stops_at_seed(self, host_client, advanceable):
+        target = advanceable()
+        MatchFactory(stage=target, sequence=1, code="SOC#2:F")
+        assert "<strong>seed</strong>" in _report(host_client, _advance(host_client, target))
         assert not target.entries.exists()
 
     def test_non_adjacent_target_is_refused_before_seeding(self, host_client, advanceable, league):
@@ -169,6 +196,31 @@ class TestConfirm:
         assert "auto-placement disabled in template" in report
         assert target.entries.count() == 4
         assert Match.objects.filter(stage=target).count() == 3
+
+    def test_places_semis_and_reports_unresolved_final(
+        self, host_client, advanceable, tournament, league
+    ):
+        target = advanceable()
+        FieldAvailabilityFactory(
+            field=FieldFactory(tournament=tournament),
+            date=tournament.start_date,
+            starts_at=dt.time(9, 0),
+            ends_at=dt.time(17, 0),
+        )
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - dt.timedelta(hours=1),
+            ends_at=day_start + dt.timedelta(hours=8),
+        )
+        report = _report(host_client, _advance(host_client, target))
+        placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
+        assert placed.filter(field__isnull=False).count() == 2
+        assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 1
+        assert "2 matches placed." in report
+        assert "teams_not_resolved" in report
 
     def test_report_is_consumed_once(self, host_client, advanceable):
         target = advanceable()

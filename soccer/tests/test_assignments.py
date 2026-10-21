@@ -74,3 +74,10 @@ def test_assign_hard_guards(match, bare_ref, breakage, role, message):
     ref = breakage(match, bare_ref) if breakage else bare_ref
     with pytest.raises(assignments.AssignmentError, match=message):
         assignments.assign_referee(match, ref, role=role)
+
+
+def test_assignable_excludes_inactive_and_already_assigned(tournament, match, bare_ref):
+    other = RefereeFactory(tournament=tournament)
+    RefereeFactory(tournament=tournament, active=False)
+    assignments.assign_referee(match, bare_ref)
+    assert list(assignments.assignable_referees(match)) == [other]

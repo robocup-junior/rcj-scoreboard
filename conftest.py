@@ -88,6 +88,13 @@ def editor_client(client, editor):
 
 
 @pytest.fixture
+def viewer_client(client, user):
+    """Logged in, but no membership anywhere."""
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture
 def client_for(client, tournament):
     """``client_for("host")`` -> a fresh client logged in as that role on ``tournament``.
 

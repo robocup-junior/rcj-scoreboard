@@ -289,6 +289,21 @@ def test_post_upload_for_64_char_question_id_fits_file_field(client, settings, t
     assert stored.original_name.startswith("a-rather-long")
 
 
+def test_upload_image_for_64_char_question_id_fits_image_field(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    qid = "q" * 64
+    tournament, team, profile = _setup({**REQUIRED_TEXT_QUESTION, "question_id": qid})
+
+    resp = client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": qid, "file": _png_upload("a-long-pasted-screenshot-name.png")},
+    )
+
+    assert resp.status_code == 200
+    image = RescueDocumentAnswerImage.objects.get(question_id=qid)
+    assert len(image.file.name) <= RescueDocumentAnswerImage._meta.get_field("file").max_length
+
+
 def test_config_save_rejects_invalid_blocks_at_model_layer():
     tournament = TournamentFactory()
     league = _rescue_league(tournament)

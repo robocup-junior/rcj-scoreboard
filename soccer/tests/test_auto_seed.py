@@ -5,7 +5,7 @@ import threading
 import pytest
 from django.db import connection, connections
 
-from core.models import Stage
+from core.models import Stage, StageEntry
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -95,6 +95,10 @@ def _source(n_teams, *, cycle=False):
     return source, teams
 
 
+def _seeded(result):
+    return [(entry.team.name, entry.seed) for entry in result.entries]
+
+
 @pytest.mark.django_db
 class TestRefusals:
     def test_target_without_bracket_size(self):
@@ -133,6 +137,19 @@ class TestRefusals:
 
 @pytest.mark.django_db(transaction=True)
 class TestSeeding:
+    @pytest.mark.parametrize("n_teams", [4, 6, 10])
+    def test_seeds_the_top_n_in_rank_order(self, n_teams):
+        source, _ = _source(n_teams)
+        target = _target(source)
+        result = auto_seed_from_source(target)
+        entries = list(target.entries.order_by("seed").select_related("team"))
+        assert result.entries == entries
+        assert _seeded(result) == [("T1", 1), ("T2", 2), ("T3", 3), ("T4", 4)]
+        assert all(e.status == StageEntry.Status.ACTIVE for e in entries)
+        assert result.tied_at_cut == []
+        target.soccer_config.refresh_from_db()
+        assert target.soccer_config.auto_seeded_at is not None
+
     @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores FOR UPDATE.")
     def test_concurrent_runs_serialise_on_the_target_lock(self):
         source, _ = _source(4)

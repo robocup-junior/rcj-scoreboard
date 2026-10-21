@@ -188,6 +188,19 @@ def test_reported_points_drive_the_fold(status, goals, points, home, away):
     assert (_stats(rows["A"]), _stats(rows["B"])) == (home, away)
 
 
+def test_group_filter_isolates_entries_and_matches():
+    stage = StageFactory()
+    teams = {}
+    for name, group in (("A", 1), ("B", 1), ("C", 2), ("D", 2)):
+        teams[name] = TeamFactory(league=stage.league, name=name)
+        StageEntryFactory(stage=stage, team=teams[name], group=group)
+    _play(stage, teams, ("A", "B", 2, 0), group=1)
+    _play(stage, teams, ("C", "D", 5, 0), group=2)
+    assert [row.team.name for row in compute(stage, group=1)] == ["A", "B"]
+    assert [row.team.name for row in compute(stage, group=2)] == ["C", "D"]
+    assert _by_name(stage, group=1)["A"].goals_for == 2
+
+
 def test_goals_decide_wdl_when_the_scheme_awards_no_points():
     stage, teams = _stage("A", "B")
     league = stage.league

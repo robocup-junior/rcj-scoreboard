@@ -10,7 +10,7 @@ from django.db import IntegrityError, connection
 from django.test import RequestFactory
 from django.utils import timezone
 
-from core.context_processors import _claim_pending_toasts, pending_toasts
+from core.context_processors import _DRAIN_BATCH_SIZE, _claim_pending_toasts, pending_toasts
 from core.models import PendingToast
 from core.tests.factories import UserFactory
 
@@ -41,6 +41,19 @@ def test_anonymous_request_is_noop():
     request = RequestFactory().get("/")
     request.user = AnonymousUser()
     assert pending_toasts(request) == {}
+
+
+def test_drain_renders_undelivered_once_in_order():
+    user = UserFactory()
+    toast(user, "old", delivered_at=timezone.now())
+    first = toast(user, "first", level="warning")
+    second = toast(user, "second")
+    toast(UserFactory(), "someone else's")
+    assert [str(m) for m in drain(user)] == ["first", "second"]
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.delivered_at is not None and second.delivered_at is not None
+    assert drain(user) == []
 
 
 def _force_bogus_level(row):
@@ -85,3 +98,11 @@ def test_concurrent_claims_never_double_deliver():
     assert _claim_pending_toasts([one.pk], now=now) == []
     # Overlapping set with the same timestamp only wins the unclaimed row.
     assert [r.text for r in _claim_pending_toasts([one.pk, two.pk], now=now)] == ["two"]
+
+
+def test_batch_size_caps_one_drain():
+    user = UserFactory()
+    for i in range(_DRAIN_BATCH_SIZE + 3):
+        toast(user, f"toast-{i}")
+    assert len(drain(user)) == _DRAIN_BATCH_SIZE
+    assert PendingToast.objects.filter(recipient=user, delivered_at__isnull=True).count() == 3

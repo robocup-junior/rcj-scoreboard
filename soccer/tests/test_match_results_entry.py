@@ -330,4 +330,22 @@ def test_jump_get_ignores_other_tournaments_matches(editor_client, tournament):
     assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
 
 
+def _topbar_of(response):
+    content = response.content.decode()
+    return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
+
+
+def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
+    # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
+    url = reverse(
+        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    response = host_client.post(url, {})
+    topbar = _topbar_of(response)
+
+    assert response.status_code == 200
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert 'name="next"' not in topbar
+
+
 # ``viewer`` exercises the editor gate; ``anon`` is a sanity check (never saw the box).

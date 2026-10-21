@@ -25,9 +25,91 @@ def rf():
     return RequestFactory()
 
 
+@override_settings(TRUSTED_PROXY_HOPS=0)
+def test_untrusted_by_default_ignores_forwarded_for(rf):
+    """With no trusted proxies configured, X-Forwarded-For is attacker
+    input and must not influence the bucket."""
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="1.2.3.4",
+    )
+    assert client_ip("", request) == "10.0.0.9"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_one_trusted_hop_uses_last_forwarded_entry(rf):
+    """One proxy appends the address it accepted the connection from,
+    so the real client is the right-most entry."""
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="203.0.113.7",
+    )
+    assert client_ip("", request) == "203.0.113.7"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_one_trusted_hop_ignores_client_supplied_prefix(rf):
+    """A client that sends its own X-Forwarded-For gets it appended to,
+    not replaced. Only the right-most hop is proxy-written and trusted;
+    everything left of it is forged."""
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="1.1.1.1, 2.2.2.2, 203.0.113.7",
+    )
+    assert client_ip("", request) == "203.0.113.7"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=2)
+def test_two_trusted_hops_walks_back_two_entries(rf):
+    """CDN -> nginx -> app: the CDN records the client, nginx appends
+    the CDN. The client is then the second entry from the right."""
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="203.0.113.7, 198.51.100.2",
+    )
+    assert client_ip("", request) == "203.0.113.7"
+
+
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_missing_forwarded_for_falls_back_to_remote_addr(rf):
     request = rf.post("/accounts/login/", REMOTE_ADDR="10.0.0.9")
+    assert client_ip("", request) == "10.0.0.9"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=2)
+def test_forwarded_for_shorter_than_hop_count_fails_closed(rf):
+    """Fewer entries than configured hops means the header did not come
+    through the expected chain. Taking the left-most entry anyway would
+    hand the bucket key straight to the caller, so fall back instead."""
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="1.2.3.4",
+    )
+    assert client_ip("", request) == "10.0.0.9"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_forwarded_for_entries_are_stripped(rf):
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="1.1.1.1,   203.0.113.7   ",
+    )
+    assert client_ip("", request) == "203.0.113.7"
+
+
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_blank_forwarded_for_falls_back_to_remote_addr(rf):
+    request = rf.post(
+        "/accounts/login/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="   ,  ",
+    )
     assert client_ip("", request) == "10.0.0.9"
 
 
@@ -45,3 +127,12 @@ def test_ipv6_clients_are_grouped_by_slash_64(rf):
 @override_settings(TRUSTED_PROXY_HOPS=1)
 def test_unparseable_forwarded_entry_is_used_verbatim_not_a_500(rf):
     assert _ipv6_key(rf, "not-an-ip") == "not-an-ip"
+
+
+def test_missing_remote_addr_yields_stable_sentinel(rf):
+    """RequestFactory always sets REMOTE_ADDR, but a misconfigured proxy
+    can strip it. Return a constant rather than None so django-ratelimit
+    still gets a hashable key instead of raising."""
+    request = rf.post("/accounts/login/")
+    del request.META["REMOTE_ADDR"]
+    assert client_ip("", request) == "unknown"

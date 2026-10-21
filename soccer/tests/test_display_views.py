@@ -59,6 +59,20 @@ def test_private_tournament_visible_to_members(host_client, editor_client, tourn
         assert b"Members Only" in response.content
 
 
+def test_unknown_tournament_or_foreign_league_404s(client, public_tournament):
+    assert client.get(reverse("soccer:next_matches", kwargs={"slug": "nope"})).status_code == 404
+    other = LeagueFactory()
+    foreign = reverse(
+        "soccer:league_next_matches",
+        kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev},
+    )
+    assert client.get(foreign).status_code == 404
+    unknown = reverse(
+        "soccer:league_next_matches", kwargs={"slug": public_tournament.slug, "abbrev": "ZZZ"}
+    )
+    assert client.get(unknown).status_code == 404
+
+
 def test_view_context_groups_now_playing_and_league_scope(client, public_tournament, league, stage):
     v1 = FieldFactory(tournament=public_tournament, name="Field 01", short_name="F01")
     v2 = FieldFactory(tournament=public_tournament, name="Field 02", short_name="F02")

@@ -194,6 +194,23 @@ def test_judge_line_get_renders_for_editor(client):
     assert b"Finish" in resp.content
 
 
+def test_judge_line_get_rejected_for_unaffiliated_user(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
+    run = RescueRunFactory(stage=stage, map=map_)
+    client.force_login(_anonymous_user())
+
+    resp = client.get(_judge_url(tournament, stage.league, stage, run))
+    assert resp.status_code in (403, 404)
+
+
+def _anonymous_user():
+    from core.tests.factories import UserFactory
+
+    return UserFactory()
+
+
 def test_judge_line_post_computes_and_persists_score(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)

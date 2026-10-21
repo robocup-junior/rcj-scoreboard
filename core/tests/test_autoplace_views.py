@@ -299,3 +299,21 @@ def test_insufficient_referee_detail_names_field_and_slot():
 
 def test_every_unplaced_reason_has_a_label():
     assert {member.value for member in UnplacedReason} <= set(_UNPLACED_REASON_LABELS)
+
+
+class TestEntryListCta:
+    def _body(self, client, stage):
+        return client.get(_url(stage, "tournament:entry_list")).content
+
+    def test_shown_to_host_once_frozen_with_matches(self, host_client, frozen_stage):
+        assert b"Auto-place schedule" in self._body(host_client, frozen_stage)
+
+    def test_hidden_without_matches(self, host_client, frozen_stage):
+        _delete_matches(frozen_stage)
+        assert b"Auto-place schedule" not in self._body(host_client, frozen_stage)
+
+    def test_hidden_before_freeze(self, host_client, draft_stage):
+        assert b"Auto-place schedule" not in self._body(host_client, draft_stage)
+
+    def test_hidden_from_viewers(self, viewer_client, public_tournament, frozen_stage):
+        assert b"Auto-place schedule" not in self._body(viewer_client, frozen_stage)

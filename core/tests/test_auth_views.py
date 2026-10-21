@@ -209,6 +209,23 @@ def test_rate_limit_per_normalised_email(client):
     assert _post(client, "TaRgEt@Example.test").status_code == 429
 
 
+def test_post_timing_parity_between_existing_and_new_email(client):
+    UserFactory(email="existing@example.test")
+
+    def timed(email):
+        cache.clear()
+        start = time.perf_counter()
+        _post(client, email)
+        return time.perf_counter() - start
+
+    timed("existing@example.test")
+    timed("warmup-new@example.test")
+    existing_t = min(timed("existing@example.test") for _ in range(3))
+    new_t = min(timed(f"timing-{i}@example.test") for i in range(3))
+    ratio = max(existing_t, new_t) / min(existing_t, new_t)
+    assert ratio < 3.0, f"timing parity ratio {ratio:.2f} exceeds 3x"
+
+
 def test_logout_is_post_only_and_clears_session(client):
     client.force_login(UserFactory())
     assert client.get(LOGOUT_URL).status_code == 405

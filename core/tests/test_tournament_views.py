@@ -11,6 +11,7 @@ from django.urls import reverse
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import Tournament, TournamentMembership
 from core.tests.factories import (
+    RegionFactory,
     StageEntryFactory,
     TeamFactory,
     TournamentFactory,
@@ -143,6 +144,19 @@ class TestTournamentCreateView:
         assert client.post(CREATE_URL, _create_payload(tournament.region)).status_code == 302
         assert not TournamentMembership.objects.filter(user=admin).exists()
 
+    @pytest.mark.parametrize("case", ["foreign_region", "invalid_slug", "duplicate_slug"])
+    def test_invalid_submission_re_renders(self, client, region_admin, tournament, case):
+        overrides = {
+            "foreign_region": {"region": RegionFactory().pk},
+            "invalid_slug": {"slug": "Invalid Slug!"},
+            "duplicate_slug": {"slug": tournament.slug},
+        }[case]
+        before = Tournament.objects.count()
+        client.force_login(region_admin)
+        response = client.post(CREATE_URL, _create_payload(tournament.region, **overrides))
+        assert response.status_code == 200
+        assert Tournament.objects.count() == before
+
     def test_slug_race_re_renders_instead_of_500(
         self, client, region_admin, tournament, monkeypatch
     ):
@@ -188,6 +202,13 @@ class TestTournamentUpdateView:
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+
+    def test_crafted_region_is_ignored(self, host_client, tournament, url):
+        original_region = tournament.region
+        payload = _update_payload(tournament, region=RegionFactory().pk)
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.region == original_region
 
     def test_slug_race_re_renders_instead_of_500(self, host_client, tournament, url, monkeypatch):
         monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)

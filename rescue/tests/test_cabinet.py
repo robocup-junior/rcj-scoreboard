@@ -285,6 +285,20 @@ def test_team_portal_can_download_own_league_and_team_files(client, settings, tm
     assert b"".join(team_resp.streaming_content) == b"hello world"
 
 
+def test_team_portal_cannot_download_another_teams_team_file(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league)
+    other_team = TeamFactory(league=league)
+    other_team_file = CabinetFileFactory(tournament=tournament, team=other_team)
+    token = _team_token(team)
+
+    resp = client.get(_portal_download_url(tournament, team, token, other_team_file))
+
+    assert resp.status_code == 404
+
+
 def test_wrong_token_gets_404_on_portal_cabinet(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

@@ -4,6 +4,7 @@ from django.utils import timezone
 
 from core.models import Stage
 from core.tests.factories import (
+    LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -64,6 +65,19 @@ def test_anonymous_visibility(client, tournament, stage, is_public, status):
     assert client.get(stage_url(stage)).status_code == status
 
 
+def test_unknown_tournament_or_foreign_stage_404s(client, public_tournament, stage):
+    missing = reverse(
+        "soccer:stage_standings", kwargs={"slug": "does-not-exist", "abbrev": "XXX", "pk": 1}
+    )
+    assert client.get(missing).status_code == 404
+    other = LeagueFactory(tournament=public_tournament)
+    foreign = reverse(
+        "soccer:stage_standings",
+        kwargs={"slug": public_tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
+    )
+    assert client.get(foreign).status_code == 404
+
+
 def test_leaf_redirects_to_live_stage(client, public_tournament, league):
     done = StageFactory(league=league, order=0)
     live = StageFactory(league=league, order=1)
@@ -94,6 +108,12 @@ def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
     assert "data-cut=" not in html
 
 
+def test_stage_without_matches_renders_empty_table(client, public_tournament, stage):
+    html = body(client, stage)
+    assert "No standings to show" in html
+    assert "Updated" not in html
+
+
 def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
     target = StageFactory(league=league, stage_type="single_elim")
     SoccerStageConfigFactory(stage=target, se_bracket_size=2)
@@ -107,6 +127,11 @@ def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
     assert html.count('data-qualifies="true"') == 2
     assert html.count('data-qualifies="false"') == 2
     assert html.count('data-cut="true"') == 1
+
+
+def test_fallback_tie_break_badge(client, public_tournament, stage):
+    completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 1)
+    assert "tie broken by start number" in body(client, stage)
 
 
 def test_multi_group_stage_renders_each_group_and_overall(client, public_tournament, stage):

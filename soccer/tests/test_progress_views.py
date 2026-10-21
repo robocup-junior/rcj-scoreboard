@@ -5,6 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import Stage
 from core.tests.factories import (
     FieldFactory,
     StageEntryFactory,
@@ -23,7 +24,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_swiss_stage_with_completed_round_1,
 )
-from soccer.views.progress import _se_round_label
+from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
 
 pytestmark = pytest.mark.django_db
 
@@ -99,6 +100,13 @@ def test_swiss_sections_by_round(editor_client, league):
     assert html.index("Round 2") < html.index("R2-A")
 
 
+def test_swiss_match_without_round_renders_in_fallback_section(editor_client, stage):
+    MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
+    Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+    html = get_html(editor_client, stage)
+    assert html.index("Unscheduled round") < html.index("RR-A")
+
+
 def test_single_elim_sections_follow_bracket_order(editor_client, league):
     stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
     for sequence, suffix in enumerate(["R16:1", "QF1", "QF2", "SF1", "3RD", "F"]):
@@ -170,6 +178,35 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     assert 'aria-label="Open RR-A: Red Giants vs Blue Sharks"' in html
     assert f'href="{progress_url(stage)}"' in html
     assert "Refresh" in html
+
+
+def test_completed_row_shows_score(editor_client, stage):
+    reported(stage, Match.Status.COMPLETED, home_goals=3, away_goals=1, group=1)
+    html = get_html(editor_client, stage)
+    assert cell(html, "Status / result") == f"Completed 3{SCORE_SEPARATOR}1"
+    assert "status-completed" in html
+
+
+def test_unplaced_row_shows_explicit_missing_copy(editor_client, stage):
+    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
+    html = get_html(editor_client, stage)
+    assert cell(html, "Kickoff") == "No kickoff"
+    assert cell(html, "Field") == "No field"
+    assert cell(html, "Referees") == "No refs"
+
+
+def test_unresolved_teams_show_placeholders(editor_client, league):
+    stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
+    MatchFactory(
+        stage=stage,
+        code="SOC#2:F",
+        home_team=None,
+        away_team=None,
+        home_placeholder="Winner of SF1",
+        away_placeholder="Winner of SF2",
+    )
+    html = get_html(editor_client, stage)
+    assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
 
 
 class TestNextRoundCta:

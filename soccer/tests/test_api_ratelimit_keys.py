@@ -94,6 +94,18 @@ def test_falls_back_to_ip_without_a_token(rf):
     assert capability_token_key("", request) == "ip:10.0.0.9"
 
 
+@override_settings(TRUSTED_PROXY_HOPS=1)
+def test_fallback_respects_trusted_proxy_hops(rf):
+    """The unauthenticated bucket must use the same real-client
+    resolution as everything else, not REMOTE_ADDR."""
+    request = rf.get(
+        "/api/v1/soccer/match/",
+        REMOTE_ADDR="10.0.0.9",
+        HTTP_X_FORWARDED_FOR="203.0.113.7",
+    )
+    assert capability_token_key("", request) == "ip:203.0.113.7"
+
+
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_no_token_lookup_once_the_address_limit_has_tripped(rf, django_assert_num_queries):
     _, raw = _mint()

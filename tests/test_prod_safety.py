@@ -19,6 +19,11 @@ def test_loopback_hosts_detected(host):
     assert is_loopback_host(host) is True
 
 
+@pytest.mark.parametrize("host", NOT_LOOPBACK)
+def test_real_hosts_pass(host):
+    assert is_loopback_host(host) is False
+
+
 PER_PROCESS = [
     "django.core.cache.backends.locmem.LocMemCache",
     "django.core.cache.backends.dummy.DummyCache",
@@ -32,8 +37,18 @@ SHARED = [
 ]
 
 
+@pytest.mark.parametrize("backend", PER_PROCESS)
+def test_per_process_cache_backends_are_flagged(backend):
+    assert is_per_process_cache(backend)
+
+
 @pytest.mark.parametrize("backend", SHARED)
 def test_shared_cache_backends_are_not_flagged(backend):
+    assert not is_per_process_cache(backend)
+
+
+@pytest.mark.parametrize("backend", ["", None])
+def test_missing_backend_is_not_flagged(backend):
     assert not is_per_process_cache(backend)
 
 

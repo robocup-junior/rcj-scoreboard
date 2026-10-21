@@ -73,3 +73,26 @@ def test_save_updates_a_config_created_concurrently():
     form.save()
     assert SoccerStageConfig.objects.filter(stage=base).count() == 1
     assert _config_values(base) == (2, None, None)
+
+
+def test_save_keeps_seeding_fields():
+    source = StageFactory(order=1)
+    stage = StageFactory(league=source.league, order=2, stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=stage, se_bracket_size=4, seed_source_stage=source, num_qualifiers=4
+    )
+    form = _form(SE, instance=stage, se_bracket_size=8)
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert (config.se_bracket_size, config.seed_source_stage, config.num_qualifiers) == (
+        8,
+        source,
+        4,
+    )
+
+
+def test_edit_form_prefills_existing_config_value():
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
+    assert StageForm(instance=stage).initial["se_bracket_size"] == 16

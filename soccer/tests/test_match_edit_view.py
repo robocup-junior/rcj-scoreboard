@@ -185,6 +185,14 @@ def test_completed_without_goals_rerenders_with_errors(editor_client, match):
     assert match.version == 0
 
 
+def test_forged_status_outside_allowed_choices_is_rejected(editor_client, editor, match):
+    _write_elsewhere(match, editor, version=0)
+    match.refresh_from_db()
+    assert _post(editor_client, match, status="scheduled").status_code == 200
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
 def test_single_elim_tie_is_rejected_by_model_invariant(editor_client, elim_match):
     response = _post(editor_client, elim_match, home_goals="3", away_goals="3")
     assert response.status_code == 200

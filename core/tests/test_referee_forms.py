@@ -1,10 +1,12 @@
 import datetime
+import zoneinfo
 
 import pytest
 from django.contrib.auth import get_user_model
 
 from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from soccer.models import RefereeAvailability
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -30,6 +32,23 @@ def referee(tour):
     return RefereeFactory(tournament=tour)
 
 
+def _local(tour, day, hour, minute=0):
+    return datetime.datetime.combine(
+        day, datetime.time(hour, minute), tzinfo=zoneinfo.ZoneInfo(tour.timezone)
+    )
+
+
+def test_referee_form_pins_tournament_and_scopes_leagues(tour):
+    in_league = LeagueFactory(tournament=tour, abbrev="IR")
+    other = LeagueFactory()
+    form = RefereeForm(data=_data(), tournament=tour)
+    pks = set(form.fields["leagues"].queryset.values_list("pk", flat=True))
+    assert in_league.pk in pks
+    assert other.pk not in pks
+    assert form.is_valid(), form.errors
+    assert form.save().tournament_id == tour.pk
+
+
 def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
     ir = LeagueFactory(tournament=tour, abbrev="IR")
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
@@ -49,12 +68,26 @@ def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
     assert referee.league_eligibilities.count() == 2
 
 
+def test_blank_email_leaves_user_null(tour):
+    form = RefereeForm(data=_data(), tournament=tour)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id is None
+
+
 def test_new_email_creates_normalized_passwordless_user(tour):
     form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
     assert form.is_valid(), form.errors
     user = form.save().user
     assert user.email == "ref@example.com"
     assert not user.has_usable_password()
+
+
+def test_existing_email_links_without_duplicate_user(tour):
+    existing = UserFactory(email="ref@example.com")
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id == existing.pk
+    assert User.objects.filter(email__iexact="ref@example.com").count() == 1
 
 
 def test_edit_prefills_email_and_clearing_it_unlinks():
@@ -72,6 +105,17 @@ def test_email_already_linked_in_same_tournament_is_rejected(tour):
     form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
     assert not form.is_valid()
     assert "email" in form.errors
+
+
+def test_availability_form_combines_into_aware_instants(tour, referee):
+    form = RefereeAvailabilityForm(
+        data={"date": tour.start_date.isoformat(), "starts_at": "09:00", "ends_at": "12:00"},
+        referee=referee,
+    )
+    assert form.is_valid(), form.errors
+    window = form.save()
+    assert window.starts_at == _local(tour, tour.start_date, 9)
+    assert window.starts_at.utcoffset() == _local(tour, tour.start_date, 9).utcoffset()
 
 
 @pytest.mark.parametrize(
@@ -97,3 +141,37 @@ def test_availability_form_rejects(tour, referee, day_offset, starts_at, ends_at
         assert "ends_at" in form.errors
     else:
         assert any(error in " ".join(errs) for errs in form.errors.values())
+
+
+def test_availability_form_edit_populates_local_fields(tour, referee):
+    window = RefereeAvailability.objects.create(
+        referee=referee,
+        starts_at=_local(tour, tour.start_date, 8),
+        ends_at=_local(tour, tour.start_date, 10, 30),
+    )
+    form = RefereeAvailabilityForm(instance=window, referee=referee)
+    assert form.initial["date"] == tour.start_date
+    assert form.initial["starts_at"] == datetime.time(8, 0)
+    assert form.initial["ends_at"] == datetime.time(10, 30)
+
+
+def test_availability_form_overnight_window_round_trips(tour, referee):
+    next_day = tour.start_date + datetime.timedelta(days=1)
+    if next_day > tour.end_date:
+        pytest.skip("tournament too short for a multi-day window")
+    form = RefereeAvailabilityForm(
+        data={
+            "date": tour.start_date.isoformat(),
+            "starts_at": "22:00",
+            "end_date": next_day.isoformat(),
+            "ends_at": "02:00",
+        },
+        referee=referee,
+    )
+    assert form.is_valid(), form.errors
+    window = form.save()
+    assert window.ends_at == _local(tour, next_day, 2)
+    edit = RefereeAvailabilityForm(instance=window, referee=referee)
+    assert edit.initial["date"] == tour.start_date
+    assert edit.initial["end_date"] == next_day
+    assert edit.initial["ends_at"] == datetime.time(2, 0)

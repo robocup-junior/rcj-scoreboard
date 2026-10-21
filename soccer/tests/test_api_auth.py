@@ -6,6 +6,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import TournamentMembership
 from soccer.api.auth import authenticate_capability_token
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.models import ResultSubmission
@@ -84,6 +85,19 @@ def test_expired_or_revoked_token_fails(minted, field, value):
     setattr(token, field, value)
     token.save(update_fields=[field])
     assert token.is_live() is False
+    assert _auth(f"Bearer {raw}") is None
+
+
+def test_minter_losing_edit_rights_fails(minted):
+    _token, raw, editor = minted
+    TournamentMembership.objects.filter(user=editor).delete()
+    assert _auth(f"Bearer {raw}") is None
+
+
+def test_deactivated_minter_fails(minted):
+    _token, raw, editor = minted
+    editor.is_active = False
+    editor.save(update_fields=["is_active"])
     assert _auth(f"Bearer {raw}") is None
 
 

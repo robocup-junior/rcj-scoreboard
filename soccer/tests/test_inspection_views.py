@@ -127,6 +127,65 @@ class TestProfile:
 
 
 class TestDashboard:
+    def test_today_mints_robots_and_links_editable_pages(self, client_for, profile, team):
+        profile.robots_per_team = 2
+        profile.save()
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        host_page = html(client_for("host").get(url))
+        assert team.name in host_page
+        assert team.robots.count() == 2
+        assert f'"{robot_url(team)}"' in host_page
+        assert modules_url(profile.league.tournament) in host_page
+        assert league_url("soccer:inspection_profile", profile.league) in host_page
+        junk = html(client_for("editor").get(url, {"date": "junk"}))
+        assert "Read-only history" not in junk
+
+    def test_past_and_future_days_are_read_only(self, editor_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        editor_client.get(url)
+        today = tournament_today(profile.league.tournament)
+        past = today - datetime.timedelta(days=2)
+        InspectionFactory(robot=team.robots.get(), inspection_date=past)
+
+        past_page = html(editor_client.get(url, {"date": past.isoformat()}))
+        assert "pill ok" in past_page
+        assert "Read-only history" in past_page
+        assert f"{robot_url(team)}?date={past.isoformat()}" in past_page
+
+        future = today + datetime.timedelta(days=3)
+        future_page = html(editor_client.get(url, {"date": future.isoformat()}))
+        assert "Upcoming" in future_page
+        assert future.isoformat() in future_page
+        assert robot_url(team) not in future_page
+
+    def test_marks_each_robots_result_for_the_day(self, editor_client, profile, team):
+        profile.robots_per_team = 3
+        profile.save()
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        editor_client.get(url)
+        today = tournament_today(profile.league.tournament)
+        robots = {robot.number: robot for robot in team.robots.all()}
+        InspectionFactory(robot=robots[1], inspection_date=today, result=PASS)
+        InspectionFactory(robot=robots[2], inspection_date=today, result=FAIL)
+        # Yesterday's pass must not leak into today's marks.
+        InspectionFactory(robot=robots[3], inspection_date=today - datetime.timedelta(days=1))
+
+        page = html(editor_client.get(url))
+        mark = r'<span class="inspection-marker inspection-{}"[^>]*>{}<span class="visually-hidden"> {}</span>'
+        assert re.search(r"Robot 1\s*" + mark.format("ok", "✔", "passed"), page)
+        assert re.search(r"Robot 2\s*" + mark.format("failed", "✕", "failed"), page)
+        assert re.search(r"Robot 3\s*</a>", page)
+        assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
+
+    def test_conditional_result_gets_the_ok_mark(self, editor_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        editor_client.get(url)
+        today = tournament_today(profile.league.tournament)
+        InspectionFactory(robot=team.robots.get(), inspection_date=today, result=CONDITIONAL)
+        page = html(editor_client.get(url))
+        assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-ok"', page)
+        assert "✓ Cleared" in page
+
     def test_team_table_stacks_into_cards_on_mobile(self, editor_client, profile, team):
         page = html(editor_client.get(league_url("soccer:inspection_dashboard", profile.league)))
         assert 'class="table stack"' in page
@@ -303,6 +362,15 @@ class TestRecording:
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
 
+    def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):
+        foreign = TeamFactory()
+        assert editor_client.get(robot_url(foreign, league=profile.league)).status_code == 404
+        for number in (0, 2, 999):
+            assert editor_client.get(robot_url(team, number)).status_code == 404
+        assert not team.robots.exists()
+        unprofiled = TeamFactory(league=LeagueFactory(tournament=profile.league.tournament))
+        assert editor_client.get(robot_url(unprofiled)).status_code == 404
+
     def test_past_day_is_read_only_with_that_days_record(
         self, editor_client, profile, team, media_root
     ):
@@ -318,6 +386,20 @@ class TestRecording:
         assert "Save inspection" not in page
         assert "1400" in page and "looked good" in page
         assert robot_url(team, name="soccer:robot_photo_image", photo_pk=photo.pk) in page
+
+    def test_read_only_stamp_uses_tournament_timezone(self, editor_client, profile, team):
+        tournament = profile.league.tournament
+        tournament.timezone = "Asia/Tokyo"
+        tournament.save(update_fields=["timezone"])
+        past = tournament_today(tournament) - datetime.timedelta(days=1)
+        inspection = InspectionFactory(
+            robot=RobotFactory(team=team, number=1), inspection_date=past
+        )
+        # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
+        stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
+        Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
+        page = html(editor_client.get(robot_url(team), {"date": past.isoformat()}))
+        assert "last updated 2026-06-28 08:30" in page
 
     def test_save_adopts_todays_untagged_photos_with_audit(
         self, editor_client, profile, team, media_root
@@ -337,6 +419,13 @@ class TestRecording:
         assert photo.inspection == Inspection.objects.get(robot=robot)
         assert stale.inspection is None
         assert entries.count() == logged + 1
+
+    def test_robot_switcher_links_only_siblings(self, editor_client, profile, team):
+        profile.robots_per_team = 2
+        profile.save()
+        page = html(editor_client.get(robot_url(team)))
+        assert robot_url(team, 2) in page
+        assert "Robot 2 →" in page and "Robot 1 →" not in page
 
     def test_save_stays_on_robot_page_with_links_onward(self, editor_client, profile, team):
         profile.robots_per_team = 2
@@ -361,6 +450,15 @@ class TestModules:
         assert resp.status_code == 302
         module = Module.objects.get(tournament=public_tournament)
         assert (module.mac_address, module.robot) == (MAC, None)
+
+    def test_registry_rejects_duplicate_mac(self, editor_client, tournament):
+        ModuleFactory(tournament=tournament, mac_address=MAC)
+        resp = editor_client.post(
+            modules_url(tournament), {"mac_address": "a1-b2-c3-d4-e5-f6", "module_type": "comm"}
+        )
+        assert resp.status_code == 200
+        assert "already registered" in html(resp)
+        assert Module.objects.count() == 1
 
     def test_register_attach_detach_on_robot(self, editor_client, profile, team):
         robot = RobotFactory(team=team, number=1)
