@@ -66,7 +66,7 @@ def _url(name, tournament, stage, run):
     )
 
 
-def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
+def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
     tournament = TournamentFactory(is_public=False)
     stage = StageFactory(
         league=_rescue_league(tournament),
@@ -81,7 +81,7 @@ def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch
         score=42,
     )
     judge = Client()
-    judge.force_login(_staff(tournament, "rescue.judge"))
+    judge.force_login(_staff(tournament, "rescue.committee"))
     url = _url("stage_run_judge_simulation", tournament, stage, run)
     entered = _signal_lock_entered(monkeypatch)
     results = []
