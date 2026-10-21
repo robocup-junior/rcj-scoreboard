@@ -19,7 +19,6 @@ Who holds what:
 | Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
 
 **The tournament-wide EDITOR membership is removed** (D-ACCESS-00-1, option C). Migration `core/0026_remove_editor_membership` turns every EDITOR into a sport-wide Rescue judge plus a sport-wide Scorekeeper and deletes the row; it is one-way. Rights an editor had beyond scoring (rescue maps and schedules, team contacts, inspection) must be granted with the matching role. `TournamentMembership` now only holds hosts.
-| Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
 
 Any staff grant, reviewer grant or referee link makes a private tournament visible (D-ACCESS-03-1 option B: derived from links and grants, no extra membership row); internal pages still need their capability.
 
@@ -60,17 +59,17 @@ Host-only stays: tournament settings, visibility and delete, league create/reord
 
 ## Focus mode (what a role holder sees)
 
-Anyone with a staff role, a reviewer grant or a referee link, but no host or editor rights, gets a **focused** navigation (`nav_focus` in `core/context_processors.py`): only the pages their roles need.
+Anyone with a staff role, a reviewer grant or a referee link, but no host rights, gets a **focused** navigation (`nav_focus` in `core/context_processors.py`): only the pages their roles need.
 
 - Sidebar: Dashboard, then Leagues (only with league setup), Teams (setup or team contacts), Rescue (any rescue work), Referees (referee managers), Users & roles, Enter results, My matches, My reviews, each only when the role needs it.
 - League tree and the dashboard's "Your leagues": only leagues the role works in (`core.roles.WORK_CAPS`; reviewing alone does not count). The league page is linked only with setup or schedule rights; stages only when the role has a page there (rescue maps/runs/scoring, technical challenge scoring, soccer progress).
 - Pages: the rescue landing lists only the role's leagues and cards; public links such as Standings, Fields or Ranking are hidden unless the role needs them.
 
-Hosts, editors, admins and public visitors keep the full navigation. Focus mode hides links; public pages of a public tournament can still be opened by URL.
+Hosts, admins and public visitors keep the full navigation. Focus mode hides links; public pages of a public tournament can still be opened by URL.
 
 ## Code map
 
-- `core/roles.py`: `Sport`, `Cap`, `CAP_LABELS`, `ROLES`, `editor_caps`.
+- `core/roles.py`: `Sport`, `Cap`, `CAP_LABELS`, `ROLES`, `RESCUE_GROUPS`.
 - `core/scopes.py`: `StaffSnapshot`/`staff_snapshot` (one load per request), `can`, `leagues_with`, `caps_in`, `grantable_scopes`, `can_grant`.
 - `core/mixins.py`: `CapabilityRequiredMixin` (`required_caps = Cap.X` or `{"GET": …, "POST": …}`; checks in `self.league`, else `capability_sport`), `self.staff`, and `caps` in every scoped template context (`{% if "rescue.maps.edit" in caps %}`).
 - `core/context_processors.py`: sidebar links from per-league capabilities.
