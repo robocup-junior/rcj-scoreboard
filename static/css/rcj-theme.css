@@ -200,6 +200,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
   overflow: hidden;
 }
+/* Wide bars also carry the email (below). Keep the trail on one line there; if it
+   still does not fit, clip its start so the current page shows. Narrower bars wrap
+   the trail as before. */
+@media (min-width: 1200px) {
+  .crumbs {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-right: 12px;
+    white-space: nowrap;
+  }
+}
+/* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
+@media (min-width: 1024px) {
+  .kbar { flex: none; }
+}
 .crumbs a { color: var(--mute); }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 .crumbs .sep { color: var(--line-2); }
@@ -258,6 +273,13 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   outline: none;
 }
 .kbar input::placeholder { color: var(--mute); }
+/* Shortcut hint; kbar.js unhides it with the platform's keys. Styled by the kbd rule. */
+.kbar .kbar-hint {
+  align-self: center;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.kbar:focus-within .kbar-hint { visibility: hidden; }
 .kbar button {
   appearance: none;
   border: 0;
@@ -269,12 +291,40 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .kbar button:hover { color: var(--ink); }
+.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
+/* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
+   crumbs and the jump box stay on one line; it truncates and the title names it.
+   Once fewer than 10 characters would fit, the email wraps to a second line that the
+   one-line, overflow-hidden box clips, leaving the avatar instead of a lone letter. */
+@media (min-width: 1200px) {
+  .topbar-account { flex: 0 1000 auto; flex-wrap: wrap; height: 26px; overflow: hidden; }
+}
+.topbar-account-email {
+  /* Wraps (and so hides) only when not even 10 characters fit; otherwise grows. */
+  flex: 1 1 10ch;
+  min-width: 10ch;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+/* Below 1200px the bar has no room for the email; the avatar stays and its title
+   names the account. */
+@media (max-width: 1199.98px) {
+  .topbar-account-email { display: none; }
+}
+/* Below laptop width the jump box itself is squeezed, so drop the shortcut hint. */
+@media (max-width: 1023.98px) {
+  .kbar .kbar-hint { display: none; }
+}
 .avatar {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), #f47d47);
-  margin-left: 12px;
   color: #fff;
   font-size: 11px;
   display: grid;

@@ -34,7 +34,7 @@ _EMPTY_NAV = {
 }
 
 
-def _scoped_slug(request):
+def scoped_slug(request):
     match = getattr(request, "resolver_match", None)
     if match is not None and match.namespace in _TOURNAMENT_SCOPED_NAMESPACES:
         return match.kwargs.get("slug")
@@ -113,7 +113,7 @@ def _tournament_context(user, slug, is_region_admin):
 def nav(request):
     """Sidebar context; tournament-scoped keys are only queried on /t/<slug>/ pages."""
     user = getattr(request, "user", None)
-    slug = _scoped_slug(request)
+    slug = scoped_slug(request)
     ctx = {"current_tournament_slug": slug, **_EMPTY_NAV}
     if user is None or not user.is_authenticated:
         return ctx

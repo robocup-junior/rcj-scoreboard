@@ -212,7 +212,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         if not form.is_valid():
-            return self._render(form)
+            return self._render(form, status=400)
         today = tournament_today(self.tournament)
         with transaction.atomic():
             inspection, _ = Inspection.objects.update_or_create(
@@ -253,7 +253,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 initial[f"crit_{m.criterion_key}"] = value
         return initial
 
-    def _render(self, form):
+    def _render(self, form, status=200):
         context = self.robot_context(
             form=form,
             today=tournament_today(self.tournament),
@@ -263,7 +263,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 tournament=self.tournament, robot__isnull=True
             ).order_by("mac_address"),
         )
-        return render(self.request, self.template_name, context)
+        return render(self.request, self.template_name, context, status=status)
 
     def _render_readonly(self, view_date, today):
         inspection = self.robot.inspections.filter(inspection_date=view_date).first()
@@ -386,7 +386,12 @@ class _ModuleFormView(EditorRequiredMixin, TournamentScopedMixin, View):
                 messages.success(self.request, self.success_message(module))
                 return redirect(self.get_success_url())
             form.add_error("mac_address", ModuleForm.DUPLICATE_MAC_ERROR)
-        return render(self.request, self.template_name, self.get_context_data(form=form))
+        return render(
+            self.request,
+            self.template_name,
+            self.get_context_data(form=form),
+            status=200 if data is None else 400,
+        )
 
     def get(self, request, *args, **kwargs):
         return self.render_form()

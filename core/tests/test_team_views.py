@@ -122,7 +122,7 @@ def test_create_duplicate_caught_by_validate_unique(host_client, league, team, f
     team.save()
     data = {"name": "Second", "country": "SK", **BLANK, field: value}
     response = host_client.post(_url("team_create", league), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert league.teams.count() == 1
     # Surfaced by validate_unique, not the IntegrityError race fallback.
     errors = " ".join(str(e) for errs in response.context["form"].errors.values() for e in errs)
@@ -138,7 +138,7 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
 
     monkeypatch.setattr(Team, "save", racing_save)
     response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
 
@@ -165,7 +165,7 @@ def test_update_collision_rerenders(host_client, league, team):
     response = host_client.post(
         _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"
 

@@ -9,10 +9,12 @@ from django.db import IntegrityError
 from django.urls import reverse
 
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
-from core.models import Tournament, TournamentMembership
+from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.tests.factories import (
+    LeagueFactory,
     RegionFactory,
     StageEntryFactory,
+    StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -148,6 +150,27 @@ class TestTournamentCreateView:
         ).exists()
         assert _audit_actors(created, LogEntry.Action.CREATE) == [region_admin]
 
+    @pytest.mark.parametrize("keeps_region_admin", [True, False])
+    def test_creator_can_add_fields_referees_and_autoplace(
+        self, client, region_admin, tournament, keeps_region_admin
+    ):
+        # #243: the creator reported a 403 here; the host membership alone must suffice.
+        client.force_login(region_admin)
+        client.post(CREATE_URL, _create_payload(tournament.region))
+        created = Tournament.objects.get(slug="my-tournament")
+        if not keeps_region_admin:
+            RegionAdmin.objects.filter(user=region_admin).delete()
+        league = LeagueFactory(tournament=created, abbrev="SIR")
+        stage = StageFactory(league=league)
+        kwargs = {"slug": created.slug, "abbrev": league.abbrev}
+        urls = [
+            reverse("tournament:field_create", kwargs=kwargs),
+            reverse("tournament:referee_create", kwargs={"slug": created.slug}),
+            reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
+        ]
+        for url in urls:
+            assert client.get(url).status_code == 200, url
+
     def test_site_admin_gets_no_host_membership(self, client, tournament):
         admin = UserFactory(is_superuser=True, is_staff=True)
         client.force_login(admin)
@@ -164,7 +187,7 @@ class TestTournamentCreateView:
         before = Tournament.objects.count()
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region, **overrides))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert Tournament.objects.count() == before
 
     def test_slug_race_re_renders_instead_of_500(
@@ -173,7 +196,7 @@ class TestTournamentCreateView:
         monkeypatch.setattr(TournamentCreateForm, "save", _raise_integrity_error)
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
 
@@ -225,14 +248,14 @@ class TestTournamentUpdateView:
 
     def test_end_before_start_re_renders(self, host_client, tournament, url):
         payload = _update_payload(tournament, start_date="2026-06-03", end_date="2026-06-01")
-        assert host_client.post(url, payload).status_code == 200
+        assert host_client.post(url, payload).status_code == 400
         tournament.refresh_from_db()
         assert tournament.start_date.isoformat() != "2026-06-03"
 
     def test_slug_race_re_renders_instead_of_500(self, host_client, tournament, url, monkeypatch):
         monkeypatch.setattr(TournamentUpdateForm, "save", _raise_integrity_error)
         response = host_client.post(url, _update_payload(tournament, slug="new-slug"))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert b"slug already exists" in response.content
         tournament.refresh_from_db()
         assert tournament.slug != "new-slug"
@@ -292,7 +315,7 @@ class TestScheduleSettingsView:
         self, host_client, tournament, url, payload, error_field
     ):
         response = host_client.post(url, _schedule_payload(**payload))
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert error_field in response.context["form"].errors
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert template.default_match_duration == datetime.timedelta(minutes=25)

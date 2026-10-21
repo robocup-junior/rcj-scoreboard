@@ -285,7 +285,7 @@ def test_csv_import_missing_map_column_still_required_for_line_stage(client):
         _url("stage_schedule", tournament, stage.league, pk=stage.pk),
         {"action": "import_csv", "file": upload},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must have columns" in resp.content
 
 
@@ -426,7 +426,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client):
         },
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "status" in resp.context["form"].errors
     run.refresh_from_db()
     assert run.status == RescueRun.Status.SCORED

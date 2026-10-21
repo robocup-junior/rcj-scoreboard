@@ -353,7 +353,7 @@ class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, Templa
         if form.is_valid():
             reservation = form.save()
             return redirect("rescue:reservation_edit", slug=self.tournament.slug, pk=reservation.pk)
-        return self.render_to_response(self.get_context_data(create_form=form))
+        return self.render_to_response(self.get_context_data(create_form=form), status=400)
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +386,7 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Reservation saved.")
             return redirect("rescue:reservation_edit", slug=self.tournament.slug, pk=reservation.pk)
-        return render(request, self.template_name, self._context(reservation, form))
+        return render(request, self.template_name, self._context(reservation, form), status=400)
 
     def _context(self, reservation, form):
         return {"tournament": self.tournament, "reservation": reservation, "form": form}
@@ -395,6 +395,11 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 # Host: slot CRUD (inline add/edit/delete on one page)
 # ---------------------------------------------------------------------------
+
+
+# The edit row shares the page with the add form, so its inputs need their
+# own ids for the "Not saved" summary links to land on the right field.
+EDIT_SLOT_AUTO_ID = "id_edit_%s"
 
 
 class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
@@ -429,7 +434,9 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                 "editing_slot": editing_slot,
                 "edit_form": kwargs.get("edit_form")
                 or (
-                    RescueReservationSlotForm(instance=editing_slot, tournament=self.tournament)
+                    RescueReservationSlotForm(
+                        instance=editing_slot, tournament=self.tournament, auto_id=EDIT_SLOT_AUTO_ID
+                    )
                     if editing_slot
                     else None
                 ),
@@ -446,7 +453,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
         if slot_pk:
             slot = get_object_or_404(RescueReservationSlot, pk=slot_pk, reservation=reservation)
             form = RescueReservationSlotForm(
-                request.POST, instance=slot, tournament=self.tournament
+                request.POST, instance=slot, tournament=self.tournament, auto_id=EDIT_SLOT_AUTO_ID
             )
             if form.is_valid():
                 form.save()
@@ -455,7 +462,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                     "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
                 )
             return self.render_to_response(
-                self.get_context_data(edit_form=form, editing_pk=slot_pk)
+                self.get_context_data(edit_form=form, editing_pk=slot_pk), status=400
             )
 
         form = RescueReservationSlotForm(request.POST, tournament=self.tournament)
@@ -466,7 +473,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
             return redirect(
                 "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
             )
-        return self.render_to_response(self.get_context_data(create_form=form))
+        return self.render_to_response(self.get_context_data(create_form=form), status=400)
 
 
 class RescueReservationSlotDeleteView(HostRequiredMixin, View):

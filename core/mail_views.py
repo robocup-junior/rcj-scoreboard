@@ -40,7 +40,6 @@ import time
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db.models import Q
 from django.http import HttpResponse
@@ -50,7 +49,7 @@ from django.utils.html import strip_tags
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.mixins import HostRequiredMixin, NotGrantableDenied, TournamentScopedMixin
 from core.models import MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
 
@@ -229,7 +228,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
     def post(self, request, *args, **kwargs):
         form = MailComposeForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
-            return render(request, self.template_name, self._context(form))
+            return render(request, self.template_name, self._context(form), status=400)
 
         teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
@@ -378,7 +377,7 @@ class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
             template.save()
             messages.success(request, "Template created.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(form))
+        return render(request, self.template_name, self._context(form), status=400)
 
 
 class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
@@ -396,7 +395,7 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
     def _template(self):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise PermissionDenied("System templates are read-only.")
+            raise NotGrantableDenied("System templates are read-only.")
         return template
 
     def _context(self, template, form):
@@ -414,7 +413,7 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Template saved.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(template, form))
+        return render(request, self.template_name, self._context(template, form), status=400)
 
 
 class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):
@@ -426,7 +425,7 @@ class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):
     def post(self, request, *args, **kwargs):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise PermissionDenied("System templates cannot be deleted.")
+            raise NotGrantableDenied("System templates cannot be deleted.")
         template.delete()
         messages.success(request, "Template deleted.")
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)

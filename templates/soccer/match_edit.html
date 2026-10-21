@@ -27,6 +27,8 @@
     </form>
   {% endif %}
 
+  {% include "_error_summary.html" %}
+
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}

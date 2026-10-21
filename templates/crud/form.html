@@ -12,9 +12,7 @@
 <form method="post" novalidate{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
   {% csrf_token %}
   {% include "_next_field.html" %}
-  {% if form.non_field_errors %}
-    <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-  {% endif %}
+  {% block error_summary %}{% include "_error_summary.html" %}{% endblock %}
   {% block form_fields %}
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}

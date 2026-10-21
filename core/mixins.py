@@ -19,6 +19,26 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
 
 
+def role_denied_message(role: str, tournament: Tournament) -> str:
+    """The 403 page's reason for a missing tournament role, e.g. ``role="hosts"``.
+
+    Every tournament role check also lets in the region's admins and site admins.
+    """
+    return f"This page is only for {role} of {tournament.name}, its region admins and site admins."
+
+
+class NotGrantableDenied(PermissionDenied):
+    """A 403 no role grant can lift (e.g. read-only system rows); the page skips that advice."""
+
+
+class RegionAdminDenied(PermissionDenied):
+    """A 403 only region admin rights lift; the page says a site admin grants them."""
+
+
+class SiteAdminDenied(PermissionDenied):
+    """A 403 on a site-admin-only page; the page says only a site admin can help."""
+
+
 class TournamentScopedMixin:
     """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
@@ -100,17 +120,24 @@ class PublicOrMemberMixin(TournamentScopedMixin):
 
 
 class RoleRequiredMixin(TournamentScopedMixin):
-    """Subclasses supply ``has_required_role``."""
+    """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page."""
+
+    required_role = ""
 
     def has_required_role(self, user, tournament) -> bool:
         raise NotImplementedError
+
+    def permission_denied_message(self) -> str:
+        if not self.required_role:
+            return ""
+        return role_denied_message(self.required_role, self.tournament)
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
-            raise PermissionDenied
+            raise PermissionDenied(self.permission_denied_message())
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -120,11 +147,15 @@ class LoginRequiredVisibleMixin(RoleRequiredMixin):
 
 
 class EditorRequiredMixin(RoleRequiredMixin):
+    required_role = "editors and hosts"
+
     def has_required_role(self, user, tournament) -> bool:
         return can_enter_results(user, tournament)
 
 
 class HostRequiredMixin(RoleRequiredMixin):
+    required_role = "hosts"
+
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
 
@@ -139,5 +170,5 @@ class RegionAdminRequiredMixin(LoginRequiredMixin):
             and not user.is_superuser
             and not RegionAdmin.objects.filter(user=user).exists()
         ):
-            raise PermissionDenied
+            raise RegionAdminDenied("Only region admins and site admins can create tournaments.")
         return super().dispatch(request, *args, **kwargs)

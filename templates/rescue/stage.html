@@ -33,6 +33,7 @@
 
 {% if is_run_stage %}
   <div class="rescue-card-grid">
+    {% if can_enter_results %}
     {% if has_maps %}
       <a class="rescue-common-card" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         <div class="rescue-common-card-icon">&#128506;</div>
@@ -50,6 +51,7 @@
       <div class="rescue-common-card-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
       <div class="rescue-common-card-desc">Browse, filter, and edit scheduled/scored runs.</div>
     </a>
+    {% endif %}
     <a class="rescue-common-card" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       <div class="rescue-common-card-icon">&#127942;</div>
       <div class="rescue-common-card-title">Ranking</div>

@@ -96,7 +96,7 @@ class TestProfile:
         league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
         url = league_url("soccer:inspection_profile", league)
         tampered = host_client.post(url, {"category": "vision", "robots_per_team": 4})
-        assert tampered.status_code == 200
+        assert tampered.status_code == 400
         assert "category" in tampered.context["form"].errors
         assert host_client.post(url, {}).status_code == 302
         profile = LeagueInspectionProfile.objects.get(league=league)
@@ -106,7 +106,7 @@ class TestProfile:
         resp = host_client.post(
             league_url("soccer:inspection_profile", league), {"robots_per_team": 2}
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "category" in resp.context["form"].errors
         assert not LeagueInspectionProfile.objects.filter(league=league).exists()
 
@@ -116,7 +116,7 @@ class TestProfile:
         league.league_type = League.Type.RESCUE
         league.save(update_fields=["league_type"])
         resp = host_client.post(league_url("soccer:inspection_profile", league), {})
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "category" in resp.context["form"].errors
         profile.refresh_from_db()
         assert profile.category == "infrared"
@@ -139,7 +139,7 @@ class TestProfile:
             assert resp.status_code == 302
             assert (profile.category, profile.robots_per_team) == tuple(data.values())
         else:
-            assert resp.status_code == 200
+            assert resp.status_code == 400
             assert "cannot be changed" in html(resp)
             assert profile.category == LeagueInspectionProfile.Category.INFRARED
 
@@ -416,13 +416,16 @@ class TestRecording:
             assert inspection.result == result
             assert inspection.measurements.get(criterion_key=crit).passed is False
         else:
-            assert resp.status_code == 200
+            assert resp.status_code == 400
             assert "contradicts the failing measurement" in html(resp)
             assert inspection is None
 
     def test_missing_result_rerenders(self, editor_client, profile, team):
         resp = editor_client.post(robot_url(team), {"crit_weight_g": "1400"})
-        assert resp.status_code == 200
+        assert resp.status_code == 400
+        page = html(resp)
+        assert "data-error-summary" in page
+        assert '<a href="#id_result" class="alert-link">' in page
         assert not Inspection.objects.exists()
 
     def test_foreign_or_unfielded_robots_404(self, editor_client, profile, team):
@@ -531,8 +534,10 @@ class TestModules:
         resp = editor_client.post(
             modules_url(tournament), {"mac_address": "a1-b2-c3-d4-e5-f6", "module_type": "comm"}
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "already registered" in html(resp)
+        assert "data-error-summary" in html(resp)
+        assert 'href="#id_mac_address"' in html(resp)
         assert Module.objects.count() == 1
 
     def test_register_attach_detach_on_robot(self, editor_client, profile, team):
@@ -572,7 +577,7 @@ class TestModules:
         resp = editor_client.post(
             url, {"mac_address": "aa:aa:aa:aa:aa:aa", "label": "", "module_type": "comm"}
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "already registered" in html(resp)
 
         resp = editor_client.post(

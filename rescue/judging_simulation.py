@@ -162,7 +162,7 @@ class RescueSimulationJudgeView(EditorRequiredMixin, StageScopedMixin, View):
                 abbrev=stage.league.abbrev,
                 pk=stage.pk,
             )
-        return render(request, self.template_name, self._context(stage, run, form))
+        return render(request, self.template_name, self._context(stage, run, form), status=400)
 
     @staticmethod
     def _initial_from_run(run):

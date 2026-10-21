@@ -255,8 +255,11 @@ def test_completed_submit_propagates_to_real_downstream_match(client):
 
 def test_completed_without_goals_rerenders_with_errors(editor_client, match):
     response = _post(editor_client, match, home_goals="", away_goals="")
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert b"Required for this status." in response.content
+    content = response.content.decode()
+    assert "data-error-summary" in content
+    assert '<a href="#id_home_goals" class="alert-link">' in content
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == 0
@@ -265,14 +268,14 @@ def test_completed_without_goals_rerenders_with_errors(editor_client, match):
 def test_forged_status_outside_allowed_choices_is_rejected(editor_client, editor, match):
     _write_elsewhere(match, editor, version=0)
     match.refresh_from_db()
-    assert _post(editor_client, match, status="scheduled").status_code == 200
+    assert _post(editor_client, match, status="scheduled").status_code == 400
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
 
 
 def test_single_elim_tie_is_rejected_by_model_invariant(editor_client, elim_match):
     response = _post(editor_client, elim_match, home_goals="3", away_goals="3")
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert b"winner" in response.content.lower()
     elim_match.refresh_from_db()
     assert elim_match.status == Match.Status.SCHEDULED
@@ -281,8 +284,11 @@ def test_single_elim_tie_is_rejected_by_model_invariant(editor_client, elim_matc
 def test_model_error_on_unexposed_field_becomes_non_field_error(editor_client, match, monkeypatch):
     monkeypatch.setattr(Match, "_validation_errors", lambda self: {"code": ["duplicate code"]})
     response = _post(editor_client, match)
-    assert response.status_code == 200
-    assert b"duplicate code" in response.content
+    assert response.status_code == 400
+    content = response.content.decode()
+    # Shown once, in the "Not saved" summary.
+    assert "data-error-summary" in content
+    assert content.count("duplicate code") == 1
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
 
@@ -360,7 +366,7 @@ def test_keep_mine_still_runs_shadow_validation(editor_client, editor, elim_matc
     response = _post(
         editor_client, elim_match, home_goals="3", away_goals="3", resolution="keep_mine"
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert b"winner" in response.content.lower()
     elim_match.refresh_from_db()
     assert (elim_match.home_goals, elim_match.away_goals) == (1, 0)
@@ -378,7 +384,7 @@ def test_keep_mine_illegal_transition_shows_state_machine_error(editor_client, e
         forfeit_side="home",
         resolution="keep_mine",
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     content = response.content.decode().lower()
     assert "transition" in content or "reopen" in content
     assert "select a valid choice" not in content
@@ -409,7 +415,7 @@ def test_stale_submit_to_now_cancelled_match_is_a_conflict(editor_client, match)
 @pytest.mark.parametrize("version", ["not-a-number", ""])
 def test_unusable_version_is_a_form_error_not_a_conflict(editor_client, match, version):
     response = _post(editor_client, match, version=version)
-    assert response.status_code == 200
+    assert response.status_code == 400
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == 0

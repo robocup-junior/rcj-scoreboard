@@ -6,6 +6,7 @@ rescue/documents.py's module docstring.
 """
 
 import copy
+import html
 import io
 import json
 import pathlib
@@ -376,8 +377,10 @@ def test_host_gets_clear_error_for_malformed_json(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": "{not valid"}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
+    assert b'<a href="#id_blocks_json" class="alert-link">' in resp.content
+    assert b'id="id_blocks_json"' in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.enabled is False
     assert config.blocks == []
@@ -393,7 +396,7 @@ def test_host_gets_clear_error_for_missing_question_id(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"question_id" in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.blocks == []
@@ -409,8 +412,161 @@ def test_host_gets_clear_error_for_invalid_question_type(client):
     resp = client.post(
         _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"invalid &#x27;type&#x27;" in resp.content or b"invalid 'type'" in resp.content
+
+
+def test_invalid_post_reseeds_builder_with_submitted_blocks(client):
+    """A failed save must not throw away the host's unsaved edits: the
+    builder seeds from `blocks-data`, so on an invalid POST that must
+    carry the submitted blocks, not the last saved `config.blocks`."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["title"] = "Unsaved block title"
+    blocks[0]["questions"][1]["type"] = "run"
+
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": json.dumps(blocks)}
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == blocks
+    assert b"data-start-json" not in resp.content
+
+
+@pytest.mark.parametrize(
+    "blocks_json",
+    [
+        "[",
+        "{}",
+        "[null]",
+        '[{"block_id": "b", "title": "B", "questions": [null]}]',
+        '[{"block_id": "b", "title": "B", "questions": "x"}]',
+        '[{"block_id": "b", "title": "B"}]',
+    ],
+    ids=[
+        "unparseable",
+        "not-a-list",
+        "null-block",
+        "null-question",
+        "questions-not-a-list",
+        "questions-missing",
+    ],
+)
+def test_invalid_post_keeps_saved_blocks_when_builder_cannot_load(client, blocks_json):
+    """The builder starts empty on JSON it cannot load, and saving that
+    empty builder writes `[]`. Such a POST must seed the saved blocks and
+    reopen the submitted text in the raw JSON editor."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    saved = RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _config_url(tournament, league), {"enabled": "on", "blocks_json": blocks_json}
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == saved.blocks
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
+
+
+def test_invalid_post_with_blank_blocks_stays_in_visual_builder(client):
+    """Blank ``blocks_json`` is a valid ``[]`` to the form, so a save that
+    fails on another field seeds an empty builder, not the raw editor."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {"enabled": "on", "max_length": "not-a-number", "blocks_json": "  \n "},
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == []
+    assert b"data-start-json" not in resp.content
+
+
+def test_invalid_raw_editor_post_stays_in_raw_editor(client):
+    """A failed save from the raw JSON editor reopens there even when the
+    builder could load it: the builder keeps only the keys it models, so
+    seeding it would drop the host's extra keys on the next save."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    saved = RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["custom_note"] = "kept only in raw JSON"
+    blocks[0]["questions"][0]["hint"] = "also not modelled by the builder"
+    blocks_json = json.dumps(blocks, indent=2)
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {
+            "enabled": "on",
+            "max_length": "not-a-number",
+            "blocks_json": blocks_json,
+            "blocks_editor": "json",
+        },
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == saved.blocks
+    assert b"data-start-json" in resp.content
+    textarea = resp.content.decode().split("data-json-textarea>", 1)[1].split("</textarea>", 1)[0]
+    assert html.unescape(textarea) == "\n" + blocks_json
+
+
+def test_invalid_visual_editor_post_reseeds_builder(client):
+    """``blocks_editor=visual`` keeps the builder-reseed path: its JSON came
+    from the builder, so loading it back is lossless."""
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    RescueDocumentConfigFactory(league=league, blocks=_full_blocks())
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    blocks = _full_blocks()
+    blocks[0]["title"] = "Unsaved block title"
+
+    resp = client.post(
+        _config_url(tournament, league),
+        {
+            "enabled": "on",
+            "max_length": "not-a-number",
+            "blocks_json": json.dumps(blocks),
+            "blocks_editor": "visual",
+        },
+    )
+    assert resp.status_code == 400
+    seeded = json.loads(
+        resp.content.decode()
+        .split('id="blocks-data" type="application/json">', 1)[1]
+        .split("</script>", 1)[0]
+    )
+    assert seeded == blocks
+    assert b"data-start-json" not in resp.content
 
 
 def test_editor_forbidden_from_document_config(client):

@@ -45,7 +45,7 @@ class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, 
         parsed = parse_teams_csv(form.cleaned_data["csv_file"], self.league)
         if parsed.file_errors:
             return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors)
+                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)

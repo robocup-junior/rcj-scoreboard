@@ -62,7 +62,7 @@ def test_confirm_is_host_only(client_for, public_tournament, league):
 )
 def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwargs, expected):
     response = _upload(host_client, league, **kwargs)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert expected in response.content
     assert _stash_key(league) not in host_client.session
 

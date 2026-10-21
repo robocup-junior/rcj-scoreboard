@@ -40,6 +40,7 @@ contract is unchanged: ``blocks`` is still one JSON field validated by
 produced it.
 """
 
+import json
 import logging
 import secrets
 from uuid import uuid4
@@ -601,6 +602,28 @@ class RescueDocumentAdminHubView(HostRequiredMixin, TemplateView):
         return ctx
 
 
+def _builder_can_load(blocks):
+    """Whether ``rescue_document_builder.js`` can seed from ``blocks``.
+
+    ``rescue_review_builder.js`` reads blocks the same way, so the review
+    config page (``rescue.review``) uses this guard too.
+
+    The builder reads ``block_id`` on every block and ``question_id`` on
+    every entry of a ``questions`` list. A ``null`` there throws and the
+    builder starts empty; other non-objects load as blank entries. A
+    ``questions`` value that is not a list loads as ``[]``, so the next
+    save would silently drop that block's saved questions. This guard
+    rejects every non-object block or question and every non-list
+    ``questions``, which covers all three. Other shape errors still load
+    and stay visible for the host to fix."""
+    return isinstance(blocks, list) and all(
+        isinstance(block, dict)
+        and isinstance(block.get("questions"), list)
+        and all(isinstance(question, dict) for question in block["questions"])
+        for block in blocks
+    )
+
+
 class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateView):
     """League-scoped host builder for RescueDocumentConfig. See this
     module's docstring's "Host config builder note" for the visual
@@ -633,14 +656,40 @@ class RescueDocumentConfigView(HostRequiredMixin, LeagueScopedMixin, TemplateVie
             return redirect(
                 "rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev
             )
-        return render(request, self.template_name, self._context(league, config, form))
+        return render(request, self.template_name, self._context(league, config, form), status=400)
 
     def _context(self, league, config, form):
+        # Seed the builder from the submitted blocks on an invalid POST so a
+        # failed save does not discard the host's unsaved edits. JSON the
+        # builder cannot load falls back to the saved blocks: the builder
+        # would start empty, and saving that empty builder writes `[]`.
+        # The submitted text then reopens in the raw JSON editor so the host
+        # can fix it instead of retyping it. A save made from the raw editor
+        # (``blocks_editor=json``, set by the builder's submit handler) also
+        # reopens there even when the builder could load it: the builder
+        # keeps only the keys it models, so loading would silently drop
+        # any extra keys the host typed on the next save.
+        builder_blocks = config.blocks
+        raw_blocks_json = None
+        if form.is_bound:
+            raw = form.data.get("blocks_json") or ""
+            try:
+                # Parse like ``clean_blocks_json``: blank means no blocks.
+                submitted = json.loads(raw.strip() or "[]")
+            except json.JSONDecodeError:
+                submitted = None
+            from_raw_editor = form.data.get("blocks_editor") == "json"
+            if not from_raw_editor and _builder_can_load(submitted):
+                builder_blocks = submitted
+            else:
+                raw_blocks_json = raw
         return {
             "tournament": self.tournament,
             "league": league,
             "config": config,
             "form": form,
+            "builder_blocks": builder_blocks,
+            "raw_blocks_json": raw_blocks_json,
         }
 
 
@@ -698,13 +747,15 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             form.save()
             messages.success(request, f"Updated document access for {team.name}.")
             return redirect(self._list_url())
-        messages.error(
-            request,
-            f"Could not update {team.name}: "
-            + "; ".join(e for errs in form.errors.values() for e in errs),
-        )
+        # Every row has the same fields, so name the team in the summary
+        # links. Relabel the cached bound fields: is_valid() already built them.
+        for bound_field in form:
+            bound_field.label = f"{team.name} \u00b7 {bound_field.label}"
         return render(
-            request, self.template_name, self._context(error_team_pk=team.pk, error_form=form)
+            request,
+            self.template_name,
+            self._context(error_team_pk=team.pk, error_form=form),
+            status=400,
         )
 
     def _list_url(self):
@@ -714,7 +765,11 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
 
     @staticmethod
     def _row_form(form_class, team, document, tournament, data=None):
-        form = form_class(data, instance=document, tournament=tournament)
+        # One form per row on a single page: per-row ids keep them unique
+        # and let the "Not saved" summary link to the failing row's input.
+        form = form_class(
+            data, instance=document, tournament=tournament, auto_id=f"id_team{team.pk}_%s"
+        )
         # HTML5 form="..." attribute lets each row's inputs live inside the
         # <table> while submitting to a same-named empty <form> placed
         # outside it -- valid markup for "one form per table row" without
@@ -768,6 +823,7 @@ class RescueTeamDocumentListView(HostRequiredMixin, TemplateView):
             )
         return {
             "tournament": self.tournament,
+            "error_form": error_form,
             "leagues": leagues,
             "selected_league": selected_league,
             "q": q,

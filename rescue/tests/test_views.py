@@ -9,6 +9,7 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
+from core.mixins import role_denied_message
 from core.models import League, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
@@ -234,7 +235,7 @@ def test_round_name_unique_per_tournament_surfaces_form_error(client):
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
 
     resp = client.post(_rounds_url(tournament), {"name": "R1"})
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert RescueRound.objects.filter(tournament=tournament, name="R1").count() == 1
 
 
@@ -396,7 +397,7 @@ def test_public_anonymous_cannot_create_map(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     resp = client.post(_maps_url(tournament, stage.league, stage), {"name": "Sneaky"})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
     assert not RescueMap.objects.filter(stage=stage, name="Sneaky").exists()
 
 
@@ -865,7 +866,7 @@ def test_generator_rejects_mismatched_rounds_and_maps(client):
             "schedule_mode": "scrambled",
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must match" in resp.content
     assert RescueRun.objects.filter(stage=stage).count() == 0
 
@@ -923,7 +924,7 @@ def test_csv_import_rejects_missing_columns(client):
         _schedule_url(tournament, stage.league, stage),
         {"action": "import_csv", "file": upload},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"must have columns" in resp.content
 
 
@@ -931,7 +932,7 @@ def test_public_anonymous_cannot_generate_schedule(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "generate"})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
 
 
 # ---------------------------------------------------------------------------
@@ -1199,17 +1200,38 @@ def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
     assert "Asia/Tokyo" in overview_html
 
 
-def test_public_anonymous_can_view_runs_but_not_delete(client):
+def test_public_anonymous_cannot_view_or_delete_runs(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage)
 
     resp = client.get(_runs_url(tournament, stage.league, stage))
-    assert resp.status_code == 200
+    assert resp.status_code == 302
 
     resp = client.post(_runs_url(tournament, stage.league, stage), {"run_id": [run.pk]})
-    assert resp.status_code == 403
+    assert resp.status_code == 302
     assert RescueRun.objects.filter(pk=run.pk).exists()
+
+
+@pytest.mark.parametrize("page", ["maps", "map_editor", "schedule", "runs"])
+def test_rescue_write_denial_names_the_role(client, page):
+    tournament = TournamentFactory(is_public=True)
+    stage = _run_stage(tournament)
+    league = stage.league
+    url = {
+        "maps": lambda: _maps_url(tournament, league, stage),
+        "map_editor": lambda: _map_editor_url(
+            tournament, league, stage, RescueMapFactory(stage=stage)
+        ),
+        "schedule": lambda: _schedule_url(tournament, league, stage),
+        "runs": lambda: _runs_url(tournament, league, stage),
+    }[page]()
+    # Anonymous visitors are sent to login by EditorRequiredMixin; a
+    # signed-in user without a role gets the explained 403.
+    client.force_login(UserFactory())
+    resp = client.post(url, {})
+    assert resp.status_code == 403
+    assert role_denied_message("editors and hosts", tournament) in resp.content.decode()
 
 
 # ---------------------------------------------------------------------------

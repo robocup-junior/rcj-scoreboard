@@ -114,7 +114,7 @@ class TestPreviewConfirm:
 
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))
-        assert resp.status_code == 200
+        assert resp.status_code == 400
         assert "no resolvable country" in resp.content.decode()
         assert SESSION_KEY not in client.session
 
@@ -138,11 +138,16 @@ class TestPreviewConfirm:
 
     def test_confirm_rechecks_region_permission(self, client):
         user = UserFactory()
-        RegionFactory(slug="europe")
+        europe = RegionFactory(slug="europe")
         RegionAdmin.objects.create(user=user, region=RegionFactory(slug="other"))
         client.force_login(user)
         _stash(client)  # a stash for a region the user does not administer
-        assert client.post(CONFIRM_URL).status_code == 403
+        resp = client.post(CONFIRM_URL)
+        assert resp.status_code == 403
+        body = resp.content.decode()
+        assert f"Only region admins of {europe.name} and site admins can import there." in body
+        assert "ask a site admin to make your account a region admin" in body
+        assert "ask a host of the tournament" not in body
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)
