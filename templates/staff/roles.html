@@ -16,9 +16,14 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="grant">
         <div class="col-md-5">
-          <label class="form-label" for="staff-email">Email</label>
+          <label class="form-label" for="staff-email">Account</label>
           <input class="form-control" type="email" id="staff-email" name="email" value="{{ email }}" required
-                 placeholder="name@example.org" autocomplete="off">
+                 placeholder="Pick an account or type an email" autocomplete="off" list="staff-accounts">
+          <datalist id="staff-accounts">
+            {% for account in known_accounts %}
+              <option value="{{ account.email }}"{% if account.get_full_name %} label="{{ account.get_full_name }}"{% endif %}></option>
+            {% endfor %}
+          </datalist>
         </div>
         <div class="col-md-5">
           <label class="form-label" for="staff-assignment">Role and scope</label>
@@ -34,7 +39,7 @@
         <div class="col-md-2">
           <button class="btn btn-primary w-100" type="submit">Grant</button>
         </div>
-        <p class="form-text mb-0">A new email gets a passwordless account; they sign in with a login link.</p>
+        <p class="form-text mb-0">Suggestions are accounts already working in this tournament or another one of its region. Any other email works too: a new email gets a passwordless account and signs in with a login link.</p>
       </form>
     {% else %}
       <p class="text-muted mb-0">There are no roles you can grant here.</p>

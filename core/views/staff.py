@@ -64,6 +64,42 @@ def _scope_label(role_key: str, league: League | None) -> str:
     return f"{league.abbrev} · {league.name}"
 
 
+def _known_accounts(tournament) -> list:
+    """Accounts that already work in this tournament or another of its region.
+
+    Suggestions for the grant form; not every user on the site, so committee members
+    don't get a directory of everyone's email.
+    """
+    from django.contrib.auth import get_user_model
+    from django.db.models import Q
+
+    from rescue.models import RescueDocumentReviewer
+    from soccer.models import Referee
+
+    in_scope = Q(tournament=tournament)
+    reviewer_scope = Q(league__tournament=tournament)
+    if tournament.region_id:
+        in_scope |= Q(tournament__region_id=tournament.region_id)
+        reviewer_scope |= Q(league__tournament__region_id=tournament.region_id)
+    ids = (
+        set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
+        | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
+        | set(RescueDocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
+        | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
+        | set(
+            RegionAdmin.objects.filter(region_id=tournament.region_id).values_list(
+                "user", flat=True
+            )
+        )
+    )
+    return list(
+        get_user_model()
+        .objects.filter(pk__in=ids, is_active=True)
+        .order_by("email")
+        .only("email", "first_name", "last_name")
+    )
+
+
 class StaffRolesView(CapabilityRequiredMixin, TemplateView):
     template_name = "staff/roles.html"
     required_caps = Cap.STAFF_GRANT
@@ -139,6 +175,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
 
         ctx.update(
             {
+                "known_accounts": _known_accounts(tournament),
                 "is_host": is_host,
                 "memberships": memberships,
                 "inherited_admins": inherited,

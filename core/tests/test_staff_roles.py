@@ -175,6 +175,22 @@ def test_new_role_holder_is_emailed_once(client, tournament, rl, mailoutbox):
     assert reverse("accounts:login") in mail.body
 
 
+def test_grant_form_suggests_region_staff_but_not_strangers(client, tournament, rl):
+    from core.tests.factories import RegionFactory
+
+    sibling = TournamentFactory(region=tournament.region)
+    colleague = UserFactory(email="colleague@example.org")
+    grant(colleague, sibling, "soccer.scorekeeper")
+    stranger = UserFactory(email="stranger@example.org")
+    grant(stranger, TournamentFactory(region=RegionFactory()), "soccer.scorekeeper")
+    client.force_login(UserFactory(is_superuser=True))
+
+    suggested = client.get(_panel(tournament)).context["known_accounts"]
+
+    assert colleague in suggested
+    assert stranger not in suggested
+
+
 def test_linked_referee_reaches_my_matches_on_a_private_tournament(client, tournament, rl):
     from soccer.tests.factories import RefereeFactory
 
