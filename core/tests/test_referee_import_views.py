@@ -502,3 +502,20 @@ def test_confirm_from_an_older_preview_is_refused(host_client, tournament, leagu
     response = _confirm(host_client, tournament)
     assert "Import complete: 1 created, 0 overwritten." in _flash(response)
     assert list(Referee.objects.values_list("first_name", flat=True)) == ["Sophie"]
+
+
+def test_duplicate_stored_windows_count_as_a_change(host_client, tournament, league):
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    start = datetime.datetime.combine(tournament.start_date, datetime.time(9), tzinfo=tz)
+    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    RefereeLeagueEligibilityFactory(referee=mia, league=league)
+    for _ in range(2):  # the same window entered twice by hand
+        RefereeAvailability.objects.create(
+            referee=mia, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
+        )
+    row = f'Mia,Schulz,yes,,IR,"{_day(tournament)} 09:00-17:00",'
+    response = _upload(host_client, tournament, row)
+    assert "1 will be overwritten" in response.content.decode()
+
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    assert mia.availability.count() == 1

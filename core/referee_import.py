@@ -502,9 +502,10 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
             {lookups.abbrev_by_id[i] for i in old_league_ids},
             {lookups.abbrev_by_id[i] for i in data["league_ids"]},
         ),
+        # Lists, not sets: a window stored twice by hand must still count as a change.
         "available_windows": (
-            set(old_windows),
-            set(new_windows),
+            old_windows,
+            new_windows,
         ),
         "cannot_host": (
             {lookups.team_label.get(i, f"team #{i}") for i in old_team_ids},
