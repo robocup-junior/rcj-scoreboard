@@ -10,8 +10,7 @@ Scope: everything the deleted RescueDocumentBlockReviewer-era
 test_document_review.py used to cover for the queue/form views, now
 reconstructed against the real rubric structure -- plus the
 assignment/status screens that never had tests before. Review config
-building (RescueReviewConfigView) and the reviewer roster
-(RescueDocumentReviewerListView) are covered elsewhere
+building (RescueReviewConfigView) is covered elsewhere
 (test_review_config_roster.py); the model/validate/sync layer is
 covered in test_review.py.
 """
@@ -41,7 +40,7 @@ from rescue.tests.factories import (
     RescueTeamDocumentFactory,
     RescueTeamProfileFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -329,10 +328,10 @@ def test_csv_preview_unknown_team_name_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
-def test_assignment_view_editor_forbidden(client):
+def test_assignment_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_assignments_url(tournament, league))
     assert resp.status_code == 403
@@ -438,10 +437,10 @@ def test_status_post_no_pending_work_sends_no_email_shows_info(client):
     assert any("no pending reviews" in m for m in _messages(resp))
 
 
-def test_status_view_editor_forbidden(client):
+def test_status_view_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_status_url(tournament, league))
     assert resp.status_code == 403
@@ -586,10 +585,10 @@ def test_form_host_sees_everything_regardless_of_assignment_state(client):
     assert [row["question"] for row in resp.context["questions"]] == [question]
 
 
-def test_queue_editor_without_reviewer_grant_forbidden(client):
+def test_queue_judge_without_reviewer_grant_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 403
@@ -1012,7 +1011,7 @@ def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
     assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
 
 
-def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, tmp_path):
+def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, _other, document_file = _file_access_setup()
     url = _file_url(tournament, league, team, document_file)
@@ -1021,9 +1020,10 @@ def test_file_serve_reviewer_of_other_league_or_editor_denied(client, settings, 
     other_league = _rescue_league(tournament, abbrev="OTHR")
     RescueDocumentReviewerFactory(league=other_league, user=other_reviewer)
     client.force_login(other_reviewer)
-    assert client.get(url).status_code == 404  # no membership, no grant here -> invisible
+    # A reviewer grant elsewhere in the tournament makes it visible, but not this file.
+    assert client.get(url).status_code == 403
 
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
     assert client.get(url).status_code == 403
 
     client.logout()

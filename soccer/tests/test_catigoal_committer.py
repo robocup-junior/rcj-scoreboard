@@ -26,7 +26,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
 )
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -212,7 +212,7 @@ def test_referee_result_after_refresh(actor, client, edit, status):
     """A referee app holding the pre-refresh version only 409s if the refresh changed its row."""
     _import(actor, "RCJE26")
     match = _match("rcje26", 1)
-    _, raw, _ = mint_editor_token(match)
+    _, raw, _ = mint_scorer_token(match)
     _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit))
     resp = client.post(
         reverse("soccer_api:match_result"),

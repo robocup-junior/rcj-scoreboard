@@ -49,10 +49,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import League, Team
-from core.scopes import can_edit_tournament
-from rescue.portal import TeamPortalMixin
+from core.roles import Cap
+from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 # ---------------------------------------------------------------------------
 # Models
@@ -323,7 +322,7 @@ class RescueReservationSlotForm(forms.ModelForm):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationListView(TeamServicesRequiredMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a reservation targets
     leagues/teams via M2M, same reasoning as ``RescueSurveyListView``)
     list of reservations, plus a name-only create form that mints a blank
@@ -361,7 +360,7 @@ class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, Templa
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueReservationEditView(TeamServicesRequiredMixin, View):
     """See ``RescueReservationBuilderForm``'s docstring for the "both
     targets empty means invisible, not everyone" note."""
 
@@ -402,7 +401,7 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
 EDIT_SLOT_AUTO_ID = "id_edit_%s"
 
 
-class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationSlotsView(TeamServicesRequiredMixin, TemplateView):
     """Slot list for one reservation with an inline "add slot" form
     (mirrors ``RescueRoundListView``/``RescueFieldListView``'s add-form
     shape) plus in-place row editing: ``?edit_slot=<pk>`` swaps that row
@@ -476,7 +475,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
         return self.render_to_response(self.get_context_data(create_form=form), status=400)
 
 
-class RescueReservationSlotDeleteView(HostRequiredMixin, View):
+class RescueReservationSlotDeleteView(TeamServicesRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         reservation = get_object_or_404(
             RescueReservation, pk=kwargs["pk"], tournament=self.tournament
@@ -494,7 +493,7 @@ class RescueReservationSlotDeleteView(HostRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationBookingsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationBookingsView(TeamServicesRequiredMixin, TemplateView):
     """Read-only per-slot roster. The source's closest equivalent
     (``PUT /admin/:competitionId/:resvId``, ``routes/api/reservation.js``
     lines 277-331) lets a host wholesale-overwrite one slot's ``booked``
@@ -552,21 +551,12 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             .first()
         )
 
-    def _caller_is_host(self, request):
-        # A host revisiting a team's portal link bypasses the deadline
-        # gate below -- mirrors RescueSurveyFormView._caller_is_host
-        # exactly. Does NOT bypass the enabled/targeting 404s above (same
-        # as Survey: the host bypass only relaxes the *write* gate on an
-        # otherwise-resolvable object).
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
-
     def get(self, request, *args, **kwargs):
         return self._render(request, self._reservation())
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
-        is_host = self._caller_is_host(request)
-        if not is_host and reservation.deadline_passed():
+        if not self.staff_can(Cap.RESCUE_TEAM_SERVICES) and reservation.deadline_passed():
             return HttpResponseForbidden("The booking deadline for this reservation has passed.")
 
         if request.POST.get("action") == "cancel":

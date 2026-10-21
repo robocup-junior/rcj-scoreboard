@@ -17,14 +17,12 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    TournamentMembershipFactory,
-    UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking import compute_ranking, effective_score
 from rescue.tests.factories import RescueRunFactory
-from rescue.tests.test_views import _member, _run_stage
+from rescue.tests.test_views import _member, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -271,7 +269,7 @@ def test_ranking_view_renders_standings_for_member(client):
     stage = _run_stage(tournament)
     team = TeamFactory(league=stage.league, name="Alpha")
     _played_run(stage=stage, team=team, score=50)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -299,15 +297,11 @@ def test_ranking_view_shows_disclosed_ranking_to_anonymous(client):
     assert b"PublicTeam" in resp.content
 
 
-def test_ranking_view_undisclosed_still_visible_to_members(client):
+def test_ranking_view_undisclosed_still_visible_to_committee(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
     RescueRankingConfig.objects.create(stage=stage, disclose=False)
-    user = UserFactory()
-    TournamentMembershipFactory(
-        user=user, tournament=tournament, role=TournamentMembership.Role.EDITOR
-    )
-    client.force_login(user)
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_url(tournament, stage.league, stage))
     assert resp.status_code == 200
@@ -336,14 +330,14 @@ def test_ranking_view_host_can_save_settings(client):
 def test_ranking_view_non_host_cannot_save_settings(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.post(
         _stage_ranking_url(tournament, stage.league, stage),
         {"mode": RescueRankingConfig.Mode.SUM_OF_BEST_N_GAMES, "best_n": 5},
     )
     assert resp.status_code == 403
-    assert role_denied_message("hosts", tournament) in resp.content.decode()
+    assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()
     assert not RescueRankingConfig.objects.filter(stage=stage).exists()
 
 
@@ -384,12 +378,12 @@ def test_ranking_print_view_hides_undisclosed_ranking_from_anonymous(client):
     assert resp.status_code == 404
 
 
-def test_ranking_print_view_undisclosed_still_visible_to_members(client):
+def test_ranking_print_view_undisclosed_still_visible_to_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     team = TeamFactory(league=stage.league, name="MemberTeam")
     _played_run(stage=stage, team=team, score=10)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_ranking_print_url(tournament, stage.league, stage))
     assert resp.status_code == 200

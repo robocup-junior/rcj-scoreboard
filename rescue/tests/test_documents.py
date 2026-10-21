@@ -30,7 +30,6 @@ from rescue.forms import RescueDocumentAnswerImageUploadForm, RescueDocumentFile
 from rescue.models import (
     RescueDocumentConfig,
     RescueDocumentFile,
-    RescueDocumentReviewer,
     RescueTeamDocument,
 )
 from rescue.portal import get_or_create_team_profile
@@ -40,8 +39,7 @@ from rescue.tests.factories import (
     RescueDocumentReviewFactory,
     RescueTeamDocumentFactory,
 )
-from rescue.tests.test_views import _member, _rescue_league
-from soccer.tests.factories import RefereeFactory
+from rescue.tests.test_views import _member, _rescue_league, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -118,12 +116,6 @@ def _teams_url(tournament, *, league=None, q=None):
     if q is not None:
         params["q"] = q
     return f"{url}?{urlencode(params)}" if params else url
-
-
-def _reviewers_url(tournament, league):
-    return reverse(
-        "rescue:document_reviewers", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
 
 
 def _team_document_url(tournament, team, token):
@@ -569,10 +561,10 @@ def test_invalid_visual_editor_post_reseeds_builder(client):
     assert b"data-start-json" not in resp.content
 
 
-def test_editor_forbidden_from_document_config(client):
+def test_judge_forbidden_from_document_config(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_config_url(tournament, league))
     assert resp.status_code == 403
@@ -627,9 +619,9 @@ def test_host_can_edit_team_document_row(client):
     assert document.penalty_percent == 10
 
 
-def test_editor_forbidden_from_document_config_teams(client):
+def test_judge_forbidden_from_document_config_teams(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_teams_url(tournament))
     assert resp.status_code == 403
@@ -1192,9 +1184,9 @@ def test_portal_home_hides_document_card_when_no_config(client):
 # ---------------------------------------------------------------------------
 
 
-def test_admin_hub_editor_forbidden(client):
+def test_admin_hub_judge_forbidden(client):
     tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.judge"))
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 403
@@ -1275,133 +1267,6 @@ def test_admin_hub_excludes_non_rescue_leagues(client):
     leagues = [row["league"] for row in resp.context["rows"]]
     assert leagues == [rescue_league]
     assert soccer_league not in leagues
-
-
-# ---------------------------------------------------------------------------
-# Host: reviewer roster (RescueDocumentReviewerListView)
-# ---------------------------------------------------------------------------
-
-
-def test_reviewer_roster_lists_every_membership_with_role_and_reviewer_state(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    editor_user = _member(tournament, TournamentMembership.Role.EDITOR)
-    editor_grant = RescueDocumentReviewerFactory(league=league, user=editor_user)
-    client.force_login(host_user)
-
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 200
-    roster_by_user = {row["user"]: row for row in resp.context["roster"]}
-
-    host_row = roster_by_user[host_user]
-    assert host_row["role_label"] == "Host"
-    assert host_row["reviewer"] is None
-
-    editor_row = roster_by_user[editor_user]
-    assert editor_row["role_label"] == "Editor"
-    assert editor_row["reviewer"] == editor_grant
-
-
-def test_reviewer_roster_includes_external_reviewer_without_membership(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    external_user = UserFactory()
-    external_grant = RescueDocumentReviewerFactory(league=league, user=external_user)
-    client.force_login(host_user)
-
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 200
-    roster_by_user = {row["user"]: row for row in resp.context["roster"]}
-
-    external_row = roster_by_user[external_user]
-    assert not external_row["role_label"]
-    assert external_row["reviewer"] == external_grant
-
-
-def test_reviewer_roster_checkbox_sync_grants_checked_candidate(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    member = _member(tournament, TournamentMembership.Role.EDITOR)
-    client.force_login(host_user)
-
-    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(member.pk)]})
-    assert resp.status_code in (302, 303)
-    assert RescueDocumentReviewer.objects.filter(user=member, league=league).exists()
-
-
-def test_reviewer_roster_toggle_revokes_existing_reviewer(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    member = _member(tournament, TournamentMembership.Role.EDITOR)
-    grant = RescueDocumentReviewerFactory(league=league, user=member)
-    client.force_login(host_user)
-
-    resp = client.post(
-        _reviewers_url(tournament, league), {"action": "toggle", "user_pk": member.pk}
-    )
-    assert resp.status_code in (302, 303)
-    assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
-
-
-def test_reviewer_roster_editor_forbidden(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 403
-
-
-def test_reviewer_roster_editor_forbidden_post_toggle(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    member = _member(tournament, TournamentMembership.Role.EDITOR)
-    client.force_login(member)
-
-    resp = client.post(
-        _reviewers_url(tournament, league), {"action": "toggle", "user_pk": member.pk}
-    )
-    assert resp.status_code == 403
-    assert not RescueDocumentReviewer.objects.filter(user=member, league=league).exists()
-
-
-def test_reviewer_roster_anonymous_get_denied(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_reviewers_url(tournament, league))
-    assert resp.status_code == 404
-
-
-def test_reviewer_roster_checkbox_sync_grants_referee_candidate(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    referee_user = UserFactory()
-    RefereeFactory(tournament=tournament, user=referee_user)
-    client.force_login(host_user)
-
-    resp = client.post(_reviewers_url(tournament, league), {"reviewer": [str(referee_user.pk)]})
-    assert resp.status_code in (302, 303)
-    assert RescueDocumentReviewer.objects.filter(user=referee_user, league=league).exists()
-
-
-def test_reviewer_roster_revoke_action_removes_reviewer(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    host_user = _member(tournament, TournamentMembership.Role.HOST)
-    grant = RescueDocumentReviewerFactory(league=league)
-    client.force_login(host_user)
-
-    resp = client.post(
-        _reviewers_url(tournament, league), {"action": "revoke", "reviewer_pk": grant.pk}
-    )
-    assert resp.status_code in (302, 303)
-    assert not RescueDocumentReviewer.objects.filter(pk=grant.pk).exists()
 
 
 # ---------------------------------------------------------------------------

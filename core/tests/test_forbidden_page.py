@@ -19,14 +19,14 @@ REGION_ADVICE = "ask a site admin to make your account a region admin"
 
 
 def test_403_names_account_role_and_way_back(client, tournament, league):
-    editor = make_caller("editor", tournament)
-    client.force_login(editor)
+    scorer = make_caller("scorer", tournament)
+    client.force_login(scorer)
     url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     response = client.get(url)
     assert response.status_code == 403
     body = response.content.decode()
     assert f"This page is only for hosts of {tournament.name}{SCOPE}" in body
-    assert f"signed in as <strong>{editor.email}</strong>" in body
+    assert f"signed in as <strong>{scorer.email}</strong>" in body
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
 
 
@@ -57,13 +57,12 @@ def test_403_for_a_site_admin_page_points_to_a_site_admin(client):
     assert REGION_ADVICE not in body
 
 
-def test_editor_role_is_named(client, public_tournament):
+def test_result_staff_roles_are_named(client, public_tournament):
     client.force_login(make_caller("viewer", public_tournament))
     response = client.get(reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}))
     assert response.status_code == 403
-    assert f"only for editors and hosts of {public_tournament.name}{SCOPE}" in (
-        response.content.decode()
-    )
+    expected = "only for Soccer committee, Scorekeeper and hosts of "
+    assert f"{expected}{public_tournament.name}{SCOPE}" in response.content.decode()
 
 
 def test_top_bar_names_the_signed_in_account(client, tournament):
@@ -75,8 +74,8 @@ def test_top_bar_names_the_signed_in_account(client, tournament):
     assert f'<span class="topbar-account-email">{host.email}</span>' in body
 
 
-def test_403_for_assigned_referee_outside_private_tournament_links_home(client, stage):
-    """The referee may open their match but not the dashboard, so the way back goes home."""
+def test_403_for_assigned_referee_of_private_tournament_links_back_to_it(client, stage):
+    """A linked referee sees their private tournament (#240), so the way back goes there."""
     match = MatchFactory(stage=stage, scheduled_start=timezone.now() + datetime.timedelta(days=1))
     user = UserFactory()
     referee = RefereeFactory(tournament=stage.league.tournament, user=user)
@@ -89,12 +88,11 @@ def test_403_for_assigned_referee_outside_private_tournament_links_home(client, 
     response = client.post(url, {})
     assert response.status_code == 403
     body = response.content.decode()
-    assert "Back to the tournament" not in body
-    assert f'href="{reverse("core:home")}"' in body
+    assert "Back to the tournament" in body
 
 
 def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, league):
-    client.force_login(make_caller("editor", tournament))
+    client.force_login(make_caller("scorer", tournament))
     url = reverse("tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
     assert TOURNAMENT_ADVICE in client.get(url).content.decode()
 

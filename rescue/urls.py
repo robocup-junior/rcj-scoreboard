@@ -228,11 +228,6 @@ urlpatterns = [
         name="team_reservation",
     ),
     path(
-        "leagues/<str:abbrev>/rescue/document-config/reviewers/",
-        review.RescueDocumentReviewerListView.as_view(),
-        name="document_reviewers",
-    ),
-    path(
         "leagues/<str:abbrev>/rescue/document-config/review-config/",
         review.RescueReviewConfigView.as_view(),
         name="document_review_config",

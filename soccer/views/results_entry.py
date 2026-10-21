@@ -1,9 +1,10 @@
-"""Results-entry grid: the editor cockpit plus its per-row JSON submit endpoint."""
+"""Results-entry grid: the results desk plus its per-row JSON submit endpoint."""
 
 from __future__ import annotations
 
 import datetime
 from contextlib import suppress
+from functools import cached_property
 from itertools import groupby
 from operator import attrgetter
 
@@ -13,8 +14,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin
+from core.mixins import CapabilityRequiredMixin
 from core.nav import safe_next_url
+from core.roles import Cap, Sport
+from core.scopes import leagues_with
 from soccer.inspection import team_inspection_statuses, tournament_tz
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
@@ -31,11 +34,14 @@ from soccer.services.match_writes import (
 )
 
 
-class DashboardJumpToMatchView(EditorRequiredMixin, View):
+class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
     """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
 
     POST from the grid's jump field, GET from the top-bar box so it works without JS.
     """
+
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
 
     def get(self, request, *args, **kwargs):
         return self._jump(request, request.GET)
@@ -56,14 +62,19 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
         return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
-class MatchResultsEntryView(EditorRequiredMixin, View):
+class MatchResultsEntryView(CapabilityRequiredMixin, View):
     """Scheduled matches with inline submit forms; rows with unresolved placeholders are inert."""
+
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
 
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
+        entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
         scheduled = Match.objects.filter(
-            stage__league__tournament=tournament, status=Match.Status.SCHEDULED
+            stage__league__in=entry_leagues,
+            status=Match.Status.SCHEDULED,
         )
         filters, lookups = self._parse_filters(request.GET, tz)
         rows = list(
@@ -89,7 +100,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             time_groups=self._time_groups(rows),
             total_count=len(rows),
             remaining_count=sum(1 for m in rows if m.is_submittable),
-            leagues=tournament.leagues.order_by("order", "name"),
+            leagues=entry_leagues.order_by("order", "name"),
             fields=tournament.fields.order_by("name"),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
@@ -160,15 +171,25 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         ]
 
 
-class MatchResultJSONView(EditorRequiredMixin, View):
+class MatchResultJSONView(CapabilityRequiredMixin, View):
     """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
 
-    def post(self, request, *args, **kwargs):
-        match = get_object_or_404(
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
+
+    @cached_property
+    def match(self) -> Match:
+        return get_object_or_404(
             Match.objects.select_related("stage__league__tournament"),
             stage__league__tournament=self.tournament,
             code=self.kwargs["code"],
         )
+
+    def capability_league(self):
+        return self.match.stage.league
+
+    def post(self, request, *args, **kwargs):
+        match = self.match
         edit_url = self.url("soccer:match_edit", code=match.code)
         if match.status != Match.Status.SCHEDULED:
             return JsonResponse(

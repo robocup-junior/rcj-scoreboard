@@ -60,9 +60,9 @@ def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage
         assert tournament.name.encode() not in response.content
 
 
-def test_private_tournament_visible_to_members(host_client, editor_client, tournament, stage):
+def test_private_tournament_visible_to_members(host_client, scorer_client, tournament, stage):
     at(60, stage=stage, home_team=TeamFactory(league=stage.league, name="Members Only"))
-    for member in (host_client, editor_client):
+    for member in (host_client, scorer_client):
         response = member.get(display_url(tournament))
         assert response.status_code == 200
         assert b"Members Only" in response.content

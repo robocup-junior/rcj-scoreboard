@@ -48,9 +48,9 @@ def window(field):
     return FieldAvailabilityFactory(field=field)
 
 
-def test_read_views_visibility(client_for, league, field):
+def test_read_views_of_a_private_tournament_need_login(client_for, league, field):
     for url in (_url("field_list", league), _url("field_detail", league, field)):
-        assert_access(client_for, url, anon=404, viewer=404, editor=200, host=200)
+        assert_access(client_for, url, anon=404, viewer=200, scorer=200, host=200)
 
 
 def test_read_views_public_to_anon(client, public_tournament, league, field):
@@ -73,8 +73,8 @@ def test_read_views_public_to_anon(client, public_tournament, league, field):
 )
 def test_mutating_views_are_host_only(client_for, league, window, name, with_field, with_window):
     url = _url(name, league, window.field if with_field else None, window if with_window else None)
-    assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", editor=403)
+    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", scorer=403)
 
 
 @pytest.mark.parametrize("name", ["field_delete", "availability_delete"])

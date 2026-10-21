@@ -19,7 +19,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RobotFactory,
 )
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +39,7 @@ def stage():
 @pytest.fixture
 def get_detail(client):
     def get(match):
-        _token, raw, _ = mint_editor_token(match)
+        _token, raw, _ = mint_scorer_token(match)
         resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         assert resp.status_code == 200
         return resp.json()

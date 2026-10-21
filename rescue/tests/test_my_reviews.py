@@ -172,8 +172,8 @@ def test_unassigned_reviewer_sees_no_rows_and_no_host_only_link(client):
 def test_access_private_tournament(client_for, client, tournament):
     league = _rescue_league(tournament)
     url = _my_reviews_url(tournament)
-    # Hosts and editors without a grant have nothing to list: same 404 as My matches.
-    assert_access(client_for, url, anon=404, viewer=404, editor=404, host=404)
+    # Hosts and scorers without a review grant have nothing to list: same 404 as My matches.
+    assert_access(client_for, url, anon=404, viewer=404, scorer=404, host=404)
     client.force_login(_reviewer(league))
     assert client.get(url).status_code == 200
 

@@ -9,14 +9,20 @@ from functools import cached_property
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
 from core.models import League, RegionAdmin, Stage, Tournament
-from core.scopes import can_edit_tournament, can_enter_results, tournaments_visible_to
+from core.roles import ROLES, Cap
+from core.scopes import (
+    StaffSnapshot,
+    can_edit_tournament,
+    staff_snapshot,
+    tournaments_visible_to,
+)
 
 
 def role_denied_message(role: str, tournament: Tournament) -> str:
@@ -43,6 +49,7 @@ class TournamentScopedMixin:
     """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
     tournament_url_kwarg = "slug"
+    capability_sport: str | None = None  # sport whose caps the page's ``caps`` / guard read
 
     @cached_property
     def tournament(self) -> Tournament:
@@ -52,6 +59,11 @@ class TournamentScopedMixin:
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
             raise Http404
 
+    @cached_property
+    def staff(self) -> StaffSnapshot:
+        """The caller's roles here, loaded once per request (see ``core.scopes``)."""
+        return staff_snapshot(self.request.user, self.tournament)
+
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}
 
@@ -60,12 +72,19 @@ class TournamentScopedMixin:
         return reverse(name, kwargs={**self.url_kwargs(), **kwargs})
 
     def scope_context(self) -> dict:
-        """Scoped rows plus permission flags that only query if a template reads them."""
+        """Scoped rows plus permission flags that only query if a template reads them.
+
+        ``caps`` holds the caller's ``core.roles.Cap`` values in this page's league (else in
+        the view's ``capability_sport``, else anywhere in the tournament):
+        ``{% if "league.configure" in caps %}``.
+        """
         user = self.request.user
+        league = self.league if isinstance(self, LeagueScopedMixin) else None
+        sport = self.capability_sport
         return {
             "tournament": self.tournament,
             "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
-            "can_enter_results": SimpleLazyObject(lambda: can_enter_results(user, self.tournament)),
+            "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
         }
 
     def get_context_data(self, **kwargs):
@@ -111,6 +130,17 @@ class StageScopedMixin(LeagueScopedMixin):
         return {**super().scope_context(), "stage": self.stage}
 
 
+class SoccerStageMixin:
+    """List before ``StageScopedMixin``: stages of other apps (rescue) 404 on soccer-only views."""
+
+    @cached_property
+    def stage(self) -> Stage:
+        stage = super().stage
+        if stage.league_app != "soccer":
+            raise Http404
+        return stage
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
     """Anyone who can see the tournament."""
 
@@ -146,18 +176,50 @@ class LoginRequiredVisibleMixin(RoleRequiredMixin):
         return True
 
 
-class EditorRequiredMixin(RoleRequiredMixin):
-    required_role = "editors and hosts"
-
-    def has_required_role(self, user, tournament) -> bool:
-        return can_enter_results(user, tournament)
-
-
 class HostRequiredMixin(RoleRequiredMixin):
     required_role = "hosts"
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_tournament(user, tournament)
+
+
+class CapabilityRequiredMixin(RoleRequiredMixin):
+    """Gate on a hardcoded capability (``core.roles.Cap``) instead of a role.
+
+    ``required_caps`` is one ``Cap`` for every method, or ``{"GET": cap, "POST": cap}``;
+    a method missing from the dict uses ``"GET"`` when safe and ``"POST"`` otherwise.
+    The check runs in ``self.league`` when the view resolves one (League/Stage scoped),
+    else in ``capability_sport`` (``None``: any sport of the tournament).
+    """
+
+    required_caps: Cap | dict[str, Cap] | None = None
+
+    def required_cap(self, method: str) -> Cap:
+        caps = self.required_caps
+        if caps is None:
+            raise ImproperlyConfigured(f"{type(self).__name__} sets no required_caps")
+        if not isinstance(caps, dict):
+            return caps
+        if method in caps:
+            return caps[method]
+        return caps["GET" if method in ("GET", "HEAD", "OPTIONS") else "POST"]
+
+    def capability_league(self) -> League | None:
+        return self.league if isinstance(self, LeagueScopedMixin) else None
+
+    def holds(self, cap: Cap) -> bool:
+        return cap in self.staff.caps(self.capability_league(), self.capability_sport)
+
+    def has_required_role(self, user, tournament) -> bool:
+        return self.holds(self.required_cap(self.request.method))
+
+    def permission_denied_message(self) -> str:
+        cap = self.required_cap(self.request.method)
+        league = self.capability_league()
+        sport = league.league_type if league is not None else self.capability_sport
+        names = [r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)]
+        holders = f"{', '.join(names)} and hosts" if names else "hosts"
+        return role_denied_message(holders, self.tournament)
 
 
 class RegionAdminRequiredMixin(LoginRequiredMixin):

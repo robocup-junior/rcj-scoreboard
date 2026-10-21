@@ -10,7 +10,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.mixins import role_denied_message
-from core.models import League, Stage, TournamentMembership
+from core.models import League, StaffGrant, Stage, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -138,6 +138,12 @@ def _member(tournament, role):
     return user
 
 
+def _staff(tournament, role):
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+    return user
+
+
 def _rescue_league(tournament, **overrides):
     data = {
         "tournament": tournament,
@@ -166,7 +172,7 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_landing_url(tournament))
     html = resp.content.decode()
@@ -222,13 +228,6 @@ def test_host_can_add_and_delete_round(client):
     assert not RescueRound.objects.filter(pk=round_.pk).exists()
 
 
-def test_editor_forbidden_from_rounds_page(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    resp = client.get(_rounds_url(tournament))
-    assert resp.status_code == 403
-
-
 def test_round_name_unique_per_tournament_surfaces_form_error(client):
     tournament = TournamentFactory(is_public=False)
     RescueRoundFactory(tournament=tournament, name="R1")
@@ -266,7 +265,7 @@ def test_rounds_and_fields_shared_across_leagues(client):
     maze_stage = _run_stage(
         tournament, RESCUE_STAGE_TYPE_MAZE, league=_rescue_league(tournament, abbrev="MAZ")
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     for stage, league in [(line_stage, line_stage.league), (maze_stage, maze_stage.league)]:
         resp = client.get(_schedule_url(tournament, league, stage))
@@ -283,7 +282,7 @@ def test_rounds_and_fields_shared_across_leagues(client):
 def test_stage_hub_links_to_maps_schedule_runs(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_url(tournament, stage.league, stage))
     html = resp.content.decode()
@@ -300,7 +299,7 @@ def test_stage_hub_non_run_stage_has_no_maps_schedule_runs_links(client):
     stage = StageFactory(
         league=league, league_app=RESCUE_APP_LABEL, stage_type="technical_challenge"
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_stage_url(tournament, league, stage))
     assert resp.status_code == 200
@@ -316,7 +315,7 @@ def test_maps_list_shows_existing_maps(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_maps_url(tournament, stage.league, stage))
     assert b"M1-1" in resp.content
@@ -338,7 +337,7 @@ def test_map_delete_removes_row(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -370,7 +369,7 @@ def test_map_delete_keeps_row_when_related_run_has_started(client):
         definition=original_definition,
     )
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -478,7 +477,7 @@ def test_map_editor_get_renders_existing_cells(client):
         stage=stage,
         definition={"width": 4, "length": 4, "cells": {"0,0": {"tile": "straight", "rot": 0}}},
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -619,7 +618,7 @@ def test_map_export_returns_full_cms_definition(client):
         if hasattr(map_, attr):
             setattr(map_, attr, value)
     map_.save()
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -764,7 +763,7 @@ def test_generator_preview_then_execute_creates_runs(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     teams, rounds, fields, maps = _seed_schedule_inputs(tournament, stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _schedule_url(tournament, stage.league, stage),
@@ -802,7 +801,7 @@ def test_generator_interprets_start_time_in_tournament_timezone(client, tz_name)
     teams, rounds, fields, maps = _seed_schedule_inputs(
         tournament, stage, n_teams=2, n_rounds=2, n_fields=1, n_maps=2
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
     url = _schedule_url(tournament, stage.league, stage)
 
     resp = client.post(
@@ -839,7 +838,7 @@ def test_generator_interprets_start_time_in_tournament_timezone(client, tz_name)
 def test_generator_shows_tournament_timezone_for_start_time(client):
     tournament = TournamentFactory(is_public=False, timezone="Europe/Berlin")
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
     resp = client.get(_schedule_url(tournament, stage.league, stage))
     assert "Time zone: Europe/Berlin." in resp.content.decode()
 
@@ -848,7 +847,7 @@ def test_generator_rejects_mismatched_rounds_and_maps(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     teams, rounds, fields, maps = _seed_schedule_inputs(tournament, stage, n_rounds=4, n_maps=2)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _schedule_url(tournament, stage.league, stage),
@@ -874,7 +873,7 @@ def test_generator_rejects_mismatched_rounds_and_maps(client):
 def test_execute_without_preview_shows_error(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.post(
         _schedule_url(tournament, stage.league, stage), {"action": "execute"}, follow=True
@@ -889,7 +888,7 @@ def test_csv_import_preview_then_execute(client):
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
     field = RescueFieldFactory(tournament=tournament, name="F1")
     map_ = RescueMapFactory(stage=stage, name="M1")
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     csv_content = (
         "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
@@ -916,7 +915,7 @@ def test_csv_import_preview_then_execute(client):
 def test_csv_import_rejects_missing_columns(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     upload = io.BytesIO(b"Round,Team\nR1,TeamA\n")
     upload.name = "bad.csv"
@@ -949,7 +948,7 @@ def test_run_overview_filters_by_round_field_team(client):
     team_b = TeamFactory(league=stage.league, name="Beta")
     RescueRunFactory(stage=stage, round=round_a, team=team_a)
     RescueRunFactory(stage=stage, round=round_b, team=team_b)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_runs_url(tournament, stage.league, stage), {"round": "R1"})
     html = resp.content.decode()
@@ -967,7 +966,7 @@ def test_run_overview_paginates(client):
     stage = _run_stage(tournament)
     for _ in range(55):
         RescueRunFactory(stage=stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_runs_url(tournament, stage.league, stage))
     assert resp.context["page"].paginator.num_pages == 2
@@ -986,12 +985,13 @@ def test_run_overview_bulk_delete(client):
     assert RescueRun.objects.filter(stage=stage).count() == 0
 
 
-@pytest.mark.parametrize("role", [TournamentMembership.Role.EDITOR, TournamentMembership.Role.HOST])
+@pytest.mark.parametrize("role", ["rescue.committee", TournamentMembership.Role.HOST])
 def test_run_overview_bulk_delete_skips_played_runs_and_reports_them(client, role):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     runs = {status: RescueRunFactory(stage=stage, status=status) for status in RescueRun.Status}
-    client.force_login(_member(tournament, role))
+    user = _staff(tournament, role) if role == "rescue.committee" else _member(tournament, role)
+    client.force_login(user)
 
     resp = client.post(
         _runs_url(tournament, stage.league, stage),
@@ -1017,7 +1017,7 @@ def test_run_overview_offers_delete_checkbox_only_for_unplayed_runs(client):
     cancelled = RescueRunFactory(stage=stage, status=RescueRun.Status.CANCELLED)
     scored = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED)
     signed = RescueRunFactory(stage=stage, status=RescueRun.Status.SIGNED)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     html = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
 
@@ -1119,33 +1119,11 @@ def test_run_edit_rejects_post_without_version(client):
     assert run.score == 50
 
 
-def test_run_edit_editor_cannot_change_signed_run(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    run = RescueRunFactory(stage=stage, status=RescueRun.Status.SIGNED, score=80)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
-    url = _run_edit_url(tournament, stage.league, stage, run)
-
-    resp = client.get(url)
-    assert resp.status_code in (302, 303)
-    assert _error_messages(resp)
-
-    version = RescueRun.objects.get(pk=run.pk).updated_at.isoformat()
-    resp = client.post(url, _run_edit_data(run, version, status=RescueRun.Status.SCORED, score=10))
-    assert resp.status_code in (302, 303)
-    assert any("Only a host" in m for m in _error_messages(resp))
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.SIGNED, 80)
-
-    overview = client.get(_runs_url(tournament, stage.league, stage)).content.decode()
-    assert url not in overview
-
-
-def test_run_edit_editor_can_sign_off_a_scored_run(client):
+def test_run_edit_committee_can_sign_off_a_scored_run(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=80)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
     version = _edit_version(client, tournament, stage, run)
 
     resp = client.post(
@@ -1226,12 +1204,12 @@ def test_rescue_write_denial_names_the_role(client, page):
         "schedule": lambda: _schedule_url(tournament, league, stage),
         "runs": lambda: _runs_url(tournament, league, stage),
     }[page]()
-    # Anonymous visitors are sent to login by EditorRequiredMixin; a
-    # signed-in user without a role gets the explained 403.
+    # Anonymous visitors are sent to login; a signed-in user without a role gets the
+    # explained 403 naming the roles that may write here.
     client.force_login(UserFactory())
     resp = client.post(url, {})
     assert resp.status_code == 403
-    assert role_denied_message("editors and hosts", tournament) in resp.content.decode()
+    assert role_denied_message("Rescue committee and hosts", tournament) in resp.content.decode()
 
 
 # ---------------------------------------------------------------------------
@@ -1332,7 +1310,7 @@ def test_map_delete_refused_when_pending_run_references_it(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage)
     RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     url = reverse(
         "rescue:stage_map_delete",
@@ -1356,7 +1334,7 @@ def test_csv_execute_skips_rows_with_unknown_team_or_round(client):
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
     field = RescueFieldFactory(tournament=tournament, name="F1")
     map_ = RescueMapFactory(stage=stage, name="M1")
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     csv_content = (
         "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
