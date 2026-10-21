@@ -462,3 +462,15 @@ def test_field_league_link_changes_render_on_page_and_csv(host_client, tournamen
         host_client.get(reverse("tournament:activity_csv", kwargs=kwargs)).streaming_content
     )
     assert f"added {league}".encode() in body
+
+
+def test_change_rows_follow_model_field_order_not_storage_order(host_client, tournament, stage):
+    # jsonb on PostgreSQL reorders keys; rows must not depend on the stored order.
+    match = MatchFactory(stage=stage)
+    log_change(
+        match,
+        action=LogEntry.Action.UPDATE,
+        changes={"away_goals": ["1", "2"], "home_goals": ["0", "3"]},
+    )
+    html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
+    assert html.index(b"home goals") < html.index(b"away goals")

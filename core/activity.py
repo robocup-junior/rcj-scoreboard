@@ -158,6 +158,14 @@ def change_rows(
         for _, label, values in _labelled_fields(entry)
         if isinstance(values, dict) and values.get("type") == "m2m"
     }
+    # PostgreSQL's jsonb does not keep key order, so sort by model field order (fields the
+    # model no longer has go last, by name) to show the same order on every database.
+    model = entry.content_type.model_class()
+    fields = list(model._meta.get_fields()) if model is not None else []
+    position = {label: fields.index(field) for field, label, _ in _labelled_fields(entry)}
+    display = dict(
+        sorted(display.items(), key=lambda item: (position.get(item[0], len(fields)), item[0]))
+    )
     rows = []
     for label, values in display.items():
         if label in links:
