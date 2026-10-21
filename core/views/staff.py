@@ -279,6 +279,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             if person is None:
                 messages.error(request, "Enter a valid email address.")
                 return self.render_to_response(self.get_context_data(email=email), status=400)
+            # Inactive accounts hold no rights (core.scopes); a grant would only wake on reactivation.
+            if not person.is_active:
+                messages.error(request, f"{person.email} is deactivated. Pick an active account.")
+                return self.render_to_response(self.get_context_data(email=email), status=400)
             if role_key is None:
                 _, created = TournamentMembership.objects.update_or_create(
                     user=person,

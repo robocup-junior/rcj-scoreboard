@@ -437,6 +437,20 @@ def test_denied_grant_does_not_create_an_account(client, tournament, rl):
     assert not get_user_model().objects.filter(email="ghost@example.org").exists()
 
 
+def test_grant_to_a_deactivated_account_is_refused(client, tournament, rl):
+    UserFactory(email="gone@example.org", is_active=False)
+    client.force_login(UserFactory(is_superuser=True))
+
+    for assignment in ("host", "rescue.judge"):
+        response = client.post(
+            _panel(tournament),
+            {"action": "grant", "email": "Gone@Example.org", "assignment": assignment},
+        )
+        assert response.status_code == 400
+    assert not StaffGrant.objects.exists()
+    assert not TournamentMembership.objects.filter(tournament=tournament).exists()
+
+
 def test_tampered_pk_is_not_found_not_a_crash(client, tournament, rl):
     client.force_login(UserFactory(is_superuser=True))
 
