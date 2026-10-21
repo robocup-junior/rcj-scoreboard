@@ -150,7 +150,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "can_revoke": grant.role in self.grantable,
                 }
             )
-        # Per-league reviewer rows the host added on the league's Reviewers page; rows
+        # Older per-league reviewer rows added by hand (no grant behind them); rows
         # mirrored from a reviewer grant are covered by that grant's own row.
         for reviewer in (
             RescueDocumentReviewer.objects.filter(league__tournament=tournament, via_grant=False)

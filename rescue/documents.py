@@ -443,9 +443,10 @@ class RescueDocumentReviewer(models.Model):
     ..., "INTERVIEW")``; ``routes/api/ranking.js:710-712`` reads the same
     role to decide who counts as an "authorized" reviewer for
     ``getDocumentScore``). Review assignments hang off this per-league row.
-    A ``core.StaffGrant`` reviewer role (all of rescue) is
-    mirrored into these rows by :func:`sync_reviewer_rows`; the per-league
-    Reviewers page writes them directly."""
+    A ``core.StaffGrant`` reviewer role (all of rescue) is mirrored into these rows
+    by :func:`sync_reviewer_rows`, the only place that creates them. Rows with
+    ``via_grant=False`` were added per league before that and stay until revoked
+    under Users & roles."""
 
     user = models.ForeignKey(
         "core.User", on_delete=models.CASCADE, related_name="rescue_document_reviewer_grants"
@@ -455,7 +456,7 @@ class RescueDocumentReviewer(models.Model):
     )
     granted_at = models.DateTimeField(auto_now_add=True)
     #: True for rows mirrored from a ``StaffGrant`` reviewer role by
-    #: :func:`sync_reviewer_rows`; False for rows added by hand.
+    #: :func:`sync_reviewer_rows`; False for older rows added per league by hand.
     via_grant = models.BooleanField(default=False)
 
     class Meta:
@@ -476,7 +477,7 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     after a rescue league is created, and (with ``revoked``, already deleted) after a
     grant is removed. Rows created here carry ``via_grant=True``; on revoke only those
     rows (and their review assignments) are deleted, unless another reviewer grant of
-    the user remains. Rows added by hand on the Reviewers page are never touched.
+    the user remains. Older rows added by hand (``via_grant=False``) are never touched.
     """
     granted_users = set(
         StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE).values_list(

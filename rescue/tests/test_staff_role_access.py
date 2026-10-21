@@ -85,27 +85,6 @@ def test_reviewer_rows_mirror_grants_and_revoke_only_mirrored(stage):
     ]
 
 
-def test_reviewers_page_never_removes_grant_covered_reviewers(client, stage):
-    tournament = stage.league.tournament
-    covered = UserFactory()
-    StaffGrant.objects.create(user=covered, tournament=tournament, role=REVIEWER_ROLE)
-    sync_reviewer_rows(tournament)
-    _login(client, stage, "rescue.committee")
-    url = reverse(
-        "rescue:document_reviewers",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev},
-    )
-
-    html = client.get(url).content.decode()
-    assert "via Users &amp; roles" in html
-    assert f'id="reviewer-{covered.pk}"' in html
-    box = html[html.index(f'id="reviewer-{covered.pk}"') :].split(">")[0]
-    assert "checked" in box and "disabled" in box
-
-    assert client.post(url, {}).status_code == 302
-    assert RescueDocumentReviewer.objects.filter(user=covered, league=stage.league).exists()
-
-
 def test_judge_has_no_rescue_pages(client, stage):
     run = RescueRunFactory(stage=stage)
     _login(client, stage, "rescue.judge")
