@@ -826,8 +826,8 @@ class RescueScheduleGeneratorForm(forms.Form):
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
     lunch_minutes = forms.IntegerField(min_value=0, initial=90)
+    #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(
-        input_formats=["%Y-%m-%dT%H:%M"],
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
     )
     schedule_mode = forms.ChoiceField(
@@ -838,6 +838,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.stage = stage
         tournament = stage.league.tournament
+        localize_datetime_fields(self, tournament, "start_time")
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"

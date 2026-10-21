@@ -49,7 +49,12 @@ from django.views.generic import TemplateView, View
 
 from core.mail_models import OutboundEmail
 from core.mail_views import send_outbound_email
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, RoleRequiredMixin
+from core.mixins import (
+    HostRequiredMixin,
+    LeagueScopedMixin,
+    RoleRequiredMixin,
+    TournamentScopedMixin,
+)
 from core.richtext import sanitize_host_html
 from core.scopes import can_edit_tournament, tournaments_visible_to
 from rescue.documents import (
@@ -976,6 +981,15 @@ def _review_questions(league, allowed_block_ids=None):
     ]
 
 
+def _with_has_files(documents):
+    """Annotate ``has_files``: file questions are stored as
+    ``RescueDocumentFile`` rows, not in ``answers``, so an upload-only
+    submission still counts as a submission in the review lists."""
+    return documents.annotate(
+        has_files=models.Exists(RescueDocumentFile.objects.filter(document=models.OuterRef("pk")))
+    )
+
+
 class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
     """Every team in the league with a document submission, plus this
     reviewer's own progress on each. Every reviewer sees every team's
@@ -990,7 +1004,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
     def get(self, request, *args, **kwargs):
         league = _require_rescue_league(self.league)
         documents = (
-            RescueTeamDocument.objects.filter(profile__team__league=league)
+            _with_has_files(RescueTeamDocument.objects.filter(profile__team__league=league))
             .select_related("profile__team")
             .order_by("profile__team__name")
         )
@@ -1032,6 +1046,87 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
         )
 
 
+def _covered_team_ids(user, league):
+    """Ids of the teams ``user`` has at least one block to score for in
+    ``league`` -- the whole-league counterpart of
+    ``_covers_team(_assigned_block_ids(user, league, team=team))`` in one
+    query. ``None`` means every team (no assignments in this league yet,
+    or an "all teams" assignment for this reviewer)."""
+    assignments = RescueReviewAssignment.objects.filter(review_block__league=league)
+    if not assignments.exists():
+        return None
+    team_ids = set(assignments.filter(reviewer__user=user).values_list("team_id", flat=True))
+    return None if None in team_ids else team_ids
+
+
+class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
+    """The signed-in reviewer's document reviews across every Rescue league
+    they hold a ``RescueDocumentReviewer`` grant for in this tournament:
+    each per-league queue merged into one page, restricted to the teams
+    their block assignments cover, linking straight to the scoring form.
+
+    Like "My matches", a user with nothing to list gets a 404 -- hosts
+    included, since their entry point is the host-only Documents hub. The
+    grant counts as visibility on a private tournament, same as
+    ``_ReviewerOrHostRequiredMixin``."""
+
+    template_name = "rescue/my_reviews.html"
+
+    def _grants(self, user):
+        from core.models import League
+
+        if not user.is_authenticated:
+            return RescueDocumentReviewer.objects.none()
+        return RescueDocumentReviewer.objects.filter(
+            user=user,
+            league__tournament=self.tournament,
+            league__league_type=League.Type.RESCUE,
+        ).select_related("league")
+
+    def dispatch(self, request, *args, **kwargs):
+        self.grants = list(self._grants(request.user))
+        if not self.grants:
+            self.ensure_visible(request)
+            if not request.user.is_authenticated:
+                return redirect_to_login(request.get_full_path())
+            raise Http404("You are not a document reviewer in this tournament.")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        user = self.request.user
+        leagues = sorted((grant.league for grant in self.grants), key=lambda x: (x.order, x.name))
+        my_reviews = {
+            review.document_id: review
+            for review in RescueDocumentReview.objects.filter(
+                reviewer=user, document__profile__team__league__in=leagues
+            )
+        }
+        groups = []
+        for league in leagues:
+            team_ids = _covered_team_ids(user, league)
+            documents = _with_has_files(
+                RescueTeamDocument.objects.filter(profile__team__league=league)
+            )
+            if team_ids is not None:
+                documents = documents.filter(profile__team_id__in=team_ids)
+            rows = []
+            for document in documents.select_related("profile__team").order_by(
+                "profile__team__name"
+            ):
+                review = my_reviews.get(document.id)
+                if review is None:
+                    status = "not_started"
+                elif review.submitted_at:
+                    status = "submitted"
+                else:
+                    status = "draft"
+                rows.append({"team": document.profile.team, "document": document, "status": status})
+            groups.append({"league": league, "rows": rows, "unassigned": team_ids == set()})
+        ctx["groups"] = groups
+        return ctx
+
+
 class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
     """Per-team scoring form: one numeric input per rubric question in
     the block(s) this reviewer is assigned to via
@@ -1039,9 +1134,10 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
     regardless (the standard override used throughout ``rescue``), and
     so does a granted reviewer in a league that has never assigned
     *anyone* to *any* block yet (see ``_assigned_block_ids``'s
-    docstring). Save-as-draft (``submitted_at`` stays null) / submit
+    docstring). Save-as-draft (leaves ``submitted_at`` as it was) / submit
     (stamps ``submitted_at``) actions -- ``compute_document_scores``
-    counts submitted reviews only."""
+    counts submitted reviews only, so a draft save on an already
+    submitted review still replaces the counted scores."""
 
     template_name = "rescue/document_review_form.html"
 

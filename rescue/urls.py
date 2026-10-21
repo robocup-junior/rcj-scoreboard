@@ -36,6 +36,7 @@ urlpatterns = [
         documents.RescueDocumentAdminHubView.as_view(),
         name="document_admin",
     ),
+    path("rescue/my-reviews/", review.RescueMyReviewsView.as_view(), name="my_reviews"),
     path(
         "rescue/document-config/teams/",
         documents.RescueTeamDocumentListView.as_view(),

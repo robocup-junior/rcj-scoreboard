@@ -2,7 +2,8 @@
 
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.messages import get_messages
@@ -789,6 +790,57 @@ def test_generator_preview_then_execute_creates_runs(client):
     resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "execute"})
     assert resp.status_code in (302, 303)
     assert RescueRun.objects.filter(stage=stage).count() == 16
+
+
+@pytest.mark.parametrize("tz_name", ["Europe/Berlin", "America/Los_Angeles"])
+def test_generator_interprets_start_time_in_tournament_timezone(client, tz_name):
+    # Regression for #252: the entered start time was read as UTC, so a
+    # Berlin "09:00" was stored as 09:00 UTC (11:00 local).
+    tournament = TournamentFactory(is_public=False, timezone=tz_name)
+    stage = _run_stage(tournament)
+    teams, rounds, fields, maps = _seed_schedule_inputs(
+        tournament, stage, n_teams=2, n_rounds=2, n_fields=1, n_maps=2
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    url = _schedule_url(tournament, stage.league, stage)
+
+    resp = client.post(
+        url,
+        {
+            "action": "generate",
+            "teams": [t.pk for t in teams],
+            "rounds": [r.pk for r in rounds],
+            "fields_": [f.pk for f in fields],
+            "maps": [m.pk for m in maps],
+            "days": 2,
+            "slot_minutes": 12,
+            "small_break_multiplier": 3,
+            "lunch_minutes": 90,
+            "start_time": "2027-04-03T09:00",
+            "schedule_mode": "scrambled",
+        },
+    )
+    assert resp.status_code in (302, 303)
+    resp = client.post(url, {"action": "execute"})
+    assert resp.status_code in (302, 303)
+
+    tz = ZoneInfo(tz_name)
+    by_date = {}
+    for start in RescueRun.objects.filter(stage=stage).values_list("start_time", flat=True):
+        local = start.astimezone(tz)
+        by_date.setdefault(local.date(), []).append(local.time())
+    assert {d: min(times) for d, times in by_date.items()} == {
+        date(2027, 4, 3): time(9, 0),
+        date(2027, 4, 4): time(10, 0),
+    }
+
+
+def test_generator_shows_tournament_timezone_for_start_time(client):
+    tournament = TournamentFactory(is_public=False, timezone="Europe/Berlin")
+    stage = _run_stage(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    resp = client.get(_schedule_url(tournament, stage.league, stage))
+    assert "Time zone: Europe/Berlin." in resp.content.decode()
 
 
 def test_generator_rejects_mismatched_rounds_and_maps(client):
