@@ -438,6 +438,8 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   font-size: 11px;
 }
 .side-group-head .count { color: var(--mute); font-size: 11px; white-space: nowrap; }
+.side-grip { flex: 0 0 auto; padding: 2px 0 2px 4px; font-size: 12px; letter-spacing: -1px; user-select: none; touch-action: none; }
+.side-group.sortable-ghost { opacity: .4; }
 .side-group-body { border-top: 1px solid var(--line); padding: 4px 0 6px; }
 .side-group-body[hidden] { display: none; }
 .side-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 12px 6px 34px; font-size: 12px; }

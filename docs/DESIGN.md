@@ -183,7 +183,11 @@ sport-wide page is one `Tool(...)` line, not template edits:
   has, its tools as a `.side-tools` row, then one `.side-league` per league
   with its stages. Each `.side-toggle` is a `<button aria-expanded>`;
   `static/js/nav.js` remembers folds in `localStorage`, and the branch holding
-  the current page (`data-nav-current`) always starts open.
+  the current page (`data-nav-current`) always starts open. The groups drag by
+  their `⋮⋮` grip (`reorder.js`, items keyed by `data-key`); the order is
+  saved on the user (`User.nav_sport_order`, `core:sport_order`), so it
+  follows them to every tournament and device. A tournament without some
+  sport leaves that sport's slot alone (`core.sports.reorder_sports`).
 - **Overview page** (`core.views.sport.SportOverviewView`,
   `templates/sport/overview.html`): the same view for `rescue:landing` and
   `soccer:landing`. Tool cards (`.rescue-card-grid`), then one `.sport-league`

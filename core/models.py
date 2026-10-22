@@ -83,6 +83,9 @@ class User(AbstractUser):
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    # Sport keys (League.Type values) in the order this user dragged the sidebar's sport
+    # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
+    nav_sport_order = models.JSONField(default=list, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []

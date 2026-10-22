@@ -125,6 +125,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             section_key=section_key,
             abbrev=match.kwargs.get("abbrev"),
             caps_for=lambda sport: snapshot.caps(sport=sport),
+            order=user.nav_sport_order,
         ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.

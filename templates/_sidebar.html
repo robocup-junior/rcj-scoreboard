@@ -51,9 +51,11 @@
     <div class="side-section">Leagues</div>
     {# One group per sport: its overview, its shared tools, then its leagues and their stages. #}
     {# Groups and leagues fold; nav.js remembers the choice, the current page's branch stays open. #}
+    {# Groups drag by their grip (reorder.js); the order is saved on the user, see core.sports. #}
+    <div class="side-sports" data-reorder-url="{% url 'core:sport_order' %}">
     {% for group in nav_sports %}
       {% with sport=group.sport %}
-      <div class="side-group" data-nav-node="sport-{{ sport.key }}"{% if group.current %} data-nav-current{% endif %}>
+      <div class="side-group" data-key="{{ sport.key }}" data-nav-node="sport-{{ sport.key }}"{% if group.current %} data-nav-current{% endif %}>
         <div class="side-group-head">
           <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-sport-{{ sport.key }}"
                   aria-label="{{ sport.label }}: show or hide its leagues"></button>
@@ -65,6 +67,7 @@
             <span class="side-group-link"><span class="icon">{{ sport.icon }}</span><span>{{ sport.label }}</span></span>
           {% endif %}
           <span class="count">{{ group.leagues|length }} league{{ group.leagues|length|pluralize }}</span>
+          {% if nav_sports|length > 1 %}<span class="bi-grip-vertical side-grip mono" title="Drag to move {{ sport.label }}" aria-hidden="true">⋮⋮</span>{% endif %}
         </div>
         <div class="side-group-body" id="nav-sport-{{ sport.key }}">
           {% if group.tools %}
@@ -103,6 +106,7 @@
       </div>
       {% endwith %}
     {% endfor %}
+    </div>
   {% endif %}
 
 {% elif nav_tournaments or can_create_tournament %}

@@ -142,6 +142,24 @@ SPORTS: tuple[Sport, ...] = (
 SPORTS_BY_KEY = {sport.key: sport for sport in SPORTS}
 
 
+def ordered_sports(preferred=()) -> list[Sport]:
+    """``SPORTS`` in a user's order: the ``preferred`` keys first, the rest as defined."""
+    keys = [key for key in dict.fromkeys(preferred) if key in SPORTS_BY_KEY]
+    keys += [sport.key for sport in SPORTS if sport.key not in keys]
+    return [SPORTS_BY_KEY[key] for key in keys]
+
+
+def reorder_sports(preferred, moved) -> list[str]:
+    """The full order after the user dragged the sports shown to them into ``moved``.
+
+    A tournament shows only its own sports, so ``moved`` may be a subset: those take
+    their new order within the slots they held, the others stay where they were.
+    """
+    keys = [sport.key for sport in ordered_sports(preferred)]
+    shown = iter(moved)
+    return [next(shown) if key in moved else key for key in keys]
+
+
 @dataclass(frozen=True)
 class ToolLink:
     label: str
@@ -185,15 +203,17 @@ class NavSport:
     leagues: list
 
 
-def sport_tree(leagues, *, slug, view_name, section_key, abbrev, caps_for) -> list[NavSport]:
+def sport_tree(
+    leagues, *, slug, view_name, section_key, abbrev, caps_for, order=()
+) -> list[NavSport]:
     """The sidebar groups for ``leagues`` (ordered, with ``nav_stages`` and ``nav_caps``).
 
-    Only sports with a league get a group. Sets ``league.nav_current`` and each stage's
+    Only sports with a league get a group, in the user's ``order``. Sets ``league.nav_current`` and each stage's
     ``nav_url``; runs no queries.
     """
     view_name = view_name or ""
     groups = []
-    for sport in SPORTS:
+    for sport in ordered_sports(order):
         members = [league for league in leagues if league.league_type == sport.key]
         if not members:
             continue

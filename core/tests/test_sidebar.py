@@ -375,3 +375,44 @@ def test_topbar_enter_results_button_on_pages_extending_base_directly(scorer_cli
 
 def test_topbar_enter_results_button_needs_a_tournament(host_client):
     assert TOPBAR_BUTTON not in topbar_html(host_client, HOME)
+
+
+SPORT_ORDER = reverse("core:sport_order")
+
+
+def _post_order(client, keys):
+    return client.post(SPORT_ORDER, {"ordered_ids": keys}, content_type="application/json")
+
+
+def test_a_dragged_sport_order_is_kept_on_the_user_for_the_next_visit(
+    host_client, host, tournament
+):
+    LeagueFactory(tournament=tournament, abbrev="SO")
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    assert _post_order(host_client, ["soccer", "rescue"]).status_code == 204
+    host_client.logout()
+    host_client.force_login(host)
+    assert list(_sport_groups(host_client, dashboard(tournament))) == ["soccer", "rescue"]
+
+
+def test_moving_the_sports_one_tournament_shows_leaves_the_others_in_their_slots(
+    host_client, host, tournament
+):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
+    _post_order(host_client, ["soccer", "rescue", "onstage"])
+    _post_order(host_client, ["onstage", "rescue"])
+    assert list(_sport_groups(host_client, dashboard(tournament))) == ["onstage", "rescue"]
+    host.refresh_from_db()
+    assert host.nav_sport_order == ["soccer", "onstage", "rescue"]
+
+
+@pytest.mark.parametrize("keys", [["soccer", "soccer"], ["chess"], "soccer", [1]])
+def test_a_bad_sport_order_is_refused_and_changes_nothing(host_client, host, keys):
+    assert _post_order(host_client, keys).status_code == 400
+    host.refresh_from_db()
+    assert host.nav_sport_order == []
+
+
+def test_saving_a_sport_order_needs_a_login(client):
+    assert _post_order(client, ["soccer"]).status_code == 302
