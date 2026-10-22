@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
 from core.models import StaffGrant, Volunteer, VolunteerRole
+from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     UserFactory,
@@ -14,7 +15,6 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
-from soccer.tests.factories import RefereeFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -145,15 +145,12 @@ def test_list_filters_narrow_the_rows(host_client, tour, vocabulary):
 def test_the_role_filter_and_no_role_filter_see_built_in_roles(host_client, tour, vocabulary):
     scorer = VolunteerFactory(tournament=tour, last_name="Scorer", user=UserFactory())
     StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
-    refereeing = VolunteerFactory(tournament=tour, last_name="Whistle")
-    RefereeFactory(tournament=tour, volunteer=refereeing)
     nobody = VolunteerFactory(tournament=tour, last_name="Nobody")
 
     def listed(**params):
         return set(_listed(host_client, tour, **params))
 
     assert listed(role="soccer.scorekeeper") == {scorer}
-    assert listed(role="soccer.referee") == {refereeing}
     assert listed(role="rescue.judge") == set()
     assert listed(unassigned="1") == {nobody}, "holding a built-in role counts as having a role"
 
@@ -237,7 +234,8 @@ def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     judge = VolunteerFactory(tournament=tour, user=UserFactory())
     StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
     VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
-    RefereeFactory(tournament=tour, volunteer=VolunteerFactory(tournament=tour))
+    scorer = VolunteerFactory(tournament=tour, user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
     VolunteerFactory(tournament=tour)
 
     ctx = host_client.get(_url("volunteer_list", tour)).context
@@ -250,8 +248,8 @@ def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
     builtin = next(g for g in ctx["stats_groups"] if g["label"] == "Built-in roles")
     counts = {role["name"]: role["volunteer_count"] for role in builtin["roles"]}
     assert counts["Rescue judge"] == 1
-    assert counts["Referee"] == 1
-    assert counts["Scorekeeper"] == 0
+    assert counts["Scorekeeper"] == 1
+    assert counts["Robot inspector"] == 0
 
 
 def _role_counts(groups) -> dict:
@@ -330,17 +328,17 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
 
     assert list(response.context["volunteers"]) == [ada], "the filters narrow the grid too"
     groups = response.context["grid_groups"]
-    assert [g["label"] for g in groups] == [
+    assert [g.label for g in groups] == [
         "Built-in roles",
-        "General",
+        "General roles",
         "RES · Rescue",
         # Soccer stays because Ada holds a soccer role; OnStage is nobody's business here.
         "SOC · Soccer",
     ]
-    assert len(groups[0]["roles"]) == 7, "every built-in role is a column"
+    assert len(groups[0].options) == len(ROLES), "every built-in role is a column"
     cells = {c["token"]: c["checked"] for c in response.context["volunteers"][0].grid_cells}
     assert cells["rescue.judge"] is True
-    assert cells["soccer.referee"] is False
+    assert cells["soccer.scorekeeper"] is False
     assert cells[str(general.pk)] is True
     assert cells[str(vocabulary["maze"].pk)] is False
     assert cells[str(vocabulary["timekeeper"].pk)] is True

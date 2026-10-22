@@ -136,31 +136,3 @@ ROLES: dict[str, Role] = {
 }
 
 REVIEWER_ROLE = "rescue.reviewer"
-
-# Volunteer roles with an effect (core.builtin_roles): every staff role above, granted
-# as a StaffGrant, plus the referee, which puts the volunteer on the soccer referee
-# roster instead (referees are not a staff role: their rights hang off soccer.Referee).
-REFEREE_ROLE = "soccer.referee"
-
-
-@dataclass(frozen=True)
-class BuiltinVolunteerRole:
-    key: str
-    label: str
-    sport: Sport
-    summary: str
-
-    @property
-    def is_staff_role(self) -> bool:
-        return self.key in ROLES
-
-
-BUILTIN_VOLUNTEER_ROLES: dict[str, BuiltinVolunteerRole] = {
-    **{r.key: BuiltinVolunteerRole(r.key, r.label, r.sport, r.summary) for r in ROLES.values()},
-    REFEREE_ROLE: BuiltinVolunteerRole(
-        REFEREE_ROLE,
-        "Referee",
-        Sport.SOCCER,
-        "On the soccer referee roster: can be put on matches and sees My matches.",
-    ),
-}

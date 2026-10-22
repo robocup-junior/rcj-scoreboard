@@ -3,31 +3,25 @@
 ``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
 assigned roles (built-in and custom, addressed by token) and an opt-in login account.
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
-inside its transaction; assignments go through ``core.builtin_roles`` for the built-in
-roles' effects.
+inside its transaction; assignments go through ``core.builtin_roles``, which turns a
+staff role into a ``StaffGrant``.
 """
 
 from django import forms
 from django.contrib.auth import get_user_model
 
 from core.builtin_roles import (
-    BUILTIN_GROUP,
+    account_for_email,
     assign_roles,
     assigned_tokens,
+    group_options,
+    league_label,
     role_options,
-    sync_referee,
 )
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.models_volunteer import next_external_id
-from core.roles import BUILTIN_VOLUNTEER_ROLES, ROLES
-
-BUILTIN_GROUP_LABEL = "Built-in roles"
-
-
-def league_label(league) -> str:
-    """``League.__str__`` appends the tournament, which is noise inside one tournament."""
-    return f"{league.abbrev} · {league.name}"
+from core.roles import ROLES
 
 
 class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
@@ -43,8 +37,8 @@ class _TournamentPinnedForm(PinnedParentUniqueMixin, forms.ModelForm):
 class VolunteerRoleForm(_TournamentPinnedForm):
     """Edit one custom role. New roles go through :class:`VolunteerRoleCreateForm`.
 
-    A custom role that means one of the app's own roles can be replaced by it
-    (``merge_into``): its holders get the built-in role and this role is deleted, applied
+    A custom role that means one of the staff roles can be replaced by it
+    (``merge_into``): its holders get the staff role and this role is deleted, applied
     by the view through ``core.builtin_roles.merge_into_builtin``.
     """
 
@@ -53,8 +47,8 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "If this custom role means one of the built-in roles, replace it: everyone who "
-            "holds it gets the built-in role instead, with its effect (staff access, or the "
-            "referee roster). This custom role is then removed."
+            "holds it gets the staff role instead, with its access. This custom role is "
+            "then removed."
         ),
     )
 
@@ -66,7 +60,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.fields["merge_into"].choices = [
             ("", "No, keep it a custom role"),
-            *((role.key, role.label) for role in BUILTIN_VOLUNTEER_ROLES.values()),
+            *((role.key, role.label) for role in ROLES.values()),
         ]
         league_field = self.fields["league"]
         league_field.queryset = tournament.leagues.all()
@@ -86,7 +80,7 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
 def _custom_name(name: str) -> str:
     """A custom role may not pose as a built-in one: it would look the same and do nothing."""
-    taken = {role.label.lower(): role.label for role in BUILTIN_VOLUNTEER_ROLES.values()}
+    taken = {role.label.lower(): role.label for role in ROLES.values()}
     if name and name.strip().lower() in taken:
         raise forms.ValidationError(
             f"{taken[name.strip().lower()]!r} is a built-in role, which every tournament "
@@ -178,8 +172,7 @@ class VolunteerForm(_TournamentPinnedForm):
         required=False,
         help_text=(
             "The roles this volunteer actually got, regardless of what they asked for. "
-            "Built-in roles take effect: staff roles give their login account access, "
-            "Referee puts them on the referee roster."
+            "Built-in roles take effect: a staff role gives their login account access."
         ),
     )
     link_account = forms.BooleanField(
@@ -213,8 +206,6 @@ class VolunteerForm(_TournamentPinnedForm):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
-        self._linked_user = None
-        self._previous_user_id = self.instance.user_id
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: assigned_role_groups pairs these with the field's subwidgets.
         self.options = role_options(tournament)
@@ -227,7 +218,7 @@ class VolunteerForm(_TournamentPinnedForm):
         if volunteer.pk is not None:
             held = assigned_tokens(tournament, [volunteer])[volunteer.pk]
             # What this form displays as built-in roles: only these can be taken away by it.
-            self._shown = held & {o.token for o in self.options if o.builtin}
+            self._shown = held & ROLES.keys()
             initial = {
                 "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": sorted(held),
@@ -255,20 +246,14 @@ class VolunteerForm(_TournamentPinnedForm):
 
     def assigned_role_groups(self):
         """Role checkboxes grouped: built-in roles, general roles, then each league's."""
-        by_group: dict[int | str | None, list] = {}
-        for option, box in zip(self.options, self["assigned_roles"].subwidgets, strict=True):
-            by_group.setdefault(option.group_key, []).append(box)
-        groups = []
-        if BUILTIN_GROUP in by_group:
-            groups.append({"label": BUILTIN_GROUP_LABEL, "boxes": by_group[BUILTIN_GROUP]})
-        if None in by_group:
-            groups.append({"label": "General roles", "boxes": by_group[None]})
-        groups += [
-            {"label": league_label(league), "boxes": by_group[league.pk]}
-            for league in self.leagues
-            if league.pk in by_group
+        boxes = {
+            option.token: box
+            for option, box in zip(self.options, self["assigned_roles"].subwidgets, strict=True)
+        }
+        return [
+            {"label": group.label, "boxes": [boxes[o.token] for o in group.options]}
+            for group in group_options(self.options, self.leagues)
         ]
-        return groups
 
     def _taken(self, **lookup) -> bool:
         """Another volunteer in this tournament already holds ``lookup``."""
@@ -296,7 +281,7 @@ class VolunteerForm(_TournamentPinnedForm):
         staff = [
             option.label
             for option in self.options
-            if option.token in ROLES and option.token in (cleaned.get("assigned_roles") or ())
+            if option.builtin and option.token in (cleaned.get("assigned_roles") or ())
         ]
         if staff and not cleaned.get("link_account"):
             self.add_error(
@@ -311,8 +296,8 @@ class VolunteerForm(_TournamentPinnedForm):
                     "link_account", "Add an email address first: the account is keyed on it."
                 )
             else:
-                self._linked_user = get_user_model().objects.filter(email__iexact=email).first()
-                if self._linked_user is not None and self._taken(user=self._linked_user):
+                account = get_user_model().objects.filter(email__iexact=email).first()
+                if account is not None and self._taken(user=account):
                     self.add_error(
                         "link_account",
                         "That account is already linked to another volunteer in this tournament.",
@@ -323,12 +308,8 @@ class VolunteerForm(_TournamentPinnedForm):
         if not self.cleaned_data.get("link_account"):
             self.instance.user = None
         else:
-            email = self.cleaned_data["email"].strip().lower()
-            users = get_user_model().objects
-            # Re-checked: the address may have signed up since clean() ran.
-            self.instance.user = (
-                self._linked_user or users.filter(email__iexact=email).first()
-            ) or users.create_user(email=email)
+            # Looked up again: the address may have signed up since clean() ran.
+            self.instance.user = account_for_email(self.cleaned_data["email"])
         return super().save(commit=commit)
 
     def sync_related(self, volunteer, *, granted_by) -> list[str]:
@@ -338,7 +319,6 @@ class VolunteerForm(_TournamentPinnedForm):
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
-        sync_referee(volunteer)  # the name or the account may have changed
         return assign_roles(
             volunteer, data["assigned_roles"], granted_by=granted_by, shown=self._shown
         )

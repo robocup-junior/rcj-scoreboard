@@ -14,14 +14,14 @@
         <th scope="col" rowspan="2" class="grid-name">Volunteer</th>
         <th scope="col" rowspan="2" class="grid-type">League</th>
         {% for group in grid_groups %}
-          <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ group.roles|length }}">
+          <th scope="colgroup" class="grid-group grid-group-start" colspan="{{ group.options|length }}">
             {{ group.label }}
           </th>
         {% endfor %}
       </tr>
       <tr>
         {% for group in grid_groups %}
-          {% for role in group.roles %}
+          {% for role in group.options %}
             <th scope="col" class="grid-col{% if forloop.first %} grid-group-start{% endif %}"
                 title="{{ role.label }}"><span>{{ role.name }}</span></th>
           {% endfor %}
@@ -53,6 +53,6 @@
   </table>
 </div>
 <p class="form-text mt-2 mb-0">
-  Any role can be ticked for anyone, whatever their league. Built-in roles take effect
-  (staff access, the referee roster).
+  Any role can be ticked for anyone, whatever their league. Built-in roles give
+  the volunteer's login account that staff role.
 </p>

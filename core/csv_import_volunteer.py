@@ -23,9 +23,9 @@ from core.csv_import import (
     summarize,
 )
 from core.models import Volunteer
-from core.roles import BUILTIN_VOLUNTEER_ROLES, ROLES
+from core.roles import ROLES
 
-_BUILTIN_BY_LABEL = {role.label.lower(): role for role in BUILTIN_VOLUNTEER_ROLES.values()}
+_BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -224,10 +224,6 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
     return specs
 
 
-def _gives_staff_role(specs) -> bool:
-    return any(spec["builtin"] in ROLES for spec in specs)
-
-
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     errors: dict[str, str] = {}
 
@@ -311,7 +307,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     if (
         row.action == "create"
         and not data["email"]
-        and _gives_staff_role(data["assigned_role_specs"])
+        and any(spec["builtin"] for spec in data["assigned_role_specs"])
     ):
         row.action = "error"
         row.errors.setdefault(

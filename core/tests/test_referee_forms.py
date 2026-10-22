@@ -5,7 +5,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from core.forms.referee import RefereeAvailabilityForm, RefereeForm
-from core.tests.factories import LeagueFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
 from soccer.models import RefereeAvailability
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
@@ -15,7 +15,7 @@ User = get_user_model()
 
 
 def _data(**overrides):
-    return {"active": True, **overrides}
+    return {"first_name": "Ada", "last_name": "Lovelace", "active": True, **overrides}
 
 
 def _eligible(referee):
@@ -38,14 +38,15 @@ def _local(tour, day, hour, minute=0):
     )
 
 
-def test_referee_form_scopes_leagues_to_the_tournament(tour, referee):
+def test_referee_form_pins_tournament_and_scopes_leagues(tour):
     in_league = LeagueFactory(tournament=tour, abbrev="IR")
     other = LeagueFactory()
-    form = RefereeForm(data=_data(), instance=referee, tournament=tour)
+    form = RefereeForm(data=_data(), tournament=tour)
     pks = set(form.fields["leagues"].queryset.values_list("pk", flat=True))
     assert in_league.pk in pks
     assert other.pk not in pks
     assert form.is_valid(), form.errors
+    assert form.save().tournament_id == tour.pk
 
 
 def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
@@ -67,24 +68,43 @@ def test_sync_eligibility_adds_removes_and_is_idempotent(tour, referee):
     assert referee.league_eligibilities.count() == 2
 
 
-def test_form_edits_only_roster_details_not_the_name(tour, referee):
-    original = (referee.first_name, referee.last_name)
-    form = RefereeForm(
-        data={
-            "first_name": "Ada",
-            "last_name": "Lovelace",
-            "active": "",
-            "position": "2",
-            "notes": "Prefers mornings",
-        },
-        instance=referee,
-        tournament=tour,
-    )
+def test_blank_email_leaves_user_null(tour):
+    form = RefereeForm(data=_data(), tournament=tour)
     assert form.is_valid(), form.errors
-    saved = form.save()
-    saved.refresh_from_db()
-    assert (saved.first_name, saved.last_name) == original
-    assert (saved.active, saved.position, saved.notes) == (False, 2, "Prefers mornings")
+    assert form.save().user_id is None
+
+
+def test_new_email_creates_normalized_passwordless_user(tour):
+    form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
+    assert form.is_valid(), form.errors
+    user = form.save().user
+    assert user.email == "ref@example.com"
+    assert not user.has_usable_password()
+
+
+def test_existing_email_links_without_duplicate_user(tour):
+    existing = UserFactory(email="ref@example.com")
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id == existing.pk
+    assert User.objects.filter(email__iexact="ref@example.com").count() == 1
+
+
+def test_edit_prefills_email_and_clearing_it_unlinks():
+    ref = RefereeFactory(user=UserFactory(email="ref@example.com"))
+    assert RefereeForm(tournament=ref.tournament, instance=ref).fields["email"].initial == (
+        "ref@example.com"
+    )
+    form = RefereeForm(data=_data(email=""), tournament=ref.tournament, instance=ref)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id is None
+
+
+def test_email_already_linked_in_same_tournament_is_rejected(tour):
+    RefereeFactory(tournament=tour, user=UserFactory(email="ref@example.com"))
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
+    assert not form.is_valid()
+    assert "email" in form.errors
 
 
 def test_availability_form_combines_into_aware_instants(tour, referee):

@@ -2,7 +2,7 @@ import pytest
 
 from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
 from core.models import StaffGrant, User, Volunteer, VolunteerRole
-from core.roles import BUILTIN_VOLUNTEER_ROLES
+from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     TournamentFactory,
@@ -55,8 +55,8 @@ def test_assigned_roles_offer_built_in_roles_first_then_this_tournaments_custom_
     VolunteerRoleFactory(league=None, name="Foreign")
     choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for token, _ in choices]
-    assert set(tokens[:7]) == set(BUILTIN_VOLUNTEER_ROLES)
-    assert tokens[7:] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
+    assert tokens[: len(ROLES)] == list(ROLES)
+    assert tokens[len(ROLES) :] == [str(vocabulary["maze"].pk), str(vocabulary["timekeeper"].pk)]
     assert "Foreign" not in [label for _, label in choices]
 
 
@@ -144,11 +144,6 @@ def test_a_staff_role_needs_a_login_account(tournament):
     assert StaffGrant.objects.filter(
         tournament=tournament, user=volunteer.user, role="rescue.judge"
     ).exists()
-
-
-def test_the_referee_role_needs_no_account(tournament):
-    form = VolunteerForm(_payload(assigned_roles=["soccer.referee"]), tournament=tournament)
-    assert form.is_valid(), form.errors
 
 
 def test_link_account_without_an_email_is_an_error(tournament):
@@ -290,7 +285,7 @@ def test_a_custom_role_cannot_take_a_built_in_roles_name(tournament, vocabulary)
 
     role = vocabulary["maze"]
     form = VolunteerRoleForm(
-        {"league": role.league_id, "name": "Referee", "position": 0},
+        {"league": role.league_id, "name": "Scorekeeper", "position": 0},
         instance=role,
         tournament=tournament,
     )
@@ -301,4 +296,4 @@ def test_a_custom_role_cannot_take_a_built_in_roles_name(tournament, vocabulary)
 def test_role_form_offers_every_built_in_role_to_replace_a_custom_one(tournament, vocabulary):
     form = VolunteerRoleForm(tournament=tournament, instance=vocabulary["maze"])
     keys = [key for key, _ in form.fields["merge_into"].choices]
-    assert keys == ["", *BUILTIN_VOLUNTEER_ROLES]
+    assert keys == ["", *ROLES]

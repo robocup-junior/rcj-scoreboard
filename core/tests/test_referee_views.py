@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.nav import append_next
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
-from soccer.models import RefereeAvailability, RefereeLeagueEligibility
+from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -84,7 +84,9 @@ def test_read_views_follow_tournament_visibility(client, tournament, name):
 @pytest.mark.parametrize(
     "name, kind",
     [
+        ("referee_create", None),
         ("referee_edit", "referee"),
+        ("referee_delete", "referee"),
         ("referee_availability_create", "referee"),
         ("referee_availability_edit", "window"),
         ("referee_availability_delete", "window"),
@@ -96,26 +98,55 @@ def test_mutation_views_are_host_only(client_for, tour, referee, window, name, k
     assert_access(client_for, url, anon="login", scorer=403, host=200)
     assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
-    if name == "referee_edit":
+    if name in ("referee_edit", "referee_delete"):
         assert b"Lovelace" in client_for("host").get(url).content
 
 
-def test_edit_saves_roster_details_syncs_eligibility_and_carries_next(host_client, tour):
+@pytest.mark.parametrize("next_value", [None, BACK, "https://evil.com"])
+def test_create_saves_referee_with_eligibility(host_client, tour, next_value):
     ir = LeagueFactory(tournament=tour, abbrev="IR")
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
-    referee = RefereeFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
+    data = {
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "active": True,
+        "leagues": [ir.pk, vis.pk],
+    }
+    if next_value:
+        data["next"] = next_value
+    response = host_client.post(_url("referee_create", tour), data)
+    referee = Referee.objects.get(tournament=tour, last_name="Lovelace")
+    assert set(referee.league_eligibilities.values_list("league_id", flat=True)) == {ir.pk, vis.pk}
+    detail = _url("referee_detail", tour, pk=referee.pk)
+    assert response.status_code == 302
+    if next_value == BACK:  # an intermediate step: carry the safe ``next`` on
+        assert response.url.startswith(detail)
+        assert BACK_ENCODED in response.url
+    else:
+        assert response.url == detail
+
+
+def test_edit_renames_syncs_eligibility_and_carries_next(host_client, tour):
+    ir = LeagueFactory(tournament=tour, abbrev="IR")
+    vis = LeagueFactory(tournament=tour, abbrev="VIS")
+    referee = RefereeFactory(tournament=tour, first_name="Old")
     RefereeLeagueEligibilityFactory(referee=referee, league=ir)
     RefereeLeagueEligibilityFactory(referee=referee, league=vis)
     response = host_client.post(
         _url("referee_edit", tour, pk=referee.pk),
-        {"position": 3, "active": True, "leagues": [ir.pk], "next": BACK},
+        {
+            "first_name": "New",
+            "last_name": "Name",
+            "active": True,
+            "leagues": [ir.pk],
+            "next": BACK,
+        },
     )
     assert response.status_code == 302
     assert response.url.startswith(_url("referee_detail", tour, pk=referee.pk))
     assert BACK_ENCODED in response.url
     referee.refresh_from_db()
-    assert referee.position == 3
-    assert (referee.first_name, referee.last_name) == ("Ada", "Lovelace")
+    assert referee.first_name == "New"
     assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
 
 
@@ -123,7 +154,7 @@ def test_edit_saves_roster_details_syncs_eligibility_and_carries_next(host_clien
 def test_edit_refuses_to_strand_an_assigned_referee(
     host_client, tour, referee, assigned_league, change
 ):
-    data = {"active": "on", "leagues": []}
+    data = {"first_name": "Ada", "last_name": "Lovelace", "active": "on", "leagues": []}
     if change == "deactivate":
         data.update(leagues=[assigned_league.pk])
         del data["active"]
@@ -182,8 +213,8 @@ def test_list_orders_positionless_referee_last(host_client, tour):
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
 
-def test_form_cancel_link_carries_next(host_client, tour, referee):
-    response = host_client.get(_url("referee_edit", tour, pk=referee.pk), {"next": BACK})
+def test_form_cancel_link_carries_next(host_client, tour):
+    response = host_client.get(_url("referee_create", tour), {"next": BACK})
     assert append_next(_url("referee_list", tour), BACK).encode() in response.content
 
 
@@ -241,9 +272,17 @@ def test_cross_referee_window_404s(host_client, tour, referee, name, method):
     assert RefereeAvailability.objects.filter(pk=other_window.pk).exists()
 
 
-def test_availability_http_delete_is_rejected(host_client, tour, referee, window):
-    url = _url("referee_availability_delete", tour, pk=referee.pk, aid=window.pk)
-    assert host_client.delete(url).status_code == 405
+@pytest.mark.parametrize("name", ["referee_delete", "referee_availability_delete"])
+def test_http_delete_is_rejected(host_client, tour, referee, window, name):
+    kwargs = {"pk": referee.pk, **({"aid": window.pk} if "availability" in name else {})}
+    assert host_client.delete(_url(name, tour, **kwargs)).status_code == 405
+
+
+def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, assigned_league):
+    response = host_client.post(_url("referee_delete", tour, pk=referee.pk))
+    assert response.status_code == 200
+    assert Referee.objects.filter(pk=referee.pk).exists()
+    assert b"cannot be deleted" in response.content.lower()
 
 
 @pytest.mark.parametrize(

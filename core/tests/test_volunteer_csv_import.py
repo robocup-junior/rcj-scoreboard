@@ -212,7 +212,7 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
                 "first_name": "A",
                 "last_name": "B",
                 "email": "a@example.org",
-                "assigned_roles": "rescue JUDGE;Referee;Desk",
+                "assigned_roles": "rescue JUDGE;Scorekeeper;Desk",
             }
         ),
         tournament,
@@ -221,7 +221,7 @@ def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament,
     assert row.errors == {}
     assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [
         "rescue.judge",
-        "soccer.referee",
+        "soccer.scorekeeper",
         "",
     ]
     # Built-in roles exist everywhere, so the import never offers to create them.

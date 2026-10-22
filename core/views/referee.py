@@ -1,9 +1,4 @@
-"""Referee + RefereeAvailability views (tournament-scoped). Mutations need ``referees.manage``.
-
-The roster itself is filled from volunteers holding the built-in Referee role
-(``core.builtin_roles``): referees are added and removed in the volunteer section, so
-this section has no create or delete.
-"""
+"""Referee + RefereeAvailability views (tournament-scoped). Mutations need ``referees.manage``."""
 
 import zoneinfo
 from functools import cached_property
@@ -143,12 +138,51 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
         return self.with_next(self.url("tournament:referee_list"))
 
 
+class RefereeCreateView(_RefereeFormMixin, CreateView):
+    submit_label = "Create"
+
+    def get_form_title(self):
+        return "New referee"
+
+
 class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.referee
 
     def get_form_title(self):
         return f"Edit referee: {_full_name(self.object)}"
+
+
+class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    protected_message = (
+        "This referee cannot be deleted because they are assigned to one or more "
+        "matches. Remove those assignments first."
+    )
+
+    def get_object(self, queryset=None):
+        return self.referee
+
+    def get_success_url(self):
+        return self.url("tournament:referee_list")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        assignments = self.object.match_assignments.count()
+        if assignments:
+            warning = (
+                f"This referee is assigned to {assignments} match(es); remove those "
+                "assignments first or the delete will be refused."
+            )
+        else:
+            warning = "Their league eligibility and availability windows will be removed too."
+        ctx.update(
+            confirm_heading=f"Delete referee: {_full_name(self.object)}",
+            confirm_warning=warning,
+            submit_label="Delete referee",
+        )
+        return ctx
 
 
 class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):

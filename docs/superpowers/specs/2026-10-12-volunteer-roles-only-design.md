@@ -1,47 +1,50 @@
 # Volunteer manager: roles only
 
-Volunteers stop picking leagues and sub-leagues. They rank roles; the league family
-(Soccer / Rescue / OnStage) follows from their first league-bound role unless a host
-overrides it.
+Volunteers stop picking leagues and sub-leagues. A volunteer states what they would like to
+do in free text, and a host assigns roles. The host-pickable league family (Soccer / Rescue /
+OnStage) is a plain field on the volunteer.
 
-## Data (migration `core.0025`)
+Host-only throughout (`HostRequiredMixin`): the pages hold personal data and add no
+permission of their own.
 
-- `Volunteer.assigned_league` and `VolunteerLeaguePreference` are removed.
-- `Volunteer.league_type`: blank = automatic, else one of `League.Type`. Seeded from the
-  removed `assigned_league` so a host's earlier placement survives.
-- `VolunteerRolePreference.rank` (1 = first choice, unique per volunteer). Existing rows are
-  ranked in creation order.
-- Effective type = `league_type` if set, else the `league_type` of the league of the
-  best-ranked preferred role that has a league (general roles are skipped). Computed in SQL
-  (`with_league_types()`), so filters and sorting always agree with the preferences.
-- Roles store only their name; they display as `<league abbrev> <name>` (`RMZ Judge`), general
-  roles as the bare name.
+## Data (migration `core.0027`)
 
-## Volunteer form
+- `Volunteer`: profile, `preferences` (free text, up to 1000 characters), `league_type`
+  (blank = not set, else one of `League.Type`), an optional login `user`, ticked
+  `VolunteerEvent` experience.
+- `VolunteerRole`: a **custom** role, a label only. Bound to a league or general (no league);
+  displays as `<league abbrev> <name>` (`RMZ Judge`), general roles as the bare name.
+  `VolunteerAssignment` links a volunteer to a custom role.
+- No ranked preferences: a volunteer's wishes live in `preferences`.
 
-- No league selects. Preferred roles are checkboxes grouped by league; the click order is the
-  ranking (badges 1, 2, 3; unticking closes the gap). A hidden `role_order` field carries the
-  order; without JS the page order is used.
-- `league_type` select: "Auto (from 1st preferred role)" + the three types.
+## Built-in roles are the staff roles
 
-## List
+The roles a volunteer can be given besides custom ones are exactly `core.roles.ROLES`. Giving
+one is a `StaffGrant` on the volunteer's linked login account (linked or created from their
+email when first needed): the same rows Users & roles edits, so nothing is synced. There is no
+separate Referee role; the referee is the Scorekeeper role. Custom roles never appear on
+Users & roles. `core/builtin_roles.py` holds the logic (assigning, holding, merging).
 
-- Every row has a league-type select (Auto shows the derived type) that autosaves.
-- Table role picker shows general roles, roles whose league matches the row's effective type,
-  and anything already ticked. Grid shows every role column, always clickable; preferred cells
-  show the volunteer's rank.
-- Filters: search, effective league type (incl. "none"), role with a wished/assigned toggle,
-  "no role assigned".
-- Statistics (whole tournament): total, without a role, with 2+ roles; assignments per role,
-  grouped by league plus general roles.
+A custom role that means a staff role can be merged into it: its holders get the staff role
+and the custom role is deleted.
+
+## Volunteer form and list
+
+- Role checkboxes are grouped: built-in roles, general roles, then each league's.
+- Every list row has a league-type select and a role picker that autosave. The grid shows every
+  role as a column, always clickable.
+- Filters: search (incl. preferences), league type (incl. "none"), role, "no role assigned".
+- Statistics (whole tournament): totals, assignments per role.
 
 ## Role setup
 
 - Create: name + position + any number of leagues ticked → one role per league (none ticked =
   general role). A clash with an existing role in any ticked league rejects the whole form.
-- Edit stays one role with one league select.
+- Edit stays one role with one league select; a custom name may not equal a built-in label.
 
 ## CSV import
 
-- `league_preferences` column removed; `role_preferences` is ranked by its order.
-- Roles also resolve by their display label (`RMZ Judge`); an exact general-role name wins.
+- Columns include `preferences` (free text) and `assigned_roles`.
+- Roles resolve by built-in label, then `League · Role` (also `League - Role`, `League/Role`),
+  then display label (`RMZ Judge`); an exact general-role name wins. Names the file invents
+  become custom roles on confirm. An unknown name such as `Referee` is such a custom role.

@@ -43,15 +43,14 @@
       <li><code>assigned_roles</code> — semicolon-separated: the roles they actually got. A
         re-import never changes assigned roles of people already here. A staff role (e.g.
         <code>Rescue judge</code>) is granted to the login account for the row's email, so
-        a new volunteer given one needs an <code>email</code>; <code>Referee</code> puts them
-        on the referee roster.</li>
+        a new volunteer given one needs an <code>email</code>.</li>
       <li>Custom roles are written <code>League · Role</code> (also accepted: <code>League - Role</code>,
         <code>League/Role</code>, and the short label <code>RMZ Judge</code>), or just the role
         name for a general role. The league is the tournament's own league, by name or abbrev;
         an unknown league is an error, because leagues are configured under Leagues.
         <strong>Custom roles that do not exist yet are created by the import</strong>; the
         preview tells you how many. Built-in roles always exist: write their name
-        (<code>Rescue judge</code>, <code>Referee</code>, …) without a league; a league in front
+        (<code>Rescue judge</code>, <code>Scorekeeper</code>, …) without a league; a league in front
         of one is an error.</li>
     </ul>
     <p class="mb-1"><strong>Example row</strong></p>

@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from django.db import transaction
 from django.utils import timezone as djtz
 
-from core.builtin_roles import referee_for_name
 from core.models import (
     Field,
     League,
@@ -26,7 +25,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from soccer.models import Match, MatchReferee, SoccerStageConfig
+from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
 from .plan import Action
@@ -316,9 +315,8 @@ def commit_plan(plan, params, *, actor):
         )
     referee_by_name = {}
     for pr in plan.referees:
-        # The referee roster is filled from volunteers, so a new name becomes one.
-        referee_by_name[(pr.first_name, pr.last_name)] = referee_for_name(
-            tournament, pr.first_name, pr.last_name
+        referee_by_name[(pr.first_name, pr.last_name)], _ = Referee.objects.get_or_create(
+            tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
         )
 
     new_objs = []

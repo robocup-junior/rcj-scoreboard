@@ -5,10 +5,8 @@
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-primary btn-sm me-2"
        href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
-    {% if nav_can_edit_tournament and referee.volunteer_id %}
-      <a class="btn btn-outline-secondary btn-sm"
-         href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=referee.volunteer_id %}">Volunteer record</a>
-    {% endif %}
+    <a class="btn btn-outline-danger btn-sm"
+       href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
   {% endif %}
   <a class="btn btn-outline-secondary btn-sm ms-2"
      href="{% url 'tournament:referee_matches' slug=tournament.slug pk=referee.pk %}">View schedule</a>
@@ -25,7 +23,6 @@
   {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
 </p>
 {% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
-{% if "referees.manage" in caps and not referee.volunteer_id %}<p class="text-muted">No longer a volunteer here; kept inactive for the matches they officiated.</p>{% endif %}
 {% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 {% if can_see_availability %}

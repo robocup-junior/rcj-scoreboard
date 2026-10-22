@@ -1,6 +1,7 @@
 """Volunteer manager views. Host-only throughout: these rows hold personal data."""
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from functools import cached_property
 
@@ -16,15 +17,13 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
 from core.builtin_roles import (
-    BUILTIN_GROUP,
     assign_roles,
     assigned_tokens,
+    group_options,
     holding,
     merge_into_builtin,
     notify_grant,
-    release_volunteer,
     role_options,
-    sync_referee,
     without_roles,
 )
 from core.crud import ConfirmDeleteView, FormPageMixin
@@ -40,12 +39,11 @@ from core.forms.volunteer import (
     VolunteerForm,
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
-    league_label,
 )
 from core.mixins import HostRequiredMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.nav import NextUrlMixin, safe_next_url
-from core.roles import BUILTIN_VOLUNTEER_ROLES, ROLES
+from core.roles import ROLES
 from core.views.team_import import failure_reason
 
 logger = logging.getLogger(__name__)
@@ -57,19 +55,11 @@ def _session_key_for(tournament) -> str:
     return f"volunteer_import:{tournament.pk}"
 
 
-def _int_or_none(value):
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
-
-
-BUILTIN_GROUP_LABEL = "Built-in roles"
-
-
-def notify_granted(request, volunteer, role_keys) -> None:
-    for key in role_keys:
-        notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
+def _notify(request, granted) -> None:
+    """Mail each ``(volunteer, newly granted staff keys)`` pair's account."""
+    for volunteer, keys in granted:
+        for key in keys:
+            notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
 
 
 class _VolunteerScopedMixin(HostRequiredMixin):
@@ -172,40 +162,22 @@ class VolunteerListView(HostRequiredMixin, ListView):
         return queries
 
 
-def grid_groups(leagues, options, *, league_type="", volunteers=()) -> list[dict]:
+def grid_groups(leagues, options, *, league_type="", volunteers=()) -> list:
     """Grid column groups: built-in roles, general roles, then each league that has roles.
 
     Filtered to one league type, the other types' leagues drop out, unless a listed
     volunteer holds one of their roles: hiding those would hide data.
     """
-    options = list(options)
-    by_group: dict[int | str | None, list] = {}
-    for option in options:
-        by_group.setdefault(option.group_key, []).append(option)
-    league_of = {option.token: option.group_key for option in options}
-    used = {
-        league_of[token]
-        for volunteer in volunteers
-        for token in volunteer.assigned_tokens
-        if token in league_of
-    }
-    groups = []
-    if BUILTIN_GROUP in by_group:
-        groups.append(
-            {"label": BUILTIN_GROUP_LABEL, "league": None, "roles": by_group[BUILTIN_GROUP]}
-        )
-    if None in by_group:
-        groups.append({"label": "General", "league": None, "roles": by_group[None]})
-    for league in leagues:
-        if league.pk not in by_group:
-            continue
-        other_type = league_type in League.Type.values and league.league_type != league_type
-        if other_type and league.pk not in used:
-            continue
-        groups.append(
-            {"label": league_label(league), "league": league, "roles": by_group[league.pk]}
-        )
-    return groups
+    held = {token for volunteer in volunteers for token in volunteer.assigned_tokens}
+    hide_others = league_type in League.Type.values
+    return [
+        group
+        for group in group_options(options, leagues)
+        if group.league is None
+        or not hide_others
+        or group.league.league_type == league_type
+        or any(option.token in held for option in group.options)
+    ]
 
 
 def grid_cells(volunteer, groups) -> list[dict]:
@@ -218,7 +190,7 @@ def grid_cells(volunteer, groups) -> list[dict]:
             "group_start": index == 0,
         }
         for group in groups
-        for index, role in enumerate(group["roles"])
+        for index, role in enumerate(group.options)
     ]
 
 
@@ -228,29 +200,19 @@ def assignment_stats(tournament) -> dict:
     Always over the whole tournament, never the filtered page: the point is to see what
     is left to do, and a filter would hide exactly that. Built-in roles count too.
     """
-    options = role_options(tournament)
     held = assigned_tokens(tournament, tournament.volunteers.only("pk", "user_id"))
     per_volunteer = [len(tokens) for tokens in held.values()]
-    counts = {option.token: 0 for option in options}
-    for tokens in held.values():
-        for token in tokens:
-            if token in counts:
-                counts[token] += 1
-    by_group: dict[int | str | None, list] = {}
-    for option in options:
-        by_group.setdefault(option.group_key, []).append(
-            {"name": option.name, "volunteer_count": counts[option.token]}
-        )
-
-    groups = []
-    if BUILTIN_GROUP in by_group:
-        groups.append({"label": BUILTIN_GROUP_LABEL, "roles": by_group[BUILTIN_GROUP]})
-    groups += [
-        {"label": league_label(league), "roles": by_group.get(league.pk, [])}
-        for league in tournament.leagues.order_by("order", "name")
+    counts = Counter(token for tokens in held.values() for token in tokens)
+    groups = [
+        {
+            "label": group.label,
+            "roles": [
+                {"name": option.name, "volunteer_count": counts[option.token]}
+                for option in group.options
+            ],
+        }
+        for group in group_options(role_options(tournament), tournament.leagues.all())
     ]
-    if None in by_group:
-        groups.append({"label": "General roles", "roles": by_group[None]})
     return {
         "stats_totals": {
             "volunteers": len(per_volunteer),
@@ -304,8 +266,7 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
                     granted.append((volunteer, keys))
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
-        for volunteer, keys in granted:
-            notify_granted(request, volunteer, keys)
+        _notify(request, granted)
         logger.info(
             "volunteer_inline_assign",
             extra={
@@ -363,7 +324,7 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
         except ValidationError as exc:
             form.add_error("assigned_roles", exc)
             return self.form_invalid(form)
-        notify_granted(self.request, self.object, granted)
+        _notify(self.request, [(self.object, granted)])
         return redirect(self.get_success_url())
 
     def get_success_url(self):
@@ -398,15 +359,9 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         return (
-            "Their preferences, assignments and ticked experience go with them. They leave "
-            "the referee roster (kept there, inactive, if they already have matches). Staff "
+            "Their preferences, assignments and ticked experience go with them. Staff "
             "roles stay with their login account: remove those under Users & roles."
         )
-
-    def form_valid(self, form):
-        with transaction.atomic():
-            release_volunteer(self.object)
-            return super().form_valid(form)
 
 
 class VolunteerImportTemplateView(HostRequiredMixin, View):
@@ -522,8 +477,7 @@ class VolunteerImportConfirmView(HostRequiredMixin, View):
                 "No rows were committed. Please re-upload your CSV."
             )
 
-        for volunteer, keys in self.granted:
-            notify_granted(request, volunteer, keys)
+        _notify(request, self.granted)
         summary = stash["summary"]
         logger.info(
             "volunteer_import_confirm_success",
@@ -560,8 +514,6 @@ class VolunteerImportConfirmView(HostRequiredMixin, View):
                 setattr(volunteer, field_name, value)
         volunteer.full_clean()
         volunteer.save()
-        if not creating:
-            sync_referee(volunteer)
 
         if data["experience_pks"]:
             volunteer.experience.set(data["experience_pks"])
@@ -613,7 +565,7 @@ class VolunteerSetupView(HostRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         # Leagues come from the tournament itself; this page only owns roles and events.
         ctx["leagues"] = self.tournament.leagues.all()
-        ctx["builtin_roles"] = list(BUILTIN_VOLUNTEER_ROLES.values())
+        ctx["builtin_roles"] = list(ROLES.values())
         ctx["volunteer_roles"] = self.tournament.volunteer_roles.select_related("league")
         ctx["volunteer_events"] = self.tournament.volunteer_events.all()
         return ctx
@@ -681,11 +633,10 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         except ValidationError as exc:
             form.add_error("merge_into", exc)
             return self.form_invalid(form)
-        for volunteer, keys in granted:
-            notify_granted(self.request, volunteer, keys)
+        _notify(self.request, granted)
         messages.success(
             self.request,
-            f"{label} replaced by {BUILTIN_VOLUNTEER_ROLES[key].label}; "
+            f"{label} replaced by {ROLES[key].label}; "
             f"{len(granted)} volunteer(s) holding it now hold the built-in role.",
         )
         return redirect(self.get_success_url())

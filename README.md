@@ -32,12 +32,11 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   on the results grid.
 - **Volunteer manager** — volunteer profiles with gender, age, country,
   English proficiency, ticked past-event experience, their wishes in their own
-  words and a sport (league type); volunteers can be given the app's own roles
-  directly — a staff role is the same grant Users & roles makes, for the
-  volunteer's login account, and Referee puts them on the referee roster,
-  which is filled from volunteers only — plus host-made custom roles that are
-  labels only, shown as "<league abbrev> <name>" (a custom role without a
-  league is a general one; one that meant an app role can be replaced by it);
+  words and a sport (league type); volunteers can be given the app's staff
+  roles directly — the same grant Users & roles makes, for the volunteer's
+  login account — plus host-made custom roles that are labels only, shown as
+  "<league abbrev> <name>" (a custom role without a league is a general one;
+  one that meant a staff role can be replaced by it);
   assignments autosave from a table or an assignment grid, with staffing
   statistics; manual entry or CSV import (downloadable template,
   preview-then-confirm, custom roles named in the file are created, and an `id`

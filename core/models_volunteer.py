@@ -2,9 +2,9 @@
 profiles with their wishes in their own words, and the custom roles they were assigned.
 
 Custom roles belong to the tournament's own ``core.League`` rows (or to none: general
-roles) and are labels only. The app's own roles (staff roles and Referee) are not stored
-here: a volunteer holds them through their ``StaffGrant`` or referee record, written and
-read by ``core.builtin_roles``.
+roles) and are labels only. The app's own staff roles are not stored here: a volunteer
+holds them through the ``StaffGrant`` of their login account, written and read by
+``core.builtin_roles``.
 
 Lives beside ``core.models`` (which imports it, so Django registers these under the
 ``core`` app label) only to keep that module readable. FKs are declared as strings so
@@ -32,7 +32,7 @@ def league_type_choices():
 
 
 class VolunteerRole(models.Model):
-    """A role a volunteer can prefer or be assigned (Maze Judge, Referee, ...).
+    """A role a volunteer can prefer or be assigned (Maze Judge, Registration Desk, ...).
 
     ``league`` may be NULL: those are general roles (registration desk, IT, ...) that
     exist without picking a league, which is what makes a volunteer record usable for

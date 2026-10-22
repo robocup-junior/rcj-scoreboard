@@ -15,13 +15,7 @@ from soccer.models.match import Match
 
 
 class Referee(models.Model):
-    """``notes`` is host-only free text; keep it out of list/search views.
-
-    Every referee comes from a volunteer holding the built-in Referee role
-    (``core.builtin_roles``), which also keeps the name and login account in step.
-    ``volunteer`` is NULL only for a referee whose volunteer was removed while they
-    still had matches: kept inactive, so the match history stays.
-    """
+    """``notes`` is host-only free text; keep it out of list/search views."""
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="referees"
@@ -56,13 +50,6 @@ class Referee(models.Model):
             "Login account for this referee, used to show them their own "
             "match schedule. Optional; set by linking an email on the form."
         ),
-    )
-    volunteer = models.OneToOneField(
-        "core.Volunteer",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="referee",
     )
 
     class Meta:
