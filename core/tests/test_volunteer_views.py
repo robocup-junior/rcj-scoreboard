@@ -71,7 +71,7 @@ def test_pages_are_host_only(client_for, tour, name):
         _url(name, tour),
         anon="login",
         viewer=403,
-        editor=403,
+        scorer=403,
         host=200,
         region_admin=200,
         superuser=200,
@@ -85,7 +85,7 @@ def test_per_volunteer_pages_are_host_only(client_for, tour, volunteer, name):
         _url(name, tour, pk=volunteer.pk),
         anon="login",
         viewer=403,
-        editor=403,
+        scorer=403,
         host=200,
     )
 
@@ -98,13 +98,13 @@ def test_setup_crud_routes_are_host_only(client_for, tour, vocabulary):
         ("volunteer_event_edit", {"pk": vocabulary["event"].pk}),
         ("volunteer_import_template", {}),
     ):
-        assert_access(client_for, _url(name, tour, **kwargs), viewer=403, editor=403, host=200)
+        assert_access(client_for, _url(name, tour, **kwargs), viewer=403, scorer=403, host=200)
 
 
-def test_a_private_tournament_hides_the_section_entirely(client_for, tournament):
-    """On a private tournament a non-member must not even learn the URL exists."""
+def test_a_private_tournament_hides_the_section_from_anonymous(client_for, tournament):
+    """Private = login required: anonymous gets 404, a signed-in non-host 403."""
     url = reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug})
-    assert client_for("viewer").get(url).status_code == 404
+    assert_access(client_for, url, anon=404, viewer=403)
 
 
 def test_a_foreign_volunteer_pk_is_not_found(host_client, tour):
@@ -480,7 +480,7 @@ def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
 def test_inline_save_is_host_only(client_for, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour)
     payload = {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"}
-    for role, expected in (("viewer", 403), ("editor", 403), ("host", 302)):
+    for role, expected in (("viewer", 403), ("scorer", 403), ("host", 302)):
         response = client_for(role).post(_url("volunteer_inline_assign", tour), payload)
         assert response.status_code == expected, role
 
@@ -740,5 +740,5 @@ def test_import_rolls_back_everything_when_a_row_dies(host_client, tour, monkeyp
 def test_sidebar_shows_volunteers_only_to_managers(client_for, tour):
     host_page = client_for("host").get(_url("dashboard", tour))
     assert b"Volunteers" in host_page.content
-    editor_page = client_for("editor").get(_url("dashboard", tour))
-    assert b"Volunteers" not in editor_page.content
+    scorer_page = client_for("scorer").get(_url("dashboard", tour))
+    assert b"Volunteers" not in scorer_page.content
