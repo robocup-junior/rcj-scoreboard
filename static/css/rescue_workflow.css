@@ -24,3 +24,23 @@
   [data-line-judge] .table td:first-child { width: 48px; }
   [data-maze-judge] .d-inline-flex { flex-wrap: wrap; }
 }
+@media (max-width: 600px) {
+  [data-line-judge] .table th:first-child { width: 32px; }
+  [data-line-judge] .table th:nth-child(2) { width: 72px; }
+  [data-maze-judge] .table th:first-child { width: 48px; }
+  [data-line-judge] .table td, [data-line-judge] .table th,
+  [data-maze-judge] .table td, [data-maze-judge] .table th {
+    padding-left: 4px; padding-right: 4px;
+  }
+  [data-line-judge] .table .form-check, [data-maze-judge] .table .form-check {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding-left: 0; margin-right: 0; font-size: 13px;
+  }
+  [data-line-judge] .table .form-check-input,
+  [data-maze-judge] .table .form-check-input {
+    float: none; margin-left: 0; flex-shrink: 0;
+  }
+  [data-maze-judge] .table th:nth-child(2) { width: 46%; }
+  [data-maze-judge] .table .form-check { flex-wrap: wrap; }
+  [data-maze-judge] .table .form-check-label { overflow-wrap: normal; }
+}
