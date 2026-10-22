@@ -1,0 +1,41 @@
+{% extends "crud/form.html" %}
+{% load static team_tags %}
+
+{% block form_fields %}
+{{ block.super }}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Team contacts</div></div>
+  <div class="panel-body">
+    <p>Contacts receive team mail. Registered addresses can sign in to this team's Rescue portal. Removing an address ends its account access immediately. Private links keep working until a host regenerates them.</p>
+    {{ contact_formset.management_form }}
+    {{ contact_formset.non_form_errors }}
+    <div id="team-contacts">
+      {% for contact in contact_formset %}
+        <fieldset class="mb-3 contact-row">
+          <legend class="h5">Contact {{ forloop.counter }}</legend>
+          {{ contact.non_field_errors }}
+          {% for field in contact %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+        </fieldset>
+      {% endfor %}
+    </div>
+    <template id="empty-contact">
+      <fieldset class="mb-3 contact-row">
+        <legend class="h5">New contact</legend>
+        {% for field in contact_formset.empty_form %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+      </fieldset>
+    </template>
+    <button type="button" class="btn btn-outline-secondary" id="add-contact">Add contact</button>
+  </div>
+</div>
+{% if object.mentor_name or object.mentor_email or object.members %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Previous contact details (read only)</div></div>
+  <div class="panel-body">
+    <p>{{ object.mentor_name }} {{ object.mentor_email }}</p>
+    {{ object.members|linebreaksbr }}
+    <p class="muted">Use the contacts above to manage mail and sign-in access. These previous details are kept for reference.</p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block form_after %}{% if object %}{% team_portal_actions object %}{% endif %}<script src="{% static 'js/team_contacts.js' %}"></script>{% endblock %}

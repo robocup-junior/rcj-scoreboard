@@ -780,7 +780,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             "rescue:team_survey",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
             survey_pk=survey.pk,
         )
 
@@ -792,6 +792,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "survey": survey,
                 "not_yet_open": True,
             },
@@ -805,6 +806,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "survey": survey,
                 "answer": answer,
                 "editable": editable,

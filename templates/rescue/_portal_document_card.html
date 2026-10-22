@@ -1,5 +1,5 @@
 {% if team.league.rescue_document_config.enabled %}
-  <a class="rescue-common-card" href="{% url 'rescue:team_document' slug=tournament.slug team_pk=team.pk token=profile.access_token %}">
+  <a class="rescue-common-card" href="{% url 'rescue:team_document' slug=tournament.slug team_pk=team.pk token=portal_token %}">
     <div class="rescue-common-card-icon">&#128196;</div>
     <div class="rescue-common-card-title">Document Submission</div>
     <div class="rescue-common-card-desc">Fill in and submit your team's required documentation.</div>

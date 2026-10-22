@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}My teams · RCJ Scoreboard{% endblock %}
+{% block content %}
+<div class="main-head"><div><h1>My teams</h1><p>Teams registered with {{ request.user.email }}.</p></div></div>
+{% for card in team_cards %}
+  <div class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title">{{ card.team.name }}</h2>
+      <span class="muted">{{ card.tournament.name }} · {{ card.team.league.name }}</span>
+      {% if card.team.league.league_type == "rescue" %}<a class="btn btn-primary" href="{% url 'rescue:team_portal_home' slug=card.tournament.slug team_pk=card.team.pk token='account' %}">Open team portal</a>{% endif %}
+    </div>
+  </div>
+  {% include "team/_schedule.html" with team=card.team tournament=card.tournament schedule=card.schedule %}
+{% empty %}
+  <div class="panel"><div class="panel-body">No teams are registered with this email. Ask a tournament host to add your address to the team's contacts.</div></div>
+{% endfor %}
+{% endblock %}

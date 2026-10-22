@@ -13,9 +13,6 @@ def test_team_form_fields_exclude_league_and_external_ref():
         "country",
         "start_number",
         "seed",
-        "mentor_name",
-        "mentor_email",
-        "members",
     ]
 
 

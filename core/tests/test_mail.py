@@ -19,11 +19,22 @@ from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
     MailTemplateFactory,
-    TeamFactory,
     TournamentFactory,
+)
+from core.tests.factories import (
+    TeamFactory as LegacyTeamFactory,
 )
 from rescue.models import RescueTeamProfile
 from tests.helpers import make_caller
+
+
+def TeamFactory(**kwargs):
+    """Mail fixtures use the structured roster, as migrated production rows do."""
+    team = LegacyTeamFactory(**kwargs)
+    if team.mentor_email:
+        team.contacts.create(email=team.mentor_email, name=team.mentor_name, kind="mentor")
+    return team
+
 
 pytestmark = pytest.mark.django_db
 
@@ -387,7 +398,7 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
     assert len(mail.outbox) == 1
     assert OutboundEmail.objects.count() == 1
     msgs = [str(m) for m in get_messages(resp.wsgi_request)]
-    assert any("2 team(s) were not emailed" in m for m in msgs)
+    assert any("2 recipient(s) were not emailed" in m for m in msgs)
 
 
 # ---------------------------------------------------------------------------

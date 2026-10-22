@@ -13,6 +13,7 @@ from django.core.validators import EmailValidator
 from django_countries import Countries
 
 from core.models import League
+from core.team_contacts import parse_contact_lines
 
 EXPECTED_COLUMNS = frozenset(
     {
@@ -82,7 +83,7 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
         file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
     header = set(fieldnames)
     missing = sorted(EXPECTED_COLUMNS - header)
-    extra = sorted(header - EXPECTED_COLUMNS)
+    extra = sorted(header - EXPECTED_COLUMNS - {"contacts"})
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -153,6 +154,11 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         except ValidationError:
             errors["mentor_email"] = f"Not a valid email: {data['mentor_email']!r}"
     _check_length(data["members"], "members", 4000, errors)
+    if cell("contacts"):
+        try:
+            data["contacts"] = parse_contact_lines(cell("contacts"))
+        except ValidationError as exc:
+            errors["contacts"] = "; ".join(exc.messages)
 
     return ParsedRow(
         row_number=row_number,

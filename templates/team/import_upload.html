@@ -10,6 +10,11 @@
   <code>name</code>, <code>country</code>, <code>seed</code>,
   <code>start_number</code>, <code>mentor_name</code>,
   <code>mentor_email</code>, <code>members</code>.
+  An optional <code>contacts</code> column accepts one
+  <code>mentor | Name | email@example.org</code> or
+  <code>member | Name | email@example.org</code> per line inside a quoted CSV cell.
+  A nonempty contacts cell replaces the team's contact list. A blank cell keeps it.
+  Legacy mentor and member emails are imported as contacts when this column is blank. Existing free-text Members are kept read only.
   <br>
   <strong>Country:</strong> ISO-2 code (e.g. <code>SK</code>, <code>JP</code>).
   <br>

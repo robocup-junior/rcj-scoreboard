@@ -2,7 +2,8 @@
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.shortcuts import redirect
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
@@ -18,10 +19,11 @@ from core.forms.tournament import (
     TournamentUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import TournamentMembership
+from core.models import Team, TournamentMembership
 from core.nav import NextUrlMixin
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
+from core.team_contacts import linked_teams
 
 
 class HomeView(TemplateView):
@@ -34,6 +36,7 @@ class HomeView(TemplateView):
         user = self.request.user
         ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
         ctx["my_upcoming"] = []
+        ctx["has_my_teams"] = linked_teams(user).exists()
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
@@ -47,9 +50,29 @@ class HomeView(TemplateView):
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
     template_name = "tournament/dashboard.html"
 
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("team"):
+            try:
+                team_pk = int(request.GET["team"])
+            except ValueError:
+                raise Http404 from None
+            team = get_object_or_404(Team, pk=team_pk, league__tournament=self.tournament)
+            return redirect(
+                "tournament:team_schedule",
+                slug=self.tournament.slug,
+                abbrev=team.league.abbrev,
+                team_pk=team.pk,
+            )
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        ctx["schedule_teams"] = (
+            Team.objects.filter(league__tournament=self.tournament)
+            .select_related("league")
+            .order_by("league__order", "name")
+        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )

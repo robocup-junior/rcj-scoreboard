@@ -178,11 +178,13 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if errors:
         messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
     if skipped:
-        messages.warning(request, f"Skipped {skipped} team(s) with no mentor email on file.")
+        messages.warning(
+            request, f"Skipped {skipped} team(s) with no matching contact email on file."
+        )
     if unsent:
         messages.error(
             request,
-            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} team(s) were not emailed. "
+            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} recipient(s) were not emailed. "
             "Check the sent log and send again to the remaining teams.",
         )
     if not (sent or errors or skipped or unsent):
@@ -199,8 +201,8 @@ class MailComposeView(HostRequiredMixin, View):
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
     no chip markup to reuse; this is the documented fallback) + template
     picker (``?template=<pk>`` prefills subject/body) + subject/body
-    fields. POST: sends synchronously to every selected team's
-    ``mentor_email``, skipping and counting teams with none on file.
+    fields. POST sends one email per unique selected contact address. Each
+    selected team keeps its own variables and private portal link.
 
     Each SMTP operation is bounded by ``EMAIL_TIMEOUT``; the whole batch by
     ``MAIL_BATCH_SECONDS`` (kept below the gunicorn worker timeout). Teams
@@ -242,13 +244,24 @@ class MailComposeView(HostRequiredMixin, View):
         sent = errors = skipped = unsent = 0
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
 
+        # Preserve each team's variables and private portal link. Shared contacts
+        # receive one message for each selected team, never duplicate copies for one.
+        recipients = {}
+        for team in teams:
+            contacts = [
+                c
+                for c in team.contacts.all()
+                if not form.cleaned_data["mentors_only"] or c.kind == "mentor"
+            ]
+            if not contacts:
+                skipped += 1
+            for contact in contacts:
+                recipients[(team.pk, contact.email.lower())] = team
+
         connection = get_connection()
         _open_connection(connection)
         try:
-            for team in teams:
-                if not team.mentor_email:
-                    skipped += 1
-                    continue
+            for (_team_pk, email), team in recipients.items():
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
@@ -269,7 +282,7 @@ class MailComposeView(HostRequiredMixin, View):
                     tournament=self.tournament,
                     team=team,
                     tracking_token=tracking_token,
-                    to_email=team.mentor_email,
+                    to_email=email,
                     subject=subject,
                     html_body=html_body,
                     plain_body=plain_body,

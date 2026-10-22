@@ -1,5 +1,5 @@
 {% load reservation_tags tz %}
-{% for card in team|targeted_reservations %}
+{% for card in team|targeted_reservations:portal_token %}
   <a class="rescue-common-card" href="{{ card.url }}">
     <div class="rescue-common-card-icon">&#128197;</div>
     <div class="rescue-common-card-title">

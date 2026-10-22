@@ -1,6 +1,6 @@
 from django import forms
 
-from core.models import Team
+from core.models import Team, TeamContact
 
 
 class PinnedParentUniqueMixin:
@@ -34,18 +34,46 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
             "country",
             "start_number",
             "seed",
-            "mentor_name",
-            "mentor_email",
-            "members",
         ]
-        widgets = {
-            "members": forms.Textarea(attrs={"rows": 4}),
-        }
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
         if league is not None:
             self.instance.league = league
+
+
+class TeamContactForm(forms.ModelForm):
+    class Meta:
+        model = TeamContact
+        fields = ["kind", "name", "email"]
+
+    def clean_email(self):
+        return self.cleaned_data["email"].strip().lower()
+
+
+class ContactFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        seen = set()
+        for form in self.forms:
+            if not form.cleaned_data or form.cleaned_data.get("DELETE"):
+                continue
+            email = form.cleaned_data.get("email", "")
+            if email in seen:
+                raise forms.ValidationError("Each contact email may appear only once per team.")
+            seen.add(email)
+
+
+TeamContactFormSet = forms.inlineformset_factory(
+    Team,
+    TeamContact,
+    form=TeamContactForm,
+    formset=ContactFormSet,
+    extra=1,
+    max_num=100,
+    validate_max=True,
+    can_delete=True,
+)
 
 
 class TeamImportUploadForm(forms.Form):

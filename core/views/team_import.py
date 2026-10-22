@@ -15,6 +15,7 @@ from core.forms.team import TeamImportUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
+from core.team_contacts import legacy_contacts
 
 logger = logging.getLogger(__name__)
 
@@ -137,16 +138,28 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         return redirect(self.url("tournament:team_list"))
 
     def apply_row(self, row):
-        data = row["data"]
+        data = row["data"].copy()
+        contacts = data.pop("contacts", None)
         if row["action"] == "create":
             team = Team(league=self.league, **data)
         else:
             team = Team.objects.select_for_update().get(pk=row["existing_pk"], league=self.league)
             for field_name, value in data.items():
+                if field_name == "members":
+                    continue  # preserved historical text, no longer editable
                 if value not in (None, ""):  # sparse update: blank cell = leave alone
                     setattr(team, field_name, value)
         team.full_clean()
         team.save()
+        if contacts is not None:
+            team.contacts.all().delete()
+        else:
+            contacts = legacy_contacts(
+                data.get("mentor_email", ""), data.get("mentor_name", ""), data.get("members", "")
+            )
+        for contact in contacts:
+            email = contact["email"]
+            team.contacts.update_or_create(email=email, defaults=contact)
 
     def fail(self, message):
         logger.warning(

@@ -10,11 +10,17 @@
   </div>
   <div class="panel-body">
     <p class="muted">
+      {% if portal_token == "account" %}
+      You are using your signed-in account. <a href="{% url 'core:my_teams' %}">Switch team</a>
+      {% else %}
       This link is your team's private access to self-service tools for
       {{ tournament.name }}. Do not share it publicly.
+      {% endif %}
     </p>
   </div>
 </div>
+
+{% include "team/_schedule.html" %}
 
 <div class="rescue-card-grid">
   {% include "rescue/_portal_document_card.html" %}

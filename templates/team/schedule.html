@@ -1,0 +1,3 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}{{ team.name }}{% endblock %}
+{% block tournament_content %}{% include "team/_schedule.html" %}{% endblock %}

@@ -1,0 +1,25 @@
+{% load tz %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Your schedule</div><span class="muted">{{ tournament.timezone }}</span></div>
+  <div class="panel-body">
+    {% if not schedule.upcoming and not schedule.unscheduled and not schedule.past %}<p class="muted">No runs or matches scheduled yet.</p>{% endif %}
+    {% for row in schedule.upcoming %}
+      <div class="mb-3">
+        {% if forloop.first %}<span class="pill accent">Next</span>{% endif %}
+        <strong>{% timezone tournament.timezone %}{{ row.when|date:"D j M, H:i" }}{% endtimezone %}</strong>
+        {{ row.title }} · {{ row.venue }}<br>
+        <span class="muted">{{ row.stage }}{% if row.round %} · {{ row.round }}{% endif %}{% if row.status %} · {{ row.status }}{% endif %}</span>
+      </div>
+    {% endfor %}
+    {% if schedule.unscheduled %}<h3 class="h5">Time to be confirmed</h3>{% endif %}
+    {% for row in schedule.unscheduled %}<p>{{ row.title }} · {{ row.venue }} · {{ row.stage }} · {{ row.round }}</p>{% endfor %}
+    {% if schedule.past %}
+      <details><summary>Recent activity</summary>
+      {% for row in schedule.past %}
+        <p>{% timezone tournament.timezone %}{{ row.when|date:"D j M, H:i"|default:"Time not set" }}{% endtimezone %}
+        {{ row.title }} · {{ row.venue }} · {{ row.stage }} · {{ row.round }}{% if row.status %} · {{ row.status }}{% endif %}{% if row.result %} · {{ row.result }}{% endif %}</p>
+      {% endfor %}
+      </details>
+    {% endif %}
+  </div>
+</div>

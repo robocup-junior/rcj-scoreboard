@@ -3,11 +3,12 @@
 from django.urls import path
 
 from core import mail_views, shorturl
-from core.views import catigoal_import, tournament
+from core.views import catigoal_import, my_teams, tournament
 
 app_name = "core"
 
 urlpatterns = [
+    path("my-teams/", my_teams.MyTeamsView.as_view(), name="my_teams"),
     path("", tournament.HomeView.as_view(), name="home"),
     path(
         "tournaments/new/",

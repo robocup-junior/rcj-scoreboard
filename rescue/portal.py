@@ -1,19 +1,23 @@
-"""Team self-service portal: a single bearer token gates every team-facing
-Rescue self-service surface (document submission, survey answers, cabinet
-read view). Mirrors the source CMS's ``Team.document.token``, which is
-*not* document-specific despite its name -- see the CMS migration plan's
-"Phase 4/5: Self-Service Operations" section, cross-cutting decision.
+"""Rescue self-service access through private links or registered contact accounts.
+
+Account mode keeps the reserved ``account`` URL marker through every surface.
+It never returns a team's reusable private token to a contact's account.
 """
 
+import secrets
+
+from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin
-from core.models import Team, Tournament
+from core.mixins import CapabilityRequiredMixin, HostRequiredMixin
+from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
 from core.scopes import can
+from core.team_contacts import linked_teams
 from rescue.models import RescueTeamProfile
 
 
@@ -57,13 +61,11 @@ def team_portal_url(request, team):
 
 
 class TeamPortalMixin:
-    """Resolve ``self.tournament`` / ``self.team`` / ``self.profile`` from
-    the portal URL (``team_pk`` + ``token``). The token IS the entire
-    security boundary -- deliberately does NOT chain through
-    ``PublicOrMemberMixin``: a team with a valid portal link must reach it
-    regardless of whether the tournament itself is public or private,
-    exactly like the source CMS's team-facing document/survey/cabinet
-    routes, which never check competition visibility, only the team token.
+    """Resolve the tournament, team and access mode for every portal request.
+
+    Private links work without login or public tournament visibility. Account
+    requests require a current contact address or the existing staff capability.
+    Neither path gives contacts staff rights or deadline overrides.
     """
 
     def dispatch(self, request, *args, **kwargs):
@@ -71,6 +73,21 @@ class TeamPortalMixin:
         self.team = get_object_or_404(
             Team, pk=kwargs["team_pk"], league__tournament=self.tournament
         )
+        self.portal_token = kwargs["token"]
+        if self.portal_token == "account":
+            if not request.user.is_authenticated or not request.user.is_active:
+                raise Http404
+            # The address is checked afresh for each read, upload and download.
+            contact_access = linked_teams(request.user).filter(pk=self.team.pk).exists()
+            staff_access = can(
+                request.user, self.tournament, Cap.RESCUE_TEAM_SERVICES, league=self.team.league
+            )
+            if self.team.league.league_type != League.Type.RESCUE or not (
+                contact_access or staff_access
+            ):
+                raise Http404
+            self.profile = get_or_create_team_profile(self.team)
+            return super().dispatch(request, *args, **kwargs)
         try:
             self.profile = RescueTeamProfile.objects.get(
                 team=self.team, access_token=kwargs["token"]
@@ -97,6 +114,8 @@ class TeamPortalHomeView(TeamPortalMixin, View):
     template_name = "rescue/portal_home.html"
 
     def get(self, request, *args, **kwargs):
+        from core.team_schedule import team_schedule
+
         return render(
             request,
             self.template_name,
@@ -104,5 +123,41 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
+                "schedule": team_schedule(self.team, include_results=True),
             },
+        )
+
+
+class TeamPortalRegenerateView(HostRequiredMixin, View):
+    """Only hosts can revoke private links. Rotation leaves account access intact."""
+
+    def _team(self):
+        return get_object_or_404(
+            Team,
+            pk=self.kwargs["team_pk"],
+            league__tournament=self.tournament,
+            league__league_type=League.Type.RESCUE,
+        )
+
+    def get(self, request, *args, **kwargs):
+        return render(
+            request,
+            "rescue/portal_regenerate.html",
+            {
+                "tournament": self.tournament,
+                "team": self._team(),
+            },
+        )
+
+    def post(self, request, *args, **kwargs):
+        team = self._team()
+        with transaction.atomic():
+            profile = get_or_create_team_profile(team)
+            profile = RescueTeamProfile.objects.select_for_update().get(pk=profile.pk)
+            profile.access_token = secrets.token_urlsafe(32)
+            profile.save(update_fields=["access_token"])
+        messages.success(request, "Private link regenerated. Previous links no longer work.")
+        return redirect(
+            "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
         )

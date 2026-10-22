@@ -1,5 +1,5 @@
 {% load survey_tags tz %}
-{% for card in team|targeted_surveys %}
+{% for card in team|targeted_surveys:portal_token %}
   {% if card.state == "not_open" %}
     <div class="rescue-common-card" style="cursor:default">
       <div class="rescue-common-card-icon">&#128203;</div>

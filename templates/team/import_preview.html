@@ -50,6 +50,9 @@
         <td class="text-end">{{ r.data.start_number|default:"—" }}</td>
         <td class="text-end">{{ r.data.seed|default:"—" }}</td>
         <td>
+          {% for contact in r.data.contacts %}
+            <div>{{ contact.kind }}: {{ contact.name }} {{ contact.email }}</div>
+          {% endfor %}
           {{ r.data.mentor_name }}
           {% if r.data.mentor_email %}<br><small class="text-muted">{{ r.data.mentor_email }}</small>{% endif %}
         </td>
