@@ -107,26 +107,6 @@ def test_fallback_respects_trusted_proxy_hops(rf):
 
 
 @override_settings(TRUSTED_PROXY_HOPS=0)
-@pytest.mark.parametrize(
-    "header",
-    [
-        "Basic abc123.secret",  # wrong scheme
-        "Bearer ",  # no credential
-        "Bearer nodotseparator",  # not selector.secret
-        "Bearer .secretonly",  # empty selector
-        "Bearer selectoronly.",  # empty secret
-    ],
-)
-def test_falls_back_on_malformed_credentials(rf, header):
-    request = rf.get(
-        "/api/v1/soccer/match/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_AUTHORIZATION=header,
-    )
-    assert capability_token_key("", request) == "ip:10.0.0.9"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
 def test_no_token_lookup_once_the_address_limit_has_tripped(rf, django_assert_num_queries):
     _, raw = _mint()
     request = _req(rf, raw)

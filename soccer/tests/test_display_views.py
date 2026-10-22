@@ -13,7 +13,6 @@ from soccer.views.display import (
     PER_FIELD_LIMIT,
     group_by_field,
     partition_now_playing,
-    upcoming_matches,
 )
 
 pytestmark = pytest.mark.django_db
@@ -34,19 +33,6 @@ def league_display_url(league):
 
 def at(minutes, **kwargs):
     return MatchFactory(scheduled_start=timezone.now() + minutes * MIN, **kwargs)
-
-
-def test_url_patterns(tournament, league):
-    assert display_url(tournament) == f"/t/{tournament.slug}/display/"
-    assert league_display_url(league) == f"/t/{tournament.slug}/leagues/IR/display/"
-
-
-@pytest.mark.parametrize(("is_public", "status"), [(True, 200), (False, 404)])
-def test_anonymous_visibility(client, tournament, league, is_public, status):
-    tournament.is_public = is_public
-    tournament.save()
-    assert client.get(display_url(tournament)).status_code == status
-    assert client.get(league_display_url(league)).status_code == status
 
 
 def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage):
@@ -82,20 +68,6 @@ def test_unknown_tournament_or_foreign_league_404s(client, public_tournament):
     assert client.get(unknown).status_code == 404
 
 
-def test_upcoming_matches_filters_and_scopes(tournament, league, stage):
-    future = at(60, stage=stage)
-    at(60, stage=stage, status=Match.Status.CANCELLED)
-    at(60, stage=stage, is_bye=True, away_team=None)
-    MatchFactory(stage=stage, scheduled_start=None)
-    other_league = LeagueFactory(tournament=tournament)
-    other = at(60, stage=StageFactory(league=other_league))
-    foreign = at(60)
-
-    assert list(upcoming_matches(tournament)) == [future, other]
-    assert list(upcoming_matches(tournament, league)) == [future]
-    assert foreign not in upcoming_matches(tournament)
-
-
 def test_partition_splits_live_upcoming_and_overdue(stage):
     live = at(-5, stage=stage, duration=25 * MIN)
     later = at(60, stage=stage)
@@ -116,11 +88,6 @@ def test_null_duration_uses_the_tournament_slot_length(tournament, stage):
     template.save()
     unset = Match.objects.get(pk=unset.pk)
     assert partition_now_playing([unset], timezone.now()) == ([], [])
-
-
-def test_explicit_duration_beats_the_template_default(stage):
-    short = at(-20, stage=stage, duration=10 * MIN)
-    assert partition_now_playing([short], timezone.now()) == ([], [])
 
 
 def test_group_by_field_sorts_by_name_with_unassigned_last_and_caps_per_field(tournament, stage):

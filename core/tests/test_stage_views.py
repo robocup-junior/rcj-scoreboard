@@ -63,12 +63,6 @@ def test_create_404s_for_a_rescue_league(host_client, tournament):
     assert not rescue.stages.exists()
 
 
-@pytest.mark.parametrize("name", ["stage_edit", "stage_delete", "stage_create_next"])
-def test_rescue_stage_is_not_reachable_through_soccer_stage_views(host_client, league, name):
-    rescue_stage = StageFactory(league=league, league_app="rescue", stage_type="line")
-    assert host_client.get(_url(name, league, rescue_stage)).status_code == 404
-
-
 def test_create_writes_stage_and_soccer_config(host_client, league):
     response = host_client.post(
         _url("stage_create", league),

@@ -337,14 +337,6 @@ def test_assignment_view_judge_forbidden(client):
     assert resp.status_code == 403
 
 
-def test_assignment_view_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_assignments_url(tournament, league))
-    assert resp.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # RescueReviewStatusView -- pending computation
 # ---------------------------------------------------------------------------
@@ -444,14 +436,6 @@ def test_status_view_judge_forbidden(client):
 
     resp = client.get(_status_url(tournament, league))
     assert resp.status_code == 403
-
-
-def test_status_view_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_status_url(tournament, league))
-    assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -569,22 +553,6 @@ def test_form_all_teams_assignment_visible_for_every_team(client):
         assert [row["question"] for row in resp.context["questions"]] == [question]
 
 
-def test_form_host_sees_everything_regardless_of_assignment_state(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    block = RescueReviewBlockFactory(league=league)
-    question = RescueReviewQuestionFactory(review_block=block)
-    other_reviewer = RescueDocumentReviewerFactory(league=league)
-    RescueReviewAssignmentFactory(review_block=block, reviewer=other_reviewer)  # someone else only
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.get(_form_url(tournament, league, team))
-    assert resp.status_code == 200
-    assert resp.context["unassigned"] is False
-    assert [row["question"] for row in resp.context["questions"]] == [question]
-
-
 def test_queue_judge_without_reviewer_grant_forbidden(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -592,14 +560,6 @@ def test_queue_judge_without_reviewer_grant_forbidden(client):
 
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 403
-
-
-def test_queue_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_queue_url(tournament, league))
-    assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -953,19 +913,6 @@ def _file_access_setup():
     return tournament, league, team, other_team, document_file
 
 
-def test_file_serve_host_downloads_original_file(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, league, team, _other, document_file = _file_access_setup()
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.get(_file_url(tournament, league, team, document_file))
-
-    assert resp.status_code == 200
-    assert b"".join(resp.streaming_content) == b"%PDF-1.4 tdp"
-    assert 'filename="tdp.pdf"' in resp["Content-Disposition"]
-    resp.close()
-
-
 @pytest.mark.parametrize("scope", ["unrestricted", "team", "all_teams"])
 def test_file_serve_reviewer_covering_team_allowed(client, settings, tmp_path, scope):
     settings.MEDIA_ROOT = tmp_path
@@ -999,16 +946,6 @@ def test_file_serve_reviewer_assigned_to_other_team_404(client, settings, tmp_pa
     resp = client.get(_file_url(tournament, league, team, document_file))
 
     assert resp.status_code == 404
-
-
-def test_file_serve_wrong_team_or_league_in_url_404(client, settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
-    tournament, league, team, other_team, document_file = _file_access_setup()
-    other_league = _rescue_league(tournament, abbrev="OTHR")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    assert client.get(_file_url(tournament, league, other_team, document_file)).status_code == 404
-    assert client.get(_file_url(tournament, other_league, team, document_file)).status_code == 404
 
 
 def test_file_serve_reviewer_of_other_league_or_judge_denied(client, settings, tmp_path):

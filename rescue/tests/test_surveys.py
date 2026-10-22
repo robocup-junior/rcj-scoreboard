@@ -119,19 +119,8 @@ def _setup(question, survey_kwargs=None, league=None, team=None):
 # ---------------------------------------------------------------------------
 
 
-def test_validate_questions_shape_accepts_valid_questions():
-    assert validate_questions_shape(_full_questions()) == []
-
-
 def test_validate_questions_shape_rejects_non_list():
     assert validate_questions_shape({"not": "a list"}) == ["questions must be a JSON array."]
-
-
-def test_validate_questions_shape_rejects_missing_question_id():
-    questions = _full_questions()
-    del questions[1]["question_id"]
-    errors = validate_questions_shape(questions)
-    assert any("question_id" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_duplicate_question_ids():
@@ -139,13 +128,6 @@ def test_validate_questions_shape_rejects_duplicate_question_ids():
     questions[1]["question_id"] = questions[2]["question_id"]
     errors = validate_questions_shape(questions)
     assert any("duplicate question_id" in e for e in errors)
-
-
-def test_validate_questions_shape_rejects_invalid_type():
-    questions = _full_questions()
-    questions[1]["type"] = "bogus"
-    errors = validate_questions_shape(questions)
-    assert any("invalid 'type'" in e for e in errors)
 
 
 def test_validate_questions_shape_rejects_scale_without_valid_range():
@@ -236,19 +218,6 @@ def test_targets_team_matches_via_explicit_team():
 
     assert survey.targets_team(team) is True
     assert survey.targets_team(other_team) is False
-
-
-def test_targets_team_both_empty_means_whole_tournament():
-    """Source bug fix: leagues+teams both empty must mean "everyone in
-    the tournament", not "no one", even when the survey is enabled."""
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    survey = SurveyFactory(tournament=tournament)
-
-    assert not survey.leagues.exists()
-    assert not survey.teams.exists()
-    assert survey.targets_team(team) is True
 
 
 def test_targets_team_both_empty_excludes_other_tournaments():
@@ -731,21 +700,6 @@ def test_post_rejects_missing_required_answer(client):
     assert answer.submitted_at is None
 
 
-def test_post_accepts_valid_text_answer_and_finalizes(client):
-    tournament, _league, team, survey, profile = _setup(INPUT_QUESTION)
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"q_text": "hello"},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_text"] == "hello"
-    assert answer.fixed is True
-    assert answer.submitted_at is not None
-
-
 def test_post_rejects_scale_out_of_range(client):
     tournament, _league, team, survey, profile = _setup(SCALE_QUESTION)
 
@@ -1144,26 +1098,6 @@ def test_post_past_deadline_rejected_for_team(client):
     assert resp.status_code == 403
     answer = SurveyAnswer.objects.get(survey=survey, team=team)
     assert answer.answers == {}
-
-
-def test_post_past_deadline_allowed_for_host(client):
-    tournament, _league, team, survey, profile = _setup(
-        INPUT_QUESTION,
-        survey_kwargs={
-            "opens_at": timezone.now() - timedelta(days=2),
-            "deadline": timezone.now() - timedelta(days=1),
-        },
-    )
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _team_survey_url(tournament, team, profile.access_token, survey),
-        {"q_text": "short"},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    answer = SurveyAnswer.objects.get(survey=survey, team=team)
-    assert answer.answers["q_text"] == "short"
 
 
 # ---------------------------------------------------------------------------

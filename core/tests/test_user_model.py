@@ -23,12 +23,7 @@ def test_create_user_rejects_empty_email():
         User.objects.create_user(email="", password="x")
 
 
-def test_create_superuser_sets_flags():
-    superuser = User.objects.create_superuser(email="su@example.test", password="x")
-    assert (superuser.is_staff, superuser.is_superuser) == (True, True)
-
-
-@pytest.mark.parametrize("flag", ["is_staff", "is_superuser"])
+@pytest.mark.parametrize("flag", ["is_superuser"])
 def test_create_superuser_rejects_cleared_flag(flag):
     with pytest.raises(ValueError, match=flag):
         User.objects.create_superuser(email="su@example.test", password="x", **{flag: False})

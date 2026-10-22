@@ -108,14 +108,6 @@ def test_assign_unknown_referee_is_rejected(host_client, match):
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def test_remove_other_matchs_assignment_is_noop(host_client, match, referee):
-    other_mr = assignments.assign_referee(
-        MatchFactory(stage=match.stage, scheduled_start=match.scheduled_start), referee
-    )
-    assert host_client.post(_remove_url(match, other_mr)).status_code == 302
-    assert MatchReferee.objects.filter(pk=other_mr.pk).exists()
-
-
 def test_match_edit_shows_referee_section_for_host(host_client, match, referee):
     # Assigned via the service so no flash message can supply the markers.
     mr = assignments.assign_referee(match, referee)

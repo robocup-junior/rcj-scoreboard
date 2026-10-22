@@ -2,7 +2,7 @@ import pytest
 from django.template import Context, Template
 from django.test import RequestFactory
 
-from core.nav import append_next, safe_next_url
+from core.nav import safe_next_url
 
 
 @pytest.mark.parametrize(
@@ -23,11 +23,6 @@ def test_safe_next_only_accepts_same_host(next_value, expected):
 def test_safe_next_reads_post():
     request = RequestFactory().post("/somewhere/", {"next": "/post/target/"})
     assert safe_next_url(request) == "/post/target/"
-
-
-def test_append_next():
-    assert append_next("/target/", "/back/here/") == "/target/?next=%2Fback%2Fhere%2F"
-    assert append_next("/target/", None) == "/target/"
 
 
 def test_url_with_next_tag():

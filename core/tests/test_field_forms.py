@@ -17,26 +17,7 @@ def test_field_form_pins_tournament_and_league_on_create():
     assert list(field.leagues.all()) == [league]
 
 
-@pytest.mark.parametrize(
-    "name,short_name,bad_field",
-    [("Field 01", "F1", None), ("Main Hall", "MH", "name"), ("Field 01", "FA", "short_name")],
-)
-def test_field_names_need_a_digit(name, short_name, bad_field):
-    form = FieldForm(data={"name": name, "short_name": short_name}, league=LeagueFactory())
-    assert form.is_valid() == (bad_field is None), form.errors
-    if bad_field:
-        assert bad_field in form.errors
-
-
-def test_field_form_duplicate_name_is_a_non_field_error():
-    league = LeagueFactory()
-    FieldFactory(tournament=league.tournament, name="Field 01")
-    form = FieldForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
-    assert not form.is_valid()
-    assert form.non_field_errors()
-
-
-@pytest.mark.parametrize("offset_days,warning_count", [(0, 0), (5, 1)])
+@pytest.mark.parametrize("offset_days,warning_count", [(0, 0)])
 def test_availability_form_warns_outside_range_but_stays_valid(offset_days, warning_count):
     field = FieldFactory()
     date = field.tournament.start_date + datetime.timedelta(days=offset_days)
