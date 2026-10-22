@@ -416,3 +416,15 @@ def test_a_bad_sport_order_is_refused_and_changes_nothing(host_client, host, key
 
 def test_saving_a_sport_order_needs_a_login(client):
     assert _post_order(client, ["soccer"]).status_code == 302
+
+
+def test_a_stage_page_is_marked_in_the_tree_not_on_the_leagues_item(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="SO")
+    stage = StageFactory(league=league, stage_type="round_robin")
+    leagues_link = f'href="{reverse("tournament:league_list", kwargs={"slug": tournament.slug})}"'
+    stage_page = sidebar_html(host_client, stage_link("soccer:stage_progress", stage))
+    assert f'side-item active" {leagues_link}' not in stage_page
+    listing = sidebar_html(
+        host_client, reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+    )
+    assert f'side-item active" {leagues_link}' in listing

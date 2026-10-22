@@ -32,6 +32,8 @@ _EMPTY_NAV = {
     "nav_tournament_leagues": [],
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
+    # The current page sits in one of nav_sports' branches, which marks it there.
+    "nav_in_sport_tree": False,
     "nav_tournament_team_count": 0,
     "nav_can_enter_results": False,
     "nav_can_edit_tournament": False,
@@ -140,6 +142,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         ),
     }
     ctx["_league_caps"] = snapshot.caps
+    ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():

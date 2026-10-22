@@ -16,7 +16,8 @@
   <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
     <span class="icon">◈</span><span>Dashboard</span>
   </a>
-  <a class="side-item{% if nav_section_key == 'leagues' %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
+  {# A page inside a league is marked in the tree below instead (nav_in_sport_tree). #}
+  <a class="side-item{% if nav_section_key == 'leagues' and not nav_in_sport_tree %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
     <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
   </a>
   <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
