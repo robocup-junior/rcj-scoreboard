@@ -44,7 +44,7 @@
       {% if not run_state.total %}
         <div class="panel-empty">
           No fixtures yet for this stage, so there is nothing to rank.
-          {% if can_edit %}
+          {% if "league.configure" in caps %}
             <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
           {% endif %}
         </div>
@@ -54,7 +54,7 @@
             No results recorded yet.
             {# Single-elim stages have no table, and a fully closed stage gets no more results. #}
             {% if run_state.standings_overall and run_state.blocking_count %}Standings fill in as matches are reported.{% endif %}
-            {% if can_enter_results %}
+            {% if "schedule.view" in caps %}
               <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Progress</a>
             {% endif %}
           </div>

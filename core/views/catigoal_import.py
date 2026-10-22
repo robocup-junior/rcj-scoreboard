@@ -11,8 +11,9 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView
 
+from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
-from core.mixins import HostRequiredMixin, RegionAdminRequiredMixin
+from core.mixins import HostRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
 from core.models import League
 from core.regions import REGIONS
 from core.scopes import can_create_tournament_in_region
@@ -78,7 +79,7 @@ def _build_params(data, raw_slug, region_slug):
     )
 
 
-class CatigoalImportPreviewView(RegionAdminRequiredMixin, FormView):
+class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     template_name = "catigoal/import_form.html"
     form_class = CatigoalImportForm
 
@@ -135,8 +136,12 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
                 request, "This preview is out of date (a newer import was previewed). Start again."
             )
         region = stash["region_slug"]
-        if region not in REGIONS or not can_create_tournament_in_region(request.user, region):
+        if region not in REGIONS:
             raise PermissionDenied
+        if not can_create_tournament_in_region(request.user, region):
+            raise RegionAdminDenied(
+                f"Only region admins of {REGIONS[region].name} and site admins can import there."
+            )
 
         raw_slug = stash["raw_slug"]
         params = _build_params(stash, raw_slug, region)

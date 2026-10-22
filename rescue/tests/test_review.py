@@ -8,7 +8,7 @@ pair, ``compute_document_scores``
 document-blend ranking mode.
 
 View-level coverage for ``RescueReviewConfigView``,
-``RescueDocumentReviewerListView``, ``RescueReviewAssignmentView``,
+``RescueReviewAssignmentView``,
 ``RescueReviewStatusView``, and the reviewer queue/scoring form lives in
 sibling files (``test_review_config_roster.py``,
 ``test_review_assignment_status.py``) -- this file is model/service-layer

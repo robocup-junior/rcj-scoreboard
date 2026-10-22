@@ -24,10 +24,10 @@ STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 def test_str_representations():
     user = UserFactory(email="alice@example.test")
     tournament = TournamentFactory(name="World Cup")
-    membership = TournamentMembershipFactory(user=user, tournament=tournament, role="editor")
+    membership = TournamentMembershipFactory(user=user, tournament=tournament, role="host")
     assert str(tournament) == "World Cup"
     assert str(RegionAdminFactory(user=user, region="germany")) == "alice@example.test — Germany"
-    assert str(membership) == "alice@example.test — World Cup (Editor)"
+    assert str(membership) == "alice@example.test — World Cup (Host)"
 
 
 def test_tournament_defaults():
@@ -84,7 +84,7 @@ def test_membership_role_validation(role):
     membership = TournamentMembershipFactory.build(
         user=UserFactory(), tournament=TournamentFactory(), role=role
     )
-    if role == "invalid_role":
+    if role in ("editor", "invalid_role"):
         with pytest.raises(ValidationError, match="role"):
             membership.full_clean()
     else:

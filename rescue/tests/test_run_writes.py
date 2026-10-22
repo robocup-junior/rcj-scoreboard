@@ -19,7 +19,7 @@ from rescue import views as rescue_views
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league, _run_stage
+from rescue.tests.test_views import _member, _rescue_league, _run_stage, _staff
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -66,7 +66,7 @@ def _url(name, tournament, stage, run):
     )
 
 
-def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
+def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
     tournament = TournamentFactory(is_public=False)
     stage = StageFactory(
         league=_rescue_league(tournament),
@@ -81,7 +81,7 @@ def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch
         score=42,
     )
     judge = Client()
-    judge.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    judge.force_login(_staff(tournament, "rescue.committee"))
     url = _url("stage_run_judge_simulation", tournament, stage, run)
     entered = _signal_lock_entered(monkeypatch)
     results = []

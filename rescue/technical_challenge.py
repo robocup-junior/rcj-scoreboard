@@ -43,13 +43,14 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.roles import Cap
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
 class RescueTechnicalChallengeScore(models.Model):
     """One team's raw Technical Challenge score within one Technical
-    challenge stage. ``score`` is host/editor-entered, not computed."""
+    challenge stage. ``score`` is entered by hand, not computed."""
 
     stage = models.ForeignKey(
         "core.Stage",
@@ -101,12 +102,10 @@ def compute_technical_challenge_scores(stage):
     }
     raws = {team.id: raw_by_team.get(team.id, Decimal(0)) for team in teams}
     max_score = max(raws.values(), default=Decimal(0))
-    result = {}
-    for team in teams:
-        raw = raws[team.id]
-        normalized = Decimal(1) if max_score == 0 else (raw / max_score)
-        result[team.id] = {"raw": raw, "score": normalized}
-    return result
+    return {
+        team_id: {"raw": raw, "score": Decimal(1) if max_score == 0 else raw / max_score}
+        for team_id, raw in raws.items()
+    }
 
 
 def compute_league_technical_challenge_scores(league):
@@ -135,9 +134,9 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
 
     def __init__(self, *args, teams, **kwargs):
         super().__init__(*args, **kwargs)
-        self.teams = list(teams)
-        for team in self.teams:
+        for team in teams:
             self.fields[f"score_{team.id}"] = forms.DecimalField(
+                label=team.name,
                 max_digits=10,
                 decimal_places=2,
                 min_value=Decimal(0),
@@ -146,9 +145,11 @@ class RescueTechnicalChallengeScoreForm(forms.Form):
             )
 
 
-class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, View):
-    """Host/editor score-entry table: every team in the stage's league,
+class RescueTechnicalChallengeScoreView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Score-entry table: every team in the stage's league,
     one editable raw-score field each, saved in a single POST."""
+
+    required_caps = Cap.RESULTS_ENTER
 
     template_name = "rescue/technical_challenge.html"
 
@@ -195,7 +196,7 @@ class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, V
                 abbrev=stage.league.abbrev,
                 pk=stage.pk,
             )
-        return render(request, self.template_name, self._context(stage, teams, form))
+        return render(request, self.template_name, self._context(stage, teams, form), status=400)
 
     def _context(self, stage, teams, form):
         rows = [(team, form[f"score_{team.id}"]) for team in teams]
@@ -203,7 +204,6 @@ class RescueTechnicalChallengeScoreView(EditorRequiredMixin, StageScopedMixin, V
             "tournament": self.tournament,
             "league": stage.league,
             "stage": stage,
-            "teams": teams,
             "form": form,
             "rows": rows,
         }

@@ -204,10 +204,11 @@ class TestEmptyStandingsExplanation:
     def test_host_is_pointed_at_teams_and_fixtures(self, client_for, stage):
         html = body(client_for("host"), stage)
         assert stage_action_url("entry_list", stage) in html
-        # Editors keep scores but cannot edit entries, so the link stays host-only.
-        assert stage_action_url("entry_list", stage) not in body(client_for("editor"), stage)
+        # Scorekeepers keep scores but cannot edit entries, so the link stays with
+        # league.configure.
+        assert stage_action_url("entry_list", stage) not in body(client_for("scorer"), stage)
 
-    def test_unreported_fixtures_link_progress_for_editors(
+    def test_unreported_fixtures_link_progress_for_scorers(
         self, client_for, public_tournament, stage
     ):
         alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
@@ -218,7 +219,7 @@ class TestEmptyStandingsExplanation:
         assert progress not in visitor
         # The zero-row table still lists the entered teams.
         assert "Alpha" in visitor and "Bravo" in visitor
-        assert progress in body(client_for("editor"), stage)
+        assert progress in body(client_for("scorer"), stage)
 
     def test_no_explanation_once_a_result_is_in(self, client, public_tournament, stage):
         completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 0)

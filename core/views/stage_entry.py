@@ -16,9 +16,9 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry, StageRound
-from core.scopes import can_edit_tournament
+from core.roles import Cap
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.views.progress import stage_match_sections, unplaced_count
 
@@ -42,11 +42,11 @@ def _lock_stage_for_write(stage):
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
-def _populate_gate(stage, *, can_edit):
+def _populate_gate(stage, *, can_configure):
     """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
     config = getattr(stage, "soccer_config", None)
     if (
-        not can_edit
+        not can_configure
         or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
         or config is None
         or config.seed_source_stage_id is None
@@ -56,7 +56,8 @@ def _populate_gate(stage, *, can_edit):
     return True, config.seed_source_stage
 
 
-class _EntryPageMixin(HostRequiredMixin, StageScopedMixin):
+class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
     pk_url_kwarg = "eid"
 
     def list_url(self):
@@ -83,8 +84,7 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        can_edit = can_edit_tournament(self.request.user, self.tournament)
-        ctx["can_edit"] = can_edit
+        can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
@@ -92,7 +92,7 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx["unplaced_count"] = unplaced_count(matches)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
-            self.stage, can_edit=can_edit
+            self.stage, can_configure=can_configure
         )
         return ctx
 

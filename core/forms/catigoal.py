@@ -1,11 +1,10 @@
 from django import forms
 from django_countries import countries
 
-from core.forms import TIMEZONE_CHOICES, admin_region_choices
-from core.scopes import can_create_tournament_in_region
+from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
 
 
-class CatigoalImportForm(forms.Form):
+class CatigoalImportForm(RegionPickerMixin, forms.Form):
     """Region picker limited to regions the user administers; clean_region re-verifies."""
 
     slug = forms.CharField(
@@ -43,14 +42,3 @@ class CatigoalImportForm(forms.Form):
     replace_imported = forms.BooleanField(
         required=False, label="Allow merging into a tournament that has non-CatiGoal matches"
     )
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._user = user
-        self.fields["region"].choices = admin_region_choices(user)
-
-    def clean_region(self):
-        region = self.cleaned_data["region"]
-        if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
-        return region

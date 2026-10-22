@@ -7,10 +7,28 @@ read view). Mirrors the source CMS's ``Team.document.token``, which is
 
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.views.generic import View
 
+from core.mixins import CapabilityRequiredMixin
 from core.models import Team, Tournament
+from core.roles import Cap, Sport
+from core.scopes import can
 from rescue.models import RescueTeamProfile
+
+
+class TeamServicesRequiredMixin(CapabilityRequiredMixin):
+    """Staff pages for cabinet, reservations and surveys: hosts and the rescue committee.
+
+    ``Cap.RESCUE_TEAM_SERVICES`` is checked anywhere in the rescue sport; pages that
+    show or change one league's data narrow it with ``can_use_league``.
+    """
+
+    required_caps = Cap.RESCUE_TEAM_SERVICES
+    capability_sport = Sport.RESCUE
+
+    def can_use_league(self, league):
+        return Cap.RESCUE_TEAM_SERVICES in self.staff.caps(league)
 
 
 def get_or_create_team_profile(team):
@@ -26,8 +44,6 @@ def get_or_create_team_profile(team):
 def team_portal_url(request, team):
     """Absolute portal-home URL for ``team``, for host-facing "copy link"
     buttons. Creates the profile on first use."""
-    from django.urls import reverse
-
     profile = get_or_create_team_profile(team)
     path = reverse(
         "rescue:team_portal_home",
@@ -62,6 +78,12 @@ class TeamPortalMixin:
         except RescueTeamProfile.DoesNotExist:
             raise Http404 from None
         return super().dispatch(request, *args, **kwargs)
+
+    def staff_can(self, cap):
+        """Whether the signed-in caller holds ``cap`` in the team's league. Such staff
+        revisiting a team's portal link bypass the deadline/enabled gates that apply
+        to the team itself; everyone else stays token-gated."""
+        return can(self.request.user, self.tournament, cap, league=self.team.league)
 
 
 class TeamPortalHomeView(TeamPortalMixin, View):

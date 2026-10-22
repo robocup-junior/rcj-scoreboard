@@ -31,7 +31,7 @@ def _url(name, league, stage=None, abbrev=None):
 @pytest.mark.parametrize("name", ["stage_create", "stage_edit", "stage_delete"])
 def test_host_only_pages(client_for, public_tournament, stage, name):
     url = _url(name, stage.league, None if name == "stage_create" else stage)
-    assert_access(client_for, url, anon="login", viewer=403, editor=403, host=200)
+    assert_access(client_for, url, anon="login", viewer=403, scorer=403, host=200)
 
 
 def test_create_404s_for_a_league_of_another_tournament(host_client, tournament):
@@ -85,7 +85,7 @@ def test_create_writes_stage_and_soccer_config(host_client, league):
 def test_create_without_config_value_re_renders(host_client, league):
     url = _url("stage_create", league)
     response = host_client.post(url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert not league.stages.exists()
     assert not SoccerStageConfig.objects.exists()
 
@@ -211,7 +211,7 @@ def test_next_stage_round_robin_is_an_unseeded_draft(host_client, played):
 
 def test_next_stage_invalid_form_re_renders_without_creating(host_client, played):
     response = host_client.post(_next_url(played), {"name": "Finals", "stage_type": "single_elim"})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert played.league.stages.count() == 1
 
 

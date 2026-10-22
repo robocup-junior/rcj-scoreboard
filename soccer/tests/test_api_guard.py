@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.tests.factories import MatchFactory
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -29,7 +29,7 @@ def _fresh_rate_limits():
 
 @pytest.fixture
 def raw_token():
-    _token, raw, _ = mint_editor_token(MatchFactory())
+    _token, raw, _ = mint_scorer_token(MatchFactory())
     return raw
 
 

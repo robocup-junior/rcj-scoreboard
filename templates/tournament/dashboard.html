@@ -21,7 +21,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if can_enter_results %}
+{% if nav_can_enter_results %}
   <div class="mb-3">
     <a class="btn btn-primary"
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">

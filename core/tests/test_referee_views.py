@@ -95,8 +95,8 @@ def test_read_views_follow_tournament_visibility(client, tournament, name):
 def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
     kwargs = {"referee": {"pk": referee.pk}, "window": {"pk": referee.pk, "aid": window.pk}}
     url = _url(name, tour, **kwargs.get(kind, {}))
-    assert_access(client_for, url, anon="login", editor=403, host=200)
-    assert_access(client_for, url, method="post", data=_window_data(tour), editor=403)
+    assert_access(client_for, url, anon="login", scorer=403, host=200)
+    assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
     if name in ("referee_edit", "referee_delete"):
         assert b"Lovelace" in client_for("host").get(url).content
@@ -159,7 +159,7 @@ def test_edit_refuses_to_strand_an_assigned_referee(
         data.update(leagues=[assigned_league.pk])
         del data["active"]
     response = host_client.post(_url("referee_edit", tour, pk=referee.pk), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     referee.refresh_from_db()
     assert referee.active is True
     assert RefereeLeagueEligibility.objects.filter(referee=referee, league=assigned_league).exists()
@@ -234,7 +234,7 @@ def test_availability_create_outside_range_rerenders(host_client, tour, referee)
     response = host_client.post(
         _url("referee_availability_create", tour, pk=referee.pk), _window_data(tour, date=outside)
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert referee.availability.count() == 0
     errors = response.context["form"].errors.values()
     assert any("date range" in " ".join(errs) for errs in errors)
@@ -286,7 +286,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
 
 
 @pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+    "role, sees", [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
 )
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
@@ -296,6 +296,20 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     assert (">Availability<" in detail) is sees
     assert (">Windows<" in listing) is sees
     assert "Lovelace" in detail and "Lovelace" in listing
+
+
+@pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.scorekeeper", False)])
+def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tour, role=role)
+    client.force_login(user)
+    detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    listing = client.get(_url("referee_list", tour)).content.decode()
+    assert ("09:00" in detail) is sees
+    assert (">Windows<" in listing) is sees
 
 
 def test_referee_sees_own_availability(client, tour, referee, window):

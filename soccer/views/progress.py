@@ -1,10 +1,10 @@
-"""Editor-facing stage progress board: which matches are done, grouped by round or group."""
+"""Stage progress board: which matches are done, grouped by round or group."""
 
 from django.views.generic import TemplateView
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
-from core.scopes import can_edit_tournament
+from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.views.swiss import build_next_round_plan
@@ -104,21 +104,21 @@ def unplaced_count(matches) -> int:
     return sum(1 for m in matches if _is_unplaced(m))
 
 
-class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
+class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
+    required_caps = Cap.SCHEDULE_VIEW
 
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
         matches, sections = stage_match_sections(stage)
-        is_host = can_edit_tournament(self.request.user, self.tournament)
+        can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         return super().get_context_data(
             run_state=state,
             reported_count=state.total - state.blocking_count,
             sections=sections,
             unscheduled_count=unplaced_count(matches),
-            is_host=is_host,
-            # Only read by the no-fixtures empty state, which picks the host's next step.
+            # Only read by the no-fixtures empty state, which picks the next setup step.
             active_entry_count=(
                 stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
                 if state.total == 0
@@ -126,9 +126,9 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
             ),
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(
-                is_host
+                can_schedule
                 and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_generate
+                and build_next_round_plan(stage).can_run
             ),
             **kwargs,
         )

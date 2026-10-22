@@ -24,7 +24,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-  {% if unscheduled_count and is_host %}
+  {% if unscheduled_count and "schedule.edit" in caps %}
     <div class="alert alert-info" role="status">
       {{ unscheduled_count }} match{{ unscheduled_count|pluralize:"es" }} {{ unscheduled_count|pluralize:"is,are" }} not yet scheduled.
       <a href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
@@ -41,18 +41,18 @@
           {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
         </div>
       </div>
-    {% elif not is_host %}
-      <div class="panel-empty">No fixtures yet for this stage.</div>
-    {% elif active_entry_count %}
+    {% elif active_entry_count and "schedule.edit" in caps %}
       <div class="panel-empty">
         {{ active_entry_count }} team{{ active_entry_count|pluralize }} entered, no fixtures yet.
         <a href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate fixtures</a>
       </div>
-    {% else %}
+    {% elif not active_entry_count and "league.configure" in caps %}
       <div class="panel-empty">
         No teams entered in this stage yet.
         <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add teams</a>
       </div>
+    {% else %}
+      <div class="panel-empty">No fixtures yet for this stage.</div>
     {% endif %}
 
     {% for title, rows in sections %}

@@ -44,7 +44,7 @@ def copy_region_slugs(apps, schema_editor):
         mapping[old_region.pk] = new_slug
     if unknown:
         raise RuntimeError(
-            "Migration core.0025 cannot map these regions to a slug in core/regions.py: "
+            "Migration core.0027 cannot map these regions to a slug in core/regions.py: "
             + ", ".join(unknown)
             + ". Add them to RCJ_REGIONS, or move their tournaments and admin grants to a "
             "known region, then run the migration again."
@@ -67,7 +67,7 @@ def copy_region_slugs(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0024_rename_venue_to_field"),
+        ("core", "0026_remove_editor_membership"),
     ]
 
     operations = [

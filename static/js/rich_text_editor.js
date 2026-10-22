@@ -196,7 +196,6 @@
     textarea.style.display = "none";
 
     var editorEl = document.createElement("div");
-    if (textarea.dataset.placeholder) editorEl.setAttribute("data-placeholder", textarea.dataset.placeholder);
     wrapper.appendChild(editorEl);
 
     var uploadUrl = textarea.dataset.imageUploadUrl;

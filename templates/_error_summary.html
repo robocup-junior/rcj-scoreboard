@@ -1,0 +1,19 @@
+{% comment %}
+  "Not saved" banner for a failed POST. Lists ``form``'s non-field errors,
+  then each invalid field linked to its input, then any loose
+  ``summary_errors`` strings from hand-built views. Renders nothing when there are none.
+  static/js/error_summary.js focuses it on load so the failure is seen.
+{% endcomment %}
+{% if form.errors or summary_errors %}
+  <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
+    <h2 class="h6 alert-heading mb-1">Not saved</h2>
+    <p class="mb-1">Fix the problems below and save again.</p>
+    <ul class="mb-0">
+      {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}
+      {% for field in form %}{% for err in field.errors %}
+        <li>{% if field.is_hidden %}{{ err }}{% else %}<a href="#{{ field.id_for_label|default:field.auto_id }}" class="alert-link">{{ field.label }}</a>: {{ err }}{% endif %}</li>
+      {% endfor %}{% endfor %}
+      {% for err in summary_errors %}<li>{{ err }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}

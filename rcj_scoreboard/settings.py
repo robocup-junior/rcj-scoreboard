@@ -33,6 +33,9 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    # Above staticfiles so runserver defers to WhiteNoise, which marks dev assets
+    # max-age=0: browsers revalidate on every load instead of running a stale script.
+    "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "django.forms",  # FORM_RENDERER resolves form templates through app loading
     "django_countries",
@@ -235,6 +238,3 @@ if not DEBUG:
     )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
     SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
-else:
-    SESSION_COOKIE_SECURE = False
-    CSRF_COOKIE_SECURE = False

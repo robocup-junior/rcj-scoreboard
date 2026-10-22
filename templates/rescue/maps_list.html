@@ -14,7 +14,7 @@
 {% block tournament_heading %}{{ stage.name }} &middot; Maps{% endblock %}
 
 {% block tournament_content %}
-{% if can_edit %}
+{% include "_error_summary.html" with form=create_form %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Create a new map</div>
@@ -27,14 +27,18 @@
     <button type="submit" class="btn btn-primary">Create &amp; open editor</button>
   </form>
 </div>
-{% endif %}
 
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Maps <span class="muted">&middot; {{ maps|length }}</span></div>
-    {% if maps %}
-      <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
-    {% endif %}
+    <div class="d-flex gap-2">
+      {% if ready_count %}
+        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
+      {% endif %}
+      {% if ready_count < maps|length %}
+        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}?drafts=1">PDF with drafts</a>
+      {% endif %}
+    </div>
   </div>
   {% if maps %}
     <div class="table-wrap">
@@ -52,12 +56,10 @@
               <td>{{ map.run_count }}</td>
               <td class="stack-actions" style="text-align:right">
                 <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Edit</a>
-                {% if can_edit %}
-                  <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                  </form>
-                {% endif %}
+                <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
               </td>
             </tr>
           {% endfor %}
