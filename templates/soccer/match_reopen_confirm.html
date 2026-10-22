@@ -2,6 +2,12 @@
 
 {% block title %}Reopen {{ match.code }} — {{ tournament.name }}{% endblock %}
 
+{% block topbar_crumbs %}
+  {% include "_crumbs.html" %}
+  <span class="sep">/</span>
+  <span class="cur">Reopen {{ match.code }}</span>
+{% endblock %}
+
 {% block content %}
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}

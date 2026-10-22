@@ -116,7 +116,7 @@ SPORTS: tuple[Sport, ...] = (
                 "📝",
                 "The results desk for every soccer match.",
                 "soccer:results_entry",
-                ("soccer:results_entry", "soccer:dashboard_jump_to_match"),
+                ("soccer:results_entry", "soccer:dashboard_jump_to_match", "soccer:match_"),
                 Cap.RESULTS_ENTER,
             ),
             Tool(

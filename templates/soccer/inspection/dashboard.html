@@ -3,7 +3,7 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+  <span class="cur">Inspection</span>
 {% endblock %}
 
 {% block tournament_heading %}

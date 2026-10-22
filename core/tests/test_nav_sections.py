@@ -2,7 +2,7 @@ import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
-from core.tests.factories import VolunteerFactory
+from core.tests.factories import LeagueFactory, StageFactory, VolunteerFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
         ("soccer:stage_progress", "leagues"),
         ("soccer:stage_standings", "leagues"),
         ("soccer:advance_preview", "leagues"),
-        ("soccer:match_edit", "leagues"),
+        ("soccer:match_edit", "results"),
         ("tournament:team_list_all", "teams"),
         ("tournament:team_import", "teams"),
         ("tournament:referee_list", "referees"),
@@ -114,3 +114,39 @@ def test_a_section_without_a_slug_only_landing_page_is_plain_text(host_client, t
     response = host_client.get(url)
     assert response.status_code in (200, 404)  # 404 when the league has no inspection profile
     assert resolve_section("soccer:inspection_dashboard").landing is None
+
+
+def _trail(client, url) -> list[str]:
+    """The crumb labels after "Home / <tournament>"."""
+    import re
+
+    labels = re.findall(r">([^<>]+)</(?:a|span)>", _crumbs(client.get(url)))
+    return [label.strip() for label in labels if label.strip() != "/"][2:]
+
+
+def test_rescue_tool_pages_name_rescue_once(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
+    assert _trail(host_client, url) == ["Rescue", "Rounds"]
+
+
+def test_a_stage_page_trail_follows_the_sidebar(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    stage = StageFactory(league=league, name="Main", league_app="rescue", stage_type="line")
+    kwargs = {"slug": tournament.slug, "abbrev": "RL", "pk": stage.pk}
+    assert _trail(host_client, reverse("rescue:stage_runs", kwargs=kwargs)) == [
+        "Rescue",
+        "RL",
+        "Main",
+        "Runs",
+    ]
+
+
+def test_results_desk_sits_under_soccer_and_leaves_rescue_pages(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    desk = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    assert _trail(host_client, desk) == ["Soccer", "Enter results"]
+    rescue_page = host_client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
+    assert "topbar-enter-results" not in rescue_page.content.decode()
+    soccer_page = host_client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
+    assert "topbar-enter-results" in soccer_page.content.decode()

@@ -1,12 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load tz %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <span class="cur">Surveys</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% endblock %}
 
 {% block tournament_heading %}Surveys{% endblock %}
 

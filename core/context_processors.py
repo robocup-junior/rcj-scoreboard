@@ -12,6 +12,7 @@ from django.db.models import Count, Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
+from core import crumbs
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
 from core.nav_sections import resolve_section
 from core.roles import Cap
@@ -39,9 +40,10 @@ _EMPTY_NAV = {
     "nav_my_reviews_url": None,
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
-    "nav_section_label": None,
-    "nav_section_url": None,
-    "nav_section_is_landing": False,
+    # The topbar trail after the tournament (core.crumbs.Crumb).
+    "nav_crumbs": [],
+    # The soccer results desk in the topbar: never on a rescue page.
+    "nav_show_results_desk": False,
 }
 
 
@@ -136,6 +138,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
     }
+    ctx["_league_caps"] = snapshot.caps
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():
@@ -153,15 +156,21 @@ def nav(request):
     section = resolve_section(getattr(match, "view_name", None))
     if section is not None:
         ctx["nav_section_key"] = section.key
-        ctx["nav_section_label"] = section.label
-        ctx["nav_section_url"] = section.landing
-        ctx["nav_section_is_landing"] = match.view_name == section.landing
-    if user is None or not user.is_authenticated:
-        return ctx
-    is_region_admin = RegionAdmin.objects.filter(user=user).exists()
-    ctx.update(_account_context(user, is_region_admin))
+    if user is not None and user.is_authenticated:
+        is_region_admin = RegionAdmin.objects.filter(user=user).exists()
+        ctx.update(_account_context(user, is_region_admin))
+        if slug is not None:
+            ctx.update(
+                _tournament_context(user, slug, is_region_admin, match, ctx["nav_section_key"])
+            )
+    league_caps = ctx.get("_league_caps", lambda league: frozenset())
     if slug is not None:
-        ctx.update(_tournament_context(user, slug, is_region_admin, match, ctx["nav_section_key"]))
+        # Signed in, the sidebar's leagues are loaded already: the trail reuses them.
+        leagues = ctx["nav_tournament_leagues"] if "_league_caps" in ctx else None
+        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league_caps, leagues)
+        sport = crumbs.page_sport(match, section, leagues)
+        ctx["nav_show_results_desk"] = ctx["nav_can_enter_results"] and sport != League.Type.RESCUE
+    ctx.pop("_league_caps", None)
     return ctx
 
 

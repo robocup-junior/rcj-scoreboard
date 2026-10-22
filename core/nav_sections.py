@@ -70,7 +70,8 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("soccer:stage_", _LEAGUES),
     ("soccer:league_", _LEAGUES),
     ("soccer:advance_", _LEAGUES),
-    ("soccer:match_", _LEAGUES),
+    # A match page is the results desk's form for one match.
+    ("soccer:match_", _RESULTS),
     ("soccer:next_matches", _LEAGUES),
 )
 

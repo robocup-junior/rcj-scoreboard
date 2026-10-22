@@ -194,6 +194,15 @@ A sport's Volunteers page is the volunteer list fixed to that league type
 `volunteers.manage` in that sport (its committee). It shows and saves only that
 sport's and the general roles; the volunteer keeps the rest.
 
+**Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
+so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
+<league> / <stage>`, each part only where the page sits in it; pages outside a
+sport show their section (`Mail`, `Teams`, …). A template's
+`topbar_crumbs_extra` adds only what lies below that (`Runs`, `Edit`, a map
+name); never repeat the sport, tool, league or stage there. The topbar's
+Enter results button and match jump box are soccer-only and stay off rescue
+pages.
+
 ---
 
 ## 4. Buttons

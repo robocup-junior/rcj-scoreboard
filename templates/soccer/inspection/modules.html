@@ -1,10 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load static %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Modules</span>
-{% endblock %}
+{% block topbar_crumbs_extra %}{% endblock %}
 
 {% block tournament_heading %}
   Modules <span class="muted">· {{ modules|length }}</span>
