@@ -268,3 +268,11 @@ def test_review_config_judge_forbidden_post(client):
     )
     assert resp.status_code == 403
     assert not RescueReviewBlock.objects.filter(league=league).exists()
+
+
+def test_review_config_anonymous_get_denied(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+
+    resp = client.get(_review_config_url(tournament, league))
+    assert resp.status_code == 404

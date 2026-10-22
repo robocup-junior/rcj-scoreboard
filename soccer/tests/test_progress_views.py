@@ -75,6 +75,10 @@ def test_access_on_private_tournament(client_for, stage):
     assert_access(client_for, progress_url(stage), anon=404, viewer=403, scorer=200, host=200)
 
 
+def test_access_on_public_tournament(client_for, public_tournament, stage):
+    assert_access(client_for, progress_url(stage), anon="login", viewer=403)
+
+
 def test_stage_under_another_league_404s(scorer_client, tournament, stage):
     other = LeagueFactory(tournament=tournament)
     url = reverse(
@@ -136,8 +140,10 @@ def test_single_elim_sections_follow_bracket_order(scorer_client, league):
     ("code", "label"),
     [
         ("SOC#2:F", "Final"),
+        ("SOC#2:3RD", "Third place"),
         ("SOC#2:SF2", "Semi-finals"),
         ("SOC#2:QF4", "Quarter-finals"),
+        ("SOC#2:R32:5", "Round of 32"),
         ("SOC#2:X", "X"),
         ("NOCOLON", "NOCOLON"),
     ],

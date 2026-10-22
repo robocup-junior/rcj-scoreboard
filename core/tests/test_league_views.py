@@ -103,6 +103,10 @@ def test_committee_edits_but_cannot_delete_a_league(client, public_tournament, l
     assert delete not in detail
 
 
+def test_private_tournament_create_404s_for_anon(client, tournament):
+    assert client.get(_create_url(tournament)).status_code == 404
+
+
 # --- create / edit ---------------------------------------------------------
 
 
@@ -135,6 +139,10 @@ def test_create_rescue_league_requires_subleague(host_client, tournament):
 @pytest.mark.parametrize(
     "subleague, main_type",
     [
+        ("line", "line"),
+        ("line_entry", "line"),
+        ("maze", "maze"),
+        ("maze_entry", "maze"),
         ("simulation", "simulation"),
     ],
 )
@@ -155,6 +163,14 @@ def test_create_rescue_league_provisions_main_and_tc_stages(
 def test_create_soccer_league_provisions_no_stages(host_client, tournament):
     host_client.post(_create_url(tournament), _soccer(name="Infrared", abbrev="IR"))
     assert not tournament.leagues.get(abbrev="IR").stages.exists()
+
+
+def test_edit_renames_league(host_client, league):
+    url = _league_url("league_edit", league)
+    response = host_client.post(url, _soccer(name="Infrared (renamed)", abbrev="IRR"))
+    assert response.status_code == 302
+    league.refresh_from_db()
+    assert (league.name, league.abbrev) == ("Infrared (renamed)", "IRR")
 
 
 def test_edit_duplicate_abbrev_re_renders(host_client, league):

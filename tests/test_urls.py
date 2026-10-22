@@ -116,7 +116,7 @@ EXPECTED_GATES = {
         "rescue:survey_edit",
         "rescue:survey_list",
     },
-    "CapabilityRequiredMixin(RESULTS_CORRECT)": {
+    "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
     },
@@ -129,8 +129,10 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
         "soccer:dashboard_jump_to_match",
-        "soccer:match_result_json",
         "soccer:results_entry",
+    },
+    "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchResultJSONView)": {
+        "soccer:match_result_json",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
         "soccer:advance_confirm",
@@ -194,6 +196,8 @@ EXPECTED_GATES = {
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+    },
+    "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
     },
@@ -282,20 +286,33 @@ def _cap_name(cap):
     return getattr(cap, "name", str(cap))
 
 
+def _overrides(view):
+    """View-specific access hooks, so deleting one changes the label."""
+    out = []
+    for hook in ("has_required_role", "capability_league"):
+        owner = next((k for k in view.__mro__ if hook in vars(k)), None)
+        if owner is not None and owner not in GATES and owner.__module__ != mixins.__name__:
+            out.append(f"{hook}={owner.__name__}")
+    return out
+
+
 def _gate(callback):
     view = getattr(callback, "view_class", None)
     gate = next((g for g in GATES if g in getattr(view, "__mro__", ())), None)
     if gate is None:
         return "ungated"
-    if gate is not mixins.CapabilityRequiredMixin:
-        return gate.__name__
-    caps = view.required_caps
-    if isinstance(caps, dict):
-        caps = ", ".join(f"{method}={_cap_name(cap)}" for method, cap in sorted(caps.items()))
-    else:
-        caps = _cap_name(caps)
-    sport = getattr(view, "capability_sport", None)
-    return f"{gate.__name__}({caps}" + (f"; sport={sport}" if sport else "") + ")"
+    parts = []
+    if gate is mixins.CapabilityRequiredMixin:
+        caps = view.required_caps
+        if isinstance(caps, dict):
+            caps = ", ".join(f"{method}={_cap_name(cap)}" for method, cap in sorted(caps.items()))
+        else:
+            caps = _cap_name(caps)
+        parts.append(caps)
+        if sport := getattr(view, "capability_sport", None):
+            parts.append(f"sport={sport}")
+    parts += _overrides(view)
+    return f"{gate.__name__}({'; '.join(parts)})" if parts else gate.__name__
 
 
 def test_every_route_has_the_expected_access_gate():

@@ -265,6 +265,10 @@ class TestLeagueDetailCta:
         assert "advance/preview/" not in html
         assert "Advance unavailable" in html
 
+    def test_last_stage_has_no_cta(self, host_client, league):
+        StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
+        assert "advance/preview/" not in self._html(host_client, league)
+
     @pytest.mark.parametrize("role", ["scorer", "viewer"])
     def test_hidden_from_non_hosts(self, client_for, public_tournament, advanceable, league, role):
         advanceable()

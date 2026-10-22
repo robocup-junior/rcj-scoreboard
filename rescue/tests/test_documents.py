@@ -312,6 +312,19 @@ def test_config_save_rejects_invalid_blocks_at_model_layer():
 # ---------------------------------------------------------------------------
 
 
+def test_host_get_creates_config_lazily_with_defaults(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    assert not RescueDocumentConfig.objects.filter(league=league).exists()
+
+    resp = client.get(_config_url(tournament, league))
+    assert resp.status_code == 200
+    config = RescueDocumentConfig.objects.get(league=league)
+    assert config.enabled is False
+    assert config.blocks == []
+
+
 def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
     """The v1 raw-JSON-only editor was replaced with a visual block/
     question builder (add/remove/reorder, per-type fields) that still
@@ -902,6 +915,20 @@ def test_post_past_deadline_rejected_for_team(client):
     assert document.answers == {}
 
 
+def test_post_past_deadline_allowed_for_host(client):
+    tournament, team, profile = _setup(
+        REQUIRED_TEXT_QUESTION, document_kwargs={"deadline": timezone.now() - timedelta(days=1)}
+    )
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
+    )
+    assert resp.status_code == 200
+    document = RescueTeamDocument.objects.get(profile=profile)
+    assert document.answers["q_text"] == "short"
+
+
 # ---------------------------------------------------------------------------
 # Team portal: inline rich-text image upload
 # (RescueDocumentAnswerImageUploadView)
@@ -1074,6 +1101,23 @@ def test_upload_image_rejected_when_document_not_editable_for_team(client, setti
     assert not RescueDocumentAnswerImage.objects.exists()
 
 
+def test_upload_image_host_can_upload_when_not_editable_for_team(client, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION, document_kwargs={"enabled": False})
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    resp = client.post(
+        _upload_image_url(tournament, team, profile.access_token),
+        {"question_id": "q_text", "file": _png_upload()},
+    )
+
+    assert resp.status_code == 200
+    document = RescueTeamDocument.objects.get(profile=profile)
+    assert RescueDocumentAnswerImage.objects.filter(
+        document=document, question_id="q_text"
+    ).exists()
+
+
 def test_upload_image_404_when_config_missing_or_disabled(client, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     tournament = TournamentFactory(is_public=False)
@@ -1146,6 +1190,13 @@ def test_admin_hub_judge_forbidden(client):
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 403
+
+
+def test_admin_hub_anonymous_get_denied(client):
+    tournament = TournamentFactory(is_public=False)
+
+    resp = client.get(_admin_hub_url(tournament))
+    assert resp.status_code == 404
 
 
 def test_admin_hub_empty_tournament_has_no_rows(client):

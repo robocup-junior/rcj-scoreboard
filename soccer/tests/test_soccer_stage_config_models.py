@@ -24,12 +24,14 @@ from soccer.tests.factories import SoccerStageConfigFactory
 RR, SWISS, SE = STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM
 
 
-@pytest.mark.parametrize(("n", "expected"), [(2, 1)])
+@pytest.mark.parametrize(
+    ("n", "expected"), [(2, 1), (3, 3), (4, 3), (5, 5), (6, 5), (7, 7), (28, 27)]
+)
 def test_max_rounds_for(n, expected):
     assert max_rounds_for(n) == expected
 
 
-@pytest.mark.parametrize("n", [1])
+@pytest.mark.parametrize("n", [-1, 0, 1])
 def test_max_rounds_for_rejects_fewer_than_two_teams(n):
     with pytest.raises(ValueError):
         max_rounds_for(n)
@@ -49,7 +51,10 @@ def _errors(stage, *, entries=0, **fields):
 @pytest.mark.parametrize(
     ("stage_type", "fields", "entries"),
     [
+        (RR, {"rr_legs": 1}, 0),
+        (RR, {"rr_legs": 2}, 0),
         (SE, {"se_bracket_size": 2}, 0),
+        (SE, {"se_bracket_size": 64}, 0),
         (SWISS, {"swiss_rounds": 1}, 2),  # max_rounds_for boundaries
         (SWISS, {"swiss_rounds": 3}, 4),
         (SWISS, {"swiss_rounds": 5}, 5),
@@ -112,7 +117,9 @@ def _seed_source(kind, target):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("kind", ["itself", "sibling_league", "later_stage", "non_soccer"])
+@pytest.mark.parametrize(
+    "kind", ["itself", "other_tournament", "sibling_league", "later_stage", "non_soccer"]
+)
 def test_clean_rejects_bad_seed_sources(kind):
     target = StageFactory(order=2, stage_type=SE)
     errors = _errors(target, se_bracket_size=4, seed_source_stage=_seed_source(kind, target))
@@ -153,6 +160,13 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
 
 
 @pytest.mark.django_db
+def test_stage_delete_cascades_to_its_config():
+    config = SoccerStageConfigFactory()
+    config.stage.delete()
+    assert not SoccerStageConfig.objects.exists()
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("stage_type", "fields"),
     [
@@ -182,3 +196,9 @@ def test_stage_is_immutable_through_save_but_other_fields_are_editable():
     config.stage = StageFactory(stage_type=RR)
     with pytest.raises(ValueError):
         config.save()
+
+
+@pytest.mark.django_db
+def test_str():
+    config = SoccerStageConfigFactory()
+    assert str(config) == f"Soccer config: {config.stage}"

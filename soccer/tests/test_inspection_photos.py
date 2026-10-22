@@ -112,6 +112,10 @@ class TestUploadAndServe:
         assert _url(team, "robot_photo_image", photo_pk=photo.pk) in page
         assert photo.image.url not in page
 
+    def test_anonymous_cannot_fetch_photo(self, client, team):
+        photo = RobotPhotoFactory(robot__team=team, robot__number=1)
+        assert client.get(_url(team, "robot_photo_image", photo_pk=photo.pk)).status_code == 404
+
     def test_oversize_upload_is_rejected(self, inspector_client, team, monkeypatch):
         monkeypatch.setattr(RobotPhotoForm, "MAX_IMAGE_BYTES", 10)
         resp = inspector_client.post(

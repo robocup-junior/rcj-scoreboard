@@ -60,9 +60,20 @@ def test_row_defaults_and_slots():
         row.typo = 1
 
 
+def test_empty_stage_and_unplayed_entry():
+    assert compute(StageFactory()) == []
+    stage, _ = _stage("A")
+    [row] = compute(stage)
+    assert (row.team.name, row.rank, row.played, row.qualifies) == ("A", 1, 0, False)
+
+
 @pytest.mark.parametrize(
     ("teams", "results", "order", "fallback", "h2h"),
     [
+        pytest.param({}, [("A", "B", 3, 1)], "AB", "", None, id="points"),
+        pytest.param(
+            {}, [("A", "B", 5, 1), ("B", "C", 3, 1), ("C", "A", 2, 0)], "ACB", "", None, id="gd"
+        ),
         pytest.param(
             # A and B tie on (points, GD) against a non-tied bystander; A beat B.
             {},
@@ -111,6 +122,14 @@ def test_row_defaults_and_slots():
             id="h2h-recursion-on-smaller-subtie",
         ),
         pytest.param(
+            {"A": {"start_number": 1}, "B": {"start_number": 2}, "C": {"start_number": 3}},
+            [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
+            "ABC",
+            "BC",
+            {"A": (WIN, 0), "B": (WIN, 0), "C": (WIN, 0)},
+            id="three-cycle-fallback",
+        ),
+        pytest.param(
             # NULL start_number / seed sort last; team id breaks the rest.
             {"A": {"start_number": 5}, "B": {"seed": 1}},
             [("A", "B", 1, 0), ("B", "C", 1, 0), ("C", "A", 1, 0)],
@@ -142,12 +161,32 @@ def test_tiebreak_ladder(teams, results, order, fallback, h2h):
         assert {name: got[name] for name in h2h} == h2h
 
 
+def test_points_only_ranking_folds_every_counter():
+    stage, teams = _stage("A", "B")
+    _play(stage, teams, ("A", "B", 3, 1))
+    rows = _by_name(stage)
+    assert _stats(rows["A"]) == (1, 1, 0, 0, 3, 1, WIN)
+    assert _stats(rows["B"]) == (1, 0, 0, 1, 1, 3, LOSS)
+    assert (rows["A"].goal_diff, rows["B"].goal_diff) == (2, -2)
+
+
 def test_bye_counts_as_a_ten_nil_win():
     stage, teams = _stage("A", "B")
     _bye(stage, teams["A"])
     row = _by_name(stage)["A"]
     assert _stats(row) == (1, 1, 0, 0, 10, 0, WIN)
     assert row.goal_diff == 10
+
+
+def test_byes_are_not_head_to_head():
+    stage, teams = _stage("A", "B", "C", A={"start_number": 1}, B={"start_number": 2})
+    _play(stage, teams, ("A", "C", 0, 0), ("B", "C", 0, 0))
+    _bye(stage, teams["A"], 9000)
+    _bye(stage, teams["B"], 9001)
+    rows = _by_name(stage)
+    assert rows["A"].rank < rows["B"].rank
+    assert rows["A"].h2h_points == rows["B"].h2h_points == 0
+    assert (rows["A"].resolved_by_fallback, rows["B"].resolved_by_fallback) == (False, True)
 
 
 @pytest.mark.parametrize(
@@ -186,6 +225,14 @@ def test_withdrawn_team_stays_in_the_table():
     rows = _by_name(stage)
     assert _stats(rows["A"]) == (2, 2, 0, 0, 3, 0, 2 * WIN)
     assert _stats(rows["B"]) == (2, 0, 0, 2, 0, 3, LOSS)
+
+
+def test_cancelled_match_does_not_count():
+    stage, teams = _stage("A", "B")
+    match = MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"])
+    match.status = Match.Status.CANCELLED
+    match.save()
+    assert {_stats(row) for row in compute(stage)} == {(0,) * 7}
 
 
 def test_group_filter_isolates_entries_and_matches():

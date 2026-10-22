@@ -58,6 +58,21 @@ def match(stage):
     return MatchFactory(stage=stage)
 
 
+def test_url_patterns(tournament, match):
+    assert _grid_url(tournament) == f"/t/{tournament.slug}/matches/enter/"
+    assert _json_url(match).startswith(f"/t/{tournament.slug}/matches/")
+    assert _json_url(match).endswith("/result.json")
+
+
+@pytest.mark.parametrize("target", ["grid", "json"])
+def test_access(client_for, tournament, match, target):
+    url, method = (_grid_url(tournament), "get") if target == "grid" else (_json_url(match), "post")
+    assert_access(client_for, url, method=method, anon=404)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, method=method, anon="login", viewer=403)
+
+
 def test_grid_lists_only_scheduled_rows(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
     Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)

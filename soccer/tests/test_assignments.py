@@ -42,6 +42,12 @@ def test_warnings_flag_unscheduled_match_and_conflicts(match):
     ]
 
 
+def test_assign_succeeds_without_any_window(match, bare_ref):
+    mr = assignments.assign_referee(match, bare_ref, role="main")
+    assert mr.role == "main"
+    assert MatchReferee.objects.filter(match=match, referee=bare_ref).count() == 1
+
+
 def _inactive(match, ref):
     ref.active = False
     return ref

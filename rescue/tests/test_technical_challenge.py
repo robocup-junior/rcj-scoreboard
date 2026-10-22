@@ -143,6 +143,12 @@ def test_league_technical_challenge_scores_cover_every_team():
     }
 
 
+def test_league_technical_challenge_scores_without_any_stage_are_empty():
+    league = _rescue_league(TournamentFactory())
+    TeamFactory(league=league)
+    assert compute_league_technical_challenge_scores(league) == {}
+
+
 # ---------------------------------------------------------------------------
 # RescueTechnicalChallengeScoreView
 # ---------------------------------------------------------------------------

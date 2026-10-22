@@ -12,6 +12,12 @@ def user(db):
 
 
 @pytest.fixture
+def authenticated_client(client, user):
+    client.force_login(user)
+    return client
+
+
+@pytest.fixture
 def admin_user(db):
     from django.contrib.auth import get_user_model
 
@@ -92,6 +98,12 @@ def scorer_client(client, scorer):
 def viewer_client(client, user):
     """Logged in, but no membership anywhere."""
     client.force_login(user)
+    return client
+
+
+@pytest.fixture
+def region_admin_client(client, region_admin):
+    client.force_login(region_admin)
     return client
 
 

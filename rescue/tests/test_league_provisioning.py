@@ -28,6 +28,27 @@ def _rescue_league(**overrides):
     )
 
 
+@pytest.mark.parametrize(
+    "subleague,expected_stage_type",
+    [
+        (Subleague.LINE, "line"),
+        (Subleague.LINE_ENTRY, "line"),
+        (Subleague.MAZE, "maze"),
+        (Subleague.MAZE_ENTRY, "maze"),
+        (Subleague.SIMULATION, "simulation"),
+    ],
+)
+def test_provisions_main_stage_matching_subleague_discipline(subleague, expected_stage_type):
+    league = _rescue_league()
+    provision_rescue_league(league, subleague)
+
+    assert league.rescue_config.subleague == subleague
+    main = league.stages.get(name="Main competition")
+    assert main.stage_type == expected_stage_type
+    assert main.league_app == "rescue"
+    assert main.order == 1
+
+
 def test_provisions_technical_challenge_stage():
     league = _rescue_league()
     provision_rescue_league(league, Subleague.LINE)
@@ -36,6 +57,21 @@ def test_provisions_technical_challenge_stage():
     assert tc.stage_type == "technical_challenge"
     assert tc.league_app == "rescue"
     assert tc.order == 2
+
+
+def test_creates_exactly_two_stages():
+    league = _rescue_league()
+    provision_rescue_league(league, Subleague.MAZE)
+    assert league.stages.count() == 2
+
+
+def test_is_idempotent():
+    """Calling twice (e.g. a defensive retry) must not duplicate rows."""
+    league = _rescue_league()
+    provision_rescue_league(league, Subleague.SIMULATION)
+    provision_rescue_league(league, Subleague.SIMULATION)
+    assert league.stages.count() == 2
+    assert RescueLeagueConfig.objects.filter(league=league).count() == 1
 
 
 def test_refuses_to_change_the_subleague():
@@ -48,7 +84,7 @@ def test_refuses_to_change_the_subleague():
     assert league.stages.get(name="Main competition").stage_type == "line"
 
 
-@pytest.mark.parametrize("league_type", [League.Type.SOCCER])
+@pytest.mark.parametrize("league_type", [League.Type.SOCCER, League.Type.ONSTAGE])
 def test_refuses_non_rescue_league(league_type):
     league = LeagueFactory(league_type=league_type)
     with pytest.raises(ValueError):

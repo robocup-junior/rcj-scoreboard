@@ -248,3 +248,12 @@ def test_maps_pdf_anonymous_public_tournament_sent_to_login(client):
     resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
     assert resp.status_code == 302
     assert resp["Location"].startswith("/accounts/login/")
+
+
+def test_maps_pdf_anonymous_private_tournament_rejected(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    RescueMapFactory(stage=stage, definition=_cms_map_definition())
+
+    resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
+    assert resp.status_code in (302, 403, 404)

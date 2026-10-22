@@ -86,6 +86,17 @@ def _open_url(token):
 # ---------------------------------------------------------------------------
 
 
+def test_render_template_substitutes_known_vars():
+    out = render_template(
+        "Hi ${team_name} from ${league_name}", {"team_name": "Foo", "league_name": "IR"}
+    )
+    assert out == "Hi Foo from IR"
+
+
+def test_render_template_blanks_unknown_vars():
+    assert render_template("Hi ${nope}", {}) == "Hi "
+
+
 def test_render_template_handles_empty_text():
     assert render_template("", {"a": "b"}) == ""
     assert render_template(None, {}) == ""
@@ -94,6 +105,18 @@ def test_render_template_handles_empty_text():
 # ---------------------------------------------------------------------------
 # MailComposeView -- permissions
 # ---------------------------------------------------------------------------
+
+
+def test_compose_anon_redirected_on_public_tournament(client):
+    tournament = TournamentFactory(is_public=True)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 302
+
+
+def test_compose_anon_404_on_private_tournament(client):
+    tournament = TournamentFactory(is_public=False)
+    resp = client.get(_compose_url(tournament))
+    assert resp.status_code == 404
 
 
 def test_compose_scorer_forbidden(client):

@@ -31,9 +31,16 @@ _CLEARED = {
 @pytest.mark.parametrize(
     ("status", "goals", "points", "expected"),
     [
+        (S.SCHEDULED, (None, None), (None, None), None),
+        (S.CANCELLED, (None, None), (None, None), None),
+        (S.COMPLETED, (3, 1), (3, 0), "home"),
+        (S.COMPLETED, (1, 3), (0, 3), "away"),
         (S.COMPLETED, (2, 2), (1, 1), None),  # draws slip in only via bulk paths
+        (S.COMPLETED, (None, None), (None, None), None),
+        (S.FORFEITED, (None, None), (3, 0), "home"),
         (S.FORFEITED, (None, None), (0, 3), "away"),
         (S.FORFEITED, (None, None), (0, 0), None),
+        (S.WITHDRAWN_FORFEIT, (0, 0), (3, 0), "home"),
     ],
 )
 def test_winner_loser(status, goals, points, expected):
@@ -98,6 +105,12 @@ class TestResolve:
             m["SF1"].away_team_id,
             m["SF2"].home_team_id,
         )
+
+    def test_without_bronze_only_the_final_is_written(self):
+        m = _bracket(bronze=False)
+        assert "3RD" not in m
+        report_match(m["SF1"], 3, 1)
+        assert resolve_downstream_placeholders(m["SF1"]) == 1
 
     def test_quarter_finals_fill_semis_but_not_the_final(self):
         m = _bracket(8)

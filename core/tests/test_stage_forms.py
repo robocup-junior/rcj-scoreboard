@@ -27,16 +27,44 @@ def _config_values(stage):
     return config.rr_legs, config.swiss_rounds, config.se_bracket_size
 
 
+def test_fields_exclude_view_owned_columns():
+    form = StageForm()
+    assert list(form.fields) == ["name", "stage_type", "rr_legs", "swiss_rounds", "se_bracket_size"]
+    assert {value for value, _ in form.fields["stage_type"].choices} == {RR, SWISS, SE}
+
+
 @pytest.mark.parametrize(
     ("stage_type", "extra"),
     [
+        (RR, {"rr_legs": 1}),
         (SWISS, {"swiss_rounds": 99}),  # no cap before the stage has entries
+        (SE, {"se_bracket_size": 8}),
+        # Another type's value (even an invalid, JS-hidden one) is ignored.
+        (RR, {"rr_legs": 1, "swiss_rounds": 99}),
         (RR, {"rr_legs": 1, "swiss_rounds": 0}),
     ],
 )
 def test_valid(stage_type, extra):
     form = _form(stage_type, **extra)
     assert form.is_valid(), form.errors
+
+
+@pytest.mark.parametrize(
+    ("stage_type", "extra", "field"),
+    [
+        ("drivetrain", {}, "stage_type"),
+        (RR, {}, "rr_legs"),
+        (SWISS, {}, "swiss_rounds"),
+        (SE, {}, "se_bracket_size"),
+        (SE, {"se_bracket_size": 6}, "se_bracket_size"),
+        (RR, {"rr_legs": 3}, "rr_legs"),
+        (SWISS, {"swiss_rounds": 2_147_483_648}, "swiss_rounds"),  # past the DB column max
+    ],
+)
+def test_invalid(stage_type, extra, field):
+    form = _form(stage_type, **extra)
+    assert not form.is_valid()
+    assert field in form.errors
 
 
 def test_invalid_value_is_not_also_reported_as_required():
@@ -53,6 +81,14 @@ def test_swiss_rounds_capped_by_active_entries(swiss_rounds, valid):
     form = _form(SWISS, instance=stage, swiss_rounds=swiss_rounds)
     assert form.is_valid() is valid
     assert ("swiss_rounds" in form.errors) is not valid
+
+
+def test_save_writes_config_for_the_chosen_type():
+    stage = StageFactory(stage_type=RR)
+    form = _form(RR, instance=stage, rr_legs=2)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert _config_values(stage) == (2, None, None)
 
 
 def test_save_on_type_change_swaps_the_config_field():
