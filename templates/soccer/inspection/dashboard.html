@@ -57,7 +57,14 @@
     </div>
 
     {% if not has_profile %}
-      <div class="panel-empty">No inspection profile configured for this league.</div>
+      <div class="panel-empty">
+        No inspection profile configured for this league.
+        {% if "league.configure" in caps %}
+          <a href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up the inspection profile</a>
+        {% else %}
+          Ask a tournament host to set one up.
+        {% endif %}
+      </div>
     {% endif %}
 
     {% if rows %}

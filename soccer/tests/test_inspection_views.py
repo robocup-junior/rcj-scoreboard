@@ -3,6 +3,7 @@
 import datetime
 import re
 from unittest import mock
+from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -190,6 +191,17 @@ class TestDashboard:
         assert "Upcoming" in future_page
         assert future.isoformat() in future_page
         assert robot_url(team) not in future_page
+
+    @pytest.mark.parametrize("configurer", [True, False])
+    def test_missing_profile_links_configurers_to_set_one_up(
+        self, client_for, inspector_client, league, configurer
+    ):
+        client = client_for("host") if configurer else inspector_client
+        page = html(client.get(league_url("soccer:inspection_dashboard", league)))
+        assert "No inspection profile configured for this league." in page
+        profile_link = f'<a href="{league_url("soccer:inspection_profile", league)}">'
+        assert (profile_link in page) is configurer
+        assert ("Ask a tournament host" in page) is not configurer
 
     def test_marks_each_robots_result_for_the_day(self, inspector_client, profile, team):
         profile.robots_per_team = 3
@@ -683,6 +695,13 @@ class TestPageWiring:
         assert f'data-search="{MAC} comm comm-1 {team.name} #1"' in page
 
         edit = modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk)
+        # Both lists' Edit links round-trip back to the page they sit on, query string
+        # included (the robot page reads ``?date=``).
+        dated_robot = f"{robot_url(team)}?date={tournament_today(tournament).isoformat()}"
+        for listing in (modules_url(tournament), dated_robot):
+            assert f'href="{edit}?next={quote(listing, safe="/")}"' in html(
+                inspector_client.get(listing)
+            )
         page = html(inspector_client.get(edit))
         assert "js/mac_input.js" in page
         assert all(script not in page for script in self.SCANNER)

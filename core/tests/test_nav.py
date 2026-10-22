@@ -37,3 +37,12 @@ def test_url_with_next_tag():
     with_next = template.render(Context({"next_url": "/back/to/autoplace/"}))
     assert with_next == "/t/demo/referees/?next=/back/to/autoplace/"
     assert template.render(Context({"next_url": None})) == "/t/demo/referees/"
+
+
+def test_url_back_here_tag_returns_to_the_current_page():
+    template = Template(
+        "{% load nav_extras %}{% url_back_here 'tournament:referee_list' slug='demo' %}"
+    )
+    request = RequestFactory().get("/t/demo/inspection/", {"date": "2026-06-12"})
+    rendered = template.render(Context({"request": request}))
+    assert rendered == "/t/demo/referees/?next=/t/demo/inspection/%3Fdate%3D2026-06-12"
