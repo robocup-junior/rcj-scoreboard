@@ -222,6 +222,12 @@ def _play_every_round(stage, teams):
         play_round(stage, index, [teams[:2], teams[2:]])
 
 
+def _play_two_of_two_rounds(stage, teams):
+    SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
+    for index in (1, 2):
+        play_round(stage, index, [teams[:2], teams[2:]])
+
+
 def _hand_create_round(stage, teams):
     StageRoundFactory(stage=stage, index=1)
 
@@ -235,7 +241,10 @@ class TestFixLinks:
             (None, "Round 1 has been generated", "tournament:stage_generate_fixtures_confirm",
              False),
             (_leave_round_1_open, "Previous round complete", "soccer:stage_progress", False),
-            (_play_every_round, "Within max rounds", "tournament:stage_edit", True),
+            # At max_rounds_for(4) == 3 the stage form rejects any higher swiss_rounds,
+            # so no link; below the cap, raising swiss_rounds is the fix.
+            (_play_every_round, "Within max rounds", None, False),
+            (_play_two_of_two_rounds, "Within max rounds", "tournament:stage_edit", True),
         ],
     )  # fmt: skip
     def test_failing_row_links_to_its_fix(self, swiss, tweak, label, url_name, loops_back):
@@ -244,6 +253,9 @@ class TestFixLinks:
             tweak(stage, teams)
         row = _row(build_next_round_plan(Stage.objects.get(pk=stage.pk)), label)
         assert row.status == "fail"
+        if url_name is None:
+            assert row.fix_url is None
+            return
         assert row.fix_url.startswith(_url(stage, url_name))
         assert row.fix_label
         back = f"next={quote(_url(stage), safe='')}"
@@ -317,7 +329,9 @@ class TestPostRefusesFailingPreconditions:
         assert resp.status_code == 200
         fails = [p.label for p in resp.context["plan"].preconditions if p.status == "fail"]
         assert fails == ["Within max rounds"]
-        assert "Round 4 exceeds configured max of 3." in resp.content.decode()
+        body = resp.content.decode()
+        assert "already played the most Swiss rounds its current 4 teams allow (3)." in body
+        assert _url(stage, "tournament:stage_edit") not in body
         assert not StageRound.objects.filter(stage=stage, index=4).exists()
 
 

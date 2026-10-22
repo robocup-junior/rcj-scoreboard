@@ -28,7 +28,7 @@ from soccer.fixtures import (
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.models import STAGE_TYPE_SWISS
+from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.views.fixtures import generated_match_count
 
 logger = logging.getLogger(__name__)
@@ -150,12 +150,20 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     )
     _previous_round_check(stage, target, checks)
     if rounds_max is not None:
+        # The stage form rejects swiss_rounds above max_rounds_for(active), so the edit
+        # link only helps below that cap (and the cap needs 2+ active teams to exist).
+        can_raise = active >= 2 and rounds_max < max_rounds_for(active)
         checks.check(
             target <= rounds_max,
             "Within max rounds",
             f"Generating round {target} of {rounds_max}.",
-            f"Round {target} exceeds configured max of {rounds_max}.",
-            **edit_stage_fix(stage, _CONFIRM_URL_NAME),
+            f"Round {target} exceeds configured max of {rounds_max}."
+            if can_raise or active < 2
+            else (
+                f"This stage has already played the most Swiss rounds its current "
+                f"{active} teams allow ({max_rounds_for(active)})."
+            ),
+            **(edit_stage_fix(stage, _CONFIRM_URL_NAME) if can_raise else {}),
         )
     if needs_bye:
         # The bye alert already names the recipient; this row only says one exists.
