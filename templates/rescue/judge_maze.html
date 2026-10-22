@@ -1,0 +1,52 @@
+{% extends "rescue/_judge_base.html" %}
+{% load static %}
+
+{% block judge_form %}
+{{ map_definition|json_script:"map-definition-data" }}
+{{ judge_log|json_script:"judge-log-data" }}
+<div class="panel" data-maze-judge>
+  <div class="panel-body">
+
+    <div class="row g-3 mb-3">
+      <div class="col-md-3">
+        <label class="form-label">Lack-of-Progress (LoP) count</label>
+        <input type="number" min="0" class="form-control" data-lops-input>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Misidentification count</label>
+        <input type="number" min="0" class="form-control" data-misidentification-input>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
+          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the maze)</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap mb-3">
+      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+        <thead>
+          <tr>
+            <th>Tile</th>
+            <th>Terrain</th>
+            <th>Victims</th>
+          </tr>
+        </thead>
+        <tbody data-tiles-body></tbody>
+      </table>
+    </div>
+
+    <form method="post" novalidate data-maze-judge-form>
+      {% csrf_token %}
+      <input type="hidden" name="judge_log_json" data-judge-log-input>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
+        <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block judge_script %}<script src="{% static 'js/rescue_judge_maze.js' %}"></script>{% endblock %}

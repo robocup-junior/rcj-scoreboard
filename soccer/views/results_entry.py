@@ -1,4 +1,4 @@
-"""Results-entry grid: the editor cockpit plus its per-row JSON submit endpoint."""
+"""Results-entry grid: the results desk plus its per-row JSON submit endpoint."""
 
 from __future__ import annotations
 
@@ -9,12 +9,15 @@ from operator import attrgetter
 
 from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.shortcuts import redirect, render
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin
-from soccer.inspection import team_inspection_statuses, tournament_tz
+from core.mixins import CapabilityRequiredMixin
+from core.models import tournament_tz
+from core.nav import safe_next_url
+from core.roles import Cap, Sport
+from core.scopes import leagues_with
+from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -28,38 +31,52 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.views.match_edit import MatchMixin
 
 
 def parse_match_filters(params, tz):
-    """``(values, queryset lookups)`` for league / venue / date; junk dates mean all dates.
+    """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
 
     A date at the edge of the calendar (``9999-12-31``) counts as junk: its day window
     overflows ``datetime``.
     """
     league = params.get("league") or ""
-    venue_raw = params.get("venue") or ""
-    venue_id = int(venue_raw) if venue_raw.isdecimal() else None
+    field_raw = params.get("field") or ""
+    field_id = int(field_raw) if field_raw.isdecimal() else None
     date = None
     lookups = {}
     with suppress(ValueError, OverflowError):
         day = datetime.date.fromisoformat(params.get("date") or "")
-        start = timezone.make_aware(datetime.datetime.combine(day, datetime.time.min), tz)
+        window = day_bounds(day, tz)
         # Both bounds must survive the UTC conversion the database layer does.
-        window = (start, start + datetime.timedelta(days=1))
         for bound in window:
             bound.astimezone(datetime.UTC)
         date = day
         lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = window
     if league:
         lookups["stage__league__abbrev"] = league
-    if venue_id is not None:
-        lookups["venue_id"] = venue_id
-    return {"league": league, "venue_id": venue_id, "date": date}, lookups
+    if field_id is not None:
+        lookups["field_id"] = field_id
+    return {"league": league, "field_id": field_id, "date": date}, lookups
 
 
-class DashboardJumpToMatchView(EditorRequiredMixin, View):
+class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
+    """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
+
+    POST from the grid's jump field, GET from the top-bar box so it works without JS.
+    """
+
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
+
+    def get(self, request, *args, **kwargs):
+        return self._jump(request, request.GET)
+
     def post(self, request, *args, **kwargs):
-        code = (request.POST.get("code") or "").strip()
+        return self._jump(request, request.POST)
+
+    def _jump(self, request, params):
+        code = (params.get("code") or "").strip()
         if not code:
             messages.error(request, "Enter a match code.")
         elif not Match.objects.filter(
@@ -68,22 +85,27 @@ class DashboardJumpToMatchView(EditorRequiredMixin, View):
             messages.error(request, f"No match with code {code!r} in this tournament.")
         else:
             return redirect(self.url("soccer:match_edit", code=code))
-        return redirect(self.url("soccer:results_entry"))
+        return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
-class MatchResultsEntryView(EditorRequiredMixin, View):
+class MatchResultsEntryView(CapabilityRequiredMixin, View):
     """Scheduled matches with inline submit forms; rows with unresolved placeholders are inert."""
+
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
 
     def get(self, request, *args, **kwargs):
         tournament = self.tournament
         tz = tournament_tz(tournament)
+        entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
         scheduled = Match.objects.filter(
-            stage__league__tournament=tournament, status=Match.Status.SCHEDULED
+            stage__league__in=entry_leagues,
+            status=Match.Status.SCHEDULED,
         )
         filters, lookups = parse_match_filters(request.GET, tz)
         rows = list(
             scheduled.filter(**lookups)
-            .select_related("home_team", "away_team", "venue", "stage__league")
+            .select_related("home_team", "away_team", "field", "stage__league")
             .order_by("scheduled_start", "stage__order", "sequence")
         )
         self._annotate_rows(rows, tz)
@@ -104,10 +126,10 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             time_groups=self._time_groups(rows),
             total_count=len(rows),
             remaining_count=sum(1 for m in rows if m.is_submittable),
-            leagues=tournament.leagues.order_by("order", "name"),
-            venues=tournament.venues.order_by("name"),
+            leagues=entry_leagues.order_by("order", "name"),
+            fields=tournament.fields.order_by("name"),
             filter_league=filters["league"],
-            filter_venue=filters["venue_id"],
+            filter_field=filters["field_id"],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
             active_filters=bool(lookups),
             effective_date=filters["date"],
@@ -126,7 +148,7 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
             p.league_id: p
             for p in LeagueInspectionProfile.objects.filter(league__tournament=self.tournament)
         }
-        today = timezone.now().astimezone(tz).date()
+        today = tournament_today(self.tournament)
         pairs, profile_by_team = set(), {}
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
@@ -155,16 +177,18 @@ class MatchResultsEntryView(EditorRequiredMixin, View):
         ]
 
 
-class MatchResultJSONView(EditorRequiredMixin, View):
+class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
     """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
 
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
+
+    def capability_league(self):
+        return self.get_match().stage.league
+
     def post(self, request, *args, **kwargs):
-        match = get_object_or_404(
-            Match.objects.select_related("stage__league__tournament"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
-        edit_url = self.url("soccer:match_edit", code=match.code)
+        match = self.get_match()
+        edit_url = self.edit_url(match)
         if match.status != Match.Status.SCHEDULED:
             return JsonResponse(
                 {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409

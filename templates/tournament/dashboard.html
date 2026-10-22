@@ -22,7 +22,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if can_enter_results %}
+{% if nav_can_enter_results %}
   <div class="mb-3">
     <a class="btn btn-primary"
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">
@@ -59,12 +59,8 @@
       {% endif %}
     </dd>
 
-    <dt>Scoring</dt>
-    <dd class="mono">
-      W={{ tournament.points_win }} · D={{ tournament.points_draw }} · L={{ tournament.points_loss }}
-    </dd>
 
-    <dt>Third place</dt>
+    <dt>Soccer third place</dt>
     <dd>
       {% if tournament.has_third_place_match %}
         <span class="pill ok">enabled</span>

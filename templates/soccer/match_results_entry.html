@@ -3,6 +3,9 @@
 
 {% block title %}Enter results · {{ tournament.name }}{% endblock %}
 
+{# The toolbar below has its own jump field. #}
+{% block topbar_jump %}{% endblock %}
+
 {% block content %}
 <div class="main-head">
   <div>
@@ -33,11 +36,11 @@
     </label>
 
     <label class="mre-toolbar-group">
-      <span class="mre-toolbar-label">Venue</span>
-      <select name="venue" class="form-select form-select-sm" onchange="this.form.submit()">
+      <span class="mre-toolbar-label">Field</span>
+      <select name="field" class="form-select form-select-sm" onchange="this.form.submit()">
         <option value="">All</option>
-        {% for v in venues %}
-          <option value="{{ v.id }}" {% if v.id == filter_venue %}selected{% endif %}>{{ v.name }}</option>
+        {% for v in fields %}
+          <option value="{{ v.id }}" {% if v.id == filter_field %}selected{% endif %}>{{ v.name }}</option>
         {% endfor %}
       </select>
     </label>
@@ -117,7 +120,7 @@
         {% if next_match_day and next_match_day != effective_date %}
           No matches scheduled for {{ effective_date|date:"D j M" }}.
           Next scheduled match day:
-          <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_venue %}&amp;venue={{ filter_venue }}{% endif %}">
+          <a href="?date={{ next_match_day|date:'Y-m-d' }}{% if filter_league %}&amp;league={{ filter_league }}{% endif %}{% if filter_field %}&amp;field={{ filter_field }}{% endif %}">
             {{ next_match_day|date:"D j M Y" }}
           </a>.
         {% else %}

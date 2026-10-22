@@ -9,6 +9,7 @@ from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
 from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
+from core.models import StaffGrant
 from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
@@ -80,24 +81,26 @@ def test_account_role_label(is_superuser, is_region_admin, label):
 
 
 @pytest.mark.parametrize(
-    ("is_superuser", "is_region_admin", "membership", "label"),
+    ("is_superuser", "is_region_admin", "membership", "staff_role", "label"),
     [
-        (False, False, "host", "host"),
-        (False, False, "editor", "editor"),
-        (True, False, "host", "host"),
-        (True, False, None, "site admin"),
-        (False, True, None, "region admin"),
-        (False, False, None, None),
+        (False, False, "host", None, "host"),
+        (False, False, None, "rescue.judge", "Rescue judge"),
+        (True, False, "host", None, "host"),
+        (True, False, None, None, "site admin"),
+        (False, True, None, None, "region admin"),
+        (False, False, None, None, None),
     ],
 )
 def test_tournament_role_label_outranks_account_label(
-    public_tournament, is_superuser, is_region_admin, membership, label
+    public_tournament, is_superuser, is_region_admin, membership, staff_role, label
 ):
     user = UserFactory(is_superuser=is_superuser)
     if is_region_admin:
         RegionAdminFactory(user=user)
     if membership:
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=membership)
+    if staff_role:
+        StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
     assert nav_for(user, dashboard(public_tournament))["role_label"] == label
 
 
@@ -160,7 +163,7 @@ def test_every_namespace_mounted_under_t_slug_is_registered():
     ("role", "expected"),
     [
         ("host", True),
-        ("editor", True),
+        ("scorer", True),
         ("superuser", True),
         ("region_admin", True),
         ("other_region_admin", False),
@@ -169,8 +172,11 @@ def test_every_namespace_mounted_under_t_slug_is_registered():
 )
 def test_nav_can_enter_results(public_tournament, role, expected):
     user = UserFactory(is_superuser=role == "superuser")
-    if role in ("host", "editor"):
+    if role == "host":
         TournamentMembershipFactory(user=user, tournament=public_tournament, role=role)
+    elif role == "scorer":
+        for staff_role in ("rescue.judge", "soccer.scorekeeper"):
+            StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
     elif role == "region_admin":
         RegionAdminFactory(user=user, region=public_tournament.region)
     elif role == "other_region_admin":
@@ -185,8 +191,9 @@ def test_nav_query_count(public_tournament, django_assert_num_queries):
         StageFactory.create_batch(2, league=league)
     user = UserFactory()
     nav_for(user, dashboard(public_tournament))
-    # visible tournaments, region admin, membership, leagues, stages, teams, referee.
-    with django_assert_num_queries(7):
+    # visible tournaments, region admin, membership, leagues, stages, teams, referee,
+    # staff grants (no rescue league here, so no reviewer lookup).
+    with django_assert_num_queries(8):
         ctx = nav_for(user, dashboard(public_tournament))
         for league in ctx["nav_tournament_leagues"]:
             list(league.nav_stages)
@@ -292,7 +299,7 @@ def topbar_html(client, url):
 
 @pytest.mark.parametrize(
     ("role", "shown"),
-    [("host", True), ("editor", True), ("viewer", False), ("anon", False)],
+    [("host", True), ("scorer", True), ("viewer", False), ("anon", False)],
 )
 def test_topbar_enter_results_button(client_for, public_tournament, role, shown):
     slug = {"slug": public_tournament.slug}
@@ -301,9 +308,9 @@ def test_topbar_enter_results_button(client_for, public_tournament, role, shown)
     assert (f'href="{reverse("soccer:results_entry", kwargs=slug)}"' in topbar) is shown
 
 
-def test_topbar_enter_results_button_on_pages_extending_base_directly(editor_client, tournament):
+def test_topbar_enter_results_button_on_pages_extending_base_directly(scorer_client, tournament):
     grid_url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-    topbar = topbar_html(editor_client, grid_url)
+    topbar = topbar_html(scorer_client, grid_url)
     assert TOPBAR_BUTTON in topbar
     assert f'href="{grid_url}"' in topbar
 

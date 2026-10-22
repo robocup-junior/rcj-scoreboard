@@ -80,11 +80,17 @@ up feed changes:
   adopted in place only when the evidence is unambiguous; existing
   stages are never renumbered (match codes embed the stage order).
 
-One operational side effect: a refresh bumps `Match.version` on the
-scheduled fixtures it updates. A referee result posted against the
-pre-refresh version is still accepted as long as only bookkeeping
-fields drifted (see #147/#148); a real conflict (e.g. a team
-reassignment) is still rejected.
+One operational side effect: a refresh bumps `Match.version` only on
+the scheduled fixtures whose fields it actually changes. A row whose
+feed was re-published without a fixture change keeps its version (its
+`external_ref` bookkeeping is written without a bump), so a referee
+result posted against the pre-refresh version is accepted. Against a
+row the refresh did change (e.g. a team reassignment), that result is
+rejected with a 409 conflict like any other stale write (#205, #148).
+The preview's match **Update** count is an upper bound: it counts every
+row CatiGoal re-published, and the committed result reports the rows
+that turned out unchanged as skipped. The bookkeeping-only write leaves
+no audit entry and does not touch `updated_at`.
 
 ## Configuration
 

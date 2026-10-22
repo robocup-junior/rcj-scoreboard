@@ -3,13 +3,14 @@
 import pytest
 from django.urls import reverse
 
-from core.models import Team
+from core.models import StaffGrant, Team
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    UserFactory,
 )
 from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
@@ -38,7 +39,7 @@ def team(league):
 
 
 def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, editor=200)
+    assert_access(client_for, _url("team_list", league), anon=404, viewer=200, scorer=200)
 
 
 def test_list_unknown_league_404s(client_for, league):
@@ -48,7 +49,7 @@ def test_list_unknown_league_404s(client_for, league):
 
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
-    [("anon", False, False), ("editor", True, False), ("host", True, True)],
+    [("anon", False, False), ("scorer", False, False), ("host", True, True)],
 )
 def test_list_gates_member_fields_and_host_chrome(
     client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
@@ -71,7 +72,7 @@ def test_list_is_alphabetical_with_empty_state(client_for, league):
 
 def test_list_all_access_and_content(client_for, league):
     url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
-    assert_access(client_for, url, anon=404, viewer=404, host=200)
+    assert_access(client_for, url, anon=404, viewer=200, host=200)
     assert b"No teams yet" in client_for("host").get(url).content
 
     second = LeagueFactory(tournament=league.tournament, abbrev="LB", name="Second", order=2)
@@ -95,11 +96,36 @@ def test_list_all_public_anon_hides_member_fields(client_for, public_tournament,
     assert b"Parent Name" not in body
 
 
+def test_list_all_gates_members_and_chrome_per_league(client, public_tournament, league, team):
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RS", league_type="rescue")
+    TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    client.force_login(committee)
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client.get(url).content.decode()
+    assert "Parent Name" in body
+    assert "Rescue Mentor" not in body
+    assert _url("team_create", league) in body
+    assert _url("team_create", rescue) not in body
+
+
+def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament, league, team):
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client_for("host").get(url).content.decode()
+    assert _url("team_create", league) in body
+    assert _url("team_import", league) in body
+    assert _url("team_edit", league, pk=team.pk) in body
+    Team.objects.all().delete()
+    assert "Create a league first" in client_for("host").get(url).content.decode()
+    assert "Create a league first" not in client_for("scorer").get(url).content.decode()
+
+
 @pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
 def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
     kwargs = {} if name == "team_create" else {"pk": team.pk}
     assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, editor=403, host=200
+        client_for, _url(name, league, **kwargs), anon="login", viewer=403, scorer=403, host=200
     )
 
 
@@ -122,7 +148,7 @@ def test_create_duplicate_caught_by_validate_unique(host_client, league, team, f
     team.save()
     data = {"name": "Second", "country": "SK", **BLANK, field: value}
     response = host_client.post(_url("team_create", league), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert league.teams.count() == 1
     # Surfaced by validate_unique, not the IntegrityError race fallback.
     errors = " ".join(str(e) for errs in response.context["form"].errors.values() for e in errs)
@@ -138,7 +164,7 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
 
     monkeypatch.setattr(Team, "save", racing_save)
     response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
 
@@ -165,7 +191,7 @@ def test_update_collision_rerenders(host_client, league, team):
     response = host_client.post(
         _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"
 

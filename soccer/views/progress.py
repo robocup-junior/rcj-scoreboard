@@ -1,9 +1,9 @@
-"""Editor-facing stage progress board: which matches are done, grouped by round or group."""
+"""Stage progress board: which matches are done, grouped by round or group."""
 
 from django.views.generic import TemplateView
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
-from core.scopes import can_edit_tournament
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.views.swiss import build_next_round_plan
@@ -74,7 +74,7 @@ def _row(match):
         "status_display": match.get_status_display(),
         "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
         "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
-        "venue_name": match.venue.name if match.venue_id else "",
+        "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": (
@@ -83,19 +83,20 @@ def _row(match):
     }
 
 
-class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
+class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
+    required_caps = Cap.SCHEDULE_VIEW
 
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
         matches = list(
             Match.objects.filter(stage=stage, is_bye=False)
-            .select_related("stage_round", "home_team", "away_team", "venue")
+            .select_related("stage_round", "home_team", "away_team", "field")
             .prefetch_related("match_referees__referee")
             .order_by("sequence", "id")
         )
-        is_host = can_edit_tournament(self.request.user, self.tournament)
+        can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         return super().get_context_data(
             run_state=state,
             reported_count=state.total - state.blocking_count,
@@ -105,12 +106,11 @@ class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
                 for m in matches
                 if m.status == Match.Status.SCHEDULED and m.scheduled_start is None
             ),
-            is_host=is_host,
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(
-                is_host
+                can_schedule
                 and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_generate
+                and build_next_round_plan(stage).can_run
             ),
             **kwargs,
         )

@@ -1,0 +1,92 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ league.abbrev }} {{ stage.name }} · Ranking · {{ tournament.name }}</title>
+    <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
+    <style>
+      /* Standalone print layout -- deliberately no app shell (topbar,
+         sidebar, footer): source of truth is the CMS's own dedicated
+         admin/rankingPrint/<type>_<rule>.pug print views, which are
+         likewise separate documents, not the admin layout with CSS
+         print rules bolted on. */
+      body {
+        background: #fff;
+        margin: 2rem;
+        color: #111;
+      }
+      .print-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        border-bottom: 2px solid #111;
+        padding-bottom: 0.75rem;
+        margin-bottom: 1rem;
+      }
+      .print-header h1 {
+        font-size: 1.5rem;
+        margin: 0;
+      }
+      .print-meta {
+        color: #555;
+        font-size: 0.85rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th, td {
+        border-bottom: 1px solid #ccc;
+        padding: 0.4rem 0.6rem;
+        text-align: left;
+      }
+      th {
+        border-bottom: 2px solid #111;
+      }
+      .no-print {
+        margin-bottom: 1rem;
+      }
+      @media print {
+        .no-print {
+          display: none;
+        }
+        body {
+          margin: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="no-print">
+      <button onclick="window.print()">Print / Save as PDF</button>
+    </div>
+    <div class="print-header">
+      <div>
+        <h1>{{ tournament.name }} &middot; {{ league.abbrev }} {{ stage.name }}</h1>
+        <div class="print-meta">Ranking &middot; {{ mode_label }}, best {{ best_n }}</div>
+      </div>
+      <div class="print-meta">Generated {{ generated_at|date:"Y-m-d H:i" }} UTC</div>
+    </div>
+    {% if rows %}
+      <table>
+        <thead>
+          <tr><th>Rank</th><th>Team</th><th>Score</th><th>Time</th></tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.rank }}</td>
+              <td>{{ row.team.name }}</td>
+              <td>{{ row.final_score|floatformat:2 }}</td>
+              <td>{{ row.total_time_seconds }}s</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No runs with an assigned team yet.</p>
+    {% endif %}
+  </body>
+</html>

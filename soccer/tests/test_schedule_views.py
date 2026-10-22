@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, VenueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.tests.factories import (
     MatchFactory,
@@ -54,7 +54,7 @@ def test_url_pattern(tournament):
 
 def test_public_to_everyone(client_for, public_tournament):
     url = schedule_url(public_tournament)
-    assert_access(client_for, url, anon=200, viewer=200, editor=200, host=200)
+    assert_access(client_for, url, anon=200, viewer=200, scorer=200, host=200)
 
 
 def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
@@ -65,21 +65,21 @@ def test_private_tournament_404s_and_leaks_nothing(client, tournament, stage):
     assert tournament.name.encode() not in response.content
 
 
-def test_private_tournament_visible_to_members(client_for, tournament, stage):
-    MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Members Only"))
-    assert_access(client_for, schedule_url(tournament), anon=404, viewer=404, editor=200)
-    assert "Members Only" in get_html(client_for("host"), schedule_url(tournament))
+def test_private_tournament_visible_to_signed_in_accounts(client_for, tournament, stage):
+    MatchFactory(stage=stage, home_team=TeamFactory(league=stage.league, name="Signed In"))
+    assert_access(client_for, schedule_url(tournament), anon=404, viewer=200, scorer=200)
+    assert "Signed In" in get_html(client_for("viewer"), schedule_url(tournament))
 
 
-def test_row_shows_code_teams_kickoff_venue_referees_and_score(client, auckland, stage):
+def test_row_shows_code_teams_kickoff_field_referees_and_score(client, auckland, stage):
     stage.name = "Group Alpha"
     stage.save(update_fields=["name"])
-    venue = VenueFactory(tournament=auckland, name="Field 07", short_name="F07")
+    field = FieldFactory(tournament=auckland, name="Field 07", short_name="F07")
     match = MatchFactory(
         stage=stage,
         code="IR-7",
         scheduled_start=local(12, 9, 30),
-        venue=venue,
+        field=field,
         home_team=TeamFactory(league=stage.league, name="Home Bots"),
         away_team=TeamFactory(league=stage.league, name="Away Bots"),
     )
@@ -174,11 +174,11 @@ class TestFilters:
     @pytest.fixture
     def matches(self, auckland, stage):
         vis = StageFactory(league=LeagueFactory(tournament=auckland, abbrev="VIS"))
-        f1 = VenueFactory(tournament=auckland, name="Field 01", short_name="F01")
-        f2 = VenueFactory(tournament=auckland, name="Field 02", short_name="F02")
-        MatchFactory(stage=stage, code="IR-D1", scheduled_start=local(12, 9), venue=f1)
-        MatchFactory(stage=stage, code="IR-D2", scheduled_start=local(13, 9), venue=f2)
-        MatchFactory(stage=vis, code="VIS-D1", scheduled_start=local(12, 10), venue=f2)
+        f1 = FieldFactory(tournament=auckland, name="Field 01", short_name="F01")
+        f2 = FieldFactory(tournament=auckland, name="Field 02", short_name="F02")
+        MatchFactory(stage=stage, code="IR-D1", scheduled_start=local(12, 9), field=f1)
+        MatchFactory(stage=stage, code="IR-D2", scheduled_start=local(13, 9), field=f2)
+        MatchFactory(stage=vis, code="VIS-D1", scheduled_start=local(12, 10), field=f2)
         MatchFactory(stage=vis, code="VIS-TBD", scheduled_start=None)
         return {"f1": f1, "f2": f2}
 
@@ -191,8 +191,8 @@ class TestFilters:
     def test_league(self, client, auckland, matches):
         assert self.shown(client, schedule_url(auckland, league="VIS")) == {"VIS-D1", "VIS-TBD"}
 
-    def test_venue(self, client, auckland, matches):
-        url = schedule_url(auckland, venue=matches["f2"].pk)
+    def test_field(self, client, auckland, matches):
+        url = schedule_url(auckland, field=matches["f2"].pk)
         assert self.shown(client, url) == {"IR-D2", "VIS-D1"}
 
     def test_day_uses_tournament_timezone(self, client, auckland, matches):
@@ -200,14 +200,14 @@ class TestFilters:
         assert self.shown(client, url) == {"IR-D1", "VIS-D1"}
 
     def test_combined(self, client, auckland, matches):
-        url = schedule_url(auckland, league="IR", date="2026-06-13", venue=matches["f2"].pk)
+        url = schedule_url(auckland, league="IR", date="2026-06-13", field=matches["f2"].pk)
         assert self.shown(client, url) == {"IR-D2"}
 
     @pytest.mark.parametrize(
         "params",
         [
             {"date": "junk"},
-            {"venue": "x"},
+            {"field": "x"},
             {"date": "all"},
             {"date": "9999-12-31"},
             {"date": "0001-01-01"},
@@ -221,7 +221,7 @@ class TestFilters:
         assert "No matches match these filters." in html
 
     def test_selects_list_options_and_mark_the_active_ones(self, client, auckland, matches):
-        url = schedule_url(auckland, league="VIS", date="2026-06-13", venue=matches["f1"].pk)
+        url = schedule_url(auckland, league="VIS", date="2026-06-13", field=matches["f1"].pk)
         html = get_html(client, url)
         assert re.search(r'<option value="VIS"\s+selected>', html)
         assert re.search(r'<option value="2026-06-13"\s+selected>', html)
@@ -258,9 +258,9 @@ def test_never_renders_member_pii_or_referee_private_fields(client, public_tourn
 
 
 @pytest.mark.parametrize(
-    ("role", "linked"), [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+    ("role", "linked"), [("anon", False), ("viewer", False), ("scorer", True), ("host", True)]
 )
-def test_match_code_links_to_edit_only_for_editors(
+def test_match_code_links_to_edit_only_for_scorers(
     client_for, public_tournament, stage, role, linked
 ):
     MatchFactory(stage=stage, code="IR-9")
@@ -270,8 +270,8 @@ def test_match_code_links_to_edit_only_for_editors(
 
 def test_query_count_does_not_grow_per_match(client, auckland, stage):
     def add_match(i):
-        venue = VenueFactory(tournament=auckland)
-        match = MatchFactory(stage=stage, scheduled_start=local(12 + i % 2, 9 + i), venue=venue)
+        field = FieldFactory(tournament=auckland)
+        match = MatchFactory(stage=stage, scheduled_start=local(12 + i % 2, 9 + i), field=field)
         MatchRefereeFactory(match=match, referee=RefereeFactory(tournament=auckland))
 
     add_match(0)
@@ -311,9 +311,9 @@ def test_league_up_next_links_to_its_filtered_schedule(client, public_tournament
 
 
 def test_heading_names_the_active_filters_for_print(client, auckland, stage):
-    venue = VenueFactory(tournament=auckland, name="Field 05", short_name="F05")
-    MatchFactory(stage=stage, scheduled_start=local(12, 9), venue=venue)
-    url = schedule_url(auckland, league="IR", date="2026-06-12", venue=venue.pk)
+    field = FieldFactory(tournament=auckland, name="Field 05", short_name="F05")
+    MatchFactory(stage=stage, scheduled_start=local(12, 9), field=field)
+    url = schedule_url(auckland, league="IR", date="2026-06-12", field=field.pk)
     heading = re.search(r"<h1>(.*?)</h1>", get_html(client, url), re.DOTALL).group(1)
     for text in ("IR", "Fri 12 Jun", "Field 05"):
         assert text in heading

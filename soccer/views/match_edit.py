@@ -17,9 +17,9 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
-from core.mixins import EditorRequiredMixin, HostRequiredMixin
+from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.scopes import can_edit_tournament
+from core.roles import Cap
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -81,15 +81,10 @@ class MatchMixin:
         return redirect(self.url("tournament:dashboard"))
 
 
-class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
-    """Tournament editors OR a referee assigned to *this* match (``can_edit_match``)."""
+class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
+    """Result staff or this match's assigned referees."""
 
-    def ensure_visible(self, request):
-        # An assigned referee usually has no membership, so a private tournament would
-        # 404 before the role check; they may see the one match they officiate.
-        if request.user.is_authenticated and can_edit_match(request.user, self.get_match()):
-            return
-        super().ensure_visible(request)
+    required_role = "result staff and this match's referees"
 
     def has_required_role(self, user, tournament) -> bool:
         return can_edit_match(user, self.get_match())
@@ -98,7 +93,7 @@ class MatchEditAccessMixin(MatchMixin, EditorRequiredMixin):
 class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
-    match_select_related = ("stage__league__tournament", "home_team", "away_team", "venue")
+    match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -117,12 +112,12 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(
                 request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
             )
-        is_host = can_edit_tournament(request.user, self.tournament)
+        caps = self.staff.caps(match.stage.league)
         context = self.get_context_data(
             match=match,
             form=MatchResultForm(instance=match),
-            can_reopen=is_host and match.status in REOPENABLE_STATUSES,
-            can_assign=is_host and match.status == Match.Status.SCHEDULED,
+            can_reopen=Cap.RESULTS_CORRECT in caps and match.status in REOPENABLE_STATUSES,
+            can_assign=Cap.REFEREES_MANAGE in caps and match.status == Match.Status.SCHEDULED,
         )
         if context["can_assign"]:
             assignees = match.match_referees.select_related("referee").order_by(
@@ -149,7 +144,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             if stale:
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
             return self.dashboard(
-                f"{match.code} is {match.get_status_display()!s}. A host "
+                f"{match.code} is {match.get_status_display()!s}. A committee member or host "
                 f"must reopen it before a new result can be entered."
             )
 
@@ -174,8 +169,12 @@ class MatchEditView(MatchEditAccessMixin, View):
         return self._commit(request, match, form)
 
     def _render_form(self, request, match, form):
+        """Re-render a rejected result (form or shadow-validation errors) with 400."""
         return render(
-            request, "soccer/match_edit.html", self.get_context_data(match=match, form=form)
+            request,
+            "soccer/match_edit.html",
+            self.get_context_data(match=match, form=form),
+            status=400,
         )
 
     def _render_conflict(self, request, match, user_submission):
@@ -233,7 +232,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             return entry.actor.email, entry.timestamp
         if match.reported_by and match.reported_by != current_user:
             return match.reported_by.email, match.updated_at
-        return "another editor", match.updated_at
+        return "another user", match.updated_at
 
     @staticmethod
     def _build_payload(cleaned, match, user):
@@ -256,10 +255,12 @@ class MatchEditView(MatchEditAccessMixin, View):
 
 
 class _RefereeAssignmentView(MatchEditAccessMixin, View):
-    """Host-only referee assignment change on a scheduled match; always redirects to /edit/."""
+    """Referee assignment change on a scheduled match; always redirects to /edit/."""
+
+    required_role = "soccer committee and hosts"
 
     def has_required_role(self, user, tournament) -> bool:
-        return can_edit_tournament(user, tournament)
+        return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -302,16 +303,20 @@ class MatchRefereeRemoveView(_RefereeAssignmentView):
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
-class MatchReopenView(MatchMixin, HostRequiredMixin, View):
+class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
     """GET confirms (``match_reopen_confirm``), POST reopens (``match_reopen``)."""
 
     match_select_related = (
         "stage__league__tournament",
         "home_team",
         "away_team",
-        "venue",
+        "field",
         "reported_by",
     )
+    required_caps = Cap.RESULTS_CORRECT
+
+    def capability_league(self):
+        return self.get_match().stage.league
 
     def _render_confirm(self, request, match, *, conflict=False):
         return render(
@@ -344,7 +349,7 @@ class MatchReopenView(MatchMixin, HostRequiredMixin, View):
             return self._render_confirm(request, match, conflict=True)
         messages.success(request, f"Match {match.code} reopened.")
         if outcome.toast_queued:
-            messages.info(request, "Editor notified.")
+            messages.info(request, "Result staff notified.")
         if outcome.propagation_failed:
             messages.warning(
                 request,

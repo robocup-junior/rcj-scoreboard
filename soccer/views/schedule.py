@@ -1,10 +1,10 @@
-"""Public tournament-wide schedule, filterable by league / day / venue and grouped by local day."""
+"""Public tournament-wide schedule, filterable by league / day / field and grouped by local day."""
 
 from django.db.models import Case, F, Prefetch, Value, When
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
-from soccer.inspection import tournament_tz
+from core.models import tournament_tz
 from soccer.models import Match, MatchReferee
 from soccer.views.progress import _group_by
 from soccer.views.results_entry import parse_match_filters
@@ -34,7 +34,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         matches = Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
         rows = (
             matches.filter(**lookups)
-            .select_related("home_team", "away_team", "venue", "stage__league")
+            .select_related("home_team", "away_team", "field", "stage__league")
             # Names only: the referee's notes, availability and conflicts stay private.
             .prefetch_related(
                 Prefetch(
@@ -46,7 +46,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             )
             .order_by(
                 F("scheduled_start").asc(nulls_last=True),
-                "venue__name",
+                "field__name",
                 "stage__league__order",
                 "stage__order",
                 "sequence",
@@ -58,11 +58,11 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         return super().get_context_data(
             day_groups=group_by_day(rows, tz),
             leagues=tournament.leagues.order_by("order", "name"),
-            venues=tournament.venues.order_by("name"),
+            fields=tournament.fields.order_by("name"),
             days=[day.date() for day in days],
             display_tz=tz,
             filter_league=filters["league"],
-            filter_venue=filters["venue_id"],
+            filter_field=filters["field_id"],
             filter_date=filters["date"],
             active_filters=bool(lookups),
             **kwargs,

@@ -17,6 +17,7 @@ urlpatterns = [
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
     path("t/<slug:slug>/", include("soccer.urls")),
+    path("t/<slug:slug>/", include("rescue.urls")),
     path("", include("core.urls")),
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),
@@ -26,6 +27,8 @@ urlpatterns = [
         name="apple_app_site_association",
     ),
 ]
+
+handler403 = "core.views.errors.permission_denied"
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
