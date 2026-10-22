@@ -39,7 +39,7 @@ class Sport:
 def _volunteers(sport: str) -> Tool:
     return Tool(
         "Volunteers",
-        "☺",
+        "🙋",
         f"Volunteers whose league is {League.Type(sport).label}, and their roles.",
         f"{sport}:volunteers",
         (f"{sport}:volunteers",),
@@ -56,7 +56,7 @@ SPORTS: tuple[Sport, ...] = (
         (
             Tool(
                 "Rounds",
-                "⟳",
+                "📌",
                 "Competition rounds shared by every rescue league.",
                 "rescue:rounds",
                 ("rescue:round",),
@@ -64,7 +64,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Fields",
-                "⌖",
+                "📍",
                 "The arenas rescue runs are played on.",
                 "rescue:fields",
                 ("rescue:field",),
@@ -72,7 +72,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Documents",
-                "▤",
+                "📄",
                 "Document submissions, reviewers and review status per league.",
                 "rescue:document_admin",
                 ("rescue:document_",),
@@ -80,7 +80,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Cabinet",
-                "▣",
+                "📁",
                 "Files shared with leagues and teams.",
                 "rescue:cabinet_browse",
                 ("rescue:cabinet_",),
@@ -88,7 +88,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Reservations",
-                "◷",
+                "📅",
                 "Slots teams book from their portal (interviews, inspections).",
                 "rescue:reservation_list",
                 ("rescue:reservation_",),
@@ -96,7 +96,7 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Surveys",
-                "☰",
+                "📋",
                 "Questionnaires teams answer from their portal.",
                 "rescue:survey_list",
                 ("rescue:survey_",),
@@ -113,7 +113,7 @@ SPORTS: tuple[Sport, ...] = (
         (
             Tool(
                 "Enter results",
-                "✎",
+                "📝",
                 "The results desk for every soccer match.",
                 "soccer:results_entry",
                 ("soccer:results_entry", "soccer:dashboard_jump_to_match"),
@@ -121,14 +121,14 @@ SPORTS: tuple[Sport, ...] = (
             ),
             Tool(
                 "Referees",
-                "⚑",
+                "🚩",
                 "Roster, league eligibility and availability.",
                 "tournament:referee_list",
                 ("tournament:referee_",),
             ),
             Tool(
                 "Inspection modules",
-                "⚙",
+                "🔧",
                 "The module registry robots are inspected against.",
                 "soccer:inspection_modules",
                 ("soccer:inspection_module",),

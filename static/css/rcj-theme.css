@@ -1766,6 +1766,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   transition: border-color .15s ease, transform .15s ease;
 }
 .rescue-common-card:hover {
+  text-decoration: none;
   border-color: var(--accent);
   transform: translateY(-1px);
 }
