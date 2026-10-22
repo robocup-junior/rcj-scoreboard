@@ -256,3 +256,34 @@ def test_invalid_nightly_hour_is_rejected(stubs, tmp_path, args, hour):
     assert result.returncode != 0
     assert "BACKUP_NIGHTLY_HOUR" in result.stderr
     assert dumps(tmp_path, "daily") == []
+
+
+KEEP_VARS = ["BACKUP_KEEP_DAILY", "BACKUP_KEEP_MONTHLY", "BACKUP_KEEP_HOURLY", "BACKUP_KEEP_MEDIA"]
+
+
+@pytest.mark.parametrize("value", ["0", "thirty", "08"])
+@pytest.mark.parametrize("var", KEEP_VARS)
+def test_invalid_keep_count_is_rejected_before_pruning(stubs, tmp_path, var, value):
+    # A count of 0 would prune every dump, the one just written included.
+    seed(tmp_path, "daily", 3)
+    seed(tmp_path, "monthly", 3, month_step=True)
+    media = tmp_path / "media"
+    media.mkdir()
+    result = run(stubs, tmp_path, "run", "daily", MEDIA_DIR=str(media), **{var: value})
+    assert result.returncode != 0
+    assert var in result.stderr
+    assert len(dumps(tmp_path, "daily")) == 3
+    assert len(dumps(tmp_path, "monthly")) == 3
+    assert dumps(tmp_path, "media") == []
+
+
+@pytest.mark.parametrize("args", [("tick", "03"), ("loop",)])
+def test_invalid_keep_count_stops_the_scheduler(stubs, tmp_path, args):
+    # A database that never comes up: `loop` must fail before waiting for it.
+    (stubs / "pg_isready").write_text("#!/bin/sh\nexit 1\n")
+    (stubs / "pg_isready").chmod(0o755)
+    result = run(stubs, tmp_path, *args, BACKUP_KEEP_HOURLY="0", BACKUP_HOURLY="on")
+    assert result.returncode != 0
+    assert "BACKUP_KEEP_HOURLY" in result.stderr
+    assert dumps(tmp_path, "daily") == []
+    assert dumps(tmp_path, "hourly") == []

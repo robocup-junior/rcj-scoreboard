@@ -28,14 +28,32 @@ prune() {
   local dir="$1" keep="$2" old
   [ -d "$dir" ] || return 0
   # Names are generated here and never contain whitespace.
-  for old in $(find "$dir" -maxdepth 1 -type f ! -name '*.partial' | sort -r | tail -n +"$((keep + 1))"); do
+  for old in $(find "$dir" -maxdepth 1 -type f ! -name '*.partial' | sort -r | tail -n +"$((10#$keep + 1))"); do
     log "pruning $old"
     rm -f "$old"
   done
 }
 
+# Checked before any dump: prune with a count of 0 or less would delete every
+# dump in the directory, including the one just written.
+check_keep_counts() {
+  local var value bad=0
+  for var in BACKUP_KEEP_DAILY BACKUP_KEEP_MONTHLY BACKUP_KEEP_HOURLY BACKUP_KEEP_MEDIA; do
+    value="${!var}"
+    case "$value" in
+      # A leading zero ("08") is rejected rather than guessed at.
+      '' | *[!0-9]* | 0*)
+        log "$var must be a whole number of at least 1, without leading zeros (got '$value')"
+        bad=1
+        ;;
+    esac
+  done
+  return "$bad"
+}
+
 run() {
   local kind="$1" stamp name dir
+  check_keep_counts || return 1
   case "$kind" in
     daily | hourly) ;;
     *)
@@ -139,6 +157,7 @@ daily_overdue() {
 
 tick() {
   check_nightly_hour || return 1
+  check_keep_counts || return 1
   # 10# so "08"/"09" are not read as octal.
   if [ "$((10#$1))" -eq "$((10#$BACKUP_NIGHTLY_HOUR))" ] || daily_overdue; then
     run daily
@@ -151,6 +170,7 @@ loop() {
   # As PID 1 bash ignores SIGTERM unless trapped; `sleep & wait` lets the trap fire.
   trap 'exit 0' TERM INT
   check_nightly_hour
+  check_keep_counts
   log "waiting for the database"
   until pg_isready -q; do
     sleep 2 &

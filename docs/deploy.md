@@ -144,6 +144,9 @@ volume:
 | `hourly/`  | `pg_dump -Fc` on the hour while hourly mode is on        | 72 (`BACKUP_KEEP_HOURLY`)   |
 | `media/`   | `tar` of `/data/media` (robot photos), with each daily   | 7 (`BACKUP_KEEP_MEDIA`)     |
 
+- Each `BACKUP_KEEP_*` count must be a whole number of at least 1
+  (no leading zeros); otherwise the service logs which one is wrong and
+  stops before writing or pruning any dump.
 - **Hourly mode** (`BACKUP_HOURLY`): `auto` (default) turns it on while
   any tournament's `start_date`–`end_date` lies within
   `BACKUP_WINDOW_DAYS` (default 1) of today, so no one has to remember
